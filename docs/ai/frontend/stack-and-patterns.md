@@ -241,6 +241,9 @@ component uses. Never re-implement an icon that already exists.
   relying party supplies — goes through `sanitizeUntrusted` (`untrusted` prop
   on `Html` / `Markdown`), which keeps only the markup Markdown can produce.
   Never render it inside a `<form>` that drives a sensitive action.
+- Media from a third party — e.g. an NFT image or collection banner shown
+  with `BgImg` — sits in a wrapper with `contain-paint`, so whatever the
+  element paints stays inside that box and below modals.
 - External links: `target="_blank"` requires `rel="noopener noreferrer"`.
 - Threshold-signature operations are routed through the chain-fusion
   signer canister — not implemented here. See
