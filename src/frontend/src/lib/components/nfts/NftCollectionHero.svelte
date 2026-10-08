@@ -71,7 +71,9 @@
 			nft={firstNft}
 			type="hero-banner"
 		>
-			<BgImg imageUrl={displayImageUrl} size="cover" />
+			<div class="h-full w-full contain-paint">
+				<BgImg imageUrl={displayImageUrl} size="cover" />
+			</div>
 		</NftDisplayGuard>
 	</div>
 

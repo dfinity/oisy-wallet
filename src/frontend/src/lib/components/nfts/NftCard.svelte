@@ -95,7 +95,7 @@
 			{nft}
 			type={type !== 'card-link' ? 'card-selectable' : 'card'}
 		>
-			<div class="h-full w-full">
+			<div class="h-full w-full contain-paint">
 				<BgImg
 					imageUrl={getNftDisplayImageUrl(nft)}
 					shadow="inset"

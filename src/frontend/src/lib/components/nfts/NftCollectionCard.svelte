@@ -100,7 +100,9 @@
 					{@const nftDisplayImageUrl = getNftDisplayImageUrl(nft)}
 
 					{#if index < 4 && nonNullish(nftDisplayImageUrl)}
-						<div class="relative aspect-square overflow-hidden rounded-lg bg-secondary-alt">
+						<div
+							class="relative aspect-square overflow-hidden rounded-lg bg-secondary-alt contain-paint"
+						>
 							<BgImg
 								imageUrl={nftDisplayImageUrl}
 								shadow="inset"

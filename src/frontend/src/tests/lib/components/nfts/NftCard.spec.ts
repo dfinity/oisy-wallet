@@ -59,6 +59,23 @@ describe('NftCard', () => {
 		expect(getByText(`#${mockValidErc1155Nft.id}`)).toBeInTheDocument();
 	});
 
+	it('should contain the painting of the image within its box', () => {
+		const { container } = render(NftCard, {
+			props: {
+				nft: mockValidErc1155Nft,
+				testId,
+				type: 'card-link',
+				source: NFT_COLLECTION_ROUTE
+			}
+		});
+
+		const image: HTMLDivElement | null = container.querySelector(imageSelector);
+
+		assertNonNullish(image);
+
+		expect(image.parentElement).toHaveClass('contain-paint');
+	});
+
 	it('should render image placeholder if no image is defined', () => {
 		const { container, getByText } = render(NftCard, {
 			props: {

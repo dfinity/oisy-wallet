@@ -45,6 +45,21 @@ describe('NftCollectionCard', () => {
 		).toBeInTheDocument();
 	});
 
+	it('should contain the painting of each image within its box', () => {
+		const { container } = render(NftCollectionCard, {
+			props: {
+				collection: mockNftCollectionUi,
+				testId
+			}
+		});
+
+		const image: HTMLDivElement | null = container.querySelector(getImageSelector(0));
+
+		assertNonNullish(image);
+
+		expect(image.parentElement).toHaveClass('contain-paint');
+	});
+
 	it('should go to collection page if clicked', () => {
 		const { container } = render(NftCollectionCard, {
 			props: {
