@@ -12,6 +12,7 @@
 	import { ethAddress, solAddressMainnet } from '$lib/derived/address.derived';
 	import { authIdentity } from '$lib/derived/auth.derived';
 	import { exchanges } from '$lib/derived/exchange.derived';
+	import type { PLAUSIBLE_EVENT_SOURCE_LOCATIONS } from '$lib/enums/plausible';
 	import { ProgressStepsLiquidiumSupply } from '$lib/enums/progress-steps';
 	import { WizardStepsLiquidiumSupply } from '$lib/enums/wizard-steps';
 	import { sendLiquidiumSol } from '$lib/services/liquidium-sol.services';
@@ -45,6 +46,7 @@
 		minimumSendAmount?: bigint;
 		currentStep?: WizardStep;
 		onSelectToken?: () => void;
+		sourceLocation?: PLAUSIBLE_EVENT_SOURCE_LOCATIONS;
 		onClose: () => void;
 		onNext: () => void;
 		onBack: () => void;
@@ -59,6 +61,7 @@
 		minimumSendAmount,
 		currentStep,
 		onSelectToken,
+		sourceLocation,
 		onClose,
 		onNext,
 		onBack
@@ -146,6 +149,7 @@
 				amount: parsedAmount,
 				inflowFee,
 				displayAmount: `${amount}`,
+				sourceLocation,
 				progress: (step) => (supplyProgressStep = step),
 				broadcast: async ({ target, amount: transferAmount, beforeBroadcast }) => {
 					broadcastStarted = true;
