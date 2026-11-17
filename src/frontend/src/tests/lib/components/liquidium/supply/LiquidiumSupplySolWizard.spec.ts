@@ -2,6 +2,7 @@ import { SOLANA_TOKEN } from '$env/tokens/tokens.sol.env';
 import LiquidiumSupplySolWizard from '$lib/components/liquidium/supply/LiquidiumSupplySolWizard.svelte';
 import { STAKE_REVIEW_FORM_BUTTON } from '$lib/constants/test-ids.constants';
 import * as addressesStore from '$lib/derived/address.derived';
+import { PLAUSIBLE_EVENT_SOURCE_LOCATIONS } from '$lib/enums/plausible';
 import { ProgressStepsLiquidiumSupply } from '$lib/enums/progress-steps';
 import { WizardStepsLiquidiumSupply } from '$lib/enums/wizard-steps';
 import * as liquidiumSolServices from '$lib/services/liquidium-sol.services';
@@ -74,7 +75,9 @@ describe('LiquidiumSupplySolWizard', () => {
 		});
 
 	// Review, once the network fee is known: Confirm needs it.
-	const renderReview = async (props: Partial<typeof baseProps> = {}) => {
+	const renderReview = async (
+		props: Partial<typeof baseProps> & { sourceLocation?: PLAUSIBLE_EVENT_SOURCE_LOCATIONS } = {}
+	) => {
 		const rendered = render(LiquidiumSupplySolWizard, {
 			props: { ...baseProps, ...props, currentStep: step(WizardStepsLiquidiumSupply.REVIEW) },
 			context: context()
@@ -136,6 +139,22 @@ describe('LiquidiumSupplySolWizard', () => {
 					amount: 30_000_000n,
 					inflowFee: 1_884_122n
 				})
+			);
+		});
+	});
+
+	it('passes where the user started the supply on to the service', async () => {
+		const spy = executeSpy().mockResolvedValue(undefined);
+
+		const { getByTestId } = await renderReview({
+			sourceLocation: PLAUSIBLE_EVENT_SOURCE_LOCATIONS.EARN
+		});
+
+		await fireEvent.click(getByTestId(STAKE_REVIEW_FORM_BUTTON));
+
+		await waitFor(() => {
+			expect(spy).toHaveBeenCalledExactlyOnceWith(
+				expect.objectContaining({ sourceLocation: PLAUSIBLE_EVENT_SOURCE_LOCATIONS.EARN })
 			);
 		});
 	});
