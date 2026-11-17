@@ -3,6 +3,7 @@ import EarningTopRateCard from '$lib/components/earning/EarningTopRateCard.svelt
 import { lendBorrowProvidersConfig } from '$lib/config/lend-borrow.config';
 import { currentCurrency } from '$lib/derived/currency.derived';
 import { currentLanguage } from '$lib/derived/i18n.derived';
+import { PLAUSIBLE_EVENT_SOURCE_LOCATIONS } from '$lib/enums/plausible';
 import { currencyExchangeStore } from '$lib/stores/currency-exchange.store';
 import type { EarningTopRate } from '$lib/types/earning';
 import { LendBorrowProvider } from '$lib/types/lend-borrow';
@@ -38,7 +39,11 @@ describe('EarningTopRateCard', () => {
 
 	it('shows the token, its APY and the Liquidium tag', () => {
 		const { container } = render(EarningTopRateCard, {
-			props: { topRate: topRate(), uninvestedUsd: 1_000 }
+			props: {
+				topRate: topRate(),
+				uninvestedUsd: 1_000,
+				sourceLocation: PLAUSIBLE_EVENT_SOURCE_LOCATIONS.EARN
+			}
 		});
 
 		expect(container).toHaveTextContent('USDT');
@@ -52,7 +57,11 @@ describe('EarningTopRateCard', () => {
 
 	it('shows the Autopilot tag for an Autopilot vault', () => {
 		const { container } = render(EarningTopRateCard, {
-			props: { topRate: topRate({ providerId: 'harvest-autopilot' }), uninvestedUsd: 1_000 }
+			props: {
+				topRate: topRate({ providerId: 'harvest-autopilot' }),
+				uninvestedUsd: 1_000,
+				sourceLocation: PLAUSIBLE_EVENT_SOURCE_LOCATIONS.EARN
+			}
 		});
 
 		expect(container).toHaveTextContent(en.vaults.text.autopilot);
@@ -60,7 +69,11 @@ describe('EarningTopRateCard', () => {
 
 	it('names every network the rate applies to', () => {
 		const { getByRole } = render(EarningTopRateCard, {
-			props: { topRate: topRate(), uninvestedUsd: 1_000 }
+			props: {
+				topRate: topRate(),
+				uninvestedUsd: 1_000,
+				sourceLocation: PLAUSIBLE_EVENT_SOURCE_LOCATIONS.EARN
+			}
 		});
 
 		expect(getByRole('img', { name: 'Ethereum, Internet Computer' })).toBeInTheDocument();
@@ -88,7 +101,11 @@ describe('EarningTopRateCard', () => {
 
 	it('names the token under its symbol', () => {
 		const { getByText } = render(EarningTopRateCard, {
-			props: { topRate: topRate(), uninvestedUsd: 1_000 }
+			props: {
+				topRate: topRate(),
+				uninvestedUsd: 1_000,
+				sourceLocation: PLAUSIBLE_EVENT_SOURCE_LOCATIONS.EARN
+			}
 		});
 
 		expect(getByText(getTokenDisplayName(USDT_TOKEN))).toBeInTheDocument();
@@ -96,7 +113,11 @@ describe('EarningTopRateCard', () => {
 
 	it('shows in bold blue up to what the rate earns in a year, above the APY, without the total not invested', () => {
 		const { container, getByText } = render(EarningTopRateCard, {
-			props: { topRate: topRate(), uninvestedUsd: 1_000 }
+			props: {
+				topRate: topRate(),
+				uninvestedUsd: 1_000,
+				sourceLocation: PLAUSIBLE_EVENT_SOURCE_LOCATIONS.EARN
+			}
 		});
 
 		const potential = replacePlaceholders(en.stake.text.potential_earning_per_year_short, {
@@ -112,15 +133,19 @@ describe('EarningTopRateCard', () => {
 		expect(container).not.toHaveTextContent(usd(1_000));
 	});
 
-	it('opens the opportunity when clicked', async () => {
+	it('opens the opportunity with where the row is shown when clicked', async () => {
 		const action = vi.fn().mockResolvedValue(undefined);
 
 		const { getByRole } = render(EarningTopRateCard, {
-			props: { topRate: topRate({ action }), uninvestedUsd: 1_000 }
+			props: {
+				topRate: topRate({ action }),
+				uninvestedUsd: 1_000,
+				sourceLocation: PLAUSIBLE_EVENT_SOURCE_LOCATIONS.EARNING_TAB
+			}
 		});
 
 		await fireEvent.click(getByRole('button'));
 
-		expect(action).toHaveBeenCalledOnce();
+		expect(action).toHaveBeenCalledExactlyOnceWith(PLAUSIBLE_EVENT_SOURCE_LOCATIONS.EARNING_TAB);
 	});
 });
