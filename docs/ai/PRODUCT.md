@@ -1237,6 +1237,8 @@ Each top rate shows what the user's balance outside any earning position would e
 
 Tapping a Liquidium top rate opens the Liquidium page, where the user supplies; tapping an Autopilot one opens that vault's page.
 
+The Earn page lists them in a **Top rates** box above the earning opportunities, and leaves the box out when there are none. A row shows the token with every network it applies to, the provider and the APY. On the right it shows the yearly amount and, below it, the total not invested that amount is based on.
+
 ---
 
 ## Trade (OISY Trade)
