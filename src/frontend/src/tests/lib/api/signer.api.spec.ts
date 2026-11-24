@@ -22,6 +22,7 @@ import {
 import { SignerCanister } from '$lib/canisters/signer.canister';
 import { SignerCanisterPaymentError } from '$lib/canisters/signer.errors';
 import * as appConstants from '$lib/constants/app.constants';
+import { trackOisyAllowanceRequest } from '$lib/services/allowance-analytics.services';
 import {
 	reportOisyCyclesShort,
 	requestAllowanceAfterInsufficientAllowance
@@ -45,6 +46,10 @@ import { mock } from 'vitest-mock-extended';
 vi.mock('$lib/services/allowance-request.services', () => ({
 	reportOisyCyclesShort: vi.fn(),
 	requestAllowanceAfterInsufficientAllowance: vi.fn()
+}));
+
+vi.mock('$lib/services/allowance-analytics.services', () => ({
+	trackOisyAllowanceRequest: vi.fn()
 }));
 
 describe('signer.api', () => {
@@ -527,7 +532,10 @@ describe('signer.api', () => {
 		});
 
 		it('should repeat the call once after a new allowance, and return its result', async () => {
-			vi.mocked(requestAllowanceAfterInsufficientAllowance).mockResolvedValue({ repeat: true });
+			vi.mocked(requestAllowanceAfterInsufficientAllowance).mockResolvedValue({
+				repeat: true,
+				answer: 'granted'
+			});
 			signerCanisterMock.personalSign
 				.mockRejectedValueOnce(insufficientAllowance())
 				.mockResolvedValueOnce('signed');
@@ -540,20 +548,34 @@ describe('signer.api', () => {
 			});
 			expect(signerCanisterMock.personalSign).toHaveBeenCalledTimes(2);
 			expect(toastSpy).not.toHaveBeenCalled();
+			expect(trackOisyAllowanceRequest).toHaveBeenCalledExactlyOnceWith({
+				answer: 'granted',
+				outcome: 'repeated'
+			});
 		});
 
 		it('should throw the error as it was, without a repeat, when no new allowance came through', async () => {
-			vi.mocked(requestAllowanceAfterInsufficientAllowance).mockResolvedValue({ repeat: false });
+			vi.mocked(requestAllowanceAfterInsufficientAllowance).mockResolvedValue({
+				repeat: false,
+				answer: 'refused'
+			});
 			const err = insufficientAllowance();
 			signerCanisterMock.personalSign.mockRejectedValue(err);
 
 			await expect(signMessage(signParams)).rejects.toBe(err);
 
 			expect(signerCanisterMock.personalSign).toHaveBeenCalledOnce();
+			expect(trackOisyAllowanceRequest).toHaveBeenCalledExactlyOnceWith({
+				answer: 'refused',
+				outcome: 'not_repeated'
+			});
 		});
 
 		it('should say the call costs more than the allowance when the repeat is refused for it again', async () => {
-			vi.mocked(requestAllowanceAfterInsufficientAllowance).mockResolvedValue({ repeat: true });
+			vi.mocked(requestAllowanceAfterInsufficientAllowance).mockResolvedValue({
+				repeat: true,
+				answer: 'granted'
+			});
 			const repeatErr = insufficientAllowance();
 			signerCanisterMock.personalSign
 				.mockRejectedValueOnce(insufficientAllowance())
@@ -562,11 +584,18 @@ describe('signer.api', () => {
 			await expect(signMessage(signParams)).rejects.toBe(repeatErr);
 
 			expect(toastSpy).toHaveBeenCalledExactlyOnceWith({ toast: 'exceeded' });
+			expect(trackOisyAllowanceRequest).toHaveBeenCalledExactlyOnceWith({
+				answer: 'granted',
+				outcome: 'repeat_failed'
+			});
 			expect(requestAllowanceAfterInsufficientAllowance).toHaveBeenCalledOnce();
 		});
 
 		it('should throw any other failure of the repeat without a toast', async () => {
-			vi.mocked(requestAllowanceAfterInsufficientAllowance).mockResolvedValue({ repeat: true });
+			vi.mocked(requestAllowanceAfterInsufficientAllowance).mockResolvedValue({
+				repeat: true,
+				answer: 'granted'
+			});
 			const repeatErr = new Error('test');
 			signerCanisterMock.personalSign
 				.mockRejectedValueOnce(insufficientAllowance())
@@ -578,7 +607,10 @@ describe('signer.api', () => {
 		});
 
 		it('should repeat a Schnorr call that throws the canister error as it is', async () => {
-			vi.mocked(requestAllowanceAfterInsufficientAllowance).mockResolvedValue({ repeat: true });
+			vi.mocked(requestAllowanceAfterInsufficientAllowance).mockResolvedValue({
+				repeat: true,
+				answer: 'granted'
+			});
 			const signature = Uint8Array.from([1, 2, 3]);
 			signerCanisterMock.signWithSchnorr
 				.mockRejectedValueOnce({ PaymentError: insufficientAllowance().paymentError })
@@ -606,6 +638,7 @@ describe('signer.api', () => {
 
 			expect(requestAllowanceAfterInsufficientAllowance).not.toHaveBeenCalled();
 			expect(reportOisyCyclesShort).not.toHaveBeenCalled();
+			expect(trackOisyAllowanceRequest).not.toHaveBeenCalled();
 		});
 
 		it('should report OISY’s cycles as short, without a request or a repeat, when its account can’t cover the call', async () => {
@@ -617,10 +650,14 @@ describe('signer.api', () => {
 			expect(reportOisyCyclesShort).toHaveBeenCalledOnce();
 			expect(requestAllowanceAfterInsufficientAllowance).not.toHaveBeenCalled();
 			expect(signerCanisterMock.personalSign).toHaveBeenCalledOnce();
+			expect(trackOisyAllowanceRequest).not.toHaveBeenCalled();
 		});
 
 		it('should report OISY’s cycles as short, not the call as too costly, when the repeat fails for them', async () => {
-			vi.mocked(requestAllowanceAfterInsufficientAllowance).mockResolvedValue({ repeat: true });
+			vi.mocked(requestAllowanceAfterInsufficientAllowance).mockResolvedValue({
+				repeat: true,
+				answer: 'granted'
+			});
 			const repeatErr = insufficientFunds();
 			signerCanisterMock.personalSign
 				.mockRejectedValueOnce(insufficientAllowance())
