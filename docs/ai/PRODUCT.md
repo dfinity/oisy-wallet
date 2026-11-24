@@ -635,7 +635,7 @@ When the AR is refused after a CC fails for insufficient allowance, including wh
 
 When the AR is skipped with no larger OISY allowance, or the repeated CC again fails for insufficient allowance, a warning toast says the transaction costs more than the free OISY allowance covers. A repeated CC can fail even if it would fit within a fresh grant, because other CCs sharing the same AR can spend part of the grant first. The toast stays until the user closes it, and the allowance issue state is not set.
 
-Every AR after an insufficient allowance sends one Plausible event, `oisy_allowance_request`, with the AR's answer (`granted`, `skipped` or `refused`) in `event_key` and what happened to the CC (`repeated`, `repeat_failed` or `not_repeated`) in `event_value`. A CC that fails during the AR cooldown counts as `refused`.
+Every AR sends one Plausible event, `oisy_allowance_request`, with what triggered it (`load` or `insufficient_allowance`) in `event_trigger` and its answer (`granted`, `skipped` or `refused`) in `event_key`; during the AR cooldown no AR is sent, so there is no event. Every CC that fails because its allowance does not cover it, a failed repeat included, sends `charged_call` with the canister method in `event_key`, `result_status` `error` and `result_error_type` `insufficient_allowance`. Successful CCs send no event.
 
 ---
 
