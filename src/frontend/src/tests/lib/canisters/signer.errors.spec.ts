@@ -3,11 +3,22 @@ import {
 	insufficientAllowanceOf,
 	insufficientFundsOf,
 	isUncoveredCharge,
-	SignerCanisterPaymentError
+	isUsageCreditsShort,
+	OwnCyclesShortError,
+	SignerCanisterPaymentError,
+	toOwnCyclesError
 } from '$lib/canisters/signer.errors';
 import { mockPrincipal } from '$tests/mocks/identity.mock';
+import { Principal } from '@icp-sdk/core/principal';
 
 describe('signer.errors', () => {
+	const ledger = Principal.fromText('um5iw-rqaaa-aaaaq-qaaba-cai');
+
+	const withdrawFromError = (error: object) =>
+		new SignerCanisterPaymentError({
+			LedgerWithdrawFromError: { ledger, error }
+		} as ConstructorParameters<typeof SignerCanisterPaymentError>[0]);
+
 	describe('insufficientAllowanceOf', () => {
 		const paymentError: PaymentError = {
 			LedgerWithdrawFromError: {
@@ -127,6 +138,68 @@ describe('signer.errors', () => {
 		it('should be false for any other error', () => {
 			expect(isUncoveredCharge(new Error('other'))).toBeFalsy();
 			expect(isUncoveredCharge(undefined)).toBeFalsy();
+		});
+	});
+
+	describe('toOwnCyclesError', () => {
+		it('turns an approval that can’t cover the call into an own-cycles shortfall', () => {
+			const err = toOwnCyclesError(withdrawFromError({ InsufficientAllowance: { allowance: 1n } }));
+
+			expect(err).toBeInstanceOf(OwnCyclesShortError);
+		});
+
+		it('turns a balance that can’t cover the call into an own-cycles shortfall', () => {
+			const err = toOwnCyclesError(withdrawFromError({ InsufficientFunds: { balance: 1n } }));
+
+			expect(err).toBeInstanceOf(OwnCyclesShortError);
+		});
+
+		it('turns the canister’s payment variant into an own-cycles shortfall too', () => {
+			const err = toOwnCyclesError({
+				PaymentError: {
+					LedgerWithdrawFromError: { ledger, error: { InsufficientFunds: { balance: 1n } } }
+				}
+			});
+
+			expect(err).toBeInstanceOf(OwnCyclesShortError);
+		});
+
+		it('keeps any other payment error as it was', () => {
+			const original = withdrawFromError({ TemporarilyUnavailable: null });
+
+			expect(toOwnCyclesError(original)).toBe(original);
+		});
+
+		it('keeps any other error as it was', () => {
+			const original = new Error('test');
+
+			expect(toOwnCyclesError(original)).toBe(original);
+		});
+	});
+
+	describe('isUsageCreditsShort', () => {
+		it('is true for an OISY allowance that can’t cover the call', () => {
+			expect(
+				isUsageCreditsShort(withdrawFromError({ InsufficientAllowance: { allowance: 1n } }))
+			).toBeTruthy();
+		});
+
+		it('is true for own cycles that can’t cover the call', () => {
+			expect(
+				isUsageCreditsShort(
+					toOwnCyclesError(withdrawFromError({ InsufficientFunds: { balance: 1n } }))
+				)
+			).toBeTruthy();
+		});
+
+		it('is true when OISY’s cycles account runs short', () => {
+			expect(
+				isUsageCreditsShort(withdrawFromError({ InsufficientFunds: { balance: 1n } }))
+			).toBeTruthy();
+		});
+
+		it('is false for any other error', () => {
+			expect(isUsageCreditsShort(new Error('test'))).toBeFalsy();
 		});
 	});
 });
