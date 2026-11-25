@@ -345,7 +345,7 @@ describe('AllowanceToasts', () => {
 
 				expect(toastsShowSpy).toHaveBeenCalledExactlyOnceWith({
 					...phoneIssueToast,
-					text: 'Your free daily usage credits are used up, so signing uses <a href="/tools/#usage-credits">your own credits</a>.',
+					text: 'Your free daily usage credits are used up, so signing uses <a href="/tools/#usage-credits">your spending limit</a>.',
 					renderAsHtml: true
 				});
 			});
