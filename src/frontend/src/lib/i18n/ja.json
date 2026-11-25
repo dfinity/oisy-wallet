@@ -1016,6 +1016,7 @@
 			"signatures_other": "",
 			"new_limit": "",
 			"set": "",
+			"previous_limit": "",
 			"limit_left": "",
 			"balance_short": "",
 			"balance_empty": ""
