@@ -70,43 +70,31 @@ const statedBalanceOf = (err: unknown): bigint | undefined => {
 	return typeof balance === 'bigint' ? balance : undefined;
 };
 
-// The first value `pick` finds in the error or in the ones it keeps as its `cause`. A flow may wrap
-// the CC's error and keep it as the cause, as a Liquidium SOL transfer that was never sent does. A
-// chain that loops ends at the first error seen again.
-const findInCauseChain = ({
-	err,
-	pick
-}: {
-	err: unknown;
-	pick: (err: unknown) => bigint | undefined;
-}): bigint | undefined => {
-	const seen = new Set<unknown>();
+// The error and the ones it keeps as its `cause`, in order. A flow may wrap a charged call's (CC)
+// error and keep it as the cause, as a Liquidium SOL transfer that was never sent does. A chain that
+// loops ends at the first error seen again.
+const causeChainOf = (err: unknown): unknown[] => {
+	const chain: unknown[] = [];
 	let current = err;
 
-	while (nonNullish(current) && !seen.has(current)) {
-		const value = pick(current);
-
-		if (nonNullish(value)) {
-			return value;
-		}
-
-		seen.add(current);
+	while (nonNullish(current) && !chain.includes(current)) {
+		chain.push(current);
 		current = current instanceof Error ? current.cause : undefined;
 	}
 
-	return undefined;
+	return chain;
 };
 
 // The OISY allowance stated by a CC that failed with an insufficient allowance, or `undefined` for
-// any other error.
+// any other error, wherever it sits in the chain of causes.
 export const insufficientAllowanceOf = (err: unknown): bigint | undefined =>
-	findInCauseChain({ err, pick: statedAllowanceOf });
+	causeChainOf(err).map(statedAllowanceOf).find(nonNullish);
 
 // The balance of OISY's cycles account stated by a CC that failed because that account was short, or
-// `undefined` for any other error. The ledger checks the balance after the allowance, so the OISY
-// allowance may still have been enough.
+// `undefined` for any other error, wherever it sits in the chain of causes. The ledger checks the
+// balance after the allowance, so the OISY allowance may still have been enough.
 export const insufficientFundsOf = (err: unknown): bigint | undefined =>
-	findInCauseChain({ err, pick: statedBalanceOf });
+	causeChainOf(err).map(statedBalanceOf).find(nonNullish);
 
 // Whether OISY couldn't pay a CC, for its allowance or for its cycles balance: either way the user
 // gets the same toasts and text.
@@ -133,9 +121,9 @@ export const toOwnCyclesError = (err: unknown): unknown => {
 };
 
 // Whether a CC failed because the usage credits could not cover it: OISY's, for its allowance or its
-// cycles balance, or the user's own cycles.
+// cycles balance, or the user's own cycles. Each counts wherever it sits in the chain of causes.
 export const isUsageCreditsShort = (err: unknown): boolean =>
-	isUncoveredCharge(err) || err instanceof OwnCyclesShortError;
+	isUncoveredCharge(err) || causeChainOf(err).some((cause) => cause instanceof OwnCyclesShortError);
 
 export const mapSignerCanisterBtcError = (err: SignerCanisterBtcError): CanisterInternalError => {
 	if ('InternalError' in err) {
