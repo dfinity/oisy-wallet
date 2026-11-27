@@ -11,7 +11,7 @@ describe('swapProviderPool', () => {
 			swapProviderPool({ sourceNetworkId: ICP_NETWORK_ID, destinationNetworkId: ICP_NETWORK_ID })
 		).toEqual({
 			related: [SwapProvider.ICP_SWAP, SwapProvider.OISY_TRADE, SwapProvider.CHAIN_FUSION],
-			wider: [SwapProvider.VELORA, SwapProvider.NEAR_INTENTS, SwapProvider.LIFI]
+			wider: [SwapProvider.VELORA, SwapProvider.NEAR_INTENTS, SwapProvider.LIFI, SwapProvider.RIFT]
 		});
 	});
 
@@ -26,7 +26,8 @@ describe('swapProviderPool', () => {
 				SwapProvider.VELORA,
 				SwapProvider.NEAR_INTENTS,
 				SwapProvider.CHAIN_FUSION,
-				SwapProvider.LIFI
+				SwapProvider.LIFI,
+				SwapProvider.RIFT
 			],
 			wider: [SwapProvider.ICP_SWAP, SwapProvider.OISY_TRADE]
 		});
