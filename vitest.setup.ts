@@ -123,6 +123,12 @@ vi.mock('idb-keyval', () => ({
 	update: vi.fn()
 }));
 
+// Like idb-keyval above: sign-out's IndexedDB clean-up must not reach fake-indexeddb, whose deletes
+// take timer turns and would let a sign-out a test does not await outlive the test.
+vi.mock('menese-shielded-icp/local-data', () => ({
+	clearLocalData: vi.fn(() => Promise.resolve())
+}));
+
 failTestsThatLogToConsole();
 
 resetBtcSendViaBackendBeforeEachTest();
