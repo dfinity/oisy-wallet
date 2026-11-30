@@ -47,6 +47,7 @@ describe('landing-reveal.utils', () => {
 	});
 
 	afterEach(() => {
+		vi.useRealTimers();
 		vi.unstubAllGlobals();
 	});
 
@@ -72,6 +73,8 @@ describe('landing-reveal.utils', () => {
 	});
 
 	it('animates once with the given delay when the block enters the viewport', () => {
+		vi.useFakeTimers();
+
 		const node = document.createElement('div');
 		const animate = vi.spyOn(node, 'animate');
 
@@ -86,6 +89,8 @@ describe('landing-reveal.utils', () => {
 			delay: 100,
 			fill: 'backwards'
 		});
+
+		vi.advanceTimersByTime(100 + LANDING_REVEAL_DURATION);
 	});
 
 	it('shows a block the reader already scrolled past without animating it', () => {
