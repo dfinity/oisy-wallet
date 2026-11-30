@@ -1068,7 +1068,7 @@ The ICP token page has a **Private** hero button, after Receive, Send and Swap, 
 
 **Opening.** Nothing of Private ICP loads until the modal opens: the package, its two Web Workers (the prover and the claim scanner) and its two wasm modules are dynamic imports, and a session that never opens it makes no call to the shielded ledger or its directory. Opening derives the account's keys from the user's identity through vetKeys (one update call to the shielded directory, whose key the client checks against the IC's master key) and reads the private balance from the ledger's public log; the first open on a device takes a few seconds, shown as "Preparing your private balance". The keys live in memory for the page's lifetime, one engine per principal, so reopening is immediate.
 
-**Overview** shows the private balance and the ICP balance, with **Make private** and **Move out** (disabled while the private balance is 0).
+**Overview** shows the private balance and the ICP balance, with **Make private**, **Send privately** and **Move out** (the last two disabled while the private balance is 0).
 
 **Make private** moves ICP from the user's ICP account into the private balance. **Move out** moves private ICP back to the user's own ICP account. Each has a form (the amount, against the ICP balance or the private balance), a **Review** with the exact fees from the engine's quote, and a progress step:
 
@@ -1076,7 +1076,12 @@ The ICP token page has a **Private** hero button, after Receive, Send and Swap, 
 - Move out costs the ICP network fee plus 0.3% of the amount, taken from the private balance; the whole amount arrives.
 - The progress lists only the steps the action takes: getting the proof keys (once per device, 8.9 MB, served by OISY and checked before use against the ceremony manifest and the verifying keys the ledger certifies on chain), preparing the private balance, approving the ICP transfer (Make private only), making the proof on the device, sending it, and updating the balance.
 
-A refusal returns to Review with the engine's reason, which says when nothing was moved. Success closes the modal with a confirmation of the amount.
+**Send privately** pays private ICP to another principal, from the private balance. The form takes the recipient as principal text and accepts it only when it parses, is written in its canonical form (so what Review shows is exactly who is paid) and is not the anonymous principal. Review shows the recipient and what they receive, which is the whole amount:
+
+- A recipient that already has a private balance is paid directly, for the shielded ledger's transfer fee (read from the ledger when the modal opens).
+- A recipient that has none yet is paid with a claimable payment: two transfers, plus the claim fee prepaid on the recipient's behalf, so three transfer fees. Review says so. The recipient claims it in Private ICP, and until then the sender can take it back. The modal does not offer claiming or taking back yet; until it does, the flag stays off outside local and staging builds.
+
+A refusal returns to Review with the engine's reason, which says when nothing was moved. Success closes the modal with a confirmation of the amount; a send's confirmation also carries the payment reference, which identifies the payment to both sides and opens nothing, so it is safe to share.
 
 **Sign-out** with storage clearing closes the engine and deletes the two IndexedDB databases the package keeps (the vetKey-sealed note cache and the proving-key cache), so the device keeps no trace that Private ICP was used.
 

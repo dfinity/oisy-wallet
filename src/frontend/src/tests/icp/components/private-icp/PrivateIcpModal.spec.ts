@@ -6,8 +6,10 @@ import {
 	PRIVATE_ICP_FORM_REVIEW_BUTTON,
 	PRIVATE_ICP_MAKE_PRIVATE_BUTTON,
 	PRIVATE_ICP_MOVE_OUT_BUTTON,
+	PRIVATE_ICP_RECIPIENT_INPUT,
 	PRIVATE_ICP_REVIEW,
 	PRIVATE_ICP_REVIEW_CONFIRM_BUTTON,
+	PRIVATE_ICP_SEND_BUTTON,
 	TOKEN_INPUT_CURRENCY_TOKEN
 } from '$lib/constants/test-ids.constants';
 import { ProgressStepsPrivateIcp } from '$lib/enums/progress-steps';
@@ -25,6 +27,8 @@ describe('PrivateIcpModal', () => {
 	let quoteSpy: MockInstance;
 	let makePrivateSpy: MockInstance;
 	let moveOutSpy: MockInstance;
+	let sendSpy: MockInstance;
+	let toastsShowSpy: MockInstance;
 	let trackSpy: MockInstance;
 	let toastsErrorSpy: MockInstance;
 
@@ -49,12 +53,25 @@ describe('PrivateIcpModal', () => {
 				return Promise.resolve();
 			});
 		moveOutSpy = vi.spyOn(privateIcpServices, 'moveIcpOutOfPrivate').mockResolvedValue();
+		sendSpy = vi
+			.spyOn(privateIcpServices, 'sendIcpPrivately')
+			.mockResolvedValue({ claimable: false, reference: '48213-0-7' });
 		trackSpy = vi.spyOn(privateIcpAnalytics, 'trackPrivateIcp').mockImplementation(() => undefined);
-		vi.spyOn(toastsStore, 'toastsShow').mockImplementation(() => Symbol());
+		toastsShowSpy = vi.spyOn(toastsStore, 'toastsShow').mockImplementation(() => Symbol());
 		toastsErrorSpy = vi.spyOn(toastsStore, 'toastsError').mockImplementation(() => Symbol());
 	});
 
-	const toReview = async ({ action, value }: { action: string; value: string }) => {
+	const recipient = 'fnpyv-uis4m-k44er-rkmzg-geafl-jpurz-55cq2-vcdkm-q66js-taqiz-pqe';
+
+	const toReview = async ({
+		action,
+		value,
+		to
+	}: {
+		action: string;
+		value: string;
+		to?: string;
+	}) => {
 		const result = render(PrivateIcpModal);
 
 		await waitFor(() => {
@@ -62,6 +79,12 @@ describe('PrivateIcpModal', () => {
 		});
 
 		await fireEvent.click(result.getByTestId(action));
+
+		if (to !== undefined) {
+			await fireEvent.input(result.getByTestId(PRIVATE_ICP_RECIPIENT_INPUT), {
+				target: { value: to }
+			});
+		}
 
 		const input = result.container.querySelector<HTMLInputElement>(
 			`input[data-tid="${TOKEN_INPUT_CURRENCY_TOKEN}"]`
@@ -219,6 +242,114 @@ describe('PrivateIcpModal', () => {
 
 		await waitFor(() => {
 			expect(container).toHaveTextContent('directory unreachable');
+		});
+	});
+
+	describe('send privately', () => {
+		it('pays the recipient at the quoted fees, with the payment reference', async () => {
+			const result = await toReview({
+				action: PRIVATE_ICP_SEND_BUTTON,
+				value: '0.5',
+				to: recipient
+			});
+
+			expect(quoteSpy).toHaveBeenCalledWith({
+				identity: mockIdentity,
+				kind: 'send',
+				amount: 50_000_000n,
+				to: recipient
+			});
+
+			await fireEvent.click(result.getByTestId(PRIVATE_ICP_REVIEW_CONFIRM_BUTTON));
+
+			await waitFor(() => {
+				expect(sendSpy).toHaveBeenCalledWith(
+					expect.objectContaining({ identity: mockIdentity, to: recipient, amount: 50_000_000n })
+				);
+			});
+			await waitFor(() => {
+				expect(toastsShowSpy).toHaveBeenCalledWith(
+					expect.objectContaining({ text: expect.stringContaining('48213-0-7') })
+				);
+			});
+		});
+
+		it('says when the payment went as a claimable payment', async () => {
+			sendSpy.mockResolvedValue({ claimable: true, reference: '6-1-9' });
+			quoteSpy.mockResolvedValue(mockPrivateIcpQuote({ claimable: true }));
+
+			const result = await toReview({
+				action: PRIVATE_ICP_SEND_BUTTON,
+				value: '0.5',
+				to: recipient
+			});
+
+			expect(result.container).toHaveTextContent('This principal has no private balance yet.');
+
+			await fireEvent.click(result.getByTestId(PRIVATE_ICP_REVIEW_CONFIRM_BUTTON));
+
+			await waitFor(() => {
+				expect(toastsShowSpy).toHaveBeenCalledWith(
+					expect.objectContaining({ text: expect.stringContaining('claimable payment') })
+				);
+			});
+		});
+
+		it('never tracks a private send, whether it succeeds or fails', async () => {
+			const ok = await toReview({ action: PRIVATE_ICP_SEND_BUTTON, value: '0.5', to: recipient });
+
+			await fireEvent.click(ok.getByTestId(PRIVATE_ICP_REVIEW_CONFIRM_BUTTON));
+
+			await waitFor(() => {
+				expect(sendSpy).toHaveBeenCalledOnce();
+			});
+
+			ok.unmount();
+			sendSpy.mockRejectedValueOnce(new Error('Nothing was moved.'));
+
+			const failed = await toReview({
+				action: PRIVATE_ICP_SEND_BUTTON,
+				value: '0.5',
+				to: recipient
+			});
+
+			await fireEvent.click(failed.getByTestId(PRIVATE_ICP_REVIEW_CONFIRM_BUTTON));
+
+			await waitFor(() => {
+				expect(failed.getByTestId(PRIVATE_ICP_REVIEW)).toBeInTheDocument();
+			});
+
+			expect(trackSpy.mock.calls.map(([params]) => params)).toEqual([
+				{ step: 'open' },
+				{ step: 'open' }
+			]);
+		});
+
+		it('cannot review without a valid recipient', async () => {
+			const result = render(PrivateIcpModal);
+
+			await waitFor(() => {
+				expect(result.getByTestId(PRIVATE_ICP_BALANCE)).toBeInTheDocument();
+			});
+
+			await fireEvent.click(result.getByTestId(PRIVATE_ICP_SEND_BUTTON));
+
+			const input = result.container.querySelector<HTMLInputElement>(
+				`input[data-tid="${TOKEN_INPUT_CURRENCY_TOKEN}"]`
+			);
+
+			assertNonNullish(input);
+
+			await fireEvent.input(input, { target: { value: '0.5' } });
+			await fireEvent.input(result.getByTestId(PRIVATE_ICP_RECIPIENT_INPUT), {
+				target: { value: '2vxsx-fae' }
+			});
+
+			await waitFor(() => {
+				expect(result.container).toHaveTextContent('Enter a valid principal.');
+			});
+
+			expect(result.getByTestId(PRIVATE_ICP_FORM_REVIEW_BUTTON)).toBeDisabled();
 		});
 	});
 });

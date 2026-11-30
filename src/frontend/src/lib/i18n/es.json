@@ -1303,12 +1303,21 @@
 			"step_approve": "",
 			"step_prove": "",
 			"step_submit": "",
-			"step_confirm": ""
+			"step_confirm": "",
+			"send_privately": "",
+			"send_title": "",
+			"recipient": "",
+			"recipient_placeholder": "",
+			"they_receive": "",
+			"claimable_note": "",
+			"sent": "",
+			"sent_claimable": ""
 		},
 		"error": {
 			"open_failed": "",
 			"not_possible": "",
-			"failed": ""
+			"failed": "",
+			"invalid_recipient": ""
 		}
 	},
 	"active_user_transactions": {
