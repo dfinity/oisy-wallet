@@ -3,10 +3,16 @@ import { ETHEREUM_TOKEN } from '$env/tokens/tokens.eth.env';
 import type { AlchemyProvider } from '$eth/providers/alchemy.providers';
 import * as alchemyProvidersLib from '$eth/providers/alchemy.providers';
 import * as ethBalanceServices from '$eth/services/eth-balance.services';
-import { processErc20Transaction } from '$eth/services/eth-transaction.services';
+import {
+	processErc20Transaction,
+	processEthTransaction
+} from '$eth/services/eth-transaction.services';
 import * as ethTransactionsServices from '$eth/services/eth-transactions.services';
+import { ethTransactionsStore } from '$eth/stores/eth-transactions.store';
 import { mockValidErc20Token } from '$tests/mocks/erc20-tokens.mock';
+import { mockEthAddress, mockEthAddress2 } from '$tests/mocks/eth.mock';
 import { mockIdentity } from '$tests/mocks/identity.mock';
+import { get } from 'svelte/store';
 import { TransactionNotFoundError } from 'viem';
 
 describe('eth-transaction.services', () => {
@@ -98,6 +104,53 @@ describe('eth-transaction.services', () => {
 
 				await expect(processPending()).rejects.toThrow(err);
 			});
+		});
+	});
+
+	describe('processEthTransaction', () => {
+		const hash = '0x5f97b634e4173d1b167c23386b677976a8d807b91eefe9e407b0025cff4fe441';
+
+		const getTransaction = vi.fn();
+		const wait = vi.fn();
+
+		const rows = () => get(ethTransactionsStore)?.[ETHEREUM_TOKEN.id];
+
+		beforeEach(() => {
+			vi.clearAllMocks();
+
+			ethTransactionsStore.reset(ETHEREUM_TOKEN.id);
+
+			vi.spyOn(alchemyProvidersLib, 'alchemyProviders').mockReturnValue({
+				getTransaction,
+				wait
+			} as unknown as AlchemyProvider);
+			vi.spyOn(ethTransactionsServices, 'reloadEthereumTransactions').mockResolvedValue({
+				success: true
+			});
+			vi.spyOn(ethBalanceServices, 'reloadEthereumBalance').mockResolvedValue({ success: true });
+
+			getTransaction.mockResolvedValue({ hash, from: mockEthAddress, to: mockEthAddress2 });
+		});
+
+		it('should drop the pending row of a transaction that reverted', async () => {
+			wait.mockResolvedValue('reverted');
+
+			await processEthTransaction({ identity: mockIdentity, hash, token: ETHEREUM_TOKEN });
+
+			expect(rows()).toEqual([]);
+			expect(ethBalanceServices.reloadEthereumBalance).toHaveBeenCalledExactlyOnceWith(
+				ETHEREUM_TOKEN
+			);
+		});
+
+		it('should leave the pending row of a transaction that succeeded to the reload', async () => {
+			wait.mockResolvedValue('success');
+
+			await processEthTransaction({ identity: mockIdentity, hash, token: ETHEREUM_TOKEN });
+
+			expect(rows()).toEqual([
+				expect.objectContaining({ data: expect.objectContaining({ hash }) })
+			]);
 		});
 	});
 });
