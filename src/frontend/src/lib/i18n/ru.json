@@ -2565,7 +2565,8 @@
 				"information": "Приглашайте друзей и получайте бонусные Sprinkles!",
 				"not_referred_yet": "Вы еще никого не приглаcbли",
 				"referred_amount": "Вы уже пригласили $amount человек",
-				"learn_more": "Узнать больше"
+				"learn_more": "Узнать больше",
+				"try_again_later": ""
 			},
 			"error": {
 				"loading_referrer_info": "Ошибка при загрузке информации о реферере",

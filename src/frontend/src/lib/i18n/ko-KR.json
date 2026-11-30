@@ -2565,7 +2565,8 @@
 				"information": "친구를 추천하고 보너스 스프링클을 받으세요!",
 				"not_referred_yet": "아직 추천한 사람이 없습니다",
 				"referred_amount": "이미 $amount명을 추천하셨습니다",
-				"learn_more": "자세히 알아보기"
+				"learn_more": "자세히 알아보기",
+				"try_again_later": ""
 			},
 			"error": {
 				"loading_referrer_info": "추천 정보를 불러오는 중 오류가 발생했습니다",

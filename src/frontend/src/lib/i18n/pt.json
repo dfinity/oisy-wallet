@@ -2565,7 +2565,8 @@
 				"information": "Ganhe sprinkles bónus, toda vez que os seus amigos receberem um bónus também!",
 				"not_referred_yet": "Você ainda não indicou ninguém",
 				"referred_amount": "Você já indicou $amount pessoas",
-				"learn_more": "Saiba mais"
+				"learn_more": "Saiba mais",
+				"try_again_later": ""
 			},
 			"error": {
 				"loading_referrer_info": "Erro ao carregar informações de referência",

@@ -20,6 +20,7 @@ import {
 	getUserRewardsTokenAmounts,
 	getUserRoles,
 	loadRewardResult,
+	setPendingReferrer,
 	setReferrer
 } from '$lib/services/reward.services';
 import { i18n } from '$lib/stores/i18n.store';
@@ -28,7 +29,7 @@ import { AlreadyClaimedError, InvalidCampaignError, InvalidCodeError } from '$li
 import type { RewardClaimApiResponse, RewardResponseInfo } from '$lib/types/reward';
 import { INITIAL_REWARD_RESULT } from '$lib/utils/rewards.utils';
 import en from '$tests/mocks/i18n.mock';
-import { mockIdentity } from '$tests/mocks/identity.mock';
+import { mockIdentity, mockPrincipal } from '$tests/mocks/identity.mock';
 import { fromNullable, toNullable } from '@dfinity/utils';
 import { get } from 'svelte/store';
 
@@ -398,6 +399,18 @@ describe('reward.services', () => {
 				err
 			});
 		});
+
+		it('should return rateLimited without an error toast if the rewards canister rate limits the call', async () => {
+			vi.spyOn(rewardApi, 'getReferrerInfo').mockRejectedValue(
+				new Error('Rate limited: too many calls; try again later')
+			);
+			const spyToastsError = vi.spyOn(toastsStore, 'toastsError');
+
+			const result = await getReferrerInfo({ identity: mockIdentity });
+
+			expect(result).toEqual({ rateLimited: true });
+			expect(spyToastsError).not.toHaveBeenCalled();
+		});
 	});
 
 	describe('setReferrer', () => {
@@ -436,6 +449,78 @@ describe('reward.services', () => {
 				msg: { text: get(i18n).referral.invitation.error.setting_referrer },
 				err
 			});
+		});
+
+		describe('kept referral code', () => {
+			const key = `oisy_pending_referrer_code_${mockPrincipal.toText()}`;
+			const rateLimitedError = new Error('Rate limited: too many new profiles; try again later');
+
+			beforeEach(() => {
+				localStorage.clear();
+			});
+
+			it('should keep the code without an error toast if the rewards canister rate limits the call', async () => {
+				vi.spyOn(rewardApi, 'setReferrer').mockRejectedValue(rateLimitedError);
+				const spyToastsError = vi.spyOn(toastsStore, 'toastsError');
+
+				const result = await setReferrer({
+					identity: mockIdentity,
+					referrerCode: mockedReferrerCode
+				});
+
+				expect(result).toEqual({ success: false, err: rateLimitedError });
+				expect(spyToastsError).not.toHaveBeenCalled();
+				expect(JSON.parse(localStorage.getItem(key) ?? 'null')).toBe(mockedReferrerCode);
+			});
+
+			it('should drop a kept code once the referrer is set', async () => {
+				localStorage.setItem(key, JSON.stringify(mockedReferrerCode));
+				vi.spyOn(rewardApi, 'setReferrer').mockResolvedValueOnce({ Ok: null });
+
+				await setReferrer({ identity: mockIdentity, referrerCode: mockedReferrerCode });
+
+				expect(localStorage.getItem(key)).toBeNull();
+			});
+
+			it('should drop a kept code on any other error', async () => {
+				localStorage.setItem(key, JSON.stringify(mockedReferrerCode));
+				vi.spyOn(rewardApi, 'setReferrer').mockRejectedValue(new Error('test'));
+
+				await setReferrer({ identity: mockIdentity, referrerCode: mockedReferrerCode });
+
+				expect(localStorage.getItem(key)).toBeNull();
+			});
+		});
+	});
+
+	describe('setPendingReferrer', () => {
+		const key = `oisy_pending_referrer_code_${mockPrincipal.toText()}`;
+		const referrerCode = 123456;
+
+		beforeEach(() => {
+			localStorage.clear();
+		});
+
+		it('should do nothing without a kept code', async () => {
+			const setReferrerSpy = vi.spyOn(rewardApi, 'setReferrer');
+
+			await setPendingReferrer({ identity: mockIdentity });
+
+			expect(setReferrerSpy).not.toHaveBeenCalled();
+		});
+
+		it('should send the kept code and drop it once the referrer is set', async () => {
+			localStorage.setItem(key, JSON.stringify(referrerCode));
+			const setReferrerSpy = vi.spyOn(rewardApi, 'setReferrer').mockResolvedValueOnce({ Ok: null });
+
+			await setPendingReferrer({ identity: mockIdentity });
+
+			expect(setReferrerSpy).toHaveBeenCalledWith({
+				identity: mockIdentity,
+				referrerCode,
+				nullishIdentityErrorMessage
+			});
+			expect(localStorage.getItem(key)).toBeNull();
 		});
 	});
 

@@ -2565,7 +2565,8 @@
 				"information": "أحِل الأصدقاء واحصل على رشات إضافية!",
 				"not_referred_yet": "لم تقم بإحالة أي شخص بعد",
 				"referred_amount": "لقد قمت بالفعل بإحالة $amount أشخاص",
-				"learn_more": "تعرف على المزيد"
+				"learn_more": "تعرف على المزيد",
+				"try_again_later": ""
 			},
 			"error": {
 				"loading_referrer_info": "خطأ أثناء تحميل معلومات المُحيل",

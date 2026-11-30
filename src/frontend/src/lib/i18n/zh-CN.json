@@ -2565,7 +2565,8 @@
 				"information": "邀请好友，获得额外奖励！",
 				"not_referred_yet": "你还没有推荐任何人",
 				"referred_amount": "你已成功推荐了 $amount 位用户",
-				"learn_more": "了解更多"
+				"learn_more": "了解更多",
+				"try_again_later": ""
 			},
 			"error": {
 				"loading_referrer_info": "加载推荐人信息时出错",

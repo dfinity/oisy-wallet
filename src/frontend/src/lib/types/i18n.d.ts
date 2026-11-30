@@ -2211,6 +2211,7 @@ interface I18nReferral {
 			not_referred_yet: string;
 			referred_amount: string;
 			learn_more: string;
+			try_again_later: string;
 		};
 		error: { loading_referrer_info: string; setting_referrer: string };
 	};
