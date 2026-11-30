@@ -2,7 +2,7 @@
 
 <script lang="ts">
 	import internetComputerLogo from '$icp/assets/icp-light.svg?inline';
-	import trailOfBitsLogo from '$lib/assets/trail-of-bits-white.svg?inline';
+	import trailOfBitsLogo from '$lib/assets/trail-of-bits-white.svg?no-inline';
 	import LandingHeading from '$lib/components/auth/LandingHeading.svelte';
 	import LandingNavyPanel from '$lib/components/auth/LandingNavyPanel.svelte';
 	import IconLock from '$lib/components/icons/IconLock.svelte';
@@ -89,6 +89,7 @@
 							class="h-auto w-16 shrink-0 sm:row-span-2 sm:w-20"
 							alt="Trail of Bits"
 							height="159"
+							loading="lazy"
 							src={trailOfBitsLogo}
 							width="265"
 						/>
