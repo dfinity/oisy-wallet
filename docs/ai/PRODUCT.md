@@ -531,6 +531,10 @@ On Ethereum and the EVM networks the retries are spaced out per wallet address a
 
 For IC tokens a failed page does not count towards the Index-canister outage warning above. That warning is still driven only by the regular 30-second check, so scrolling during an outage neither brings it on sooner nor clears it.
 
+### Ethereum and EVM history
+
+On Ethereum and the EVM networks, Activity lists only the transactions that succeeded. A transaction that failed on the chain moved none of the value it carried, and neither did any transfer made inside it, so none of them is shown or saved to the backend copy of the history. That includes the user's own failed transactions: the fee they paid still leaves the balance, but they do not appear in Activity and do not count as a previous send to their address (see [First-time destination addresses](#first-time-destination-addresses)). A pending transaction disappears from the list once it reverts.
+
 ### Solana history
 
 A Solana transaction is only ever shown as OISY derived it from the chain: what it did to each of the user's balances, a one-line summary, and the instructions it ran. OISY also saves finalized Solana transactions to its backend, per token, but does **not** read them back to show history. The saved copy keeps a single amount and no summary, so a swap saved under the token it bought would read as the amount of the token it sold, and the backend never replaces a transaction it already holds, so a copy saved wrong would stay wrong. A new device or a cleared browser therefore loads its Solana history from the network. Transactions an earlier version cached in the browser without a summary are dropped from that cache when it loads, and fetched again from the network.
