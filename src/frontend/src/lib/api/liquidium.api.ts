@@ -1,5 +1,6 @@
 import { ETHEREUM_NETWORK_ID } from '$env/networks/networks.eth.env';
 import { alchemyProviders } from '$eth/providers/alchemy.providers';
+import { LIQUIDIUM_PARTNER_ID } from '$lib/constants/liquidium.constants';
 import type { CanisterApiFunctionParams } from '$lib/types/canister';
 import { assertNonNullish } from '@dfinity/utils';
 import { LiquidiumClient, type LiquidiumClientConfig } from '@liquidium/client';
@@ -17,6 +18,7 @@ export const liquidiumClient = ({
 		// the Identity types are structurally identical but nominally distinct, so the SDK
 		// boundary needs this cast — the one sanctioned exception to the no-`as unknown as` rule.
 		identity: identity as unknown as LiquidiumClientConfig['identity'],
-		evmPublicClient: alchemyProviders(ETHEREUM_NETWORK_ID).readContractClient
+		evmPublicClient: alchemyProviders(ETHEREUM_NETWORK_ID).readContractClient,
+		partner: LIQUIDIUM_PARTNER_ID
 	});
 };
