@@ -128,7 +128,8 @@
 
 				// A cached answer sets the rows too, so they stand until the backend answers. Set
 				// here rather than where the cache is read: `queryAndUpdate` skips a cached answer
-				// that lands after the fresh one, so it never overwrites fresher rows.
+				// once the fresh request has settled, and the service publishes the fresh rows only
+				// as it settles, so a cached answer cannot replace them.
 				backendCustomTokens.set(tokens);
 
 				loadParams = { tokens, certified, identity };
