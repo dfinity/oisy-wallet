@@ -1,9 +1,10 @@
 import { ETHEREUM_NETWORK_ID } from '$env/networks/networks.eth.env';
-import { alchemyProviders } from '$eth/providers/alchemy.providers';
+import { alchemyProviders, type AlchemyProvider } from '$eth/providers/alchemy.providers';
 import { liquidiumClient } from '$lib/api/liquidium.api';
 import { mockIdentity } from '$tests/mocks/identity.mock';
 import type * as liquidiumSdk from '@liquidium/client';
 import { LiquidiumClient } from '@liquidium/client';
+import { mock } from 'vitest-mock-extended';
 
 vi.mock('$eth/providers/alchemy.providers', () => ({
 	alchemyProviders: vi.fn()
@@ -16,14 +17,12 @@ vi.mock('@liquidium/client', async (importOriginal) => ({
 
 describe('liquidium.api', () => {
 	describe('liquidiumClient', () => {
-		const readContractClient = { readContract: vi.fn() };
+		const readContractClient = mock<AlchemyProvider['readContractClient']>();
 
 		beforeEach(() => {
 			vi.clearAllMocks();
 
-			vi.mocked(alchemyProviders).mockReturnValue({ readContractClient } as unknown as ReturnType<
-				typeof alchemyProviders
-			>);
+			vi.mocked(alchemyProviders).mockReturnValue(mock<AlchemyProvider>({ readContractClient }));
 		});
 
 		it('should create the client with the identity, the Alchemy read client and the oisy partner id', () => {
