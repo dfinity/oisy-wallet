@@ -5,11 +5,11 @@ use shared::types::{
     active_user_transaction::{
         ActiveUserTransaction, ActiveUserTransactionData, ActiveUserTransactionError,
         ActiveUserTransactionRef, ActiveUserTransactionStatus, ChainFusionData,
-        ChainFusionDirection, CreateActiveUserTransactionRequest, CyclesMintData,
-        GetActiveUserTransactionsResponse, NearIntentsData, OisyTradeData,
-        UpdateActiveUserTransactionRequest, XrpData, MAX_ACTIVE_USER_TRANSACTIONS_PER_USER,
-        MAX_ACTIVE_USER_TRANSACTION_AMOUNT_BITS, MAX_ACTIVE_USER_TRANSACTION_ERROR_LEN,
-        MAX_ACTIVE_USER_TRANSACTION_EXTERNAL_REFS,
+        ChainFusionDirection, CreateActiveUserTransactionRequest, CyclesMintData, CyclesTopUpData,
+        LifiData, NearIntentsData, OisyTradeData, UpdateActiveUserTransactionRequest, XrpData,
+        LIFI_REF_BLOCKHASH, LIFI_REF_NONCE, LIFI_REF_TX_HASH,
+        MAX_ACTIVE_USER_TRANSACTIONS_PER_USER, MAX_ACTIVE_USER_TRANSACTION_AMOUNT_BITS,
+        MAX_ACTIVE_USER_TRANSACTION_ERROR_LEN, MAX_ACTIVE_USER_TRANSACTION_EXTERNAL_REFS,
         MAX_ACTIVE_USER_TRANSACTION_EXTERNAL_REF_KEY_LEN,
         MAX_ACTIVE_USER_TRANSACTION_EXTERNAL_REF_VALUE_LEN, MAX_ACTIVE_USER_TRANSACTION_ID_LEN,
         MAX_ACTIVE_USER_TRANSACTION_PROGRESS_STEP_LEN, MAX_EVM_ADDRESS_LEN,
@@ -22,7 +22,10 @@ use shared::types::{
 
 use crate::{
     signer::{CYCLES_LEDGER, ICP_LEDGER},
-    types::{ActiveUserTransactionKey, ActiveUserTransactionsMap, Candid, StoredPrincipal},
+    types::{
+        ActiveUserTransactionKey, ActiveUserTransactionsMap, ActiveUserTransactionsSeenMap, Candid,
+        StoredPrincipal,
+    },
 };
 
 /// Create a new active transaction. Checks are ordered so callers always see
@@ -66,6 +69,22 @@ pub fn create(
         if has_xrp_payment_in_flight(map, principal, source_address) {
             return Err(ActiveUserTransactionError::AlreadyInFlight);
         }
+    }
+
+    // The ckSOL minter takes one deposit per account at a time, and a SOL → ckSOL row takes the
+    // first deposit above the latest one before its transfer, so two open rows would both take the
+    // same deposit. As for XRP, the frontend refuses early too, but a second tab can pass its own
+    // check before the first row exists, and only this call sees the check and the write at once.
+    if is_sol_mint(&request.data) && has_sol_mint_in_flight(map, principal) {
+        return Err(ActiveUserTransactionError::AlreadyInFlight);
+    }
+
+    if let ActiveUserTransactionData::Lifi(data) = &request.data {
+        // Required here and not only in `validate_data`, which cannot see the
+        // refs: the row is opened after the source transaction is broadcast, so
+        // a row arriving without its poll keys describes a swap nothing could
+        // ever drive to a terminal status.
+        require_lifi_refs(data, &request.external_refs)?;
     }
 
     make_room(map, principal)?;
@@ -114,6 +133,11 @@ pub fn update(
         if xrp_payment_source(&current.data).is_some() {
             require_xrp_refs(refs)?;
         }
+        // Same reasoning for a LI.FI row, whose poll keys an update could strip
+        // just as well.
+        if let ActiveUserTransactionData::Lifi(data) = &current.data {
+            require_lifi_refs(data, refs)?;
+        }
     }
     if let Some(err) = request.error.as_deref() {
         validate_error(err)?;
@@ -161,17 +185,39 @@ pub fn delete(
     Ok(())
 }
 
-/// Build the response of active transactions visible to the caller. Records
-/// stay until the FE deletes them on user acknowledgement, or until `create`
-/// needs the room and they are the oldest finished ones.
-pub fn list(
-    map: &ActiveUserTransactionsMap,
-    principal: Principal,
-) -> GetActiveUserTransactionsResponse {
-    let transactions: Vec<ActiveUserTransaction> =
-        scan_principal(map, principal).map(|(_, c)| c.0).collect();
+/// The active transactions visible to the caller. Records stay until the FE
+/// deletes them on user acknowledgement, or until `create` needs the room and
+/// they are the oldest finished ones.
+pub fn list(map: &ActiveUserTransactionsMap, principal: Principal) -> Vec<ActiveUserTransaction> {
+    scan_principal(map, principal).map(|(_, c)| c.0).collect()
+}
 
-    GetActiveUserTransactionsResponse { transactions }
+/// The time up to which the caller has seen their records. Zero until they
+/// first mark them seen.
+pub fn seen_up_to(seen: &ActiveUserTransactionsSeenMap, principal: Principal) -> u64 {
+    seen.get(&StoredPrincipal(principal)).unwrap_or(0)
+}
+
+/// Moves the caller's seen mark up to `up_to_ns` and returns the mark stored
+/// afterwards.
+///
+/// Never backwards: two devices can mark out of order, and the later call must
+/// not turn records the earlier one marked unread again. Never past `now_ns`: a
+/// mark in the future would hide records that are yet to change.
+pub fn mark_seen(
+    seen: &mut ActiveUserTransactionsSeenMap,
+    principal: Principal,
+    up_to_ns: u64,
+    now_ns: u64,
+) -> u64 {
+    let current = seen_up_to(seen, principal);
+    let next = current.max(up_to_ns.min(now_ns));
+
+    if next > current {
+        seen.insert(StoredPrincipal(principal), next);
+    }
+
+    next
 }
 
 /// Whether an XRP payment from this source address can still apply.
@@ -217,6 +263,24 @@ fn holds_xrp_address(tx: &ActiveUserTransaction) -> bool {
         }
         _ => false,
     }
+}
+
+/// Whether the caller has a SOL → ckSOL conversion that is not terminal yet.
+///
+/// Per user rather than per minter: OISY converts through one ckSOL minter.
+fn has_sol_mint_in_flight(map: &ActiveUserTransactionsMap, principal: Principal) -> bool {
+    scan_principal(map, principal)
+        .any(|(_, Candid(tx))| is_sol_mint(&tx.data) && !tx.status.is_terminal())
+}
+
+fn is_sol_mint(data: &ActiveUserTransactionData) -> bool {
+    matches!(
+        data,
+        ActiveUserTransactionData::ChainFusion(ChainFusionData {
+            direction: ChainFusionDirection::SolToCkSol,
+            ..
+        })
+    )
 }
 
 /// Make room for one more of the caller's records. Below the cap this does
@@ -396,6 +460,14 @@ fn validate_data(data: &ActiveUserTransactionData) -> Result<(), ActiveUserTrans
             require_xrp_address(&d.destination_address, "destination_address")?;
             require_distinct_xrp_accounts(d)?;
         }
+        ActiveUserTransactionData::Lifi(d) => {
+            require_valid_amount(&d.amount, "amount")?;
+            require_lifi_pair(d)?;
+        }
+        ActiveUserTransactionData::CyclesTopUp(d) => {
+            require_valid_amount(&d.amount, "amount")?;
+            require_cycles_top_up(d)?;
+        }
     }
     Ok(())
 }
@@ -442,6 +514,7 @@ fn require_chain_fusion_pair(data: &ChainFusionData) -> Result<(), ActiveUserTra
     let is_btc = |t: &TokenId| matches!(t, TokenId::BtcNativeMainnet | TokenId::BtcNativeTestnet);
     let is_eth = |t: &TokenId| matches!(t, TokenId::EvmNative(_));
     let is_erc20 = |t: &TokenId| matches!(t, TokenId::Erc20(..));
+    let is_sol = |t: &TokenId| matches!(t, TokenId::SolNativeMainnet | TokenId::SolNativeDevnet);
     let is_ck = |t: &TokenId| matches!(t, TokenId::Icrc(_));
 
     let ok = match data.direction {
@@ -455,6 +528,8 @@ fn require_chain_fusion_pair(data: &ChainFusionData) -> Result<(), ActiveUserTra
         ChainFusionDirection::CkErc20ToErc20 => {
             is_ck(&data.source_token) && is_erc20(&data.dest_token)
         }
+        ChainFusionDirection::SolToCkSol => is_sol(&data.source_token) && is_ck(&data.dest_token),
+        ChainFusionDirection::CkSolToSol => is_ck(&data.source_token) && is_sol(&data.dest_token),
     };
 
     if ok {
@@ -466,6 +541,16 @@ fn require_chain_fusion_pair(data: &ChainFusionData) -> Result<(), ActiveUserTra
     }
 }
 
+/// ICP in either of its spellings: the wallet sends it as `Icrc` of its ledger,
+/// while `IcpNative` exists for the exchange-rate path.
+fn is_icp_token(token: &TokenId) -> bool {
+    match token {
+        TokenId::IcpNative => true,
+        TokenId::Icrc(ledger) => *ledger == *ICP_LEDGER,
+        _ => false,
+    }
+}
+
 /// A mint spends ICP, in either of its spellings, and deposits into the cycles
 /// ledger. Unlike the other variants, which check kinds only so that testnets
 /// and new pairs need no change here, a mint has exactly one pair, and both
@@ -473,15 +558,10 @@ fn require_chain_fusion_pair(data: &ChainFusionData) -> Result<(), ActiveUserTra
 /// in `dfx.json`), so both legs are pinned. `data` is immutable after creation,
 /// so a row naming any other token would describe a mint that cannot exist.
 fn require_cycles_mint_pair(data: &CyclesMintData) -> Result<(), ActiveUserTransactionError> {
-    let is_icp = |t: &TokenId| match t {
-        TokenId::IcpNative => true,
-        TokenId::Icrc(ledger) => *ledger == *ICP_LEDGER,
-        _ => false,
-    };
     let is_cycles_ledger =
         |t: &TokenId| matches!(t, TokenId::Icrc(ledger) if *ledger == *CYCLES_LEDGER);
 
-    if is_icp(&data.source_token) && is_cycles_ledger(&data.dest_token) {
+    if is_icp_token(&data.source_token) && is_cycles_ledger(&data.dest_token) {
         Ok(())
     } else {
         Err(ActiveUserTransactionError::InvalidData(
@@ -489,6 +569,30 @@ fn require_cycles_mint_pair(data: &CyclesMintData) -> Result<(), ActiveUserTrans
                 .to_string(),
         ))
     }
+}
+
+/// The class byte that ends an opaque principal, the kind the Internet Computer
+/// assigns to canisters. A user's principal is self-authenticating (`0x02`), and
+/// the anonymous principal is `0x04`.
+const OPAQUE_PRINCIPAL_CLASS: u8 = 0x01;
+
+/// A top-up spends ICP, in either of its spellings, and pays the cycles into a
+/// canister. `data` is immutable after creation, so a row naming another token,
+/// or a principal that is not a canister's, describes a top-up that cannot exist.
+/// The canister is checked by kind only: whether it exists is for the CMC to
+/// find out, and it refunds a deposit it cannot make.
+fn require_cycles_top_up(data: &CyclesTopUpData) -> Result<(), ActiveUserTransactionError> {
+    if !is_icp_token(&data.source_token) {
+        return Err(ActiveUserTransactionError::InvalidData(
+            "cycles-top-up source must be ICP".to_string(),
+        ));
+    }
+    if data.canister_id.as_slice().last() != Some(&OPAQUE_PRINCIPAL_CLASS) {
+        return Err(ActiveUserTransactionError::InvalidData(
+            "canister_id must be a canister id".to_string(),
+        ));
+    }
+    Ok(())
 }
 
 /// An OISY Trade pair is two ledger principals on the Internet Computer, so a
@@ -507,6 +611,166 @@ fn require_oisy_trade_pair(data: &OisyTradeData) -> Result<(), ActiveUserTransac
             "oisy-trade tokens must both be Internet Computer ledgers".to_string(),
         ))
     }
+}
+
+/// The EVM chains a LI.FI row may name: the mainnets whose LI.FI Diamond the
+/// frontend pins (`LIFI_DIAMOND_ADDRESSES`). A chain without a pinned Diamond
+/// cannot be swapped through, so adding one here goes together with pinning its
+/// Diamond in the frontend.
+const LIFI_EVM_CHAIN_IDS: [u64; 6] = [
+    1,     // Ethereum
+    42161, // Arbitrum One
+    56,    // BNB Smart Chain
+    137,   // Polygon
+    8453,  // Base
+    4663,  // Robinhood Chain
+];
+
+/// The LI.FI poller derives both chains from the token ids, then asks the source
+/// chain and LI.FI's status endpoint about them. A pair LI.FI cannot swap for the
+/// wallet — an EVM chain without a pinned Diamond, a devnet, an NFT, a chain
+/// LI.FI does not serve, Solana → EVM, which is not executed yet, or anything
+/// into BTC or from BTC testnet — could never reach a terminal status, and
+/// `data` is immutable after creation, so the row would occupy one of the user's
+/// slots forever. Reject it up front. Unlike the kind-only checks above, the EVM
+/// chains are pinned: they are exactly the chains LI.FI can be called on. Native
+/// BTC on mainnet is a source only, toward the same destinations as an EVM one.
+fn require_lifi_pair(data: &LifiData) -> Result<(), ActiveUserTransactionError> {
+    let supported =
+        if is_lifi_evm_token(&data.source_token) || is_lifi_btc_token(&data.source_token) {
+            is_lifi_evm_token(&data.dest_token) || is_lifi_solana_token(&data.dest_token)
+        } else {
+            is_lifi_solana_token(&data.source_token) && is_lifi_solana_token(&data.dest_token)
+        };
+
+    if !supported {
+        return Err(ActiveUserTransactionError::InvalidData(
+            "token pair is outside the LI.FI v1 matrix".to_string(),
+        ));
+    }
+
+    if is_same_lifi_token(&data.source_token, &data.dest_token) {
+        return Err(ActiveUserTransactionError::InvalidData(
+            "dest_token must differ from source_token".to_string(),
+        ));
+    }
+
+    Ok(())
+}
+
+/// `TokenId` compares its ERC address as a raw string, so a checksummed and a
+/// lower-case spelling of one contract would count as two tokens. Hex is
+/// case-insensitive, so ERC addresses are compared without case; SPL mints are
+/// base58, where case is significant, so everything else compares as is.
+fn is_same_lifi_token(a: &TokenId, b: &TokenId) -> bool {
+    match (a, b) {
+        (
+            TokenId::Erc20(a_address, a_chain_id) | TokenId::Erc4626(a_address, a_chain_id),
+            TokenId::Erc20(b_address, b_chain_id) | TokenId::Erc4626(b_address, b_chain_id),
+        ) => a_chain_id == b_chain_id && a_address.0.eq_ignore_ascii_case(&b_address.0),
+        _ => a == b,
+    }
+}
+
+fn is_lifi_evm_token(token: &TokenId) -> bool {
+    match token {
+        // An ERC-4626 vault share is an ERC-20 to LI.FI.
+        TokenId::EvmNative(chain_id)
+        | TokenId::Erc20(_, chain_id)
+        | TokenId::Erc4626(_, chain_id) => LIFI_EVM_CHAIN_IDS.contains(chain_id),
+        _ => false,
+    }
+}
+
+fn is_lifi_solana_token(token: &TokenId) -> bool {
+    matches!(token, TokenId::SplMainnet(_) | TokenId::SolNativeMainnet)
+}
+
+fn is_lifi_btc_token(token: &TokenId) -> bool {
+    matches!(token, TokenId::BtcNativeMainnet)
+}
+
+/// The poll keys a LI.FI row needs (see `LIFI_REF_TX_HASH`), required because a
+/// row without them could never reach a terminal status and would occupy one of
+/// the user's slots forever. Which keys apply follows from the source chain,
+/// which `require_lifi_pair` has already confined to a pinned EVM chain, Solana
+/// mainnet or Bitcoin mainnet. Shape checks only: the frontend reads every value
+/// from the transaction it just signed.
+fn require_lifi_refs(
+    data: &LifiData,
+    refs: &[ActiveUserTransactionRef],
+) -> Result<(), ActiveUserTransactionError> {
+    let value = |key: &str| {
+        refs.iter()
+            .find(|ActiveUserTransactionRef { key: k, .. }| k == key)
+            .map(|ActiveUserTransactionRef { value, .. }| value.as_str())
+    };
+    let invalid = |message: String| Err(ActiveUserTransactionError::InvalidData(message));
+
+    let Some(tx_hash) = value(LIFI_REF_TX_HASH) else {
+        return invalid(format!("{LIFI_REF_TX_HASH} is required"));
+    };
+
+    if is_lifi_solana_token(&data.source_token) {
+        if !is_base58_of_len(tx_hash, SOLANA_SIGNATURE_LEN) {
+            return invalid(format!("{LIFI_REF_TX_HASH} must be a Solana signature"));
+        }
+
+        let Some(blockhash) = value(LIFI_REF_BLOCKHASH) else {
+            return invalid(format!(
+                "{LIFI_REF_BLOCKHASH} is required for a Solana source"
+            ));
+        };
+        if !is_base58_of_len(blockhash, SOLANA_BLOCKHASH_LEN) {
+            return invalid(format!("{LIFI_REF_BLOCKHASH} must be a Solana blockhash"));
+        }
+    } else if is_lifi_btc_token(&data.source_token) {
+        // A BTC txid as block explorers and LI.FI write it, without `0x`. There is
+        // no nonce: a BTC transaction that never lands is told apart by its txid.
+        if tx_hash.len() != BTC_TXID_LEN || !tx_hash.chars().all(|c| c.is_ascii_hexdigit()) {
+            return invalid(format!(
+                "{LIFI_REF_TX_HASH} must be {BTC_TXID_LEN} hex characters for a BTC source"
+            ));
+        }
+    } else {
+        let is_evm_tx_hash = tx_hash.len() == EVM_TX_HASH_LEN
+            && tx_hash
+                .strip_prefix("0x")
+                .is_some_and(|hex| hex.chars().all(|c| c.is_ascii_hexdigit()));
+        if !is_evm_tx_hash {
+            return invalid(format!(
+                "{LIFI_REF_TX_HASH} must be 0x followed by 64 hex characters"
+            ));
+        }
+
+        let Some(nonce) = value(LIFI_REF_NONCE) else {
+            return invalid(format!("{LIFI_REF_NONCE} is required for an EVM source"));
+        };
+        // Digits only, then a `u64` parse: an EVM account nonce is a `u64`
+        // (EIP-2681), and `parse` alone would accept a leading `+`.
+        if !nonce.chars().all(|c| c.is_ascii_digit()) || nonce.parse::<u64>().is_err() {
+            return invalid(format!("{LIFI_REF_NONCE} must be a u64"));
+        }
+    }
+
+    Ok(())
+}
+
+/// `0x` plus the 32-byte hash in hex.
+const EVM_TX_HASH_LEN: usize = 66;
+/// A 32-byte BTC txid in hex.
+const BTC_TXID_LEN: usize = 64;
+/// An Ed25519 signature.
+const SOLANA_SIGNATURE_LEN: usize = 64;
+/// A SHA-256 hash.
+const SOLANA_BLOCKHASH_LEN: usize = 32;
+
+/// Whether `value` is the base58 encoding of exactly `len` bytes, which is how
+/// Solana writes signatures and blockhashes.
+fn is_base58_of_len(value: &str, len: usize) -> bool {
+    bs58::decode(value)
+        .into_vec()
+        .is_ok_and(|bytes| bytes.len() == len)
 }
 
 fn require_evm_address(addr: &str) -> Result<(), ActiveUserTransactionError> {
@@ -763,18 +1027,19 @@ mod tests {
             ActiveUserTransaction, ActiveUserTransactionData, ActiveUserTransactionError,
             ActiveUserTransactionRef, ActiveUserTransactionStatus, ChainFusionData,
             ChainFusionDirection, CreateActiveUserTransactionRequest, CyclesMintData,
-            LiquidiumAction, LiquidiumData, NearIntentsData, OisyTradeData, OisyTradeSide,
-            OneSecEvmToIcpData, OneSecIcpToEvmData, UpdateActiveUserTransactionRequest, VeloraData,
-            VeloraSwapMode, XrpData, MAX_ACTIVE_USER_TRANSACTIONS_PER_USER,
-            MAX_LIQUIDIUM_POOL_ID_LEN, XRP_REF_LAST_LEDGER_SEQUENCE, XRP_REF_LEDGER_RESULT,
-            XRP_REF_TX_HASH, XRP_TX_HASH_LEN,
+            CyclesTopUpData, LifiData, LiquidiumAction, LiquidiumData, NearIntentsData,
+            OisyTradeData, OisyTradeSide, OneSecEvmToIcpData, OneSecIcpToEvmData,
+            UpdateActiveUserTransactionRequest, VeloraData, VeloraSwapMode, XrpData,
+            LIFI_REF_BLOCKHASH, LIFI_REF_NONCE, LIFI_REF_TX_HASH,
+            MAX_ACTIVE_USER_TRANSACTIONS_PER_USER, MAX_LIQUIDIUM_POOL_ID_LEN,
+            XRP_REF_LAST_LEDGER_SEQUENCE, XRP_REF_LEDGER_RESULT, XRP_REF_TX_HASH, XRP_TX_HASH_LEN,
         },
-        custom_token::ErcTokenId,
+        custom_token::{ErcTokenId, SplTokenId},
         token_id::TokenId,
     };
 
-    use super::{create, delete, list, update};
-    use crate::types::maps::ActiveUserTransactionsMap;
+    use super::{create, delete, list, mark_seen, seen_up_to, update};
+    use crate::types::maps::{ActiveUserTransactionsMap, ActiveUserTransactionsSeenMap};
 
     const PRINCIPAL_TEXT: &str = "7blps-itamd-lzszp-7lbda-4nngn-fev5u-2jvpn-6y3ap-eunp7-kz57e-fqe";
     const OTHER_PRINCIPAL_TEXT: &str =
@@ -787,6 +1052,15 @@ mod tests {
         let mm = RefCell::new(MemoryManager::init(DefaultMemoryImpl::default()));
         let map = ActiveUserTransactionsMap::init(mm.borrow().get(MemoryId::new(0)));
         (map, mm)
+    }
+
+    fn seen_setup() -> (
+        ActiveUserTransactionsSeenMap,
+        RefCell<MemoryManager<DefaultMemoryImpl>>,
+    ) {
+        let mm = RefCell::new(MemoryManager::init(DefaultMemoryImpl::default()));
+        let seen = ActiveUserTransactionsSeenMap::init(mm.borrow().get(MemoryId::new(0)));
+        (seen, mm)
     }
 
     fn principal() -> Principal {
@@ -823,7 +1097,7 @@ mod tests {
         assert_eq!(tx.created_at_ns, 1);
         assert_eq!(tx.updated_at_ns, 1);
 
-        let res = list(&map, principal()).transactions;
+        let res = list(&map, principal());
         assert_eq!(res.len(), 1);
         assert_eq!(res[0].id, "id-1");
     }
@@ -895,7 +1169,7 @@ mod tests {
         req.data = data_with_amount(Nat::parse(OVER_WIDTH_AMOUNT).unwrap());
         let err = create(&mut map, principal(), req, 1).unwrap_err();
         assert!(matches!(err, ActiveUserTransactionError::InvalidData(_)));
-        assert_eq!(list(&map, principal()).transactions.len(), 0);
+        assert_eq!(list(&map, principal()).len(), 0);
     }
 
     /// A `Nat` is variable-length on the wire, so the payload an attacker can
@@ -907,7 +1181,7 @@ mod tests {
         req.data = data_with_amount(Nat::parse(&b"9".repeat(10_000)).unwrap());
         let err = create(&mut map, principal(), req, 1).unwrap_err();
         assert!(matches!(err, ActiveUserTransactionError::InvalidData(_)));
-        assert_eq!(list(&map, principal()).transactions.len(), 0);
+        assert_eq!(list(&map, principal()).len(), 0);
     }
 
     #[test]
@@ -1037,7 +1311,7 @@ mod tests {
             assert_eq!(tx.status, ActiveUserTransactionStatus::Pending);
             assert_eq!(tx.data, data);
 
-            let listed = list(&map, principal()).transactions;
+            let listed = list(&map, principal());
             assert_eq!(listed.len(), 1);
             assert_eq!(listed[0].data, data);
         }
@@ -1100,6 +1374,7 @@ mod tests {
     const CKBTC_LEDGER: &str = "mxzaz-hqaaa-aaaar-qaada-cai";
     const CKETH_LEDGER: &str = "ss2fx-dyaaa-aaaar-qacoq-cai";
     const CKUSDC_LEDGER: &str = "xevnm-gaaaa-aaaar-qafnq-cai";
+    const CKSOL_LEDGER: &str = "ls5lp-lqaaa-aaaar-qb5oa-cai";
     const USDC_ETHEREUM: &str = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48";
 
     fn icrc(ledger: &str) -> TokenId {
@@ -1126,6 +1401,8 @@ mod tests {
                 icrc(CKUSDC_LEDGER),
                 TokenId::Erc20(ErcTokenId(USDC_ETHEREUM.to_string()), 1),
             ),
+            ChainFusionDirection::SolToCkSol => (TokenId::SolNativeMainnet, icrc(CKSOL_LEDGER)),
+            ChainFusionDirection::CkSolToSol => (icrc(CKSOL_LEDGER), TokenId::SolNativeMainnet),
         };
         ActiveUserTransactionData::ChainFusion(ChainFusionData {
             direction,
@@ -1137,7 +1414,7 @@ mod tests {
 
     #[test]
     fn chain_fusion_create_roundtrip() {
-        // All six directions share one variant, so each must survive create —
+        // All eight directions share one variant, so each must survive create —
         // and the stable-memory read path — unchanged; the direction is what
         // the FE poller routes on.
         for direction in ChainFusionDirection::ALL {
@@ -1147,7 +1424,7 @@ mod tests {
             let tx = create(&mut map, principal(), req, 1).expect("create");
             assert_eq!(tx.status, ActiveUserTransactionStatus::Pending);
 
-            let listed = list(&map, principal()).transactions;
+            let listed = list(&map, principal());
             assert_eq!(listed.len(), 1);
             assert_eq!(listed[0].data, chain_fusion_data(1_000, direction));
         }
@@ -1186,6 +1463,134 @@ mod tests {
         }
     }
 
+    #[test]
+    fn chain_fusion_sol_devnet_accepted() {
+        // Only kinds are checked, so Devnet SOL passes as Bitcoin testnet does.
+        for (direction, source_token, dest_token) in [
+            (
+                ChainFusionDirection::SolToCkSol,
+                TokenId::SolNativeDevnet,
+                icrc(CKSOL_LEDGER),
+            ),
+            (
+                ChainFusionDirection::CkSolToSol,
+                icrc(CKSOL_LEDGER),
+                TokenId::SolNativeDevnet,
+            ),
+        ] {
+            let (mut map, _mm) = setup();
+            let mut req = create_req("ck-1");
+            req.data = ActiveUserTransactionData::ChainFusion(ChainFusionData {
+                direction,
+                source_token,
+                dest_token,
+                amount: Nat::from(1_000u64),
+            });
+            create(&mut map, principal(), req, 1).expect("create");
+        }
+    }
+
+    #[test]
+    fn chain_fusion_spl_token_rejected_as_sol() {
+        // An SPL token is not SOL, so it never stands in for the SOL side.
+        for (direction, source_token, dest_token) in [
+            (
+                ChainFusionDirection::SolToCkSol,
+                spl(USDC_SOLANA),
+                icrc(CKSOL_LEDGER),
+            ),
+            (
+                ChainFusionDirection::CkSolToSol,
+                icrc(CKSOL_LEDGER),
+                spl(USDC_SOLANA),
+            ),
+        ] {
+            let (mut map, _mm) = setup();
+            let mut req = create_req("ck-1");
+            req.data = ActiveUserTransactionData::ChainFusion(ChainFusionData {
+                direction,
+                source_token,
+                dest_token,
+                amount: Nat::from(1_000u64),
+            });
+            let err = create(&mut map, principal(), req, 1).unwrap_err();
+            assert!(matches!(err, ActiveUserTransactionError::InvalidData(_)));
+        }
+    }
+
+    fn sol_mint_req(id: &str) -> CreateActiveUserTransactionRequest {
+        let mut req = create_req(id);
+        req.data = chain_fusion_data(1_000, ChainFusionDirection::SolToCkSol);
+        req
+    }
+
+    // The invariant the SOL → ckSOL guard exists for, enforced here because the frontend's own
+    // check cannot be atomic with this create.
+    #[test]
+    fn chain_fusion_second_sol_mint_rejected_while_the_first_is_open() {
+        for status in [
+            ActiveUserTransactionStatus::Pending,
+            ActiveUserTransactionStatus::Executing,
+        ] {
+            let (mut map, _mm) = setup();
+            create(&mut map, principal(), sol_mint_req("ck-1"), 1).expect("first mint");
+            set_status(&mut map, "ck-1", status);
+
+            let err = create(&mut map, principal(), sol_mint_req("ck-2"), 3).unwrap_err();
+
+            assert_eq!(err, ActiveUserTransactionError::AlreadyInFlight);
+        }
+    }
+
+    #[test]
+    fn chain_fusion_second_sol_mint_allowed_once_the_first_is_terminal() {
+        for status in [
+            ActiveUserTransactionStatus::Succeeded,
+            ActiveUserTransactionStatus::Failed,
+        ] {
+            let (mut map, _mm) = setup();
+            create(&mut map, principal(), sol_mint_req("ck-1"), 1).expect("first mint");
+            set_status(&mut map, "ck-1", status);
+
+            create(&mut map, principal(), sol_mint_req("ck-2"), 3).expect("second mint");
+        }
+    }
+
+    #[test]
+    fn chain_fusion_second_sol_mint_allowed_once_the_first_is_deleted() {
+        // The frontend deletes the row of a transfer the node refused.
+        let (mut map, _mm) = setup();
+        create(&mut map, principal(), sol_mint_req("ck-1"), 1).expect("first mint");
+        delete(&mut map, principal(), "ck-1".to_string()).expect("delete");
+
+        create(&mut map, principal(), sol_mint_req("ck-2"), 2).expect("second mint");
+    }
+
+    #[test]
+    fn chain_fusion_open_sol_mint_does_not_block_another_user() {
+        let (mut map, _mm) = setup();
+        create(&mut map, principal(), sol_mint_req("ck-1"), 1).expect("first mint");
+
+        create(&mut map, other_principal(), sol_mint_req("ck-1"), 2).expect("other user");
+    }
+
+    #[test]
+    fn chain_fusion_open_sol_mint_does_not_block_other_conversions() {
+        // Only the deposit side carries the minter's one-deposit limit.
+        let (mut map, _mm) = setup();
+        create(&mut map, principal(), sol_mint_req("ck-1"), 1).expect("first mint");
+
+        for (i, direction) in ChainFusionDirection::ALL
+            .into_iter()
+            .filter(|direction| *direction != ChainFusionDirection::SolToCkSol)
+            .enumerate()
+        {
+            let mut req = create_req(&format!("other-{i}"));
+            req.data = chain_fusion_data(1_000, direction);
+            create(&mut map, principal(), req, 2).expect("other conversion");
+        }
+    }
+
     const ICP_LEDGER: &str = "ryjl3-tyaaa-aaaaa-aaaba-cai";
     const CYCLES_LEDGER: &str = "um5iw-rqaaa-aaaaq-qaaba-cai";
 
@@ -1214,7 +1619,7 @@ mod tests {
             let tx = create(&mut map, principal(), req, 1).expect("create");
             assert_eq!(tx.status, ActiveUserTransactionStatus::Pending);
 
-            let listed = list(&map, principal()).transactions;
+            let listed = list(&map, principal());
             assert_eq!(listed.len(), 1);
             assert_eq!(
                 listed[0].data,
@@ -1245,7 +1650,7 @@ mod tests {
         });
         let err = create(&mut map, principal(), req, 1).unwrap_err();
         assert!(matches!(err, ActiveUserTransactionError::InvalidData(_)));
-        assert_eq!(list(&map, principal()).transactions.len(), 0);
+        assert_eq!(list(&map, principal()).len(), 0);
     }
 
     #[test]
@@ -1306,6 +1711,117 @@ mod tests {
         )
     }
 
+    const TOP_UP_CANISTER: &str = "ywcsb-maaaa-aaaai-q6k7a-cai";
+
+    fn top_up_canister() -> Principal {
+        Principal::from_text(TOP_UP_CANISTER).unwrap()
+    }
+
+    fn cycles_top_up_data(
+        amount: u64,
+        source_token: TokenId,
+        canister_id: Principal,
+    ) -> ActiveUserTransactionData {
+        ActiveUserTransactionData::CyclesTopUp(CyclesTopUpData {
+            source_token,
+            canister_id,
+            amount: Nat::from(amount),
+            transfer_created_at_ns: 1_790_000_000_000_000_000,
+        })
+    }
+
+    #[test]
+    fn cycles_top_up_create_roundtrip() {
+        // As for a mint, the source is ICP in either spelling, and both must
+        // survive create and the stable-memory read path.
+        for source_token in [icrc(ICP_LEDGER), TokenId::IcpNative] {
+            let (mut map, _mm) = setup();
+            let mut req = create_req("top-up-1");
+            req.data = cycles_top_up_data(100_000_000, source_token.clone(), top_up_canister());
+            let tx = create(&mut map, principal(), req, 1).expect("create");
+            assert_eq!(tx.status, ActiveUserTransactionStatus::Pending);
+
+            let listed = list(&map, principal());
+            assert_eq!(listed.len(), 1);
+            assert_eq!(
+                listed[0].data,
+                cycles_top_up_data(100_000_000, source_token, top_up_canister())
+            );
+        }
+    }
+
+    #[test]
+    fn cycles_top_up_zero_amount_rejected() {
+        let (mut map, _mm) = setup();
+        let mut req = create_req("top-up-1");
+        req.data = cycles_top_up_data(0, icrc(ICP_LEDGER), top_up_canister());
+        let err = create(&mut map, principal(), req, 1).unwrap_err();
+        assert!(matches!(err, ActiveUserTransactionError::InvalidData(_)));
+    }
+
+    /// The width bound the other variants share, checked on this arm too.
+    #[test]
+    fn cycles_top_up_oversized_amount_rejected() {
+        let (mut map, _mm) = setup();
+        let mut req = create_req("top-up-1");
+        req.data = ActiveUserTransactionData::CyclesTopUp(CyclesTopUpData {
+            source_token: icrc(ICP_LEDGER),
+            canister_id: top_up_canister(),
+            amount: Nat::parse(OVER_WIDTH_AMOUNT).unwrap(),
+            transfer_created_at_ns: 1_790_000_000_000_000_000,
+        });
+        let err = create(&mut map, principal(), req, 1).unwrap_err();
+        assert!(matches!(err, ActiveUserTransactionError::InvalidData(_)));
+        assert_eq!(list(&map, principal()).len(), 0);
+    }
+
+    #[test]
+    fn cycles_top_up_source_other_than_icp_rejected() {
+        // The CMC converts only ICP, so any other source, the cycles ledger's own
+        // token included, describes a top-up that cannot exist.
+        for source_token in [
+            TokenId::EvmNative(1),
+            TokenId::Erc20(ErcTokenId(USDC_ETHEREUM.to_string()), 1),
+            TokenId::BtcNativeMainnet,
+            TokenId::SolNativeMainnet,
+            icrc(CKBTC_LEDGER),
+            icrc(CYCLES_LEDGER),
+        ] {
+            let (mut map, _mm) = setup();
+            let mut req = create_req("top-up-1");
+            req.data = cycles_top_up_data(100_000_000, source_token, top_up_canister());
+            let err = create(&mut map, principal(), req, 1).unwrap_err();
+            assert_eq!(
+                err,
+                ActiveUserTransactionError::InvalidData(
+                    "cycles-top-up source must be ICP".to_string()
+                )
+            );
+        }
+    }
+
+    #[test]
+    fn cycles_top_up_non_canister_rejected() {
+        // Only a canister can take cycles: a user's principal, the anonymous
+        // principal and the management canister's empty id are refused.
+        for canister_id in [
+            principal(),
+            Principal::anonymous(),
+            Principal::management_canister(),
+        ] {
+            let (mut map, _mm) = setup();
+            let mut req = create_req("top-up-1");
+            req.data = cycles_top_up_data(100_000_000, icrc(ICP_LEDGER), canister_id);
+            let err = create(&mut map, principal(), req, 1).unwrap_err();
+            assert_eq!(
+                err,
+                ActiveUserTransactionError::InvalidData(
+                    "canister_id must be a canister id".to_string()
+                )
+            );
+        }
+    }
+
     fn oisy_trade_data(
         amount: u64,
         side: OisyTradeSide,
@@ -1344,7 +1860,7 @@ mod tests {
             let tx = create(&mut map, principal(), req, 1).expect("create");
             assert_eq!(tx.status, ActiveUserTransactionStatus::Pending);
 
-            let listed = list(&map, principal()).transactions;
+            let listed = list(&map, principal());
             assert_eq!(listed.len(), 1);
             assert_eq!(
                 listed[0].data,
@@ -1396,6 +1912,453 @@ mod tests {
                     )
                 );
             }
+        }
+    }
+
+    const USDC_ETHEREUM_CHECKSUMMED: &str = "0xA0b86991c6218b36c1D19D4a2e9Eb0cE3606eB48";
+    const USDC_SOLANA: &str = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+
+    fn erc20(address: &str, chain_id: u64) -> TokenId {
+        TokenId::Erc20(ErcTokenId(address.to_string()), chain_id)
+    }
+
+    fn spl(mint: &str) -> TokenId {
+        TokenId::SplMainnet(SplTokenId(mint.to_string()))
+    }
+
+    fn lifi_data(
+        amount: u64,
+        source_token: TokenId,
+        dest_token: TokenId,
+    ) -> ActiveUserTransactionData {
+        ActiveUserTransactionData::Lifi(LifiData {
+            source_token,
+            dest_token,
+            amount: Nat::from(amount),
+        })
+    }
+
+    const LIFI_EVM_TX_HASH: &str =
+        "0x1111111111111111111111111111111111111111111111111111111111111111";
+    // Base58 of the 64 bytes 1..=64 and of the 32 bytes 101..=132.
+    const LIFI_SOLANA_SIGNATURE: &str =
+        "2Ana1pUpv2ZbMVkwF5FXapYeBEjdxDatLn7nvJkhgTSXbs59SyZSx866bXirPgj8QQVB57uxHJBG1YFvkRbFj4T";
+    const LIFI_SOLANA_BLOCKHASH: &str = "7ppk9w8NHnH6ehajvJyU31VcMafwZ3ybRtJWumSyD2wd";
+    // The genesis block's coinbase txid.
+    const LIFI_BTC_TXID: &str = "4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b";
+
+    fn lifi_ref(key: &str, value: &str) -> ActiveUserTransactionRef {
+        ActiveUserTransactionRef {
+            key: key.to_string(),
+            value: value.to_string(),
+        }
+    }
+
+    /// The poll keys the frontend writes when it opens a row for a swap from
+    /// `source_token`.
+    fn lifi_refs(source_token: &TokenId) -> Vec<ActiveUserTransactionRef> {
+        if matches!(
+            source_token,
+            TokenId::SolNativeMainnet | TokenId::SplMainnet(_)
+        ) {
+            vec![
+                lifi_ref(LIFI_REF_BLOCKHASH, LIFI_SOLANA_BLOCKHASH),
+                lifi_ref(LIFI_REF_TX_HASH, LIFI_SOLANA_SIGNATURE),
+            ]
+        } else if *source_token == TokenId::BtcNativeMainnet {
+            vec![lifi_ref(LIFI_REF_TX_HASH, LIFI_BTC_TXID)]
+        } else {
+            vec![
+                lifi_ref(LIFI_REF_NONCE, "7"),
+                lifi_ref(LIFI_REF_TX_HASH, LIFI_EVM_TX_HASH),
+            ]
+        }
+    }
+
+    fn lifi_req(source_token: TokenId, dest_token: TokenId) -> CreateActiveUserTransactionRequest {
+        CreateActiveUserTransactionRequest {
+            external_refs: lifi_refs(&source_token),
+            data: lifi_data(1_000_000, source_token, dest_token),
+            ..create_req("lifi-1")
+        }
+    }
+
+    fn assert_lifi_pair_rejected(source_token: TokenId, dest_token: TokenId, expected: &str) {
+        let (mut map, _mm) = setup();
+        let err = create(&mut map, principal(), lifi_req(source_token, dest_token), 1).unwrap_err();
+        assert_eq!(
+            err,
+            ActiveUserTransactionError::InvalidData(expected.to_string())
+        );
+    }
+
+    const LIFI_PAIR_ERROR: &str = "token pair is outside the LI.FI v1 matrix";
+
+    #[test]
+    fn lifi_create_roundtrip() {
+        // One pair per route the variant covers, spread so that every pinned EVM
+        // chain appears at least once.
+        for (source_token, dest_token) in [
+            // EVM → EVM, same chain.
+            (erc20(USDC_ETHEREUM, 1), TokenId::EvmNative(1)),
+            // EVM → EVM, cross-chain; a vault share is an ERC-20 to LI.FI.
+            (
+                TokenId::EvmNative(42161),
+                TokenId::Erc4626(
+                    ErcTokenId("0x0000000000000000000000000000000000000abc".to_string()),
+                    8453,
+                ),
+            ),
+            (TokenId::EvmNative(56), TokenId::EvmNative(137)),
+            // EVM → Solana.
+            (TokenId::EvmNative(4663), spl(USDC_SOLANA)),
+            // Solana → Solana.
+            (TokenId::SolNativeMainnet, spl(USDC_SOLANA)),
+            // BTC → EVM and BTC → Solana, with a txid and no nonce.
+            (TokenId::BtcNativeMainnet, TokenId::EvmNative(1)),
+            (TokenId::BtcNativeMainnet, erc20(USDC_ETHEREUM, 8453)),
+            (TokenId::BtcNativeMainnet, spl(USDC_SOLANA)),
+        ] {
+            let (mut map, _mm) = setup();
+            let req = lifi_req(source_token.clone(), dest_token.clone());
+            let tx = create(&mut map, principal(), req, 1).expect("create");
+            assert_eq!(tx.status, ActiveUserTransactionStatus::Pending);
+            assert_eq!(tx.external_refs, lifi_refs(&source_token));
+            assert_eq!(tx.data, lifi_data(1_000_000, source_token, dest_token));
+        }
+    }
+
+    #[test]
+    fn lifi_zero_amount_rejected() {
+        // Every poll key is present, so the amount is the only thing wrong and
+        // the message names the check that refused it: without the poll keys,
+        // the create would fail on them even if the amount check were gone.
+        let (mut map, _mm) = setup();
+        let req = CreateActiveUserTransactionRequest {
+            data: lifi_data(0, erc20(USDC_ETHEREUM, 1), TokenId::EvmNative(1)),
+            ..lifi_req(erc20(USDC_ETHEREUM, 1), TokenId::EvmNative(1))
+        };
+        let err = create(&mut map, principal(), req, 1).unwrap_err();
+        assert_eq!(
+            err,
+            ActiveUserTransactionError::InvalidData("amount must be greater than zero".to_string())
+        );
+    }
+
+    #[test]
+    fn lifi_evm_chain_without_pinned_diamond_rejected() {
+        // Optimism is a chain LI.FI serves but the frontend pins no Diamond for;
+        // Sepolia is a testnet. Either leg on such a chain is refused.
+        for chain_id in [10, 11_155_111] {
+            assert_lifi_pair_rejected(
+                TokenId::EvmNative(chain_id),
+                TokenId::EvmNative(1),
+                LIFI_PAIR_ERROR,
+            );
+            assert_lifi_pair_rejected(
+                TokenId::EvmNative(1),
+                erc20(USDC_ETHEREUM, chain_id),
+                LIFI_PAIR_ERROR,
+            );
+        }
+    }
+
+    #[test]
+    fn lifi_devnet_solana_rejected() {
+        for devnet in [
+            TokenId::SolNativeDevnet,
+            TokenId::SplDevnet(SplTokenId(USDC_SOLANA.to_string())),
+        ] {
+            assert_lifi_pair_rejected(devnet.clone(), TokenId::SolNativeMainnet, LIFI_PAIR_ERROR);
+            assert_lifi_pair_rejected(TokenId::SolNativeMainnet, devnet, LIFI_PAIR_ERROR);
+        }
+    }
+
+    #[test]
+    fn lifi_solana_to_evm_rejected() {
+        // Its EVM recipient cannot be verified before signing yet, so the
+        // frontend never executes it and no row may claim it.
+        assert_lifi_pair_rejected(
+            TokenId::SolNativeMainnet,
+            TokenId::EvmNative(1),
+            LIFI_PAIR_ERROR,
+        );
+        assert_lifi_pair_rejected(spl(USDC_SOLANA), erc20(USDC_ETHEREUM, 1), LIFI_PAIR_ERROR);
+    }
+
+    #[test]
+    fn lifi_unsupported_token_kinds_rejected() {
+        let address = || ErcTokenId(USDC_ETHEREUM.to_string());
+        for token in [
+            TokenId::Erc721(address(), 1),
+            TokenId::Erc1155(address(), 1),
+            TokenId::IcpNative,
+            icrc(CKUSDC_LEDGER),
+            TokenId::BtcNativeTestnet,
+            TokenId::XrpNativeMainnet,
+        ] {
+            assert_lifi_pair_rejected(token.clone(), TokenId::EvmNative(1), LIFI_PAIR_ERROR);
+            assert_lifi_pair_rejected(TokenId::EvmNative(1), token, LIFI_PAIR_ERROR);
+        }
+    }
+
+    #[test]
+    fn lifi_btc_destination_rejected() {
+        // BTC is a LI.FI source only: no swap into it is executed.
+        for source_token in [
+            TokenId::EvmNative(1),
+            erc20(USDC_ETHEREUM, 1),
+            TokenId::SolNativeMainnet,
+            spl(USDC_SOLANA),
+            TokenId::BtcNativeMainnet,
+        ] {
+            assert_lifi_pair_rejected(source_token, TokenId::BtcNativeMainnet, LIFI_PAIR_ERROR);
+        }
+    }
+
+    #[test]
+    fn lifi_btc_source_toward_unsupported_destinations_rejected() {
+        for dest_token in [
+            // A chain without a pinned Diamond, a Solana devnet, and ICP.
+            TokenId::EvmNative(10),
+            TokenId::SolNativeDevnet,
+            TokenId::IcpNative,
+        ] {
+            assert_lifi_pair_rejected(TokenId::BtcNativeMainnet, dest_token, LIFI_PAIR_ERROR);
+        }
+    }
+
+    #[test]
+    fn lifi_same_token_rejected() {
+        let same_token_error = "dest_token must differ from source_token";
+        for (source_token, dest_token) in [
+            (TokenId::EvmNative(1), TokenId::EvmNative(1)),
+            (TokenId::SolNativeMainnet, TokenId::SolNativeMainnet),
+            (spl(USDC_SOLANA), spl(USDC_SOLANA)),
+            // One contract in two spellings is still one token.
+            (erc20(USDC_ETHEREUM, 1), erc20(USDC_ETHEREUM_CHECKSUMMED, 1)),
+        ] {
+            assert_lifi_pair_rejected(source_token, dest_token, same_token_error);
+        }
+
+        // The same address on another chain is another token: a bridge.
+        let (mut map, _mm) = setup();
+        let req = lifi_req(erc20(USDC_ETHEREUM, 1), erc20(USDC_ETHEREUM, 8453));
+        create(&mut map, principal(), req, 1).expect("create");
+    }
+
+    fn assert_lifi_refs_rejected(
+        source_token: TokenId,
+        dest_token: TokenId,
+        external_refs: Vec<ActiveUserTransactionRef>,
+        expected: &str,
+    ) {
+        let (mut map, _mm) = setup();
+        let req = CreateActiveUserTransactionRequest {
+            external_refs,
+            ..lifi_req(source_token, dest_token)
+        };
+        let err = create(&mut map, principal(), req, 1).unwrap_err();
+        assert_eq!(
+            err,
+            ActiveUserTransactionError::InvalidData(expected.to_string())
+        );
+        assert!(
+            list(&map, principal()).is_empty(),
+            "a rejected create must not leave a row behind"
+        );
+    }
+
+    #[test]
+    fn lifi_evm_source_without_poll_keys_rejected() {
+        let tx_hash = lifi_ref(LIFI_REF_TX_HASH, LIFI_EVM_TX_HASH);
+        let nonce = lifi_ref(LIFI_REF_NONCE, "7");
+        for (refs, expected) in [
+            (vec![], "lifi_tx_hash is required"),
+            (vec![nonce], "lifi_tx_hash is required"),
+            (vec![tx_hash], "lifi_nonce is required for an EVM source"),
+        ] {
+            assert_lifi_refs_rejected(
+                erc20(USDC_ETHEREUM, 1),
+                TokenId::EvmNative(1),
+                refs,
+                expected,
+            );
+        }
+    }
+
+    #[test]
+    fn lifi_solana_source_without_poll_keys_rejected() {
+        let tx_hash = lifi_ref(LIFI_REF_TX_HASH, LIFI_SOLANA_SIGNATURE);
+        let blockhash = lifi_ref(LIFI_REF_BLOCKHASH, LIFI_SOLANA_BLOCKHASH);
+        for (refs, expected) in [
+            (vec![], "lifi_tx_hash is required"),
+            (vec![blockhash], "lifi_tx_hash is required"),
+            (
+                // An EVM source's key does not stand in for a Solana one.
+                vec![tx_hash, lifi_ref(LIFI_REF_NONCE, "7")],
+                "lifi_blockhash is required for a Solana source",
+            ),
+        ] {
+            assert_lifi_refs_rejected(TokenId::SolNativeMainnet, spl(USDC_SOLANA), refs, expected);
+        }
+    }
+
+    #[test]
+    fn lifi_evm_source_malformed_poll_keys_rejected() {
+        let hash_error = "lifi_tx_hash must be 0x followed by 64 hex characters";
+        for tx_hash in [
+            // No prefix, one digit short, a non-hex digit, and a Solana
+            // signature on an EVM row.
+            &LIFI_EVM_TX_HASH[2..],
+            &LIFI_EVM_TX_HASH[..65],
+            "0x111111111111111111111111111111111111111111111111111111111111111g",
+            LIFI_SOLANA_SIGNATURE,
+        ] {
+            assert_lifi_refs_rejected(
+                TokenId::EvmNative(1),
+                erc20(USDC_ETHEREUM, 1),
+                vec![
+                    lifi_ref(LIFI_REF_NONCE, "7"),
+                    lifi_ref(LIFI_REF_TX_HASH, tx_hash),
+                ],
+                hash_error,
+            );
+        }
+
+        // Empty, signed, fractional, and one past `u64::MAX`.
+        for nonce in ["", "+7", "7.0", "18446744073709551616"] {
+            assert_lifi_refs_rejected(
+                TokenId::EvmNative(1),
+                erc20(USDC_ETHEREUM, 1),
+                vec![
+                    lifi_ref(LIFI_REF_NONCE, nonce),
+                    lifi_ref(LIFI_REF_TX_HASH, LIFI_EVM_TX_HASH),
+                ],
+                "lifi_nonce must be a u64",
+            );
+        }
+    }
+
+    #[test]
+    fn lifi_btc_source_poll_keys() {
+        assert_lifi_refs_rejected(
+            TokenId::BtcNativeMainnet,
+            TokenId::EvmNative(1),
+            vec![lifi_ref(LIFI_REF_NONCE, "7")],
+            "lifi_tx_hash is required",
+        );
+
+        // An EVM hash, `0x` and all, one digit short, a non-hex digit, and a
+        // Solana signature on a BTC row.
+        for tx_hash in [
+            LIFI_EVM_TX_HASH,
+            &LIFI_BTC_TXID[..63],
+            &LIFI_BTC_TXID.replacen('a', "g", 1),
+            LIFI_SOLANA_SIGNATURE,
+        ] {
+            assert_lifi_refs_rejected(
+                TokenId::BtcNativeMainnet,
+                TokenId::EvmNative(1),
+                vec![lifi_ref(LIFI_REF_TX_HASH, tx_hash)],
+                "lifi_tx_hash must be 64 hex characters for a BTC source",
+            );
+        }
+
+        // Upper-case hex is still hex.
+        let (mut map, _mm) = setup();
+        let req = CreateActiveUserTransactionRequest {
+            external_refs: vec![lifi_ref(
+                LIFI_REF_TX_HASH,
+                &LIFI_BTC_TXID.to_ascii_uppercase(),
+            )],
+            ..lifi_req(TokenId::BtcNativeMainnet, TokenId::EvmNative(1))
+        };
+        create(&mut map, principal(), req, 1).expect("create");
+    }
+
+    #[test]
+    fn lifi_solana_source_malformed_poll_keys_rejected() {
+        // An EVM hash on a Solana row, base58 of the wrong length, and a
+        // character outside the base58 alphabet.
+        for tx_hash in [
+            LIFI_EVM_TX_HASH,
+            LIFI_SOLANA_BLOCKHASH,
+            &LIFI_SOLANA_SIGNATURE.replacen('2', "0", 1),
+        ] {
+            assert_lifi_refs_rejected(
+                TokenId::SolNativeMainnet,
+                spl(USDC_SOLANA),
+                vec![
+                    lifi_ref(LIFI_REF_BLOCKHASH, LIFI_SOLANA_BLOCKHASH),
+                    lifi_ref(LIFI_REF_TX_HASH, tx_hash),
+                ],
+                "lifi_tx_hash must be a Solana signature",
+            );
+        }
+
+        for blockhash in [LIFI_SOLANA_SIGNATURE, "", "0OIl"] {
+            assert_lifi_refs_rejected(
+                TokenId::SolNativeMainnet,
+                spl(USDC_SOLANA),
+                vec![
+                    lifi_ref(LIFI_REF_BLOCKHASH, blockhash),
+                    lifi_ref(LIFI_REF_TX_HASH, LIFI_SOLANA_SIGNATURE),
+                ],
+                "lifi_blockhash must be a Solana blockhash",
+            );
+        }
+    }
+
+    #[test]
+    fn lifi_update_cannot_strip_poll_keys() {
+        // `external_refs` is replaced wholesale, so an update that drops a poll
+        // key would leave the same row `create` refuses.
+        for source_token in [
+            TokenId::EvmNative(1),
+            TokenId::SolNativeMainnet,
+            TokenId::BtcNativeMainnet,
+        ] {
+            let (mut map, _mm) = setup();
+            let req = lifi_req(source_token.clone(), spl(USDC_SOLANA));
+            create(&mut map, principal(), req, 1).expect("create");
+
+            let refs = lifi_refs(&source_token);
+            let update_refs =
+                |external_refs: Vec<ActiveUserTransactionRef>| UpdateActiveUserTransactionRequest {
+                    id: "lifi-1".to_string(),
+                    status: Some(ActiveUserTransactionStatus::Executing),
+                    progress_step: None,
+                    external_refs: Some(external_refs),
+                    error: None,
+                };
+
+            for (key, expected) in [
+                (LIFI_REF_TX_HASH, "lifi_tx_hash is required"),
+                (LIFI_REF_NONCE, "lifi_nonce is required for an EVM source"),
+                (
+                    LIFI_REF_BLOCKHASH,
+                    "lifi_blockhash is required for a Solana source",
+                ),
+            ] {
+                if !refs.iter().any(|r| r.key == key) {
+                    continue;
+                }
+                let stripped = refs.iter().filter(|r| r.key != key).cloned().collect();
+                let err = update(&mut map, principal(), update_refs(stripped), 2).unwrap_err();
+                assert_eq!(
+                    err,
+                    ActiveUserTransactionError::InvalidData(expected.to_string())
+                );
+            }
+
+            // Learned refs merged onto the creation ones are accepted.
+            let mut learned = refs.clone();
+            learned.push(lifi_ref("lifi_dest_tx_hash", LIFI_EVM_TX_HASH));
+            let tx = update(&mut map, principal(), update_refs(learned.clone()), 3)
+                .expect("update with every poll key");
+            assert_eq!(tx.status, ActiveUserTransactionStatus::Executing);
+            assert_eq!(tx.external_refs, learned);
         }
     }
 
@@ -1466,7 +2429,7 @@ mod tests {
             let tx = create(&mut map, principal(), req, 1).expect("create");
             assert_eq!(tx.status, ActiveUserTransactionStatus::Pending);
 
-            let listed = list(&map, principal()).transactions;
+            let listed = list(&map, principal());
             assert_eq!(listed.len(), 1);
             assert_eq!(
                 listed[0].data,
@@ -1813,7 +2776,7 @@ mod tests {
                 ActiveUserTransactionError::InvalidData(expected.to_string())
             );
             assert!(
-                list(&map, principal()).transactions.is_empty(),
+                list(&map, principal()).is_empty(),
                 "a rejected create must not leave a row behind"
             );
         }
@@ -2029,7 +2992,7 @@ mod tests {
         let tx = create_xrp_swap(&mut map, "swap-1", XRP_SOURCE).expect("create");
         assert_eq!(tx.status, ActiveUserTransactionStatus::Pending);
 
-        let listed = list(&map, principal()).transactions;
+        let listed = list(&map, principal());
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].data, xrp_swap_data(25_000_000, Some(XRP_SOURCE)));
     }
@@ -2256,7 +3219,7 @@ mod tests {
             );
 
             assert_eq!(
-                list(&map, principal()).transactions[0].status,
+                list(&map, principal())[0].status,
                 ActiveUserTransactionStatus::Pending
             );
 
@@ -2459,11 +3422,7 @@ mod tests {
     }
 
     fn ids(map: &ActiveUserTransactionsMap, principal: Principal) -> BTreeSet<String> {
-        list(map, principal)
-            .transactions
-            .into_iter()
-            .map(|tx| tx.id)
-            .collect()
+        list(map, principal).into_iter().map(|tx| tx.id).collect()
     }
 
     #[test]
@@ -2801,7 +3760,7 @@ mod tests {
         )
         .expect("update b");
 
-        let all = list(&map, principal()).transactions;
+        let all = list(&map, principal());
         let mut ids: Vec<String> = all.iter().map(|tx| tx.id.clone()).collect();
         ids.sort();
         assert_eq!(ids, vec!["a".to_string(), "b".to_string()]);
@@ -2813,11 +3772,49 @@ mod tests {
         create(&mut map, principal(), create_req("a"), 1).expect("a");
         create(&mut map, other_principal(), create_req("a"), 1).expect("other");
 
-        let mine = list(&map, principal()).transactions;
+        let mine = list(&map, principal());
         assert_eq!(mine.len(), 1);
 
-        let theirs = list(&map, other_principal()).transactions;
+        let theirs = list(&map, other_principal());
         assert_eq!(theirs.len(), 1);
+    }
+
+    #[test]
+    fn seen_mark_starts_at_zero() {
+        let (seen, _mm) = seen_setup();
+        assert_eq!(seen_up_to(&seen, principal()), 0);
+    }
+
+    #[test]
+    fn seen_mark_moves_forward() {
+        let (mut seen, _mm) = seen_setup();
+        assert_eq!(mark_seen(&mut seen, principal(), 5, 10), 5);
+        assert_eq!(mark_seen(&mut seen, principal(), 7, 10), 7);
+        assert_eq!(seen_up_to(&seen, principal()), 7);
+    }
+
+    // Two devices can mark out of order. The later, lower mark must not turn
+    // records the earlier one marked unread again.
+    #[test]
+    fn seen_mark_never_moves_back() {
+        let (mut seen, _mm) = seen_setup();
+        mark_seen(&mut seen, principal(), 7, 10);
+        assert_eq!(mark_seen(&mut seen, principal(), 5, 10), 7);
+        assert_eq!(seen_up_to(&seen, principal()), 7);
+    }
+
+    #[test]
+    fn seen_mark_is_capped_at_now() {
+        let (mut seen, _mm) = seen_setup();
+        assert_eq!(mark_seen(&mut seen, principal(), u64::MAX, 10), 10);
+        assert_eq!(seen_up_to(&seen, principal()), 10);
+    }
+
+    #[test]
+    fn seen_mark_is_principal_scoped() {
+        let (mut seen, _mm) = seen_setup();
+        mark_seen(&mut seen, principal(), 5, 10);
+        assert_eq!(seen_up_to(&seen, other_principal()), 0);
     }
 
     #[test]
@@ -2826,7 +3823,7 @@ mod tests {
         create(&mut map, principal(), create_req("a"), 1).expect("create");
         delete(&mut map, principal(), "a".to_string()).expect("first delete");
         delete(&mut map, principal(), "a".to_string()).expect("second delete idempotent");
-        assert!(list(&map, principal()).transactions.is_empty());
+        assert_eq!(list(&map, principal()), vec![]);
     }
 
     #[test]
@@ -2850,13 +3847,12 @@ mod tests {
         // No matter how far in the future we read, the terminal record stays
         // until the FE explicitly deletes it.
         let far_future = 10u64 + 30 * 24 * 60 * 60 * 1_000_000_000;
-        let res = list(&map, principal()).transactions;
+        let res = list(&map, principal());
         assert_eq!(res.len(), 1, "terminal entry must be retained");
 
         create(&mut map, principal(), create_req("b"), far_future).expect("create b");
         let after_write: Vec<String> = {
             let mut ids: Vec<String> = list(&map, principal())
-                .transactions
                 .into_iter()
                 .map(|tx| tx.id)
                 .collect();

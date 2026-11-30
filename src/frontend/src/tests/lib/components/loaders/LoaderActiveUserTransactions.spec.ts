@@ -1,3 +1,7 @@
+import type {
+	ActiveUserTransaction,
+	ActiveUserTransactionStatus
+} from '$declarations/backend/backend.did';
 import LoaderActiveUserTransactions from '$lib/components/loaders/LoaderActiveUserTransactions.svelte';
 import {
 	TRACK_COUNT_LIQUIDIUM_ERROR,
@@ -17,6 +21,8 @@ import * as activeUserTransactionsServices from '$lib/services/active-user-trans
 import * as analyticsServices from '$lib/services/analytics.services';
 import * as chainFusionPoller from '$lib/services/chain-fusion-swap-active-tx.services';
 import * as cyclesMintPoller from '$lib/services/cycles-mint-active-tx.services';
+import * as cyclesTopUpPoller from '$lib/services/cycles-top-up-active-tx.services';
+import * as lifiPoller from '$lib/services/lifi-active-tx.services';
 import * as liquidiumPoller from '$lib/services/liquidium-active-tx.services';
 import * as liquidiumServices from '$lib/services/liquidium.services';
 import * as nearIntentsPoller from '$lib/services/near-intents-active-tx.services';
@@ -26,12 +32,15 @@ import * as veloraPoller from '$lib/services/velora-active-tx.services';
 import { activeUserTransactionsStore } from '$lib/stores/active-user-transactions.store';
 import * as toasts from '$lib/stores/toasts.store';
 import { CYCLES_MINT_EXTERNAL_REF_KEYS } from '$lib/types/cycles-mint-active-tx';
+import { CYCLES_TOP_UP_EXTERNAL_REF_KEYS } from '$lib/types/cycles-top-up-active-tx';
 import { SwapProvider } from '$lib/types/swap';
 import * as walletUtils from '$lib/utils/wallet.utils';
 import {
 	mockActiveUserTransaction,
 	mockChainFusionActiveUserTransaction,
 	mockCyclesMintActiveUserTransaction,
+	mockCyclesTopUpActiveUserTransaction,
+	mockLifiActiveUserTransaction,
 	mockLiquidiumActiveUserTransaction,
 	mockNearIntentsActiveUserTransaction,
 	mockOisyTradeActiveUserTransaction,
@@ -95,6 +104,14 @@ const succeededVelora = (id: string) =>
 		status: { Succeeded: null } as const
 	}) satisfies typeof mockVeloraActiveUserTransaction;
 
+const lifiWithStatus =
+	(status: ActiveUserTransactionStatus) =>
+	(id: string): ActiveUserTransaction => ({ ...mockLifiActiveUserTransaction, id, status });
+
+const pendingLifi = lifiWithStatus({ Pending: null });
+const succeededLifi = lifiWithStatus({ Succeeded: null });
+const failedLifi = lifiWithStatus({ Failed: null });
+
 const pendingChainFusion = (id: string) =>
 	({
 		...mockChainFusionActiveUserTransaction,
@@ -154,6 +171,26 @@ const cyclesMint = ({
 		...(outcome === undefined
 			? []
 			: [{ key: CYCLES_MINT_EXTERNAL_REF_KEYS.OUTCOME, value: outcome }])
+	]
+});
+
+const cyclesTopUp = ({
+	id,
+	status,
+	outcome
+}: {
+	id: string;
+	status: typeof mockCyclesTopUpActiveUserTransaction.status;
+	outcome?: string;
+}) => ({
+	...mockCyclesTopUpActiveUserTransaction,
+	id,
+	status,
+	external_refs: [
+		...mockCyclesTopUpActiveUserTransaction.external_refs,
+		...(outcome === undefined
+			? []
+			: [{ key: CYCLES_TOP_UP_EXTERNAL_REF_KEYS.OUTCOME, value: outcome }])
 	]
 });
 
@@ -290,17 +327,22 @@ describe('LoaderActiveUserTransactions', () => {
 			});
 		});
 
-		it('polls NEAR Intents rows on each tick when present', async () => {
+		it('polls NEAR Intents rows on each tick when present, sharing the nonce reads with Velora', async () => {
 			const oneSecSpy = vi
 				.spyOn(oneSecPoller, 'pollOneSecActiveUserTransactions')
 				.mockResolvedValue();
 			const nearSpy = vi
 				.spyOn(nearIntentsPoller, 'pollNearIntentsActiveUserTransactions')
 				.mockResolvedValue();
+			const veloraSpy = vi
+				.spyOn(veloraPoller, 'pollVeloraActiveUserTransactions')
+				.mockResolvedValue();
+			vi.spyOn(addressDerived, 'ethAddress', 'get').mockReturnValue(readable(mockEthAddress));
 			const tx = pendingNearIntents('near-a');
 
 			activeUserTransactionsStore.init(mockIdentity.getPrincipal());
 			activeUserTransactionsStore.upsert({ transaction: tx });
+			activeUserTransactionsStore.upsert({ transaction: pendingVelora('velora-a') });
 
 			render(LoaderActiveUserTransactions);
 
@@ -309,8 +351,13 @@ describe('LoaderActiveUserTransactions', () => {
 			expect(oneSecSpy).not.toHaveBeenCalled();
 			expect(nearSpy).toHaveBeenCalledExactlyOnceWith({
 				identity: mockIdentity,
-				transactions: [tx]
+				transactions: [tx],
+				userAddress: mockEthAddress,
+				confirmedNonceByChainId: expect.any(Map)
 			});
+			expect(nearSpy.mock.calls[0][0].confirmedNonceByChainId).toBe(
+				veloraSpy.mock.calls[0][0].confirmedNonceByChainId
+			);
 		});
 
 		it('polls Velora rows on each tick when present, with the EVM address', async () => {
@@ -334,8 +381,44 @@ describe('LoaderActiveUserTransactions', () => {
 			expect(veloraSpy).toHaveBeenCalledExactlyOnceWith({
 				identity: mockIdentity,
 				transactions: [tx],
-				userAddress: mockEthAddress
+				userAddress: mockEthAddress,
+				confirmedNonceByChainId: expect.any(Map)
 			});
+		});
+
+		it('polls LI.FI rows on each tick when present, sharing the nonce reads with Velora', async () => {
+			const veloraSpy = vi
+				.spyOn(veloraPoller, 'pollVeloraActiveUserTransactions')
+				.mockResolvedValue();
+			const lifiSpy = vi.spyOn(lifiPoller, 'pollLifiActiveUserTransactions').mockResolvedValue();
+			vi.spyOn(addressDerived, 'ethAddress', 'get').mockReturnValue(readable(mockEthAddress));
+			const velora = pendingVelora('velora-a');
+			const lifi = pendingLifi('lifi-a');
+
+			activeUserTransactionsStore.init(mockIdentity.getPrincipal());
+			activeUserTransactionsStore.upsert({ transaction: velora });
+			activeUserTransactionsStore.upsert({ transaction: lifi });
+
+			render(LoaderActiveUserTransactions);
+
+			await vi.advanceTimersByTimeAsync(ACTIVE_USER_TRANSACTIONS_POLL_INTERVAL_MILLIS);
+
+			expect(lifiSpy).toHaveBeenCalledExactlyOnceWith({
+				identity: mockIdentity,
+				transactions: [lifi],
+				userAddress: mockEthAddress,
+				confirmedNonceByChainId: expect.any(Map)
+			});
+			expect(lifiSpy.mock.calls[0][0].confirmedNonceByChainId).toBe(
+				veloraSpy.mock.calls[0][0].confirmedNonceByChainId
+			);
+
+			await vi.advanceTimersByTimeAsync(ACTIVE_USER_TRANSACTIONS_POLL_INTERVAL_MILLIS);
+
+			expect(lifiSpy).toHaveBeenCalledTimes(2);
+			expect(lifiSpy.mock.calls[1][0].confirmedNonceByChainId).not.toBe(
+				lifiSpy.mock.calls[0][0].confirmedNonceByChainId
+			);
 		});
 
 		it('polls Chain Fusion rows on each tick when present', async () => {
@@ -410,6 +493,29 @@ describe('LoaderActiveUserTransactions', () => {
 			});
 		});
 
+		it('polls cycles-top-up rows on each tick when present', async () => {
+			const cyclesMintSpy = vi
+				.spyOn(cyclesMintPoller, 'pollCyclesMintActiveUserTransactions')
+				.mockResolvedValue();
+			const cyclesTopUpSpy = vi
+				.spyOn(cyclesTopUpPoller, 'pollCyclesTopUpActiveUserTransactions')
+				.mockResolvedValue();
+			const tx = cyclesTopUp({ id: 'cycles-top-up-a', status: { Executing: null } });
+
+			activeUserTransactionsStore.init(mockIdentity.getPrincipal());
+			activeUserTransactionsStore.upsert({ transaction: tx });
+
+			render(LoaderActiveUserTransactions);
+
+			await vi.advanceTimersByTimeAsync(ACTIVE_USER_TRANSACTIONS_POLL_INTERVAL_MILLIS);
+
+			expect(cyclesMintSpy).not.toHaveBeenCalled();
+			expect(cyclesTopUpSpy).toHaveBeenCalledExactlyOnceWith({
+				identity: mockIdentity,
+				transactions: [tx]
+			});
+		});
+
 		// XRP is the eighth flow on the same poller host, and the one whose window
 		// is shortest: an XRP record self-clears in about a minute, well inside the
 		// 5-second tick.
@@ -479,10 +585,12 @@ describe('LoaderActiveUserTransactions', () => {
 				await vi.advanceTimersByTimeAsync(ACTIVE_USER_TRANSACTIONS_POLL_INTERVAL_MILLIS);
 
 				expect(xrpSpy).not.toHaveBeenCalled();
-				expect(nearSpy).toHaveBeenCalledExactlyOnceWith({
-					identity: mockIdentity,
-					transactions: [tx]
-				});
+				expect(nearSpy).toHaveBeenCalledExactlyOnceWith(
+					expect.objectContaining({
+						identity: mockIdentity,
+						transactions: [tx]
+					})
+				);
 			});
 		});
 
@@ -540,7 +648,7 @@ describe('LoaderActiveUserTransactions', () => {
 
 		// The XRP send stops at the broadcast, so by the time the ledger decides there may be no
 		// modal left. This hook is the only place the outcome is reported — and it fires once per
-		// row even when the row terminalized while the tab was shut.
+		// row even when the ledger decided while the tab was shut.
 		describe('an XRP send reports its outcome here, because nothing else can', () => {
 			it('toasts success, refreshes the wallet and fires the success event', async () => {
 				activeUserTransactionsStore.init(mockIdentity.getPrincipal());
@@ -612,7 +720,8 @@ describe('LoaderActiveUserTransactions', () => {
 			});
 
 			// Once per row, not once per store update — the same idempotency the seven other flows
-			// rely on, which is what makes a row that settled while the tab was shut safe to report.
+			// rely on, which is what makes a payment the ledger decided while the tab was shut safe
+			// to report.
 			it('reports once even when the row is written again', async () => {
 				activeUserTransactionsStore.init(mockIdentity.getPrincipal());
 				activeUserTransactionsStore.upsert({
@@ -632,6 +741,57 @@ describe('LoaderActiveUserTransactions', () => {
 				await tick();
 
 				expect(toasts.toastsShow).toHaveBeenCalledOnce();
+			});
+
+			// Reported on the device that sent them. Signing in on another one loads them settled.
+			it('reports nothing for sends that load already settled', async () => {
+				activeUserTransactionsStore.init(mockIdentity.getPrincipal());
+
+				render(LoaderActiveUserTransactions);
+				await tick();
+
+				activeUserTransactionsStore.set({
+					transactions: [
+						{ ...pendingXrp('xrp-a'), status: { Succeeded: null } },
+						{
+							...pendingXrp('xrp-b'),
+							status: { Failed: null },
+							error: ['the network did not include it in time']
+						}
+					]
+				});
+				await tick();
+
+				expect(toasts.toastsShow).not.toHaveBeenCalled();
+				expect(toasts.toastsError).not.toHaveBeenCalled();
+				expect(refreshSpy).not.toHaveBeenCalled();
+				expect(trackEventSpy).not.toHaveBeenCalled();
+			});
+
+			// This browser sent the terminal status, but the tab was gone before the answer came back.
+			it('reports a send this browser settled when the next session loads it', async () => {
+				activeUserTransactionsStore.init(mockIdentity.getPrincipal());
+				activeUserTransactionsStore.markTerminalWriteSent({
+					principal: mockIdentity.getPrincipal(),
+					id: 'xrp-a'
+				});
+				activeUserTransactionsStore.reset();
+				activeUserTransactionsStore.init(mockIdentity.getPrincipal());
+
+				render(LoaderActiveUserTransactions);
+				await tick();
+
+				activeUserTransactionsStore.set({
+					transactions: [{ ...pendingXrp('xrp-a'), status: { Succeeded: null } }]
+				});
+				await tick();
+
+				expect(toasts.toastsShow).toHaveBeenCalledExactlyOnceWith(
+					expect.objectContaining({ text: en.send.text.xrp_sent, level: 'success' })
+				);
+				expect(trackEventSpy).toHaveBeenCalledExactlyOnceWith(
+					expect.objectContaining({ name: TRACK_COUNT_XRP_SEND_SUCCESS })
+				);
 			});
 		});
 
@@ -738,6 +898,44 @@ describe('LoaderActiveUserTransactions', () => {
 			expect(appliedFlags()).toEqual({ 'velora-a': true });
 		});
 
+		describe('a LI.FI row', () => {
+			let reloadSpy: ReturnType<typeof vi.spyOn>;
+
+			beforeEach(() => {
+				reloadSpy = vi.spyOn(lifiPoller, 'reloadLifiEvmBalances').mockReturnValue(undefined);
+			});
+
+			it.each([
+				{ outcome: 'succeeds', settled: succeededLifi, event: TRACK_COUNT_SWAP_SUCCESS },
+				{ outcome: 'fails', settled: failedLifi, event: TRACK_COUNT_SWAP_ERROR }
+			])(
+				'reports once and refreshes the wallet and its EVM balances when it $outcome',
+				async ({ settled, event }) => {
+					activeUserTransactionsStore.init(mockIdentity.getPrincipal());
+					activeUserTransactionsStore.upsert({ transaction: pendingLifi('lifi-a') });
+
+					render(LoaderActiveUserTransactions);
+					await tick();
+
+					expect(reloadSpy).not.toHaveBeenCalled();
+
+					activeUserTransactionsStore.upsert({ transaction: settled('lifi-a') });
+					await tick();
+
+					expect(refreshSpy).toHaveBeenCalledOnce();
+					expect(reloadSpy).toHaveBeenCalledExactlyOnceWith({
+						tx: settled('lifi-a'),
+						tokens: expect.any(Array)
+					});
+					expect(trackEventSpy).toHaveBeenCalledExactlyOnceWith({
+						name: event,
+						metadata: expect.objectContaining({ dApp: SwapProvider.LIFI })
+					});
+					expect(appliedFlags()).toEqual({ 'lifi-a': true });
+				}
+			);
+		});
+
 		it('fires waitAndTriggerWallet and a swap_success event with the Chain Fusion dApp when a ck row succeeds', async () => {
 			activeUserTransactionsStore.init(mockIdentity.getPrincipal());
 			activeUserTransactionsStore.upsert({ transaction: pendingChainFusion('chain-fusion-a') });
@@ -816,6 +1014,68 @@ describe('LoaderActiveUserTransactions', () => {
 			expect(trackEventSpy).toHaveBeenCalledExactlyOnceWith({
 				name: TRACK_COUNT_SWAP_ERROR,
 				metadata: expect.objectContaining({ dApp: SwapProvider.OISY_TRADE })
+			});
+		});
+
+		// Only Tools pays with ICP, so that is the source of every top-up row.
+		it('fires one cycles_top_up success from Tools and refreshes the wallet when a top-up settles', async () => {
+			activeUserTransactionsStore.init(mockIdentity.getPrincipal());
+			activeUserTransactionsStore.upsert({
+				transaction: cyclesTopUp({ id: 'cycles-top-up-a', status: { Executing: null } })
+			});
+
+			render(LoaderActiveUserTransactions);
+			await tick();
+
+			expect(trackEventSpy).not.toHaveBeenCalled();
+
+			activeUserTransactionsStore.upsert({
+				transaction: cyclesTopUp({
+					id: 'cycles-top-up-a',
+					status: { Succeeded: null },
+					outcome: 'topped_up'
+				})
+			});
+			await tick();
+
+			expect(refreshSpy).toHaveBeenCalledOnce();
+			expect(trackEventSpy).toHaveBeenCalledExactlyOnceWith({
+				name: PLAUSIBLE_EVENTS.CYCLES_TOP_UP,
+				metadata: expect.objectContaining({
+					event_modifier: 'top_up',
+					result_status: 'success',
+					source_location: 'tools_page',
+					token_symbol: 'ICP'
+				})
+			});
+			expect(appliedFlags()).toEqual({ 'cycles-top-up-a': true });
+		});
+
+		it('reports a refunded top-up as an error and still refreshes the wallet', async () => {
+			activeUserTransactionsStore.init(mockIdentity.getPrincipal());
+			activeUserTransactionsStore.upsert({
+				transaction: cyclesTopUp({ id: 'cycles-top-up-a', status: { Executing: null } })
+			});
+
+			render(LoaderActiveUserTransactions);
+			await tick();
+
+			activeUserTransactionsStore.upsert({
+				transaction: cyclesTopUp({
+					id: 'cycles-top-up-a',
+					status: { Failed: null },
+					outcome: 'refunded'
+				})
+			});
+			await tick();
+
+			expect(refreshSpy).toHaveBeenCalledOnce();
+			expect(trackEventSpy).toHaveBeenCalledExactlyOnceWith({
+				name: PLAUSIBLE_EVENTS.CYCLES_TOP_UP,
+				metadata: expect.objectContaining({
+					result_status: 'error',
+					result_error_code: 'refunded'
+				})
 			});
 		});
 
@@ -1023,6 +1283,7 @@ describe('LoaderActiveUserTransactions', () => {
 
 		it('coalesces multiple Succeeded transitions in one update into a single refresh and one event per row', async () => {
 			activeUserTransactionsStore.init(mockIdentity.getPrincipal());
+			activeUserTransactionsStore.set({ transactions: [pending('a'), pending('b'), pending('c')] });
 
 			render(LoaderActiveUserTransactions);
 			await tick();

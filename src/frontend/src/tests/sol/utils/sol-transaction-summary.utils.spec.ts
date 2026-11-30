@@ -1,6 +1,13 @@
+import {
+	SOLANA_DEVNET_NETWORK_ID,
+	SOLANA_MAINNET_NETWORK_ID
+} from '$env/networks/networks.sol.env';
 import { WSOL_TOKEN } from '$env/tokens/tokens-spl/tokens.wsol.env';
 import { SOLANA_DEFAULT_DECIMALS } from '$env/tokens/tokens.sol.env';
 import { ZERO } from '$lib/constants/app.constants';
+import { shortenWithMiddleEllipsis } from '$lib/utils/format.utils';
+import { replacePlaceholders } from '$lib/utils/i18n.utils';
+import { SPL_TOKEN_MAX_AMOUNT } from '$sol/constants/sol.constants';
 import type { SolAddress } from '$sol/types/address';
 import type { SolInstructionSummary } from '$sol/types/sol-instruction-summary';
 import type { SolTransactionSummary } from '$sol/types/sol-transaction-summary';
@@ -8,11 +15,13 @@ import { mapSolInstructionSummaries } from '$sol/utils/sol-instruction-summary.u
 import { mapSolNetBalanceChanges } from '$sol/utils/sol-net-changes.utils';
 import {
 	deriveSolTransactionSummary,
+	formatSolCkSolConversion,
 	formatSolInstructionSummary,
 	formatSolTransactionSummary,
 	solAppAccountCost,
 	solAtaFee,
-	solClosesPayOthers
+	solClosesPayOthers,
+	solWalletLamportsStated
 } from '$sol/utils/sol-transaction-summary.utils';
 import en from '$tests/mocks/i18n.mock';
 import { MOCK_SOL_BALANCES } from '$tests/mocks/sol-balances.mock';
@@ -186,6 +195,114 @@ describe('sol-transaction-summary.utils', () => {
 			expect(result.kind).toBe('swap');
 			expect(result.spent?.tokenAddress).toBe(usdc);
 			expect(result.received?.tokenAddress).toBe(orca);
+		});
+
+		// A program can run its legs in a token batch, whose lines hang under a heading of their own
+		// beneath its instruction. They are still that instruction's trade, and the tip is not.
+		it('should not take a tip for the trade when the swap runs its legs in a token batch', () => {
+			const usdc = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
+			const orca = 'orcaEKTdK7LKz57vaAYr9QeNsVEPfiu6QeMU1kektZE';
+
+			const result = deriveSolTransactionSummary({
+				netChanges: [
+					{ tokenAddress: usdc, decimals: 6, delta: -1_000_000n },
+					{ delta: -5_000_000n },
+					{ tokenAddress: orca, decimals: 6, delta: 2_000_000n }
+				],
+				instructions: [
+					{
+						kind: 'route',
+						program: mockSolAddress3,
+						children: [{ kind: 'send', amount: 5_000_000n, counterparty: mockSolAddress2 }]
+					},
+					{
+						kind: 'route',
+						program: mockSolAddress2,
+						children: [
+							{
+								kind: 'batch',
+								program: mockSolAddress3,
+								children: [
+									{
+										kind: 'send',
+										amount: 1_000_000n,
+										tokenAddress: usdc,
+										counterparty: mockAtaAddress
+									},
+									{
+										kind: 'receive',
+										amount: 2_000_000n,
+										tokenAddress: orca,
+										counterparty: mockAtaAddress2
+									}
+								]
+							}
+						]
+					}
+				],
+				userAddress: mockSolAddress
+			});
+
+			expect(result.kind).toBe('swap');
+			expect(result.spent?.tokenAddress).toBe(usdc);
+			expect(result.received?.tokenAddress).toBe(orca);
+		});
+
+		// The line names the wrapped SOL that leaves a program's account; what the wallet gains is
+		// SOL itself.
+		describe('with SOL a program unwraps into the wallet', () => {
+			const usdc = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
+
+			const payout: SolInstructionSummary = {
+				kind: 'receive',
+				amount: 5_000_000n,
+				tokenAddress: WSOL_TOKEN.address,
+				counterparty: mockAtaAddress3,
+				own: false,
+				unwrapsToWallet: true
+			};
+
+			it('should call the payout alone a receive', () => {
+				const result = deriveSolTransactionSummary({
+					netChanges: [{ delta: 5_000_000n }],
+					instructions: [{ kind: 'route', program: mockSolAddress3, children: [payout] }],
+					userAddress: mockSolAddress
+				});
+
+				expect(result.kind).toBe('receive');
+				expect(result.received?.delta).toBe(5_000_000n);
+				// The account the SOL left is the sender, not the wallet it arrived in.
+				expect(result.counterparty).toBe(mockAtaAddress3);
+			});
+
+			it('should call a swap that pays out that way a swap for SOL', () => {
+				const result = deriveSolTransactionSummary({
+					netChanges: [
+						{ tokenAddress: usdc, decimals: 6, delta: -1_000_000n },
+						{ delta: 5_000_000n }
+					],
+					instructions: [
+						{
+							kind: 'route',
+							program: mockSolAddress3,
+							children: [
+								{
+									kind: 'send',
+									amount: 1_000_000n,
+									tokenAddress: usdc,
+									counterparty: mockAtaAddress
+								},
+								payout
+							]
+						}
+					],
+					userAddress: mockSolAddress
+				});
+
+				expect(result.kind).toBe('swap');
+				expect(result.spent?.tokenAddress).toBe(usdc);
+				expect(result.received?.tokenAddress).toBeUndefined();
+			});
 		});
 
 		it('should call a transaction that touches nothing of the user’s other', () => {
@@ -431,6 +548,125 @@ describe('sol-transaction-summary.utils', () => {
 		});
 	});
 
+	describe('solWalletLamportsStated', () => {
+		const WALLET = mockSolAddress;
+
+		const stated = (instructions: SolInstructionSummary[]) =>
+			solWalletLamportsStated({ instructions, userAddress: WALLET });
+
+		it('should add up what the lines move in and out of the wallet', () => {
+			expect(
+				stated([
+					{ kind: 'send', amount: 19_028n, counterparty: mockSolAddress2 },
+					{ kind: 'receive', amount: 1_000n, counterparty: mockSolAddress2 },
+					{ kind: 'createTokenAccount', account: mockAtaAddress, rent: 1_488_440n, payer: WALLET },
+					{ kind: 'wrap', amount: 500_000n, account: mockAtaAddress },
+					{ kind: 'unwrap', returned: 2_000_000n, counterparty: WALLET },
+					{
+						kind: 'route',
+						children: [
+							{ kind: 'createAccount', program: mockSolAddress3, rent: 41_899_840n, payer: WALLET }
+						]
+					}
+				])
+			).toBe(-19_028n + 1_000n - 1_488_440n - 500_000n + 2_000_000n - 41_899_840n);
+		});
+
+		// A sender opening the recipient's account pays its rent, and so can any other signer.
+		it('should leave out the rent of an opening another signer paid', () => {
+			expect(
+				stated([
+					{
+						kind: 'createTokenAccount',
+						account: mockAtaAddress,
+						rent: 1_488_440n,
+						payer: mockSolAddress2
+					},
+					{
+						kind: 'createAccount',
+						program: mockSolAddress3,
+						rent: 41_899_840n,
+						payer: mockSolAddress2
+					},
+					{ kind: 'createTokenAccount', account: mockAtaAddress2, payer: mockSolAddress2 }
+				])
+			).toBe(ZERO);
+		});
+
+		it('should know nothing of an opening whose funder nobody read', () => {
+			expect(
+				stated([{ kind: 'createTokenAccount', account: mockAtaAddress, rent: 1_488_440n }])
+			).toBeUndefined();
+		});
+
+		// Wrapped SOL and every other token move between token accounts, not the wallet.
+		it('should leave token transfers out', () => {
+			expect(
+				stated([
+					{
+						kind: 'send',
+						amount: 9_000n,
+						tokenAddress: mockSplAddress,
+						counterparty: mockSolAddress2
+					}
+				])
+			).toBe(ZERO);
+		});
+
+		// Except for an unwrap paying the wallet: what leaves the wrapped SOL account, the user's or
+		// somebody else's, arrives there as SOL itself.
+		it('should add what an unwrap pays into the wallet', () => {
+			expect(
+				stated([
+					{
+						kind: 'send',
+						amount: 5_000n,
+						tokenAddress: WSOL_TOKEN.address,
+						counterparty: WALLET,
+						own: true,
+						unwrapsToWallet: true
+					},
+					{
+						kind: 'receive',
+						amount: 3_000n,
+						tokenAddress: WSOL_TOKEN.address,
+						counterparty: mockAtaAddress3,
+						own: false,
+						unwrapsToWallet: true
+					}
+				])
+			).toBe(5_000n + 3_000n);
+		});
+
+		it('should leave out a close that pays somebody else', () => {
+			expect(
+				stated([{ kind: 'closeTokenAccount', returned: 2_039_280n, counterparty: mockSolAddress2 }])
+			).toBe(ZERO);
+		});
+
+		it('should know nothing when a line moves the wallet by an amount nobody read', () => {
+			expect(stated([{ kind: 'send', counterparty: mockSolAddress2 }])).toBeUndefined();
+			expect(
+				stated([{ kind: 'createTokenAccount', account: mockAtaAddress, payer: WALLET }])
+			).toBeUndefined();
+			expect(
+				stated([
+					{
+						kind: 'send',
+						tokenAddress: WSOL_TOKEN.address,
+						counterparty: WALLET,
+						own: true,
+						unwrapsToWallet: true
+					}
+				])
+			).toBeUndefined();
+		});
+
+		it('should know nothing of a close whose destination nobody read', () => {
+			expect(stated([{ kind: 'closeTokenAccount', returned: 2_039_280n }])).toBeUndefined();
+		});
+	});
+
 	describe('solAtaFee', () => {
 		const RENT = 2_039_280n;
 		const WALLET = mockSolAddress;
@@ -457,6 +693,55 @@ describe('sol-transaction-summary.utils', () => {
 
 		it('should charge the rent of each of several accounts', () => {
 			expect(fee([create(), create()])).toBe(RENT * 2n);
+		});
+
+		// A sender opening the recipient's account pays its rent, and so can any other signer.
+		it('should not charge the rent of an opening another signer paid', () => {
+			expect(fee([{ ...create(), payer: STRANGER }])).toBe(ZERO);
+		});
+
+		it('should charge the rent of an opening the wallet paid', () => {
+			expect(fee([{ ...create(), payer: WALLET }])).toBe(RENT);
+		});
+
+		// Without the wallet's address nothing says who another signer is, and the fee keeps the
+		// conservative reading it had before payers were read: every opening is charged.
+		it('should charge the rent of an opening another signer paid while the address is unknown', () => {
+			expect(
+				solAtaFee({ instructions: [{ ...create(), payer: STRANGER }], userAddress: undefined })
+			).toBe(RENT);
+		});
+
+		// Closed into the wallet, an account another signer opened hands the user money they did
+		// not have. Credited as rent, it would cancel the rent they did pay for another account.
+		it('should not credit the rent of an account another signer opened', () => {
+			expect(
+				fee([
+					{ ...create(), payer: WALLET },
+					{ kind: 'createTokenAccount', account: mockAtaAddress2, rent: RENT, payer: STRANGER },
+					{
+						kind: 'closeTokenAccount',
+						account: mockAtaAddress2,
+						returned: RENT,
+						counterparty: WALLET
+					}
+				])
+			).toBe(RENT);
+		});
+
+		it('should not credit the rent of a wrapped SOL account another signer opened', () => {
+			expect(
+				fee([
+					{ ...create(), payer: WALLET },
+					{ kind: 'createTokenAccount', account: mockAtaAddress2, rent: RENT, payer: STRANGER },
+					{
+						kind: 'unwrap',
+						account: mockAtaAddress2,
+						returned: RENT + 5_000_000n,
+						counterparty: WALLET
+					}
+				])
+			).toBe(RENT);
 		});
 
 		// Only a close that pays the wallet reduces what the transaction cost. Crediting a
@@ -936,8 +1221,106 @@ describe('sol-transaction-summary.utils', () => {
 		});
 	});
 
+	describe('formatSolCkSolConversion', () => {
+		const minterAddress = mockSolAddress;
+		const depositAddress = mockSolAddress2;
+
+		const payout: SolTransactionSummary = {
+			kind: 'receive',
+			received: { delta: 1_000_000n },
+			counterparty: minterAddress
+		};
+
+		const deposit: SolTransactionSummary = {
+			kind: 'send',
+			spent: { delta: -20_000_000n },
+			counterparty: depositAddress
+		};
+
+		const format = (summary: SolTransactionSummary) =>
+			formatSolCkSolConversion({
+				summary,
+				networkId: SOLANA_MAINNET_NETWORK_ID,
+				minterAddress,
+				depositAddress,
+				i18n: en
+			});
+
+		it('should name SOL from the minter a conversion from ckSOL', () => {
+			expect(format(payout)).toBe('Converted from ckSOL');
+		});
+
+		it('should name SOL sent to the deposit address a conversion to ckSOL', () => {
+			expect(format(deposit)).toBe('Converted to ckSOL');
+		});
+
+		it('should leave a token other than SOL to its own sentence', () => {
+			expect(
+				format({ ...payout, received: { delta: 1n, tokenAddress: mockSplAddress } })
+			).toBeUndefined();
+			expect(
+				format({ ...deposit, spent: { delta: -1n, tokenAddress: mockSplAddress } })
+			).toBeUndefined();
+		});
+
+		it('should leave SOL from or to any other address to its own sentence', () => {
+			expect(format({ ...payout, counterparty: mockSolAddress3 })).toBeUndefined();
+			expect(format({ ...deposit, counterparty: mockSolAddress3 })).toBeUndefined();
+		});
+
+		// Only a payout arrives from the minter and only a deposit leaves for the deposit address.
+		it('should not read a send to the minter or a receive from the deposit address', () => {
+			expect(format({ ...deposit, counterparty: minterAddress })).toBeUndefined();
+			expect(format({ ...payout, counterparty: depositAddress })).toBeUndefined();
+		});
+
+		it('should leave a transaction without a counterparty to its own sentence', () => {
+			expect(format({ kind: 'receive', received: { delta: 1n } })).toBeUndefined();
+		});
+
+		it('should leave a swap or a self-transfer to its own sentence', () => {
+			expect(format({ ...payout, kind: 'swap', spent: { delta: -1n } })).toBeUndefined();
+			expect(format({ ...deposit, kind: 'self' })).toBeUndefined();
+		});
+
+		it('should leave another cluster, or none, to its own sentence', () => {
+			for (const networkId of [SOLANA_DEVNET_NETWORK_ID, undefined]) {
+				for (const summary of [payout, deposit]) {
+					expect(
+						formatSolCkSolConversion({
+							summary,
+							networkId,
+							minterAddress,
+							depositAddress,
+							i18n: en
+						})
+					).toBeUndefined();
+				}
+			}
+		});
+
+		it('should say nothing while the addresses are not loaded', () => {
+			expect(
+				formatSolCkSolConversion({
+					summary: payout,
+					networkId: SOLANA_MAINNET_NETWORK_ID,
+					i18n: en
+				})
+			).toBeUndefined();
+			expect(
+				formatSolCkSolConversion({
+					summary: deposit,
+					networkId: SOLANA_MAINNET_NETWORK_ID,
+					i18n: en
+				})
+			).toBeUndefined();
+		});
+	});
+
 	describe('formatSolInstructionSummary', () => {
-		const format = (instruction: SolInstructionSummary): { text: string; detail?: string } =>
+		const format = (
+			instruction: SolInstructionSummary
+		): { text: string; detail?: string; trailing?: string } =>
 			formatSolInstructionSummary({
 				instruction,
 				i18n: en,
@@ -950,6 +1333,165 @@ describe('sol-transaction-summary.utils', () => {
 			format(instruction).detail;
 
 		const textOf = (instruction: SolInstructionSummary): string => format(instruction).text;
+
+		describe('approve', () => {
+			const approval: SolInstructionSummary = {
+				kind: 'approve',
+				amount: 5_000_000n,
+				decimals: 6,
+				tokenAddress: mockSplAddress,
+				counterparty: mockSolAddress2,
+				account: mockAtaAddress
+			};
+
+			it('should state how much the spender may spend', () => {
+				expect(textOf(approval)).toBe(
+					replacePlaceholders(en.transaction.text.instruction_approve_amount, {
+						$amount: '5',
+						$symbol: 'BONK'
+					})
+				);
+			});
+
+			it('should state the largest token amount as any amount', () => {
+				expect(textOf({ ...approval, amount: SPL_TOKEN_MAX_AMOUNT })).toBe(
+					replacePlaceholders(en.transaction.text.instruction_approve_unlimited, {
+						$symbol: 'BONK'
+					})
+				);
+			});
+
+			// Without the mint the symbol would fall back to SOL, which names the wrong token.
+			it('should name the spender alone when the mint was not read', () => {
+				const { tokenAddress: _, ...withoutMint } = approval;
+
+				expect(textOf(withoutMint)).toBe(en.transaction.text.instruction_approve);
+			});
+
+			it('should name the spender alone when the amount was not read', () => {
+				const { amount: _, ...withoutAmount } = approval;
+
+				expect(textOf(withoutAmount)).toBe(en.transaction.text.instruction_approve);
+			});
+
+			describe('an unchecked approval, which states no decimals', () => {
+				const { decimals: _, ...unchecked } = approval;
+
+				const textWith = (decimalsOf: () => number | undefined): string =>
+					formatSolInstructionSummary({
+						instruction: unchecked,
+						i18n: en,
+						symbolOf: () => 'BONK',
+						decimalsOf,
+						userAddress: mockSolAddress
+					}).text;
+
+				// Read as a token with no decimals, 5 BONK would be stated as 5,000,000.
+				it('should name the spender alone when nothing gives the decimals', () => {
+					expect(textWith(() => undefined)).toBe(en.transaction.text.instruction_approve);
+				});
+
+				it('should state the amount of a token with no decimals', () => {
+					expect(textWith(() => 0)).toBe(
+						replacePlaceholders(en.transaction.text.instruction_approve_amount, {
+							$amount: '5000000',
+							$symbol: 'BONK'
+						})
+					);
+				});
+
+				it('should state the amount in the decimals the wallet knows', () => {
+					expect(textWith(() => 6)).toBe(
+						replacePlaceholders(en.transaction.text.instruction_approve_amount, {
+							$amount: '5',
+							$symbol: 'BONK'
+						})
+					);
+				});
+
+				it('should state the largest token amount as any amount without the decimals', () => {
+					expect(
+						formatSolInstructionSummary({
+							instruction: { ...unchecked, amount: SPL_TOKEN_MAX_AMOUNT },
+							i18n: en,
+							symbolOf: () => 'BONK',
+							decimalsOf: () => undefined,
+							userAddress: mockSolAddress
+						}).text
+					).toBe(
+						replacePlaceholders(en.transaction.text.instruction_approve_unlimited, {
+							$symbol: 'BONK'
+						})
+					);
+				});
+			});
+		});
+
+		// The notice about programs OISY cannot read names a pool by itself; the leg the pool made has
+		// to name it the same way, or nothing on the screen matches it.
+		it('should say which pool a leg of a route goes through', () => {
+			const leg: SolInstructionSummary = {
+				kind: 'send',
+				amount: 1_000_000_000n,
+				counterparty: mockSolAddress2,
+				via: mockSolAddress3,
+				viaName: 'fusionamm'
+			};
+
+			expect(format(leg).trailing).toBe('via fusionamm');
+			expect(format({ ...leg, kind: 'receive' }).trailing).toBe('via fusionamm');
+		});
+
+		it('should name that pool by its address when it publishes no name', () => {
+			expect(
+				format({
+					kind: 'receive',
+					amount: 1_000_000_000n,
+					counterparty: mockSolAddress2,
+					via: mockSolAddress3
+				}).trailing
+			).toBe(`via ${shortenWithMiddleEllipsis({ text: mockSolAddress3 })}`);
+		});
+
+		// An unwrap of everything an account wraps still says what leaves it, and for whom, when
+		// nobody read how much that is. It leaves the account open, which the close's label does not.
+		it('should state an unwrap of everything nobody read the amount of on either side', () => {
+			const unwrap: SolInstructionSummary = {
+				kind: 'send',
+				tokenAddress: WSOL_TOKEN.address,
+				decimals: WSOL_TOKEN.decimals,
+				counterparty: mockSolAddress2,
+				own: false,
+				unwrapsAll: true
+			};
+
+			expect(textOf(unwrap)).toBe(
+				replacePlaceholders(en.transaction.text.instruction_unwrap_all_to, { $symbol: 'WSOL' })
+			);
+			expect(
+				textOf({
+					...unwrap,
+					kind: 'receive',
+					counterparty: mockSolAddress3,
+					unwrapsToWallet: true
+				})
+			).toBe(
+				replacePlaceholders(en.transaction.text.instruction_unwrap_all_from, { $symbol: 'WSOL' })
+			);
+		});
+
+		// No instruction states how much excess a token account pays the wallet, but the line still says
+		// that SOL arrives, and from which account.
+		it('should state excess lamports paid to the wallet by an amount nobody read', () => {
+			expect(
+				textOf({
+					kind: 'receive',
+					withdrawsExcess: true,
+					counterparty: mockSolAddress3,
+					own: false
+				})
+			).toBe(en.transaction.text.instruction_receive_excess_from);
+		});
 
 		// The opening line names the token, and the closing one did not: "Close token account" left
 		// the user to work out which of their accounts a transaction was closing.
@@ -1094,6 +1636,20 @@ describe('sol-transaction-summary.utils', () => {
 			).toStrictEqual({ text: 'Create app account for', trailing: 'rent 0.04189984 SOL' });
 		});
 
+		it('should say what closing an application’s account sends to the wallet', () => {
+			expect(
+				format({
+					kind: 'closeAccount',
+					account: mockSolAddress2,
+					program: mockSolAddress3,
+					returned: 41_899_840n
+				})
+			).toStrictEqual({
+				text: 'Close app account for',
+				trailing: '0.04189984 SOL sent to your wallet'
+			});
+		});
+
 		describe('the heading over the lines of an instruction it cannot read', () => {
 			const send: SolInstructionSummary = {
 				kind: 'send',
@@ -1107,6 +1663,18 @@ describe('sol-transaction-summary.utils', () => {
 				expect(textOf({ kind: 'route', program: mockSolAddress3, children: [send, receive] })).toBe(
 					en.transaction.text.instruction_route
 				);
+			});
+
+			// A program can run its legs in a token batch, whose lines hang under a heading of their
+			// own beneath its instruction.
+			it('should call legs going both ways inside a token batch a swap route', () => {
+				expect(
+					textOf({
+						kind: 'route',
+						program: mockSolAddress3,
+						children: [{ kind: 'batch', program: mockSolAddress2, children: [send, receive] }]
+					})
+				).toBe(en.transaction.text.instruction_route);
 			});
 
 			// Something leaving and nothing arriving is what a deposit looks like too.
@@ -1135,6 +1703,14 @@ describe('sol-transaction-summary.utils', () => {
 			it('should say so without a program when none is known', () => {
 				expect(textOf({ kind: 'route', children: [send, send] })).toBe(
 					en.transaction.text.instruction_unknown
+				);
+			});
+
+			// A batch is named for what it is, whatever its lines do: it is the token program
+			// running several of its own instructions, not a trade routed through a venue.
+			it('should call the heading over the lines of a token batch a batch', () => {
+				expect(textOf({ kind: 'batch', program: mockSolAddress3, children: [send, receive] })).toBe(
+					en.transaction.text.instruction_batch_via
 				);
 			});
 		});

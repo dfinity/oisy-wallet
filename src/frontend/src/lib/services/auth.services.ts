@@ -27,7 +27,7 @@ import {
 } from '$lib/stores/auth.store';
 import { busy } from '$lib/stores/busy.store';
 import { i18n } from '$lib/stores/i18n.store';
-import { AUTH_LOCK_KEY } from '$lib/stores/locked.store';
+import { AUTH_LOCK_KEY, authLocked, type AuthLockStoreData } from '$lib/stores/locked.store';
 import { toastsClean, toastsError, toastsShow } from '$lib/stores/toasts.store';
 import { InternetIdentityDomain } from '$lib/types/auth';
 import { AuthClientNotInitializedError } from '$lib/types/errors';
@@ -36,7 +36,8 @@ import { consoleError, consoleWarn } from '$lib/utils/console.utils';
 import { emit } from '$lib/utils/events.utils';
 import { gotoReplaceRoot } from '$lib/utils/nav.utils';
 import { replaceHistory } from '$lib/utils/route.utils';
-import { get as getStorage } from '$lib/utils/storage.utils';
+import { delByPrefix, get as getStorage } from '$lib/utils/storage.utils';
+import { forgetSwapSlippage } from '$lib/utils/swap-slippage-storage.utils';
 import { randomWait } from '$lib/utils/time.utils';
 import { clearIdbSolTransactionDetails } from '$sol/api/idb-sol-transaction-details.api';
 import { nonNullish } from '@dfinity/utils';
@@ -66,6 +67,9 @@ export const signIn = async (
 
 		// We clean previous messages in case the user was signed out automatically before signing-in again.
 		toastsClean();
+
+		// A restored tab brings its session storage back, and a new session starts at the default.
+		forgetSwapSlippage();
 
 		authLoggedInAnotherTabStore.set(false);
 
@@ -174,29 +178,42 @@ export const warnSignOut = (text: string): Promise<void> => {
 export const nullishSignOut = (): Promise<void> =>
 	warnSignOut(get(i18n).auth.warning.not_signed_in);
 
-export const idleSignOut = (): Promise<void> => {
-	const locked = getStorage({ key: AUTH_LOCK_KEY });
+export const idleSignOut = ({
+	delegationExpired
+}: {
+	delegationExpired: boolean;
+}): Promise<void> => {
+	const locked = getStorage<AuthLockStoreData>({ key: AUTH_LOCK_KEY });
 
-	const level: ToastLevel = locked ? 'info' : 'warn';
+	// Locked by hand in another tab.
+	if (nonNullish(locked) && locked !== false && locked !== 'expired') {
+		const level: ToastLevel = 'info';
 
-	const text = locked
-		? get(i18n).auth.message.session_locked
-		: get(i18n).auth.warning.session_expired;
+		const text = get(i18n).auth.message.session_locked;
 
-	const reason = locked ? 'session_locked' : 'session_expired';
+		trackEvent({
+			name: TRACK_SIGN_OUT_WITH_WARNING,
+			metadata: { level, text, reason: 'session_locked', clearStorages: 'false' }
+		});
 
-	trackEvent({
-		name: TRACK_SIGN_OUT_WITH_WARNING,
-		metadata: { level, text, reason, clearStorages: 'false' }
-	});
+		return logout({
+			msg: {
+				text,
+				level
+			},
+			clearIdbStorages: false
+		});
+	}
 
-	return logout({
-		msg: {
-			text,
-			level
-		},
-		clearIdbStorages: false
-	});
+	// Gone without a lock: another tab signed out, which already cleared the cache, or loaded with an expired session, which keeps it.
+	if (!delegationExpired && locked !== 'expired') {
+		return logout({ clearIdbStorages: false });
+	}
+
+	// The cache is kept, so the session ends on the lock page: it says so and offers to log out.
+	authLocked.lock({ source: 'session expired', reason: 'expired' });
+
+	return logout({ clearIdbStorages: false });
 };
 
 export const lockSession = ({ resetUrl = false }: { resetUrl?: boolean }): Promise<void> =>
@@ -229,6 +246,10 @@ const clearIdbStoreList = [
 	// Balances
 	clearIdbBalances
 ];
+
+// The permissions the user grants to relying parties in the signer (ICRC-25) are persisted by @dfinity/oisy-wallet-signer in the local storage as "oisy_signer_<origin>_<principal>".
+// The library does not expose a function to clear them, so we rely on its internal key prefix.
+const SIGNER_PERMISSIONS_KEY_PREFIX = 'oisy_signer_';
 
 // eslint-disable-next-line require-await
 const clearSessionStorage = async () => {
@@ -277,6 +298,9 @@ const logout = async ({
 		consoleWarn('Error clearing session storage on logout', err);
 	}
 
+	// Signing out ends the relationships with the relying parties, so they have to request the permissions again on the next sign-in.
+	delByPrefix({ prefix: SIGNER_PERMISSIONS_KEY_PREFIX });
+
 	await authStore.signOut();
 
 	// No need to append the message if we are resetting the url.
@@ -292,7 +316,7 @@ const logout = async ({
 
 	// Auth: Delegation and identity are cleared from indexedDB by agent-js so, we do not need to clear these
 
-	// Preferences: We do not clear local storage as well. It contains anonymous information such as the selected theme.
+	// Preferences: Apart from the signer permissions, we do not clear local storage as well. It contains anonymous information such as the selected theme.
 	// Information the user wants to preserve across sign-in. e.g. if I select the light theme, logout and sign-in again, I am happy if the dapp still uses the light theme.
 
 	// We reload the page to make sure all the states are cleared

@@ -3,6 +3,7 @@
 	import { getContext, type Snippet, untrack } from 'svelte';
 	import { NEAR_INTENTS_SWAP_ENABLED } from '$env/rest/near-intents.env';
 	import SwapCrossChainInfo from '$lib/components/swap/SwapCrossChainInfo.svelte';
+	import SwapLifiBtcRelayWarning from '$lib/components/swap/SwapLifiBtcRelayWarning.svelte';
 	import SwapNearIntentsTos from '$lib/components/swap/SwapNearIntentsTos.svelte';
 	import SwapProvider from '$lib/components/swap/SwapProvider.svelte';
 	import SwapValueDifference from '$lib/components/swap/SwapValueDifference.svelte';
@@ -33,7 +34,11 @@
 	import { SWAP_CONTEXT_KEY, type SwapContext } from '$lib/stores/swap.store';
 	import type { OptionAmount } from '$lib/types/send';
 	import { SwapErrorCodes, SwapProvider as SwapProviderEnum } from '$lib/types/swap';
-	import { calculateValueDifference } from '$lib/utils/swap.utils';
+	import {
+		calculateValueDifference,
+		getSwapSlippageInvalidValue,
+		getSwapSlippageStatus
+	} from '$lib/utils/swap.utils';
 
 	interface Props {
 		swapAmount: OptionAmount;
@@ -44,6 +49,9 @@
 		onSwap: () => Promise<void>;
 		swapFees: Snippet;
 		isSwapAmountsLoading?: boolean;
+		// What the provider's wizard knows holds the swap back, such as a fee not yet known or not
+		// affordable: the wizard shows the reason itself.
+		swapDisabled?: boolean;
 	}
 
 	let {
@@ -54,7 +62,8 @@
 		onClose,
 		onSwap,
 		swapFees,
-		isSwapAmountsLoading = false
+		isSwapAmountsLoading = false,
+		swapDisabled = false
 	}: Props = $props();
 
 	const { store: swapAmountsStore } = getContext<SwapAmountsContext>(SWAP_AMOUNTS_CONTEXT_KEY);
@@ -100,6 +109,13 @@
 		nonNullish(valueDifference) && valueDifference <= SWAP_VALUE_DIFFERENCE_ERROR_VALUE
 	);
 
+	let isSlippageWarning = $derived(
+		getSwapSlippageStatus({
+			slippageValue,
+			maxSlippageInvalidValue: getSwapSlippageInvalidValue($sourceToken?.network.id)
+		}) === 'warning'
+	);
+
 	let isMissingTokenPrice = $derived(
 		isNullish($sourceTokenExchangeRate) || isNullish($destinationTokenExchangeRate)
 	);
@@ -119,7 +135,7 @@
 	});
 
 	let swapButtonDisabled = $derived(
-		isSwapAmountsLoading || (isWarningConfirmationRequired && !isWarningConfirmed)
+		isSwapAmountsLoading || swapDisabled || (isWarningConfirmationRequired && !isWarningConfirmed)
 	);
 </script>
 
@@ -153,7 +169,15 @@
 		{/snippet}
 
 		{#snippet mainValue()}
-			{slippageValue}%
+			{#if isSlippageWarning}
+				<!-- Amber text fails 4.5:1, so only the sign is amber. -->
+				<span class="inline-flex items-center gap-2">
+					<span class="text-warning-primary" aria-hidden="true">⚠</span>
+					<span>{slippageValue}%</span>
+				</span>
+			{:else}
+				{slippageValue}%
+			{/if}
 		{/snippet}
 	</ModalValue>
 
@@ -165,6 +189,16 @@
 	{#if isNearIntentsProvider && !$hasAcknowledgedNearIntentsSwap}
 		<div class="mt-4">
 			<SwapNearIntentsTos />
+		</div>
+	{/if}
+
+	<SwapLifiBtcRelayWarning />
+
+	{#if isSlippageWarning}
+		<div class="mt-4">
+			<MessageBox level="warning" styleClass="!mb-0">
+				{$i18n.swap.text.max_slippage_warning}
+			</MessageBox>
 		</div>
 	{/if}
 

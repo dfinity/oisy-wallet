@@ -54,6 +54,18 @@ pub const XRP_LEDGER_RESULT_EXPIRED: &str = "expired";
 /// Length of an XRPL transaction id in hex.
 pub const XRP_TX_HASH_LEN: usize = 64;
 
+/// The `external_refs` a LI.FI row is polled with. The row is opened once the
+/// source transaction is broadcast, so all of them are known to the caller and
+/// can be required: the source transaction hash (an EVM tx hash, a Solana
+/// signature or a BTC txid) keys both the source-chain check and LI.FI's status
+/// endpoint; an EVM source's nonce is what tells a dropped or replaced
+/// transaction from a pending one; a Solana source's recent blockhash is what
+/// tells an expired transaction from one that can still land. Without them a row
+/// could never reach a terminal status.
+pub const LIFI_REF_TX_HASH: &str = "lifi_tx_hash";
+pub const LIFI_REF_NONCE: &str = "lifi_nonce";
+pub const LIFI_REF_BLOCKHASH: &str = "lifi_blockhash";
+
 /// Length bounds of an XRPL classic address. It is base58check over a 21-byte
 /// payload — the `0x00` version byte plus the 20-byte `AccountID` — with a
 /// 4-byte checksum appended, so 25 bytes are encoded and the result is 25 to 35
@@ -119,11 +131,11 @@ pub enum ActiveUserTransactionData {
     /// modes, discriminated by the `mode` field; the auction id, order hash,
     /// transaction hash and nonce ride in `external_refs`.
     Velora(VeloraData),
-    /// Chain Fusion ck conversion (BTC↔ckBTC, ETH↔ckETH, ERC20↔ckERC20). A
-    /// single variant covers all six directions, discriminated by the
-    /// `direction` field; the minter block indices, the BTC txid and deposit
-    /// address, and the Ethereum deposit tx hash and block number ride in
-    /// `external_refs`.
+    /// Chain Fusion ck conversion (BTC↔ckBTC, ETH↔ckETH, ERC20↔ckERC20,
+    /// SOL↔ckSOL). A single variant covers all eight directions, discriminated
+    /// by the `direction` field; the minter block indices, the BTC txid and
+    /// deposit address, and the Ethereum deposit tx hash and block number ride
+    /// in `external_refs`.
     ChainFusion(ChainFusionData),
     /// OISY Trade order-book swap. Both legs are Internet Computer ledgers, and
     /// the row is opened *before* the deposit — it is the record that tells a
@@ -144,6 +156,20 @@ pub enum ActiveUserTransactionData {
     /// has to outlive the tab to do that. The locally derived transaction id and
     /// the signed `LastLedgerSequence` ride in `external_refs`.
     Xrp(XrpData),
+    /// LI.FI swap or bridge. A single variant covers every source chain (EVM,
+    /// Solana) and every route; the source tx hash, the route tool, LI.FI's
+    /// transaction id and the learned destination tx hash ride in
+    /// `external_refs`. The two chains are those of `source_token` /
+    /// `dest_token`.
+    Lifi(LifiData),
+    /// Topping up a canister with ICP through the NNS Cycles Minting Canister:
+    /// an ICP transfer to the CMC's deposit account for the canister, then
+    /// `notify_top_up`. The ledger records that account only as a hash, so the
+    /// row, opened before the transfer, is the one place that keeps the canister,
+    /// and what lets a later session finish a top-up whose tab closed between the
+    /// two calls. The ICP block index, learned once the transfer returns, rides
+    /// in `external_refs`.
+    CyclesTopUp(CyclesTopUpData),
 }
 
 #[derive(CandidType, Deserialize, Clone, Debug, Eq, PartialEq)]
@@ -223,9 +249,9 @@ pub struct VeloraData {
 }
 
 /// Which ck conversion an active transaction tracks. Determines which minter the
-/// frontend asks about settlement, and how: the three withdrawal directions have
-/// an exact status keyed by the minter's burn block index, while the mint
-/// directions are observed from the deposit side.
+/// frontend asks about settlement, and how: the four withdrawal directions have
+/// an exact status keyed by the minter's burn block index, while each mint
+/// direction is followed the way its minter reports deposits.
 #[derive(CandidType, Deserialize, Clone, Debug, Eq, PartialEq)]
 pub enum ChainFusionDirection {
     BtcToCkBtc,
@@ -234,25 +260,29 @@ pub enum ChainFusionDirection {
     CkEthToEth,
     Erc20ToCkErc20,
     CkErc20ToErc20,
+    SolToCkSol,
+    CkSolToSol,
 }
 
 impl ChainFusionDirection {
     /// Every direction, in declaration order. Tests iterate this instead of
     /// hand-spelling the list, so a new direction is added in one place.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 8] = [
         Self::BtcToCkBtc,
         Self::CkBtcToBtc,
         Self::EthToCkEth,
         Self::CkEthToEth,
         Self::Erc20ToCkErc20,
         Self::CkErc20ToErc20,
+        Self::SolToCkSol,
+        Self::CkSolToSol,
     ];
 }
 
 /// Chain Fusion ck conversion payload. Every settlement pointer is learned
 /// mid-flow — a minter block index, a BTC txid, an Ethereum deposit tx hash — so
 /// those live in `external_refs`; only the canonical immutable fields are
-/// captured here, which is why all six directions share one variant.
+/// captured here, which is why all eight directions share one variant.
 ///
 /// `direction` is explicit rather than inferred from the token pair: the poller
 /// selects its settlement oracle from it, and re-deriving "is this a mint or a
@@ -334,6 +364,38 @@ pub struct XrpData {
     pub fee: Nat,
 }
 
+/// LI.FI swap payload. Settlement is tracked off-chain — first on the source
+/// chain, by transaction hash, then by LI.FI's status endpoint — so those
+/// pointers, and the learned destination tx hash, live in `external_refs`; only
+/// the values fixed at creation are captured here. No chain id is stored: the
+/// token ids already carry both chains.
+#[derive(CandidType, Deserialize, Clone, Debug, Eq, PartialEq)]
+pub struct LifiData {
+    pub source_token: TokenId,
+    pub dest_token: TokenId,
+    /// Source-token amount in base units.
+    pub amount: Nat,
+}
+
+/// Cycles top-up payload: the values fixed when the top-up starts. The row opens
+/// before the ICP transfer, so the transfer's creation timestamp is one of them;
+/// only the block index is learned later, in `external_refs`.
+#[derive(CandidType, Deserialize, Clone, Debug, Eq, PartialEq)]
+pub struct CyclesTopUpData {
+    pub source_token: TokenId,
+    /// The canister the cycles go to. The CMC's deposit account is derived from
+    /// it, and the ICP ledger keeps only that account's hash, so neither the
+    /// ledger nor its index can give the canister back.
+    pub canister_id: Principal,
+    /// Source-token amount in base units: the ICP sent to the CMC, without the
+    /// ledger fee.
+    pub amount: Nat,
+    /// `created_at_time` of the ICP transfer. Reusing it on a retry lets the
+    /// ledger deduplicate the transfer, and it is what finds the block again
+    /// when the tab died before the transfer returned.
+    pub transfer_created_at_ns: Timestamp,
+}
+
 /// In-flight high-level user operation, persisted so the FE can resume polling
 /// across logout / tab close.
 #[derive(CandidType, Deserialize, Clone, Debug, Eq, PartialEq)]
@@ -380,6 +442,10 @@ pub struct UpdateActiveUserTransactionRequest {
 #[derive(CandidType, Deserialize, Clone, Debug, Eq, PartialEq)]
 pub struct GetActiveUserTransactionsResponse {
     pub transactions: Vec<ActiveUserTransaction>,
+    /// The user has seen every record updated at or before this time, on whichever device they
+    /// saw it, so a record reads as unread only once it changes after this. Zero until the user
+    /// first marks their records seen.
+    pub seen_up_to_ns: u64,
 }
 
 #[derive(CandidType, Deserialize, Clone, Debug, Eq, PartialEq)]
@@ -404,12 +470,15 @@ mod tests {
     use super::{
         ActiveUserTransaction, ActiveUserTransactionData, ActiveUserTransactionError,
         ActiveUserTransactionRef, ActiveUserTransactionStatus, ChainFusionData,
-        ChainFusionDirection, CreateActiveUserTransactionRequest, CyclesMintData,
-        GetActiveUserTransactionsResponse, LiquidiumAction, LiquidiumData, NearIntentsData,
-        OisyTradeData, OisyTradeSide, OneSecEvmToIcpData, OneSecIcpToEvmData,
+        ChainFusionDirection, CreateActiveUserTransactionRequest, CyclesMintData, CyclesTopUpData,
+        GetActiveUserTransactionsResponse, LifiData, LiquidiumAction, LiquidiumData,
+        NearIntentsData, OisyTradeData, OisyTradeSide, OneSecEvmToIcpData, OneSecIcpToEvmData,
         UpdateActiveUserTransactionRequest, VeloraData, VeloraSwapMode, XrpData,
     };
-    use crate::types::{custom_token::ErcTokenId, token_id::TokenId};
+    use crate::types::{
+        custom_token::{ErcTokenId, SplTokenId},
+        token_id::TokenId,
+    };
 
     fn sample_record() -> ActiveUserTransaction {
         ActiveUserTransaction {
@@ -565,6 +634,7 @@ mod tests {
     const CKBTC_LEDGER: &str = "mxzaz-hqaaa-aaaar-qaada-cai";
     const CKETH_LEDGER: &str = "ss2fx-dyaaa-aaaar-qacoq-cai";
     const CKUSDC_LEDGER: &str = "xevnm-gaaaa-aaaar-qafnq-cai";
+    const CKSOL_LEDGER: &str = "ls5lp-lqaaa-aaaar-qb5oa-cai";
     const USDC_ETHEREUM: &str = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48";
 
     fn icrc(ledger: &str) -> TokenId {
@@ -583,12 +653,14 @@ mod tests {
             ChainFusionDirection::CkEthToEth => (icrc(CKETH_LEDGER), TokenId::EvmNative(1)),
             ChainFusionDirection::Erc20ToCkErc20 => (erc20(USDC_ETHEREUM, 1), icrc(CKUSDC_LEDGER)),
             ChainFusionDirection::CkErc20ToErc20 => (icrc(CKUSDC_LEDGER), erc20(USDC_ETHEREUM, 1)),
+            ChainFusionDirection::SolToCkSol => (TokenId::SolNativeMainnet, icrc(CKSOL_LEDGER)),
+            ChainFusionDirection::CkSolToSol => (icrc(CKSOL_LEDGER), TokenId::SolNativeMainnet),
         }
     }
 
     #[test]
     fn chain_fusion_variant_roundtrips() {
-        // All six directions share one variant, so each must survive the
+        // All eight directions share one variant, so each must survive the
         // round-trip untouched — the direction is what the FE poller routes on.
         for direction in ChainFusionDirection::ALL {
             let (source_token, dest_token) = chain_fusion_leg(&direction);
@@ -621,6 +693,22 @@ mod tests {
             let original = ActiveUserTransactionData::CyclesMint(CyclesMintData {
                 source_token,
                 dest_token: icrc(CYCLES_LEDGER),
+                amount: Nat::from(100_000_000u64),
+                transfer_created_at_ns: 1_790_000_000_000_000_000,
+            });
+            assert_eq!(roundtrip(&original), original);
+        }
+    }
+
+    const TOP_UP_CANISTER: &str = "ywcsb-maaaa-aaaai-q6k7a-cai";
+
+    #[test]
+    fn cycles_top_up_variant_roundtrips() {
+        // As for a mint, the source is ICP in either spelling.
+        for source_token in [icrc(ICP_LEDGER), TokenId::IcpNative] {
+            let original = ActiveUserTransactionData::CyclesTopUp(CyclesTopUpData {
+                source_token,
+                canister_id: Principal::from_text(TOP_UP_CANISTER).unwrap(),
                 amount: Nat::from(100_000_000u64),
                 transfer_created_at_ns: 1_790_000_000_000_000_000,
             });
@@ -677,6 +765,28 @@ mod tests {
         }
     }
 
+    const USDC_SOLANA: &str = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+
+    #[test]
+    fn lifi_variant_roundtrips() {
+        // One pair per route the variant covers — EVM → EVM, EVM → Solana and
+        // Solana → Solana — so the round-trip also covers `SplMainnet`, which no
+        // other `ActiveUserTransactionData` variant carries.
+        let usdc_solana = TokenId::SplMainnet(SplTokenId(USDC_SOLANA.to_string()));
+        for (source_token, dest_token) in [
+            (erc20(USDC_ETHEREUM, 1), TokenId::EvmNative(42161)),
+            (TokenId::EvmNative(8453), usdc_solana.clone()),
+            (TokenId::SolNativeMainnet, usdc_solana),
+        ] {
+            let original = ActiveUserTransactionData::Lifi(LifiData {
+                source_token,
+                dest_token,
+                amount: Nat::from(1_000_000u64),
+            });
+            assert_eq!(roundtrip(&original), original);
+        }
+    }
+
     #[test]
     fn requests_and_responses_roundtrip() {
         let create = CreateActiveUserTransactionRequest {
@@ -698,6 +808,7 @@ mod tests {
 
         let list = GetActiveUserTransactionsResponse {
             transactions: vec![sample_record()],
+            seen_up_to_ns: 42,
         };
         assert_eq!(roundtrip(&list), list);
     }

@@ -1,13 +1,18 @@
 import type {
 	ActiveUserTransaction,
 	_SERVICE as BackendService,
+	BtcBroadcastTransactionResponse,
 	BtcGetFeePercentilesResponse,
+	BtcGetSpendableUtxosResponse,
 	Contact,
+	ContactImageEntry,
+	ContactsPage,
 	CreatePersonalNoteShareRequest,
 	CreateTipRequest,
 	CustomToken,
 	DeletePersonalNoteRequest,
 	ExchangeRate,
+	GetActiveUserTransactionsResponse,
 	GetAllowedCyclesResponse,
 	MyTip,
 	PersonalNoteEntry,
@@ -28,8 +33,11 @@ import { getAgent } from '$lib/actors/agents.ic';
 import {
 	mapAllowSigningError,
 	mapBtcAddPendingTransactionError,
+	mapBtcBroadcastTransactionError,
+	mapBtcGetBalanceError,
 	mapBtcGetFeePercentilesError,
 	mapBtcGetPendingTransactionsError,
+	mapBtcGetSpendableUtxosError,
 	mapGetAllowedCyclesError,
 	mapPersonalNotesVetkeyError,
 	mapSignOnramperWidgetUrlError
@@ -48,8 +56,11 @@ import type {
 	AllowSigningOutcome,
 	AllowSigningParams,
 	BtcAddPendingTransactionParams,
+	BtcBroadcastTransactionParams,
+	BtcGetBalanceParams,
 	BtcGetFeePercentilesParams,
 	BtcGetPendingTransactionParams,
+	BtcGetSpendableUtxosParams,
 	CreateActiveUserTransactionParams,
 	CreateUserProfileResponse,
 	GetPendingTransactionsOutcome,
@@ -269,6 +280,24 @@ export class BackendCanister extends Canister<BackendService> {
 		throw mapBtcAddPendingTransactionError(response.Err);
 	};
 
+	btcBroadcastTransaction = async ({
+		iiDelegationChain,
+		...rest
+	}: BtcBroadcastTransactionParams): Promise<BtcBroadcastTransactionResponse> => {
+		const { btc_broadcast_transaction } = this.caller({ certified: true });
+
+		const response = await btc_broadcast_transaction({
+			ii_delegation_chain: iiDelegationChain,
+			...rest
+		});
+
+		if ('Ok' in response) {
+			return response.Ok;
+		}
+
+		throw mapBtcBroadcastTransactionError(response.Err);
+	};
+
 	btcGetPendingTransactions = async ({
 		network,
 		iiDelegationChain
@@ -300,6 +329,47 @@ export class BackendCanister extends Canister<BackendService> {
 		}
 
 		throw mapBtcGetPendingTransactionsError(response.Err);
+	};
+
+	btcGetSpendableUtxos = async ({
+		network,
+		iiDelegationChain
+	}: BtcGetSpendableUtxosParams): Promise<BtcGetSpendableUtxosResponse> => {
+		const { btc_get_spendable_utxos } = this.caller({ certified: true });
+
+		const response = await btc_get_spendable_utxos({
+			network,
+			ii_delegation_chain: iiDelegationChain
+		});
+
+		if ('Ok' in response) {
+			return response.Ok;
+		}
+
+		// Unlike `btcGetPendingTransactions`, a rate limit throws too: an empty list would read as a
+		// wallet with nothing to spend.
+		throw mapBtcGetSpendableUtxosError(response.Err);
+	};
+
+	btcGetBalance = async ({
+		network,
+		minConfirmations,
+		iiDelegationChain
+	}: BtcGetBalanceParams): Promise<bigint> => {
+		const { btc_get_balance } = this.caller({ certified: true });
+
+		const response = await btc_get_balance({
+			network,
+			min_confirmations: toNullable(minConfirmations),
+			ii_delegation_chain: iiDelegationChain
+		});
+
+		if ('Ok' in response) {
+			return response.Ok.balance;
+		}
+
+		// A rate limit throws too: a balance that could not be read is not a balance of zero.
+		throw mapBtcGetBalanceError(response.Err);
 	};
 
 	btcGetCurrentFeePercentiles = async ({
@@ -448,10 +518,15 @@ export class BackendCanister extends Canister<BackendService> {
 	}: SaveUserAgreements): Promise<void> => {
 		const { update_user_agreements } = this.caller({ certified: true });
 
-		await update_user_agreements({
+		const response = await update_user_agreements({
 			agreements: mapBackendUserAgreements(agreements),
 			current_user_version: toNullable(currentUserVersion)
 		});
+
+		if ('Ok' in response) {
+			return;
+		}
+		throw response.Err;
 	};
 
 	updateProviderAgreements = async ({
@@ -460,14 +535,20 @@ export class BackendCanister extends Canister<BackendService> {
 	}: SaveProviderAgreements): Promise<void> => {
 		const { update_provider_agreements } = this.caller({ certified: true });
 
-		await update_provider_agreements({
+		const response = await update_provider_agreements({
 			provider_agreements: mapBackendProviderAgreements(providerAgreements),
 			current_user_version: toNullable(currentUserVersion)
 		});
+
+		if ('Ok' in response) {
+			return;
+		}
+		throw response.Err;
 	};
 
+	// Contact addresses can become send destinations, so contacts are always read certified.
 	getContact = async (id: bigint): Promise<Contact> => {
-		const { get_contact } = this.caller({ certified: false });
+		const { get_contact } = this.caller({ certified: true });
 		const response = await get_contact(id);
 
 		if ('Ok' in response) {
@@ -476,9 +557,19 @@ export class BackendCanister extends Canister<BackendService> {
 		throw response.Err;
 	};
 
-	getContacts = async (): Promise<Contact[]> => {
-		const { get_contacts } = this.caller({ certified: false });
-		const response = await get_contacts();
+	getContactsPage = async (after?: bigint): Promise<ContactsPage> => {
+		const { get_contacts_page } = this.caller({ certified: true });
+		const response = await get_contacts_page(toNullable(after));
+
+		if ('Ok' in response) {
+			return response.Ok;
+		}
+		throw response.Err;
+	};
+
+	getContactImages = async (contactIds: bigint[]): Promise<ContactImageEntry[]> => {
+		const { get_contact_images } = this.caller({ certified: true });
+		const response = await get_contact_images({ contact_ids: BigUint64Array.from(contactIds) });
 
 		if ('Ok' in response) {
 			return response.Ok;
@@ -581,7 +672,9 @@ export class BackendCanister extends Canister<BackendService> {
 		start,
 		maxResults
 	}: GetUserTransactionsParams): Promise<GetUserTransactionsResponse> => {
-		const { get_user_transactions } = this.caller({ certified: false });
+		// The stored history decides which addresses count as used before on the send review, so it is
+		// always read certified.
+		const { get_user_transactions } = this.caller({ certified: true });
 
 		const response = await get_user_transactions({
 			token_id: tokenId,
@@ -681,13 +774,27 @@ export class BackendCanister extends Canister<BackendService> {
 		throw response.Err;
 	};
 
-	getActiveUserTransactions = async (): Promise<ActiveUserTransaction[]> => {
-		const { get_active_user_transactions } = this.caller({ certified: false });
+	getActiveUserTransactions = async ({
+		certified = false
+	}: QueryParams = {}): Promise<GetActiveUserTransactionsResponse> => {
+		const { get_active_user_transactions } = this.caller({ certified });
 
 		const response = await get_active_user_transactions();
 
 		if ('Ok' in response) {
-			return response.Ok.transactions;
+			return response.Ok;
+		}
+
+		throw response.Err;
+	};
+
+	markActiveUserTransactionsSeen = async (upToNs: bigint): Promise<bigint> => {
+		const { mark_active_user_transactions_seen } = this.caller({ certified: true });
+
+		const response = await mark_active_user_transactions_seen(upToNs);
+
+		if ('Ok' in response) {
+			return response.Ok;
 		}
 
 		throw response.Err;

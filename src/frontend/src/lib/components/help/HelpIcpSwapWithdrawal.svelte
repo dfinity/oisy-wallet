@@ -401,7 +401,8 @@
 	<SettingsCard>
 		{#snippet title()}{$i18n.help.text.icpswap_title}{/snippet}
 
-		<p class="mb-3 text-sm text-tertiary">
+		<!-- Pulled up to the title it explains: the card's title gap is sized for rows. -->
+		<p class="-mt-4 mb-3 text-sm text-tertiary">
 			{replaceOisyPlaceholders($i18n.help.text.icpswap_description)}
 		</p>
 
@@ -430,7 +431,7 @@
 
 			{#snippet value()}
 				<HelpTokenDropdown
-					ariaLabel={$i18n.help.alt.select_token_first}
+					ariaDescription={$i18n.help.alt.select_token_first}
 					disabled={withdrawing || noTokensToPick}
 					labels={tokenLabels}
 					onSelect={onSelectA}
@@ -448,7 +449,7 @@
 
 			{#snippet value()}
 				<HelpTokenDropdown
-					ariaLabel={$i18n.help.alt.select_token_second}
+					ariaDescription={$i18n.help.alt.select_token_second}
 					disabled={withdrawing || noTokensToPick}
 					labels={tokenLabels}
 					onSelect={onSelectB}

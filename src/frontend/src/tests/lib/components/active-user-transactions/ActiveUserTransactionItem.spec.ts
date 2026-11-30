@@ -1,10 +1,14 @@
 import ActiveUserTransactionItem from '$lib/components/active-user-transactions/ActiveUserTransactionItem.svelte';
 import { NANO_SECONDS_IN_MILLISECOND, NANO_SECONDS_IN_SECOND } from '$lib/constants/app.constants';
 import en from '$lib/i18n/en.json';
+import { CHAIN_FUSION_EXTERNAL_REF_KEYS } from '$lib/types/chain-fusion-swap';
+import { LIFI_EXTERNAL_REF_KEYS } from '$lib/types/lifi';
 import { formatNanosecondsToShortRelativeTime } from '$lib/utils/format.utils';
 import {
 	mockChainFusionActiveUserTransaction,
 	mockCyclesMintActiveUserTransaction,
+	mockCyclesTopUpActiveUserTransaction,
+	mockLifiActiveUserTransaction,
 	mockLiquidiumActiveUserTransaction,
 	mockNearIntentsActiveUserTransaction,
 	mockOisyTradeActiveUserTransaction,
@@ -48,6 +52,36 @@ describe('ActiveUserTransactionItem', () => {
 		expect(container).toHaveTextContent('Ethereum');
 	});
 
+	describe('LI.FI rows', () => {
+		const renderItem = (tx: typeof mockLifiActiveUserTransaction) =>
+			render(ActiveUserTransactionItem, {
+				props: { tx, isUnseen: false, dismissing: false, onDismiss: vi.fn() }
+			});
+
+		// The provider entry is unconditional, so a row keeps its name with `LIFI_SWAP_ENABLED` off.
+		it('renders as a swap with the provider and the cross-chain networks', () => {
+			const { container } = renderItem(mockLifiActiveUserTransaction);
+
+			expect(screen.getByText(`${en.swap.text.swap} 50 USDC → USDC`)).toBeInTheDocument();
+			expect(container).toHaveTextContent('Base → Solana');
+			expect(container).toHaveTextContent('LI.FI');
+		});
+
+		it('shows the token actually received when the route paid out in another one', () => {
+			renderItem({
+				...mockLifiActiveUserTransaction,
+				status: { Succeeded: null },
+				external_refs: [
+					...mockLifiActiveUserTransaction.external_refs,
+					{ key: LIFI_EXTERNAL_REF_KEYS.RECEIVED_SYMBOL, value: 'USDC.e' },
+					{ key: LIFI_EXTERNAL_REF_KEYS.RECEIVED_AMOUNT, value: '49.875' }
+				]
+			});
+
+			expect(screen.getByText(`${en.swap.text.swap} 50 USDC → 49.875 USDC.e`)).toBeInTheDocument();
+		});
+	});
+
 	// A ck conversion joins the swap union and reuses the shared display refs, so it
 	// needs no row layout of its own.
 	it('renders Chain Fusion rows as a swap with the provider and the cross-chain networks', () => {
@@ -63,6 +97,27 @@ describe('ActiveUserTransactionItem', () => {
 		expect(screen.getByText(`${en.swap.text.swap} 1 ckETH → ETH`)).toBeInTheDocument();
 		expect(container).toHaveTextContent('Internet Computer → Ethereum');
 		expect(container).toHaveTextContent('Chain Fusion');
+	});
+
+	// A ckSOL mint credits the whole balance of the deposit address less the minter's fees.
+	it('shows what the minter credited on a Chain Fusion row that learned it', () => {
+		render(ActiveUserTransactionItem, {
+			props: {
+				tx: {
+					...mockChainFusionActiveUserTransaction,
+					status: { Succeeded: null },
+					external_refs: [
+						...mockChainFusionActiveUserTransaction.external_refs,
+						{ key: CHAIN_FUSION_EXTERNAL_REF_KEYS.RECEIVED_AMOUNT, value: '0.9921' }
+					]
+				},
+				isUnseen: false,
+				dismissing: false,
+				onDismiss: vi.fn()
+			}
+		});
+
+		expect(screen.getByText(`${en.swap.text.swap} 1 ckETH → 0.9921 ETH`)).toBeInTheDocument();
 	});
 
 	// A fifth swap provider renders through the shared layout for free, because its
@@ -99,6 +154,23 @@ describe('ActiveUserTransactionItem', () => {
 		expect(container).toHaveTextContent('Cycles Minting Canister');
 		expect(container).not.toHaveTextContent('Internet Computer → Internet Computer');
 		expect(container).not.toHaveTextContent(en.swap.text.swap);
+	});
+
+	// One token on one network, paid into a canister the row does not name.
+	it('renders a top-up paid with ICP with its amount, its one network and the CMC', () => {
+		const { container } = render(ActiveUserTransactionItem, {
+			props: {
+				tx: mockCyclesTopUpActiveUserTransaction,
+				isUnseen: false,
+				dismissing: false,
+				onDismiss: vi.fn()
+			}
+		});
+
+		expect(screen.getByText(`${en.transaction.label.canister_top_up} 1.5 ICP`)).toBeInTheDocument();
+		expect(container).toHaveTextContent('Internet Computer');
+		expect(container).toHaveTextContent('Cycles Minting Canister');
+		expect(container).not.toHaveTextContent('→');
 	});
 
 	it('renders Liquidium rows with the action, amount, asset and provider', () => {

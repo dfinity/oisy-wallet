@@ -12,6 +12,9 @@ export type SolInstructionSummaryKind =
 	// Not an effect at all: the heading the lines of one instruction the wallet could not read hang
 	// under, a routed swap's legs among them.
 	| 'route'
+	// Not an effect either: the heading the lines of one token batch hang under, naming the program
+	// the batch runs in.
+	| 'batch'
 	| 'send'
 	| 'receive'
 	| 'wrap'
@@ -20,6 +23,9 @@ export type SolInstructionSummaryKind =
 	// An account opened for an application's own program, its rent paid by the user. The account is
 	// the program's, and the rent is what the user hands over to open it.
 	| 'createAccount'
+	// An application's account its program emptied, every lamport of it paid back into the user's
+	// wallet. The program moves them itself, so only the run's account states say it happened.
+	| 'closeAccount'
 	| 'closeTokenAccount'
 	| 'approve'
 	| 'revoke'
@@ -55,10 +61,24 @@ export interface SolInstructionSummary {
 	// Whether the counterparty is an account the user owns. A swap pays the user's own account, so
 	// without this every route reads as if it were sending value to a stranger.
 	own?: boolean;
-	// The account created, closed, approved or handed over.
+	// Set on an unwrap paying the user's wallet, whichever account it leaves. The line states the
+	// wrapped SOL leaving its account, and it arrives in the wallet as SOL itself, which no transfer
+	// of wrapped SOL does.
+	unwrapsToWallet?: boolean;
+	// Set on an unwrap that names no amount, which moves everything its account wraps: what the line
+	// can still state when nobody read how much that is.
+	unwrapsAll?: boolean;
+	// Set on the excess lamports a token account pays the wallet, which no instruction states the
+	// amount of: what the line can still state.
+	withdrawsExcess?: boolean;
+	// The account created, closed, approved or handed over. On SOL somebody else pays the user, the
+	// account of theirs it arrives in when that is not the wallet.
 	account?: SolAddress;
-	// Lamports the user pays to open an account.
+	// Lamports it costs to open an account.
 	rent?: bigint;
+	// Who funded the opening, which is not always the user: a sender opening the recipient's account
+	// pays its rent.
+	payer?: SolAddress;
 	// Lamports an account returns when it is closed. Closing hands the destination the account's
 	// whole balance, so for a wrapped SOL account this is the rent-exempt reserve plus the SOL that
 	// was wrapped, not the rent alone.
@@ -86,9 +106,15 @@ export interface SolInstructionSummary {
 	// The name that program publishes for itself, when it publishes one. Its own claim about
 	// itself, attested by nobody: a label for the address, never a statement about what it does.
 	programName?: string;
+	// The program that made a transfer inside the instruction it hangs under, when that is another
+	// program than the one the heading names and not one of the known programs: a pool OISY cannot
+	// read, which the review's notice about such programs names.
+	via?: SolAddress;
+	// The name that program publishes for itself, when it publishes one. A label, as above.
+	viaName?: string;
 	// The lines of a single instruction the wallet could not read, the legs of a routed swap among
-	// them. They hang under it rather than sitting flat among the top-level effects, which is what
-	// keeps a four-leg route from reading as four unrelated transfers, and a line made inside an
-	// application from reading as one the message states itself.
+	// them, or of a token batch. They hang under it rather than sitting flat among the top-level
+	// effects, which is what keeps a four-leg route from reading as four unrelated transfers, and a
+	// line made inside an application from reading as one the message states itself.
 	children?: SolInstructionSummary[];
 }

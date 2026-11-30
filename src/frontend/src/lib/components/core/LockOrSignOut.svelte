@@ -36,13 +36,14 @@
 
 	const handleLock = async () => {
 		onHidePopover?.();
-		await lockSession({ resetUrl: false });
+		// Stored first: a tab that finds the delegation gone must find the lock too, or it clears the cache.
 		authLocked.lock({ source: 'menu lock button' });
+		await lockSession({ resetUrl: false });
 	};
 </script>
 
 <div>
-	<div class="flex justify-between gap-[12px]">
+	<div class="flex justify-between gap-2">
 		<Button
 			colorStyle="tertiary"
 			onclick={handleLock}

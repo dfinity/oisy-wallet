@@ -197,6 +197,8 @@ const toInfo = ({ total, withList, ids }: CategoryAccum): SwapSupportedTokensInf
  *   so the category falls back to coverage='some' / 'none' rules.
  * - `{ icp: Set, evm: Set, ... }`: explicit destinations per category. Each populated
  *   category bumps both `total` and `withList` and unions its IDs.
+ * - `'any'` for a category: a wildcard contributor there — the cross-category form of `{}`.
+ *   Bumps that category's `total` only, so it too falls back to the 'some' / 'none' rules.
  *
  * A category with `total === 0` (no provider supports the source there) is returned
  * as coverage='all' + empty supported set, which causes `filterSwapTokens` to drop
@@ -217,32 +219,22 @@ export const computeReceiveSupportedTokens = ({
 		xrp: { total: 0, withList: 0, ids: new Set() }
 	};
 
-	const findProviderSourceTokens = ({
-		key,
-		category
-	}: {
-		key: SwapProvider;
-		category: SwapTokenCategory;
-	}): Set<string> | undefined =>
-		providers.find((p) => p.key === key && p.sourceCategory === category)?.supportedSourceTokens;
-
 	for (const provider of providers) {
-		const dests = provider.getSupportedDestinations({
-			sourceToken,
-			supportedSourceTokens: provider.supportedSourceTokens,
-			findProviderSourceTokens
-		});
+		const dests = getProviderDestinations({ provider, providers, sourceToken });
 
 		if (nonNullish(dests)) {
-			const entries = Object.entries(dests) as [SwapTokenCategory, Set<string>][];
+			const entries = Object.entries(dests) as [SwapTokenCategory, Set<string> | 'any'][];
 
 			if (entries.length === 0) {
 				accum[provider.sourceCategory].total++;
 			} else {
 				for (const [category, ids] of entries) {
 					accum[category].total++;
-					accum[category].withList++;
-					ids.forEach((id) => accum[category].ids.add(id));
+
+					if (ids !== 'any') {
+						accum[category].withList++;
+						ids.forEach((id) => accum[category].ids.add(id));
+					}
 				}
 			}
 		}
@@ -258,21 +250,66 @@ export const computeReceiveSupportedTokens = ({
 };
 
 /**
- * Returns the subset of `networks` that have at least one token in `tokens`
- * passing `filterSwapTokens` against `supportedData`.
+ * Returns the subset of `networks` that have at least one already supported token.
  */
 export const networksWithSupport = ({
 	networks,
-	tokens,
-	supportedData
+	supportedTokens
 }: {
 	networks: Network[];
-	tokens: TokenToggleable<Token>[];
-	supportedData: SwapSupportedTokensData;
+	supportedTokens: Token[];
 }): NetworkId[] => {
-	const passingNetworkIds = new Set(
-		filterSwapTokens({ tokens, supportedData }).map((t) => t.network.id)
-	);
+	const passingNetworkIds = new Set(supportedTokens.map(({ network }) => network.id));
 
 	return networks.filter(({ id }) => passingNetworkIds.has(id)).map(({ id }) => id);
+};
+
+const getProviderDestinations = ({
+	provider,
+	providers,
+	sourceToken
+}: {
+	provider: SwapProviderSupport;
+	providers: SwapProviderSupport[];
+	sourceToken: Token;
+}) =>
+	provider.getSupportedDestinations({
+		sourceToken,
+		supportedSourceTokens: provider.supportedSourceTokens,
+		findProviderSourceTokens: ({
+			key,
+			category
+		}: {
+			key: SwapProvider;
+			category: SwapTokenCategory;
+		}): Set<string> | undefined =>
+			providers.find((p) => p.key === key && p.sourceCategory === category)?.supportedSourceTokens
+	});
+
+/**
+ * The providers that list `destinationToken` among the destinations of `sourceToken`. A provider
+ * without a list (a wildcard contributor) is not counted: it names no route.
+ */
+export const getSwapProvidersListing = ({
+	sourceToken,
+	destinationToken,
+	providers
+}: {
+	sourceToken: Token;
+	destinationToken: Token;
+	providers: SwapProviderSupport[];
+}): SwapProvider[] => {
+	const lookup = resolveSwapTokenLookup({ token: destinationToken });
+
+	if (isNullish(lookup)) {
+		return [];
+	}
+
+	return providers
+		.filter((provider) => {
+			const ids = getProviderDestinations({ provider, providers, sourceToken })?.[lookup.category];
+
+			return ids instanceof Set && ids.has(lookup.identifier);
+		})
+		.map(({ key }) => key);
 };

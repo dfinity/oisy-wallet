@@ -50,7 +50,6 @@ export const TOKEN_GROUP = 'token-group';
 export const TOKEN_BALANCE = 'token-balance';
 export const TOKEN_SKELETON_TEXT = 'token-skeleton-text';
 
-export const NFT_CARD = 'nft-card';
 export const NFT_HIDDEN_BADGE = 'nft-hidden-badge';
 export const NFT_SPAM_BADGE = 'nft-hidden-badge';
 export const NFT_COLLECTION_ACTION_SPAM = 'nft-collection-action-spam';
@@ -121,6 +120,7 @@ export const BUY_TOKENS_MODAL_OPEN_BUTTON = 'buy-tokens-modal-open-button';
 
 export const SETTINGS_ADDRESS_LABEL = 'settings-address-label';
 export const SETTINGS_ACTIVE_NETWORKS_EDIT_BUTTON = 'settings-active-networks-edit-button';
+export const SETTINGS_EXPORT_DATA_TOOLS_BUTTON = 'settings-export-data-tools-button';
 
 export const SETTINGS_NETWORKS_MODAL = 'settings-networks-modal';
 export const SETTINGS_NETWORKS_MODAL_TESTNET_CHECKBOX = 'settings-networks-modal-testnet-checkbox';
@@ -169,6 +169,9 @@ export const NAVIGATION_MORE_MENU_SOURCE_CODE = 'navigation-more-menu-source-cod
 export const NAVIGATION_MORE_MENU_X = 'navigation-more-menu-x';
 export const NAVIGATION_ITEM_HOMEPAGE = 'navigation-item-homepage';
 export const NAVIGATION_ITEM_REWARDS = 'navigation-item-rewards';
+export const NAVIGATION_ITEM_TOOLS = 'navigation-item-tools';
+
+export const TOOLS_CANISTER_TOP_UP_BUTTON = 'tools-canister-top-up-button';
 
 export const NAVIGATION_GROUP_PORTFOLIO = 'navigation-group-portfolio';
 export const NAVIGATION_GROUP_FINANCE = 'navigation-group-finance';
@@ -232,11 +235,27 @@ export const TOKEN_INPUT_AMOUNT_EXCHANGE_VALUE = 'swap-amount-exchange-value';
 export const TOKEN_INPUT_AMOUNT_EXCHANGE_UNAVAILABLE = 'swap-amount-exchange-unavailable';
 
 export const SWAP_SWITCH_TOKENS_BUTTON = 'swap-switch-tokens-button';
+export const SWAP_DESTINATION_TOKEN_BALANCE = 'swap-destination-token-balance';
 export const SWAP_TOKENS_MODAL_OPEN_BUTTON = 'swap-tokens-modal-open-button';
 export const SWAP_TOKENS_MODAL = 'swap-tokens-modal';
 export const SWAP_MODAL_SELECT_PROVIDER_STEP = 'swap-modal-select-provider-step';
-
-export const MODAL_FILTER_NETWORKS = 'MODAL_FILTER_NETWORKS';
+export const SWAP_PROVIDER_ANIMATION = 'swap-provider-animation';
+export const SWAP_PROVIDER_STATUS = 'swap-provider-status';
+export const SWAP_PROVIDER_CELL = 'swap-provider-cell';
+export const SWAP_RECEIVE_SHORTCUTS = 'swap-receive-shortcuts';
+export const SWAP_RECEIVE_SHORTCUT_SAME_NETWORK = 'swap-receive-shortcut-same-network';
+export const SWAP_RECEIVE_SHORTCUT_OTHER_NETWORK = 'swap-receive-shortcut-other-network';
+export const SWAP_RECEIVE_SHORTCUT_ANY_TOKEN = 'swap-receive-shortcut-any-token';
+export const SWAP_CLEAR_DESTINATION_TOKEN = 'swap-clear-destination-token';
+export const SWAP_RECEIVE_NETWORK_LIST = 'swap-receive-network-list';
+export const SWAP_SELECTED_PROVIDER_DETAILS = 'swap-selected-provider-details';
+export const SWAP_FEE_ROW = 'swap-fee-row';
+export const SWAP_INSUFFICIENT_FEE_INFO = 'swap-insufficient-fee-info';
+export const SWAP_LIFI_BTC_RELAY_WARNING = 'swap-lifi-btc-relay-warning';
+export const SWAP_LIFI_INSUFFICIENT_FUNDS_FOR_FEE = 'swap-lifi-insufficient-funds-for-fee';
+export const SWAP_LIFI_UNVERIFIED_ROUTE = 'swap-lifi-unverified-route';
+export const SWAP_TWO_SWAPS_HINT = 'swap-two-swaps-hint';
+export const SWAP_TWO_SWAPS_HINT_BUTTON = 'swap-two-swaps-hint-button';
 
 export const MANAGE_TOKENS_MODAL = 'manage-tokens-modal';
 export const MANAGE_TOKENS_MODAL_BUTTON = 'manage-tokens-modal-button';
@@ -266,7 +285,6 @@ export const REWARDS_EARNINGS_CARD = 'reward-earnings-card';
 export const REWARDS_EARNINGS_ACTIVITY_BUTTON = 'reward-earnings-activity-button';
 export const REWARDS_NETWORK_MULTIPLIER_IMAGE = 'reward-network-multiplier-image';
 
-export const EARNING_CARD = 'earning-card';
 export const EARNING_CARD_SKELETON = 'earning-card-skeleton';
 export const EARNING_NO_POSITION_PLACEHOLDER = 'earning-no-position-placeholder';
 export const EARNING_GOTO_BUTTON = 'earning-goto-button';
@@ -274,9 +292,6 @@ export const EARNING_GOTO_BUTTON = 'earning-goto-button';
 export const WELCOME_MODAL_IMAGE_BANNER = 'welcome-modal-image-banner';
 export const WELCOME_MODAL_LEARN_MORE_ANCHOR = 'welcome-modal-learn-more-anchor';
 export const WELCOME_MODAL_SHARE_ANCHOR = 'welcome-modal-share-anchor';
-
-export const REFERRAL_STATE_MODAL_IMAGE_BANNER = 'referral-state-modal-image-banner';
-export const REFERRAL_STATE_MODAL_SHARE_ANCHOR = 'referral-state-modal-share-anchor';
 
 export const NO_TRANSACTIONS_PLACEHOLDER = 'no-transactions-placeholder';
 
@@ -290,6 +305,8 @@ export const TRANSACTIONS_FILTER_TOOLBAR = 'transactions-filter-toolbar';
 export const TRANSACTIONS_FILTER_TYPES_DROPDOWN = 'transactions-filter-types-dropdown';
 export const TRANSACTIONS_FILTER_TOKENS_DROPDOWN = 'transactions-filter-tokens-dropdown';
 export const TRANSACTIONS_FILTER_CONTACTS_DROPDOWN = 'transactions-filter-contacts-dropdown';
+export const TRANSACTIONS_FILTER_TYPE_LABEL = 'transactions-filter-type-label';
+export const TRANSACTIONS_FILTER_CONTACT_NAME = 'transactions-filter-contact-name';
 export const TRANSACTIONS_FILTER_CONTACTS_EMPTY_CTA = 'transactions-filter-contacts-empty-cta';
 export const TRANSACTIONS_FILTER_CLEAR_BUTTON = 'transactions-filter-clear-button';
 
@@ -304,6 +321,28 @@ export const CYCLES_MINT_REVIEW = 'cycles-mint-review';
 export const CYCLES_MINT_REVIEW_BACK_BUTTON = 'cycles-mint-review-back-button';
 export const CYCLES_MINT_REVIEW_MINT_BUTTON = 'cycles-mint-review-mint-button';
 export const CYCLES_MINT_RATE = 'cycles-mint-rate';
+export const CYCLES_TOP_UP_BUTTON = 'cycles-top-up-button';
+export const CYCLES_TOP_UP_TOKEN = 'cycles-top-up-token';
+export const CYCLES_TOP_UP_TOKEN_OPTION = 'cycles-top-up-token-option';
+export const CYCLES_TOP_UP_TOKEN_ENABLE_BUTTON = 'cycles-top-up-token-enable-button';
+export const CYCLES_TOP_UP_CANISTER = 'cycles-top-up-canister';
+export const CYCLES_TOP_UP_CANISTER_INPUT = 'cycles-top-up-canister-input';
+export const CYCLES_TOP_UP_CANISTER_NEXT_BUTTON = 'cycles-top-up-canister-next-button';
+export const CYCLES_TOP_UP_CANISTER_BACK_BUTTON = 'cycles-top-up-canister-back-button';
+export const CYCLES_TOP_UP_RECENT_CANISTER = 'cycles-top-up-recent-canister';
+export const CYCLES_TOP_UP_CONTACT = 'cycles-top-up-contact';
+export const CYCLES_TOP_UP_ICP_HINT = 'cycles-top-up-icp-hint';
+export const CYCLES_TOP_UP_AMOUNT = 'cycles-top-up-amount';
+export const CYCLES_TOP_UP_AMOUNT_NEXT_BUTTON = 'cycles-top-up-amount-next-button';
+export const CYCLES_TOP_UP_ESTIMATE = 'cycles-top-up-estimate';
+export const CYCLES_TOP_UP_RATE = 'cycles-top-up-rate';
+export const CYCLES_TOP_UP_REVIEW = 'cycles-top-up-review';
+export const CYCLES_TOP_UP_REVIEW_BACK_BUTTON = 'cycles-top-up-review-back-button';
+export const CYCLES_TOP_UP_REVIEW_TOP_UP_BUTTON = 'cycles-top-up-review-top-up-button';
+export const CYCLES_SENT_TO_CANISTER_WARNING = 'cycles-sent-to-canister-warning';
+export const CYCLES_SEND_OR_TOP_UP = 'cycles-send-or-top-up';
+export const CYCLES_SEND_OR_TOP_UP_SEND_BUTTON = 'cycles-send-or-top-up-send-button';
+export const CYCLES_SEND_OR_TOP_UP_TOP_UP_BUTTON = 'cycles-send-or-top-up-top-up-button';
 
 export const HELP_AUTH_IMAGE_BANNER = 'help-auth-image-banner';
 export const HELP_AUTH_NEW_IDENTITY_VERSION_BUTTON = 'help-auth-new-identity-version-button';
@@ -311,7 +350,6 @@ export const HELP_AUTH_USE_IDENTITY_NUMBER_BUTTON = 'help-auth-user-identity-num
 export const HELP_AUTH_IDENTITY_IMAGE_BANNER = 'help-auth-identity-image-banner';
 export const HELP_AUTH_BACK_BUTTON = 'help-auth-back-button';
 export const HELP_AUTH_DONE_BUTTON = 'help-auth-done-button';
-export const HELP_AUTH_LEARN_MORE_LINK = 'help-auth-learn-more-link';
 export const HELP_AUTH_SWITCH_TO_NEW_INTERNET_IDENTITY_LINK =
 	'help-auth-switch-to-new-internet-identity-link';
 export const HELP_AUTH_INTRODUCTION_LINK = 'help-auth-introduction-link';
@@ -329,21 +367,22 @@ export const HOW_TO_CONVERT_ETHEREUM_INFO = 'how-to-convert-ethereum-info';
 export const HOW_TO_CONVERT_ETHEREUM_QR_CODE = 'how-to-convert-ethereum-qr-code';
 
 export const MODAL_TOKEN_LIST_DEFAULT_NO_RESULTS = 'modal-token-list-item-default-no-results';
+export const MODAL_TOKEN_LIST_NO_MATCH = 'modal-token-list-no-match';
+export const MODAL_TOKEN_LIST_CLEAR_FILTERS = 'modal-token-list-clear-filters';
 export const MODAL_TOKENS_LIST = 'modal-tokens-list';
+export const NETWORK_FILTER = 'network-filter';
+export const TOKEN_CATEGORY_FILTER = 'token-category-filter';
 
 export const ADDRESS_BOOK_MODAL = 'address-book-modal';
 export const ADDRESS_BOOK_ADD_CONTACT_BUTTON = 'address-book-add-contact-button';
-export const ADDRESS_BOOK_CONTACT_FORM = 'address-book-contact-form';
 export const ADDRESS_BOOK_CONTACT_NAME_INPUT = 'address-book-contact-name-input';
 export const ADDRESS_BOOK_SAVE_BUTTON = 'address-book-save-button';
-export const ADDRESS_BOOK_BACK_BUTTON = 'address-book-back-button';
 export const ADDRESS_BOOK_CANCEL_BUTTON = 'address-book-cancel-button';
 export const ADDRESS_BOOK_ADDRESS_ADDRESS_INPUT = 'address-book-address-address-input';
 export const ADDRESS_BOOK_ADDRESS_ALIAS_INPUT = 'address-book-address-alisas-input';
 export const ADDRESS_BOOK_QR_CODE_SCAN = 'address-book-qr-code-scan';
 export const ADDRESS_BOOK_SEARCH_CONTACT_INPUT = 'address-book-search-contact-input';
 export const ADDRESS_EDIT_CANCEL_BUTTON = 'address-edit-cancel-button';
-export const ADDRESS_EDIT_SAVE_BUTTON = 'address-edit-save-button';
 export const ADDRESS_BOOK_FALLBACK_MESSAGE = 'address-book-fallback-message';
 
 export const NOTES_MODAL = 'notes-modal';
@@ -413,7 +452,6 @@ export const ETH_FEE_PRIORITY = 'eth-fee-priority';
 export const ETH_FEE_PRIORITY_OPTION = 'eth-fee-priority-option';
 export const ETH_FEE_PRIORITY_OPTION_AMOUNT = 'eth-fee-priority-option-amount';
 export const ETH_FEE_PRIORITY_TRIGGER = 'eth-fee-priority-trigger';
-export const SWAP_FEE_INFO = 'swap-fee-info';
 
 // Avatar
 export const AVATAR_IMAGE = 'avatar-image';
@@ -447,6 +485,8 @@ export const AI_ASSISTANT_CONSOLE_BUTTON = 'ai-assistant-console-button';
 export const AI_ASSISTANT_SEND_MESSAGE_BUTTON = 'ai-assistant-send-message-button';
 export const AI_ASSISTANT_SEND_TOKENS_BUTTON = 'ai-assistant-send-tokens-button';
 export const AI_ASSISTANT_SEND_TOKENS_SUCCESS_MESSAGE = 'ai-assistant-send-tokens-success-message';
+export const AI_ASSISTANT_SEND_TOKENS_OUTCOME_UNKNOWN_MESSAGE =
+	'ai-assistant-send-tokens-outcome-unknown-message';
 
 // Agreements
 export const AGREEMENTS_WARNING_BANNER = 'agreements-warning-banner';
@@ -463,14 +503,12 @@ export const STAKE_REVIEW_FORM_BUTTON = 'stake-review-form-button';
 export const STAKE_FORM_REVIEW_BUTTON = 'stake-form-next-button';
 export const STAKE_PROVIDER_LOGO = 'stake-provider-logo';
 export const STAKE_PROVIDER_EXTERNAL_URL = 'stake-provider-external-url';
-export const STAKE_DISSOLVE_EVENTS_WITHDRAW_BUTTON = 'stake-dissolve-events-withdraw-button';
 
 // Trading
 export const TRADING_LIST_SKELETON = 'trading-list-skeleton';
 export const TRADING_GOTO_BUTTON = 'trading-goto-button';
 export const TRADING_DEPOSIT_FORM_REVIEW_BUTTON = 'trading-deposit-form-review-button';
 export const TRADING_DEPOSIT_REVIEW_CONFIRM_BUTTON = 'trading-deposit-review-confirm-button';
-export const TRADING_WITHDRAW_OPEN_BUTTON = 'trading-withdraw-open-button';
 export const TRADING_WITHDRAW_FORM_REVIEW_BUTTON = 'trading-withdraw-form-review-button';
 export const TRADING_WITHDRAW_REVIEW_BUTTON = 'trading-withdraw-review-button';
 export const TRADING_ORDER_DETAIL_CANCEL_BUTTON = 'trading-order-detail-cancel-button';
