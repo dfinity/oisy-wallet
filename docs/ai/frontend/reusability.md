@@ -279,7 +279,7 @@ The signed-out header links to the top of each featured section with native frag
 
 Hold and Swap use the same illustrative USD rate for sample prices, balances, and fees. They pass it to `TokenExchangeBalance` and `TokenInputAmountExchange` through the optional `fiatExchangeRate` prop. Regular wallet displays use the saved currency and the exchange worker's rate.
 
-`LandingBorrowPreview` stacks two equal-height `LandingPreviewFrame` examples in the Borrow and Earn section. The stack rotates every five seconds while at least half is visible and the tab is active. Hover pauses rotation, and keyboard focus or a manual choice stops it until the visitor selects Play. Reduced motion disables automatic rotation and makes manual changes instant. Assistive technology receives the front example's image label, and the sample actions remain inert.
+`LandingBorrowPreview` stacks two equal-height `LandingPreviewFrame` examples in the Borrow and Earn section when `EARNING_ENABLED` is on. The stack rotates every five seconds while at least half is visible and the tab is active. Hover pauses rotation, and keyboard focus or a manual choice stops it until the visitor selects Play. Reduced motion disables automatic rotation and makes manual changes instant. Assistive technology receives the front example's image label, and the sample actions remain inert. When Earn is off, the page shows one Borrow preview and uses Borrow copy for both the section and its navigation links.
 
 ## Overlay keyboard behavior
 

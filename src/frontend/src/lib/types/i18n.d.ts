@@ -215,6 +215,8 @@ interface I18nAuth {
 		borrow_eyebrow: string;
 		borrow_title: string;
 		borrow_description: string;
+		borrow_only_title: string;
+		borrow_only_description: string;
 		borrow_point_fees: string;
 		borrow_point_earn: string;
 		borrow_preview: string;

@@ -3,6 +3,7 @@
 
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { EARNING_ENABLED } from '$env/earning';
 	import LandingBorrowPreview from '$lib/components/auth/LandingBorrowPreview.svelte';
 	import LandingClose from '$lib/components/auth/LandingClose.svelte';
 	import LandingConnect from '$lib/components/auth/LandingConnect.svelte';
@@ -15,6 +16,7 @@
 	import LandingSwapPreview from '$lib/components/auth/LandingSwapPreview.svelte';
 	import { LANDING_SECTION_IDS } from '$lib/constants/landing.constants';
 	import { i18n } from '$lib/stores/i18n.store';
+	import { landingBorrowLabel } from '$lib/utils/landing.utils';
 
 	onMount(() => {
 		// A landing fragment can arrive before this lazy chunk has mounted.
@@ -74,10 +76,14 @@
 
 <LandingSection
 	id={LANDING_SECTION_IDS.borrow}
-	description={$i18n.auth.landing.borrow_description}
-	eyebrow={$i18n.auth.landing.borrow_eyebrow}
-	points={[$i18n.auth.landing.borrow_point_fees, $i18n.auth.landing.borrow_point_earn]}
-	title={$i18n.auth.landing.borrow_title}
+	description={EARNING_ENABLED
+		? $i18n.auth.landing.borrow_description
+		: $i18n.auth.landing.borrow_only_description}
+	eyebrow={landingBorrowLabel($i18n)}
+	points={EARNING_ENABLED
+		? [$i18n.auth.landing.borrow_point_fees, $i18n.auth.landing.borrow_point_earn]
+		: [$i18n.auth.landing.borrow_point_fees]}
+	title={EARNING_ENABLED ? $i18n.auth.landing.borrow_title : $i18n.auth.landing.borrow_only_title}
 >
 	{#snippet visual()}
 		<LandingBorrowPreview />

@@ -232,6 +232,8 @@
 			"borrow_eyebrow": "",
 			"borrow_title": "",
 			"borrow_description": "",
+			"borrow_only_title": "",
+			"borrow_only_description": "",
 			"borrow_point_fees": "",
 			"borrow_point_earn": "",
 			"borrow_preview": "",

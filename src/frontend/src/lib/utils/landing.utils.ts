@@ -1,3 +1,4 @@
+import { EARNING_ENABLED } from '$env/earning';
 import { LANDING_SECTION_IDS } from '$lib/constants/landing.constants';
 import type { Attachment } from 'svelte/attachments';
 
@@ -6,12 +7,15 @@ export interface LandingSectionLink {
 	label: string;
 }
 
+export const landingBorrowLabel = (i18n: I18n): string =>
+	EARNING_ENABLED ? i18n.auth.landing.borrow_eyebrow : i18n.navigation.text.borrow;
+
 /** The landing sections the header row and the phone menu jump to, in page order. */
 export const landingSectionLinks = (i18n: I18n): LandingSectionLink[] => [
 	{ href: `#${LANDING_SECTION_IDS.hold}`, label: i18n.navigation.text.tokens },
 	{ href: `#${LANDING_SECTION_IDS.security}`, label: i18n.auth.landing.security_eyebrow },
 	{ href: `#${LANDING_SECTION_IDS.swap}`, label: i18n.swap.text.swap },
-	{ href: `#${LANDING_SECTION_IDS.borrow}`, label: i18n.auth.landing.borrow_eyebrow }
+	{ href: `#${LANDING_SECTION_IDS.borrow}`, label: landingBorrowLabel(i18n) }
 ];
 
 // The landing artwork layers in app.html; the plain page colour sits behind them.

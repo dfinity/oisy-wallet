@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import { prefersReducedMotion } from 'svelte/motion';
 	import bitcoin from '$btc/assets/bitcoin.svg?inline';
+	import { EARNING_ENABLED } from '$env/earning';
 	import { earningProviderConfigs } from '$env/earning-providers.env';
 	import usdCoin from '$eth/assets/usdc.svg?inline';
 	import LandingPreviewFrame from '$lib/components/auth/LandingPreviewFrame.svelte';
@@ -54,7 +55,7 @@
 	let tabVisible = $state(false);
 	let hovered = $state(false);
 	let playing = $state(true);
-	const canRotate = $derived(!prefersReducedMotion.current);
+	const canRotate = $derived(EARNING_ENABLED && !prefersReducedMotion.current);
 	const rotating = $derived(canRotate && playing && inView && tabVisible && !hovered);
 
 	onMount(() => {
@@ -105,78 +106,82 @@
 	};
 </script>
 
-<div
-	class="flex min-w-0 flex-col gap-3"
-	aria-label={$i18n.auth.landing.borrow_eyebrow}
-	onfocusin={stopOnKeyboardFocus}
-	onpointerenter={({ pointerType }) => (hovered = pointerType === 'mouse')}
-	onpointerleave={() => (hovered = false)}
-	role="group"
->
-	<div bind:this={stack} class="isolate grid min-w-0 pe-4 pb-4 sm:pe-6 sm:pb-6">
-		{#each [borrowCard, earnCard] as card, index (index)}
-			<div
-				class={[
-					'col-start-1 row-start-1 grid min-w-0 transition-[translate,scale,opacity] duration-300 ease-out motion-reduce:transition-none',
-					active === index
-						? 'z-1'
-						: 'translate-y-3 scale-[0.98] opacity-75 sm:translate-y-5 ltr:translate-x-3 sm:ltr:translate-x-5 rtl:-translate-x-3 sm:rtl:-translate-x-5'
-				]}
-				aria-hidden={active !== index || undefined}
-				inert={active !== index}
-			>
-				{@render card()}
-			</div>
-		{/each}
-	</div>
+{#if EARNING_ENABLED}
 	<div
-		class="grid grid-cols-[minmax(2.5rem,1fr)_minmax(0,max-content)_minmax(2.5rem,1fr)] items-center gap-x-2"
+		class="flex min-w-0 flex-col gap-3"
+		aria-label={$i18n.auth.landing.borrow_eyebrow}
+		onfocusin={stopOnKeyboardFocus}
+		onpointerenter={({ pointerType }) => (hovered = pointerType === 'mouse')}
+		onpointerleave={() => (hovered = false)}
+		role="group"
 	>
-		{#if canRotate}
-			<ButtonIcon
-				ariaLabel={playing
-					? $i18n.auth.landing.borrow_preview_pause
-					: $i18n.auth.landing.borrow_preview_play}
-				onclick={() => (playing = !playing)}
-				styleClass="group col-start-1 row-start-1 justify-self-end rounded-full"
-			>
-				{#snippet icon()}
-					{#if playing}
-						<span
-							class="flex h-4 items-center gap-1 text-secondary group-hover:text-primary"
-							aria-hidden="true"
-						>
-							<span class="h-3.5 w-0.5 rounded-full bg-current"></span>
-							<span class="h-3.5 w-0.5 rounded-full bg-current"></span>
-						</span>
-					{:else}
-						<span
-							class="size-3.5 bg-current text-secondary [clip-path:polygon(17%_0,100%_50%,17%_100%)] group-hover:text-primary"
-							aria-hidden="true"
-						></span>
-					{/if}
-				{/snippet}
-			</ButtonIcon>
-		{/if}
-		<div class="col-start-2 row-start-1 flex flex-wrap justify-center gap-x-1">
-			{#each previews as label, index (index)}
-				<button
+		<div bind:this={stack} class="isolate grid min-w-0 pe-4 pb-4 sm:pe-6 sm:pb-6">
+			{#each [borrowCard, earnCard] as card, index (index)}
+				<div
 					class={[
-						'focus-visible:outline-brand-primary min-h-10 justify-center rounded-md px-3 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2',
+						'col-start-1 row-start-1 grid min-w-0 transition-[translate,scale,opacity] duration-300 ease-out motion-reduce:transition-none',
 						active === index
-							? 'text-primary underline decoration-2 underline-offset-6'
-							: 'text-secondary hover:text-primary'
+							? 'z-1'
+							: 'translate-y-3 scale-[0.98] opacity-75 sm:translate-y-5 ltr:translate-x-3 sm:ltr:translate-x-5 rtl:-translate-x-3 sm:rtl:-translate-x-5'
 					]}
-					aria-pressed={active === index}
-					onclick={() => selectPreview(index)}
-					type="button"
+					aria-hidden={active !== index || undefined}
+					inert={active !== index}
 				>
-					{label}
-				</button>
+					{@render card()}
+				</div>
 			{/each}
 		</div>
+		<div
+			class="grid grid-cols-[minmax(2.5rem,1fr)_minmax(0,max-content)_minmax(2.5rem,1fr)] items-center gap-x-2"
+		>
+			{#if canRotate}
+				<ButtonIcon
+					ariaLabel={playing
+						? $i18n.auth.landing.borrow_preview_pause
+						: $i18n.auth.landing.borrow_preview_play}
+					onclick={() => (playing = !playing)}
+					styleClass="group col-start-1 row-start-1 justify-self-end rounded-full"
+				>
+					{#snippet icon()}
+						{#if playing}
+							<span
+								class="flex h-4 items-center gap-1 text-secondary group-hover:text-primary"
+								aria-hidden="true"
+							>
+								<span class="h-3.5 w-0.5 rounded-full bg-current"></span>
+								<span class="h-3.5 w-0.5 rounded-full bg-current"></span>
+							</span>
+						{:else}
+							<span
+								class="size-3.5 bg-current text-secondary [clip-path:polygon(17%_0,100%_50%,17%_100%)] group-hover:text-primary"
+								aria-hidden="true"
+							></span>
+						{/if}
+					{/snippet}
+				</ButtonIcon>
+			{/if}
+			<div class="col-start-2 row-start-1 flex flex-wrap justify-center gap-x-1">
+				{#each previews as label, index (index)}
+					<button
+						class={[
+							'focus-visible:outline-brand-primary min-h-10 justify-center rounded-md px-3 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2',
+							active === index
+								? 'text-primary underline decoration-2 underline-offset-6'
+								: 'text-secondary hover:text-primary'
+						]}
+						aria-pressed={active === index}
+						onclick={() => selectPreview(index)}
+						type="button"
+					>
+						{label}
+					</button>
+				{/each}
+			</div>
+		</div>
 	</div>
-</div>
+{:else}
+	{@render borrowCard()}
+{/if}
 
 {#snippet borrowCard()}
 	<LandingPreviewFrame label={$i18n.auth.landing.borrow_preview} stretch>

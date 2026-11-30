@@ -232,6 +232,8 @@
 			"borrow_eyebrow": "Borrow and Earn",
 			"borrow_title": "Borrow stablecoins or earn on your crypto",
 			"borrow_description": "Use Bitcoin, ICP or other supported assets as collateral for a stablecoin loan. In Earn, lend supported assets to earn interest.",
+			"borrow_only_title": "Borrow stablecoins",
+			"borrow_only_description": "Use Bitcoin, ICP or other supported assets as collateral for a stablecoin loan.",
 			"borrow_point_fees": "See fees before you sign and monitor your loan's health",
 			"borrow_point_earn": "Compare yields and track your earnings",
 			"borrow_preview": "A sample Bitcoin-backed USDC loan with a healthy loan status",

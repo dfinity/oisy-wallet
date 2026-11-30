@@ -1,12 +1,12 @@
 import LandingSectionMenu from '$lib/components/auth/LandingSectionMenu.svelte';
 import { i18n } from '$lib/stores/i18n.store';
-import { landingSectionLinks } from '$lib/utils/landing.utils';
+import { landingBorrowLabel, landingSectionLinks } from '$lib/utils/landing.utils';
 import { fireEvent, render, waitFor } from '@testing-library/svelte';
 import { get } from 'svelte/store';
 
 describe('LandingSectionMenu', () => {
 	const { auth, navigation, swap } = get(i18n);
-	const { borrow_eyebrow, sections_button, sections_label } = auth.landing;
+	const { sections_button, sections_label } = auth.landing;
 
 	const renderMenu = () => {
 		const result = render(LandingSectionMenu);
@@ -96,7 +96,7 @@ describe('LandingSectionMenu', () => {
 		const { button, getByRole } = renderMenu();
 
 		await fireEvent.click(button, { detail: 1 });
-		await fireEvent.pointerDown(getByRole('link', { name: borrow_eyebrow }));
+		await fireEvent.pointerDown(getByRole('link', { name: landingBorrowLabel(get(i18n)) }));
 
 		expect(button).toHaveAttribute('aria-expanded', 'true');
 	});

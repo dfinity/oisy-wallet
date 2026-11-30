@@ -7,8 +7,20 @@ import {
 } from '$lib/utils/landing.utils';
 import { get } from 'svelte/store';
 
+const earning = vi.hoisted(() => ({ enabled: true }));
+
+vi.mock('$env/earning', () => ({
+	get EARNING_ENABLED() {
+		return earning.enabled;
+	}
+}));
+
 describe('landing.utils', () => {
 	describe('landingSectionLinks', () => {
+		beforeEach(() => {
+			earning.enabled = true;
+		});
+
 		it('links the four landing sections in page order', () => {
 			const $i18n = get(i18n);
 
@@ -18,6 +30,16 @@ describe('landing.utils', () => {
 				{ href: `#${LANDING_SECTION_IDS.swap}`, label: $i18n.swap.text.swap },
 				{ href: `#${LANDING_SECTION_IDS.borrow}`, label: $i18n.auth.landing.borrow_eyebrow }
 			]);
+		});
+
+		it('uses the Borrow label and keeps the same jump target when Earn is disabled', () => {
+			earning.enabled = false;
+			const $i18n = get(i18n);
+
+			expect(landingSectionLinks($i18n).at(-1)).toEqual({
+				href: `#${LANDING_SECTION_IDS.borrow}`,
+				label: $i18n.navigation.text.borrow
+			});
 		});
 	});
 

@@ -15,7 +15,19 @@ import { fireEvent, render, within } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { get } from 'svelte/store';
 
+const earningFeature = vi.hoisted(() => ({ enabled: true }));
+
+vi.mock('$env/earning', () => ({
+	get EARNING_ENABLED() {
+		return earningFeature.enabled;
+	}
+}));
+
 describe('LandingPage', () => {
+	beforeEach(() => {
+		earningFeature.enabled = true;
+	});
+
 	it('shows the hero promise and loads the feature sections below it', async () => {
 		vi.spyOn(backendApi, 'newUserSignupsAllowed').mockResolvedValue(true);
 		const { getByRole, findByRole } = render(LandingPage);
@@ -135,6 +147,29 @@ describe('LandingPage', () => {
 		expect(borrowButton).toHaveAttribute('aria-pressed', 'false');
 		expect(getByRole('img', { name: auth.landing.earn_preview_with_harvest })).toBeInTheDocument();
 		expect(queryByRole('img', { name: auth.landing.borrow_preview })).not.toBeInTheDocument();
+	});
+
+	it('shows Borrow copy and a single preview when Earn is disabled', async () => {
+		earningFeature.enabled = false;
+		vi.spyOn(backendApi, 'newUserSignupsAllowed').mockResolvedValue(true);
+		const { findByRole } = render(LandingPage);
+		const { auth, navigation, earning } = get(i18n);
+		const { landing } = auth;
+		const section = await findByRole(
+			'region',
+			{ name: landing.borrow_only_title },
+			{ timeout: 5000 }
+		);
+		const borrow = within(section);
+
+		expect(section).toHaveAttribute('id', LANDING_SECTION_IDS.borrow);
+		expect(borrow.getByText(navigation.text.borrow, { selector: 'p' })).toBeInTheDocument();
+		expect(borrow.getByText(landing.borrow_only_description)).toBeInTheDocument();
+		expect(borrow.getByText(landing.borrow_point_fees)).toBeInTheDocument();
+		expect(borrow.queryByText(landing.borrow_point_earn)).not.toBeInTheDocument();
+		expect(borrow.getByRole('img', { name: landing.borrow_preview })).toBeInTheDocument();
+		expect(borrow.queryAllByRole('button')).toHaveLength(0);
+		expect(borrow.queryByText(earning.cards.harvest_autopilot.title)).not.toBeInTheDocument();
 	});
 
 	it('rotates only while the previews are visible and respects a manual choice', async () => {
