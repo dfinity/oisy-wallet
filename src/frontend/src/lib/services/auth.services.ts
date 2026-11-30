@@ -1,5 +1,6 @@
 import { browser } from '$app/environment';
 import { walletConnectPaired } from '$eth/stores/wallet-connect.store';
+import { clearIdbPrivateIcp } from '$icp/services/private-icp.services';
 import { clearIdbBalances } from '$lib/api/idb-balances.api';
 import { clearIdbAllCustomTokens } from '$lib/api/idb-tokens.api';
 import {
@@ -244,7 +245,9 @@ const clearIdbStoreList = [
 	// say which transactions this wallet looked at, so they go with the rest of the session.
 	clearIdbSolTransactionDetails,
 	// Balances
-	clearIdbBalances
+	clearIdbBalances,
+	// What Private ICP kept on this device: no secret, but it shows the device used Private ICP.
+	clearIdbPrivateIcp
 ];
 
 // The permissions the user grants to relying parties in the signer (ICRC-25) are persisted by @dfinity/oisy-wallet-signer in the local storage as "oisy_signer_<origin>_<principal>".
