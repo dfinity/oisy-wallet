@@ -277,6 +277,8 @@ The sections below the artwork (`LandingSections`) load as their own lazy chunk,
 
 The signed-out header links to the top of each featured section with native fragments. When the lazy sections mount, they resolve a landing fragment so an early click or a direct link reaches and focuses the section.
 
+The production Vite build puts `LandingSections` and its exclusive static dependencies in the `landing-sections` chunk. Components in that chunk use `css="injected"` for scoped styles to keep those styles out of SvelteKit's startup stylesheets.
+
 Hold and Swap use the same illustrative USD rate for sample prices, balances, and fees. They pass it to `TokenExchangeBalance` and `TokenInputAmountExchange` through the optional `fiatExchangeRate` prop. Regular wallet displays use the saved currency and the exchange worker's rate.
 
 `LandingBorrowPreview` stacks two equal-height `LandingPreviewFrame` examples in the Borrow and Earn section when `EARNING_ENABLED` is on. The stack rotates every five seconds while at least half is visible and the tab is active. Hover pauses rotation, and keyboard focus or a manual choice stops it until the visitor selects Play. Reduced motion disables automatic rotation and makes manual changes instant. Assistive technology receives the front example's image label, and the sample actions remain inert. When Earn is off, the page shows one Borrow preview and uses Borrow copy for both the section and its navigation links.

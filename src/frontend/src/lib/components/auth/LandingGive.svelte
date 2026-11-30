@@ -1,3 +1,5 @@
+<svelte:options css="injected" />
+
 <script lang="ts">
 	import tipDark from '$lib/assets/landing-tip-dark.webp';
 	import tipLight from '$lib/assets/landing-tip-light.webp';

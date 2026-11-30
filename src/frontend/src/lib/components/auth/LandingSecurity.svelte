@@ -1,3 +1,5 @@
+<svelte:options css="injected" />
+
 <script lang="ts">
 	import internetComputerLogo from '$icp/assets/icp-light.svg?inline';
 	import trailOfBitsLogo from '$lib/assets/trail-of-bits-white.svg?inline';
