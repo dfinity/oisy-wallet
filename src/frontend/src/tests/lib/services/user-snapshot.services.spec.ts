@@ -52,6 +52,7 @@ import { mockValidExtV2Token } from '$tests/mocks/ext-tokens.mock';
 import { mockValidIcCkToken, mockValidIcToken } from '$tests/mocks/ic-tokens.mock';
 import { createMockIcTransactionsUi } from '$tests/mocks/ic-transactions.mock';
 import { mockIdentity, mockPrincipalText } from '$tests/mocks/identity.mock';
+import { mockIIDelegationChain, mockIIDelegationIdentity } from '$tests/mocks/ii-delegation.mock';
 import { mockValidErc1155Nft, mockValidErc721Nft, mockValidExtNft } from '$tests/mocks/nfts.mock';
 import { createMockSolTransactionsUi } from '$tests/mocks/sol-transactions.mock';
 import { mockSolAddress } from '$tests/mocks/sol.mock';
@@ -404,6 +405,7 @@ describe('user-snapshot.services', () => {
 						{ Any: { ...solMainnetAccounts[1].Any, approx_usd_per_token: 0 } }
 					]
 				},
+				iiDelegationChain: [],
 				identity: mockIdentity
 			});
 		});
@@ -413,8 +415,22 @@ describe('user-snapshot.services', () => {
 
 			expect(registerAirdropRecipient).toHaveBeenCalledWith({
 				userSnapshot,
+				iiDelegationChain: [],
 				identity: mockIdentity
 			});
+		});
+
+		it('should send the Internet Identity delegation chain', async () => {
+			mockAuthStore(mockIIDelegationIdentity);
+
+			await registerUserSnapshot();
+
+			expect(registerAirdropRecipient).toHaveBeenCalledWith(
+				expect.objectContaining({
+					iiDelegationChain: mockIIDelegationChain,
+					identity: mockIIDelegationIdentity
+				})
+			);
 		});
 
 		it('should include ICRC testnet tokens', async () => {
@@ -432,6 +448,7 @@ describe('user-snapshot.services', () => {
 
 			expect(registerAirdropRecipient).toHaveBeenCalledWith({
 				userSnapshot,
+				iiDelegationChain: [],
 				identity: mockIdentity
 			});
 		});
@@ -453,6 +470,7 @@ describe('user-snapshot.services', () => {
 					...userSnapshot,
 					accounts: [...icpAccount, ...icrcAccounts.slice(0, 1), ...solMainnetAccounts]
 				},
+				iiDelegationChain: [],
 				identity: mockIdentity
 			});
 		});
@@ -562,6 +580,7 @@ describe('user-snapshot.services', () => {
 					...userSnapshot,
 					accounts: expectedAccounts
 				},
+				iiDelegationChain: [],
 				identity: mockIdentity
 			});
 		});
@@ -648,6 +667,7 @@ describe('user-snapshot.services', () => {
 						accounts: [xrpAccount],
 						timestamp: toNullable(nowNanoseconds)
 					},
+					iiDelegationChain: [],
 					identity: mockIdentity
 				});
 			});

@@ -68,9 +68,9 @@ type CampaignEligibility = record {
 	///
 	criteria : vec CriterionEligibility;
 	///
-	probability_multiplier : opt nat32;
+	probability_multiplier : nat32;
 	///
-	probability_multiplier_enabled : opt bool
+	probability_multiplier_enabled : bool
 
 };
 /// A span of time.
@@ -164,6 +164,12 @@ type EligibilityError = variant {
 	///
 };
 ///
+/// A delegation from a public key to a session key.
+type Delegation = record {
+	pubkey : blob;
+	targets : opt vec principal;
+	expiration : nat64
+};
 type EligibilityReport = record {
 	///
 	campaigns : vec record {
@@ -189,6 +195,12 @@ type HoldingsPopcontestResponse = record {
 	from : opt nat8;
 	entries : vec UserSnapshot
 };
+/// The Internet Identity delegation chain behind the caller's principal, as
+/// the OISY app sends it to the OISY backend.
+type IIDelegationChain = record {
+	public_key : blob;
+	delegations : vec SignedDelegation
+};
 type LastActivityHistogram = record {
 	older : nat32;
 	unknown : nat32;
@@ -200,7 +212,14 @@ type LastActivityHistogramBucket = record {
 };
 type LastActivityHistogramRequest = record {
 	bucket_count : nat32;
-	bucket_duration : CandidDuration
+	bucket_duration : CandidDuration;
+	/// Start at the first 29-byte principal that starts with this byte.
+	from : opt nat8;
+	/// Stop before the first 29-byte principal that starts with this byte.
+	to : opt nat8;
+	/// The time the buckets are counted back from, in nanoseconds since the
+	/// epoch.  Defaults to the canister's current time.
+	request_time : opt nat64
 };
 type LastActivityHistogramResponse = record {
 	request_time : nat64;
@@ -324,6 +343,14 @@ type SetReferrerResponse = variant {
 	/// Ther was an error setting the referrer.
 	Err : SetReferrerError
 };
+type SetVipCampaignExpiryRequest = record {
+	expiry_date : nat64;
+	campaign_id : text
+};
+type SetVipCampaignExpiryResponse = variant {
+	CampaignNotFound;
+	Success : record { codes_updated : nat32 }
+};
 type SetSprinkleTimestampArg = record {
 	/// The total amount that will be distributed across all users in the current/next sprinkle
 	total_sprinkle_amount : nat;
@@ -338,6 +365,7 @@ type SetSprinkleTimestampArg = record {
 	/// Ledger configuration used in the current/next sprinkle
 	ledger_config : LedgerConfig
 };
+type SignedDelegation = record { signature : blob; delegation : Delegation };
 type SprinkleEvent = record {
 	/// The number of users that were successfully sprinkled
 	n_sprinkled_users : nat64;
@@ -417,7 +445,16 @@ type Transaction_Spl = record {
 	timestamp : nat64;
 	amount : nat
 };
-
+type UploadVipCodesRequest = record {
+	codes : vec nat;
+	campaign_id : text;
+	vip_id : principal
+};
+type UploadVipCodesResponse = variant {
+	CampaignNotFound;
+	Success : record { codes_overwritten : nat32; codes_created : nat32 };
+	VipNotInCampaign
+};
 type UsageAndHolding = record {
 	// Account valuation at the time of the last snapshot.
 	approx_usd_valuation : float64;
@@ -447,7 +484,7 @@ type UsageAwardConfig = record {
 	campaign_name : opt text;
 	/// Rules for probability multipliers based on satisfied criteria.
 	/// Maps multiplier values to lists of criterion names that must be satisfied.
-	probability_multiplier_rules : opt vec record { nat32; vec CriterionName }
+	probability_multiplier_rules : vec record { nat32; vec CriterionName }
 };
 type UsageAwardEvent = record {
 	name : text;
@@ -527,6 +564,12 @@ type UserSnapshot = record {
 	accounts : vec AccountSnapshotFor;
 	timestamp : opt nat64
 };
+type VipCodeInfoResponse = record {
+	validity : VipCodeValidity;
+	expiry_date : nat64;
+	campaign_id : text
+};
+type VipCodeValidity = variant { Invalid; Used; Valid; Expired };
 type VipConfig = record {
 	code_validity_duration : nat64;
 	vips : vec principal;
@@ -567,22 +610,27 @@ service : (opt Config) -> {
 	holdings_popcontest : (HoldingsPopcontestRequest) -> (
 		HoldingsPopcontestResponse
 	) query;
-	/// A histogram of when users were last active
+	/// A histogram of when users were last active.  With many users, call it
+	/// once per slice of principals (`from`, `to`) and add up the results.
 	last_activity_histogram : (LastActivityHistogramRequest) -> (
 		LastActivityHistogramResponse
 	) query;
 	/// Gets a VIP reward token for a given campaign ID.
 	new_vip_reward : (opt ClaimedVipReward) -> (NewVipRewardResponse);
 	/// Get or create referrer info for the caller.
-	referrer_info : () -> (ReferrerInfo);
+	referrer_info : (opt IIDelegationChain) -> (ReferrerInfo);
 	/// Get the referrer info for a user.
 	referrer_info_for : (principal) -> (opt ReferrerInfo) query;
 	/// Provides a user's account IDs for airdrop.
-	register_airdrop_recipient : (UserSnapshot) -> ();
+	register_airdrop_recipient : (UserSnapshot, opt IIDelegationChain) -> ();
 	register_snapshot_for : (principal, UserSnapshot) -> ();
 	s1e4_eligible_referrers : () -> (vec record { principal; vec principal }) query;
 	/// Sets the caller's referrer.
-	set_referrer : (nat32) -> (SetReferrerResponse);
+	set_referrer : (nat32, opt IIDelegationChain) -> (SetReferrerResponse);
+	// VIP Rewards: Sets expiry date for all codes in a campaign.
+	set_vip_campaign_expiry : (SetVipCampaignExpiryRequest) -> (
+		SetVipCampaignExpiryResponse
+	);
 	stats_by : (StatsKeyType) -> (StatsResponse) query;
 	stats_usage_vs_holding : () -> (UsageVsHoldingStats) query;
 	/// Runs the provided award event.  This is normally done automatically.  It can be useful
@@ -590,6 +638,8 @@ service : (opt Config) -> {
 	trigger_usage_award_event : (UsageAwardEvent) -> ();
 	/// Triggers the S1E4 referrer award event.
 	trigger_s1e4_referrer_award_event : () -> ();
+	// VIP Rewards: Uploads a batch of VIP codes.
+	upload_vip_codes : (UploadVipCodesRequest) -> (UploadVipCodesResponse);
 	/// Aggregate usage stats.
 	usage_stats : () -> (UsageAwardStats) query;
 	/// Finds winners
@@ -600,6 +650,8 @@ service : (opt Config) -> {
 	user_info_for : (principal) -> (UserData) query;
 	/// Stats for an individual user
 	user_stats : (principal) -> (UsageAwardState) query;
+	// VIP Rewards: Gets information about a VIP code.
+	vip_code_info : (text) -> (opt VipCodeInfoResponse) query;
 	/// Gets rewards stats
 	vip_stats : (opt text) -> (VipStats) query
 }

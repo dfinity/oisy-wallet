@@ -29,6 +29,7 @@ import type { RewardClaimApiResponse, RewardResponseInfo } from '$lib/types/rewa
 import { INITIAL_REWARD_RESULT } from '$lib/utils/rewards.utils';
 import en from '$tests/mocks/i18n.mock';
 import { mockIdentity } from '$tests/mocks/identity.mock';
+import { mockIIDelegationChain, mockIIDelegationIdentity } from '$tests/mocks/ii-delegation.mock';
 import { fromNullable, toNullable } from '@dfinity/utils';
 import { get } from 'svelte/store';
 
@@ -45,8 +46,8 @@ describe('reward.services', () => {
 			eligible: true,
 			available: true,
 			criteria: [],
-			probability_multiplier_enabled: [false],
-			probability_multiplier: toNullable(1)
+			probability_multiplier_enabled: false,
+			probability_multiplier: 1
 		};
 		const mockEligibilityReport: EligibilityReport = {
 			campaigns: [[campaignId, campaign]]
@@ -356,10 +357,26 @@ describe('reward.services', () => {
 			expect(getReferrerInfoSpy).toHaveBeenCalledWith({
 				identity: mockIdentity,
 				certified: false,
+				iiDelegationChain: [],
 				nullishIdentityErrorMessage
 			});
 
 			expect(result).toEqual({ referralCode: mockedReferrerInfo.referral_code, numberOfReferrals });
+		});
+
+		it('should send the Internet Identity delegation chain', async () => {
+			const getReferrerInfoSpy = vi
+				.spyOn(rewardApi, 'getReferrerInfo')
+				.mockResolvedValueOnce(mockedReferrerInfo);
+
+			await getReferrerInfo({ identity: mockIIDelegationIdentity });
+
+			expect(getReferrerInfoSpy).toHaveBeenCalledWith({
+				identity: mockIIDelegationIdentity,
+				certified: false,
+				iiDelegationChain: mockIIDelegationChain,
+				nullishIdentityErrorMessage
+			});
 		});
 
 		it('should return zero for number of referrals if not provided', async () => {
@@ -372,6 +389,7 @@ describe('reward.services', () => {
 			expect(getReferrerInfoSpy).toHaveBeenCalledWith({
 				identity: mockIdentity,
 				certified: false,
+				iiDelegationChain: [],
 				nullishIdentityErrorMessage
 			});
 
@@ -391,6 +409,7 @@ describe('reward.services', () => {
 			expect(getReferrerInfoSpy).toHaveBeenCalledWith({
 				identity: mockIdentity,
 				certified: false,
+				iiDelegationChain: [],
 				nullishIdentityErrorMessage
 			});
 			expect(spyToastsError).toHaveBeenNthCalledWith(1, {
@@ -414,10 +433,24 @@ describe('reward.services', () => {
 			expect(setReferrerSpy).toHaveBeenCalledWith({
 				identity: mockIdentity,
 				referrerCode: mockedReferrerCode,
+				iiDelegationChain: [],
 				nullishIdentityErrorMessage
 			});
 
 			expect(result).toEqual({ success: true });
+		});
+
+		it('should send the Internet Identity delegation chain', async () => {
+			const setReferrerSpy = vi.spyOn(rewardApi, 'setReferrer').mockResolvedValueOnce({ Ok: null });
+
+			await setReferrer({ identity: mockIIDelegationIdentity, referrerCode: mockedReferrerCode });
+
+			expect(setReferrerSpy).toHaveBeenCalledWith({
+				identity: mockIIDelegationIdentity,
+				referrerCode: mockedReferrerCode,
+				iiDelegationChain: mockIIDelegationChain,
+				nullishIdentityErrorMessage
+			});
 		});
 
 		it('should display an error message', async () => {
@@ -430,6 +463,7 @@ describe('reward.services', () => {
 			expect(setReferrerSpy).toHaveBeenCalledWith({
 				identity: mockIdentity,
 				referrerCode: mockedReferrerCode,
+				iiDelegationChain: [],
 				nullishIdentityErrorMessage
 			});
 			expect(spyToastsError).toHaveBeenNthCalledWith(1, {
