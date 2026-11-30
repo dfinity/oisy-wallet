@@ -1,0 +1,97 @@
+<script lang="ts">
+	import { isNullish, nonNullish } from '@dfinity/utils';
+	import type { Quote } from 'menese-shielded-icp';
+	import { formatPrivateIcp } from '$icp/utils/private-icp.utils';
+	import Button from '$lib/components/ui/Button.svelte';
+	import ButtonBack from '$lib/components/ui/ButtonBack.svelte';
+	import ButtonGroup from '$lib/components/ui/ButtonGroup.svelte';
+	import ContentWithToolbar from '$lib/components/ui/ContentWithToolbar.svelte';
+	import MessageBox from '$lib/components/ui/MessageBox.svelte';
+	import ModalValue from '$lib/components/ui/ModalValue.svelte';
+	import Spinner from '$lib/components/ui/Spinner.svelte';
+	import { ZERO } from '$lib/constants/app.constants';
+	import {
+		PRIVATE_ICP_REVIEW,
+		PRIVATE_ICP_REVIEW_BACK_BUTTON,
+		PRIVATE_ICP_REVIEW_CONFIRM_BUTTON
+	} from '$lib/constants/test-ids.constants';
+	import { i18n } from '$lib/stores/i18n.store';
+	import { replacePlaceholders } from '$lib/utils/i18n.utils';
+
+	interface Props {
+		amount: bigint;
+		// Undefined while the quote is on its way: Confirm waits for it.
+		quote?: Quote;
+		// The account's first deposit also makes a second, 1 e8s note.
+		firstDeposit?: boolean;
+		onBack: () => void;
+		onConfirm: () => void;
+	}
+
+	let { amount, quote, firstDeposit = false, onBack, onConfirm }: Props = $props();
+
+	// What arrives: the amount, less any fee taken from the private balance.
+	let youReceive = $derived(nonNullish(quote) ? amount : undefined);
+</script>
+
+<ContentWithToolbar testId={PRIVATE_ICP_REVIEW}>
+	<ModalValue>
+		{#snippet label()}{$i18n.private_icp.text.amount}{/snippet}
+		{#snippet mainValue()}{formatPrivateIcp(amount)} ICP{/snippet}
+	</ModalValue>
+
+	{#if isNullish(quote)}
+		<div class="mt-4 flex items-center gap-2 text-sm text-tertiary"><Spinner inline /></div>
+	{:else}
+		{#if quote.publicFeesE8s > ZERO}
+			<ModalValue>
+				{#snippet label()}{$i18n.private_icp.text.network_fees}{/snippet}
+				{#snippet mainValue()}{formatPrivateIcp(quote.publicFeesE8s)} ICP{/snippet}
+			</ModalValue>
+		{/if}
+
+		{#if quote.privateFeesE8s > ZERO}
+			<ModalValue>
+				{#snippet label()}{$i18n.private_icp.text.private_fees}{/snippet}
+				{#snippet mainValue()}{formatPrivateIcp(quote.privateFeesE8s)} ICP{/snippet}
+			</ModalValue>
+		{/if}
+
+		{#if nonNullish(youReceive)}
+			<ModalValue>
+				{#snippet label()}{$i18n.private_icp.text.you_receive}{/snippet}
+				{#snippet mainValue()}{formatPrivateIcp(youReceive)} ICP{/snippet}
+			</ModalValue>
+		{/if}
+
+		{#if firstDeposit}
+			<div class="mt-4">
+				<MessageBox level="info">{$i18n.private_icp.text.first_deposit}</MessageBox>
+			</div>
+		{/if}
+
+		{#if !quote.possible}
+			<div class="mt-4">
+				<MessageBox level="error">
+					{replacePlaceholders($i18n.private_icp.error.not_possible, {
+						$reason: quote.reason ?? ''
+					})}
+				</MessageBox>
+			</div>
+		{/if}
+	{/if}
+
+	{#snippet toolbar()}
+		<ButtonGroup>
+			<ButtonBack onclick={onBack} testId={PRIVATE_ICP_REVIEW_BACK_BUTTON} />
+
+			<Button
+				disabled={isNullish(quote) || !quote.possible}
+				onclick={onConfirm}
+				testId={PRIVATE_ICP_REVIEW_CONFIRM_BUTTON}
+			>
+				{$i18n.private_icp.text.confirm}
+			</Button>
+		</ButtonGroup>
+	{/snippet}
+</ContentWithToolbar>
