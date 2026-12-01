@@ -13,10 +13,13 @@ import type { NetworkId } from '$lib/types/network';
 import type { Token } from '$lib/types/token';
 import type { TokenUi } from '$lib/types/token-ui';
 import type { AllTransactionUiWithCmp } from '$lib/types/transaction-ui';
+import { absBigInt } from '$lib/utils/bigint.utils';
 import { filterAddressFromContact, getContactForAddress } from '$lib/utils/contact.utils';
 import type { CsvColumn, CsvRow } from '$lib/utils/csv.utils';
 import { replacePlaceholders } from '$lib/utils/i18n.utils';
 import type { SolTransactionUi } from '$sol/types/sol-transaction';
+import { isSolNetBalanceChangeSol } from '$sol/utils/sol-net-changes.utils';
+import { isTokenSpl } from '$sol/utils/spl.utils';
 import type { XrpTransactionUi } from '$xrp/types/xrp-transaction';
 import { isNullish, nonNullish, notEmptyString } from '@dfinity/utils';
 import type { Nullish } from '@dfinity/zod-schemas';
@@ -631,7 +634,24 @@ const toSolanaRow = ({
 	userAddress: Nullish<string>;
 	exportedAt: string;
 }): TransactionCsvRow => {
-	const type = normalizeType(tx.type);
+	// A record carries a single value, the amount its summary leads with: for a swap, the side
+	// spent. Each token the transaction moved has a row of its own, which states that token's own
+	// change, in its units, and goes the way that change went. A transfer between the user's own
+	// accounts nets to zero and keeps the amount that moved; a record from before the summary has
+	// only its value.
+	const tokenChange =
+		nonNullish(tx.summary) && tx.summary.kind !== 'self'
+			? tx.netChanges?.find((change) =>
+					isTokenSpl(token)
+						? change.tokenAddress === token.address
+						: isSolNetBalanceChangeSol(change)
+				)
+			: undefined;
+
+	const delta = tokenChange?.delta ?? ZERO;
+	const value = nonNullish(tokenChange) ? absBigInt(delta) : tx.value;
+
+	const type = delta > ZERO ? 'receive' : delta < ZERO ? 'send' : normalizeType(tx.type);
 	const from = tx.fromOwner ?? tx.from;
 	const to = tx.toOwner ?? tx.to;
 	const direction: string =
@@ -659,8 +679,8 @@ const toSolanaRow = ({
 		status: tx.status ?? '',
 		from: from ?? '',
 		to: to ?? '',
-		amount: formatAmount({ value: tx.value, decimals: token.decimals }),
-		amount_raw: tx.value ?? undefined,
+		amount: formatAmount({ value, decimals: token.decimals }),
+		amount_raw: value ?? undefined,
 		fee: formatAmount({ value: tx.fee, decimals: SOL_NATIVE_DECIMALS }),
 		fee_raw: tx.fee ?? undefined,
 		fee_token: 'SOL',
