@@ -1245,6 +1245,8 @@ The Earning tab on Assets lists the best three top rates the user has no positio
 
 In the Tokens list, a token the user holds and can enter a top rate of at least 3% with gets a tag with that rate (the best one, if there are several) on the right, just before its balance and centred with it. A token group gets the best rate among its tokens the user holds. Tapping the tag opens the Earn page; tapping the rest of the row opens the token or the group as before. The tag is left out while the Earn page is turned off.
 
+The Assets carousel shows a Liquidium card with Liquidium's best top rate, such as "Earn 6.47% APY on USDT with Liquidium" and "Supply USDT". The carousel takes its cards once, when it shows, so it waits until Liquidium has answered (or failed to) and takes the card as it is then. Without a Liquidium top rate there is no card. Tapping it opens the Liquidium page. Closing it hides it for good, like the other cards.
+
 ---
 
 ## Trade (OISY Trade)
