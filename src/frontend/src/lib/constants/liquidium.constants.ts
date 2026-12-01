@@ -21,9 +21,6 @@ export const LIQUIDIUM_PROVIDER_ID = 'liquidium';
 // Id of the carousel card with Liquidium's best top rate; a closed card stays hidden by this id.
 export const LIQUIDIUM_TOP_RATE_CAROUSEL_SLIDE_ID = 'liquidium-top-rate';
 
-// How many of Liquidium's best supply rates the Liquidium page lists, whatever the rate.
-export const LIQUIDIUM_TOP_EARN_RATES_COUNT = 3;
-
 // How long the carousel waits for Liquidium's rates before it shows without the Liquidium card.
 export const LIQUIDIUM_TOP_RATE_CAROUSEL_WAIT_MILLIS = 3_000;
 
