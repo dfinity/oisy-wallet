@@ -141,7 +141,7 @@ const createSolTransactionMessage = async ({
  * balance shown is sent as the whole raw balance: converted back, it could leave a unit behind.
  */
 const toTransferAmount = async ({
-	token: { address: tokenAddress, owner: tokenOwnerAddress, decimals },
+	token: { address: tokenAddress, owner: tokenOwnerAddress },
 	amount,
 	sourceTokenAccountAddress,
 	network
@@ -179,12 +179,12 @@ const toTransferAmount = async ({
 	if (
 		nonNullish(sourceTokenAccount) &&
 		sourceTokenAccount.tokenAddress === tokenAddress &&
-		amount === toScaledUiAmount({ amount: sourceTokenAccount.amount, decimals, multiplier })
+		amount === toScaledUiAmount({ amount: sourceTokenAccount.amount, multiplier })
 	) {
 		return sourceTokenAccount.amount;
 	}
 
-	return fromScaledUiAmount({ amount, decimals, multiplier });
+	return fromScaledUiAmount({ amount, multiplier });
 };
 
 const createSplTokenTransactionMessage = async ({

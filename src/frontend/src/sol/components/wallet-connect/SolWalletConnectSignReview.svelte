@@ -267,7 +267,7 @@
 					amountOf: ({ delta, decimals, tokenAddress }) =>
 						formatToken({
 							value: absBigInt(
-								toDisplayedSplAmount({ amount: delta, tokenAddress, decimals, scaledUiAmounts })
+								toDisplayedSplAmount({ amount: delta, tokenAddress, scaledUiAmounts })
 							),
 							unitName: decimals ?? feeToken.decimals,
 							displayDecimals: decimals ?? feeToken.decimals

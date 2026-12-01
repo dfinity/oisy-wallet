@@ -1,13 +1,7 @@
 import { ZERO } from '$lib/constants/app.constants';
-import { parseToken } from '$lib/utils/parse.utils';
 import type { SolanaParsedAccountInfo } from '$sol/types/sol-rpc';
 import type { SplScaledUiAmountConfig } from '$sol/types/spl';
 import { isNullish } from '@dfinity/utils';
-import {
-	amountToUiAmountForScaledUiAmountMintWithoutSimulation,
-	uiAmountToAmountForScaledUiAmountMintWithoutSimulation
-} from '@solana-program/token-2022';
-import { formatUnits } from 'ethers/utils';
 
 const isMultiplier = (value: number): boolean => Number.isFinite(value) && value > 0;
 
@@ -68,26 +62,22 @@ export const scaledUiAmountMultiplier = ({
 
 /**
  * A raw amount in the token's scaled terms, in base units of its decimals: the amount a holder has,
- * as the token program's `AmountToUiAmount` states it. A negative amount, a change in a balance,
- * scales like its size.
+ * as the token program's `AmountToUiAmount` states it, the raw amount times the multiplier in
+ * floating point, rounded down. In base units, it does not depend on the decimals. A negative
+ * amount, a change in a balance, scales like its size.
  */
 export const toScaledUiAmount = ({
 	amount,
-	decimals,
 	multiplier
 }: {
 	amount: bigint;
-	decimals: number;
 	multiplier: number;
 }): bigint => {
 	if (amount < ZERO) {
-		return -toScaledUiAmount({ amount: -amount, decimals, multiplier });
+		return -toScaledUiAmount({ amount: -amount, multiplier });
 	}
 
-	return parseToken({
-		value: amountToUiAmountForScaledUiAmountMintWithoutSimulation(amount, decimals, multiplier),
-		unitName: decimals
-	});
+	return BigInt(Math.trunc(Number(amount) * multiplier));
 };
 
 // How far the raw amount is walked, one unit at a time: each unit is worth the multiplier, so a
@@ -101,25 +91,19 @@ const MAX_FROM_SCALED_UI_AMOUNT_STEPS = 1_000;
  * balance shown never asks for more than the balance.
  *
  * The token program's own `UiAmountToAmount` divides in floating point and can come out a unit short
- * of an amount it states exactly, one share at a multiplier of ten among them. Its answer is only
- * where the walk starts.
+ * of an amount it states exactly, one share at a multiplier of ten among them. The same division is
+ * only where the walk starts.
  */
 export const fromScaledUiAmount = ({
 	amount,
-	decimals,
 	multiplier
 }: {
 	amount: bigint;
-	decimals: number;
 	multiplier: number;
 }): bigint => {
-	const scaled = (raw: bigint): bigint => toScaledUiAmount({ amount: raw, decimals, multiplier });
+	const scaled = (raw: bigint): bigint => toScaledUiAmount({ amount: raw, multiplier });
 
-	let raw = uiAmountToAmountForScaledUiAmountMintWithoutSimulation(
-		formatUnits(amount, decimals),
-		decimals,
-		multiplier
-	);
+	let raw = BigInt(Math.trunc(Number(amount) / multiplier));
 
 	for (let step = 0; step < MAX_FROM_SCALED_UI_AMOUNT_STEPS && raw > ZERO; step++) {
 		if (scaled(raw) <= amount) {
