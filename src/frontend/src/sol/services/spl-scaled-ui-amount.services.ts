@@ -7,7 +7,7 @@ import {
 import { splScaledUiAmountStore } from '$sol/stores/spl-scaled-ui-amount.store';
 import type { SolanaNetworkType } from '$sol/types/network';
 import type { SplScaledUiAmountConfig, SplTokenAddress } from '$sol/types/spl';
-import { safeMapNetworkIdToNetwork } from '$sol/utils/safe-network.utils';
+import { mapNetworkIdToNetwork } from '$sol/utils/network.utils';
 import {
 	fromScaledUiAmount,
 	parseScaledUiAmountConfig,
@@ -77,7 +77,13 @@ const loadSplScaledUiAmountMultiplier = async (token: Token): Promise<number | u
 		return;
 	}
 
-	const network = safeMapNetworkIdToNetwork(token.network.id);
+	// Not the i18n-backed `safeMapNetworkIdToNetwork`: the Solana wallet worker loads this module,
+	// and the i18n store would bring every language into its bundle.
+	const network = mapNetworkIdToNetwork(token.network.id);
+
+	if (isNullish(network)) {
+		throw new Error(`No Solana network for ${token.network.id.description}.`);
+	}
 
 	await loadSplScaledUiAmounts({ tokenAddresses: [token.address], network });
 
@@ -110,9 +116,7 @@ export const toSplRawAmount = async ({
 }): Promise<bigint> => {
 	const multiplier = await loadSplScaledUiAmountMultiplier(token);
 
-	return isNullish(multiplier)
-		? amount
-		: fromScaledUiAmount({ amount, decimals: token.decimals, multiplier });
+	return isNullish(multiplier) ? amount : fromScaledUiAmount({ amount, multiplier });
 };
 
 /**
@@ -128,7 +132,5 @@ export const toSplScaledAmount = async ({
 }): Promise<bigint> => {
 	const multiplier = await loadSplScaledUiAmountMultiplier(token);
 
-	return isNullish(multiplier)
-		? amount
-		: toScaledUiAmount({ amount, decimals: token.decimals, multiplier });
+	return isNullish(multiplier) ? amount : toScaledUiAmount({ amount, multiplier });
 };
