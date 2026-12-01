@@ -607,6 +607,18 @@ describe('earning top rates', () => {
 			);
 		});
 
+		it('leaves out top rates below 3%', () => {
+			mockStore({
+				store: earningTopRates,
+				value: [
+					topRate({ apy: 3, tokenIds: [USDT_TOKEN.id] }),
+					topRate({ apy: 2.99, tokenIds: [BASE_USDC_TOKEN.id] })
+				]
+			});
+
+			expect(get(earningTopRateApyByTokenId)).toEqual(new Map([[USDT_TOKEN.id, 3]]));
+		});
+
 		it('is empty while the Earn page is turned off', () => {
 			earningEnv.enabled = false;
 			mockStore({
