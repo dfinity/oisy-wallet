@@ -39,15 +39,16 @@ describe('NoStakePlaceholder', () => {
 		expect(getByTestId(EARNING_NO_POSITION_PLACEHOLDER)).toHaveClass('py-4', 'sm:py-10');
 	});
 
-	it('leaves out its image and takes less room when compact', () => {
-		const { queryByAltText, getByTestId, getByText } = render(NoStakePlaceholder, {
+	it('puts a small image beside the text and leaves out the description when compact', () => {
+		const { getByAltText, getByTestId, queryByText } = render(NoStakePlaceholder, {
 			props: { compact: true }
 		});
 
-		expect(queryByAltText(en.stake.alt.placeholder_image)).not.toBeInTheDocument();
+		expect(getByAltText(en.stake.alt.placeholder_image)).toHaveClass('size-14', 'sm:size-16');
 		expect(getByTestId(EARNING_NO_POSITION_PLACEHOLDER)).toHaveClass('py-2.5');
+		expect(getByTestId(EARNING_NO_POSITION_PLACEHOLDER)).not.toHaveClass('flex-col');
 		expect(getByTestId(EARNING_NO_POSITION_PLACEHOLDER)).not.toHaveClass('sm:py-10');
-		expect(getByText(en.stake.text.description_empty)).toBeInTheDocument();
+		expect(queryByText(en.stake.text.description_empty)).not.toBeInTheDocument();
 	});
 
 	it('should render the correct message when highest potential earning is below the threshold', () => {
