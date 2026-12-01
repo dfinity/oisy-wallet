@@ -23,7 +23,7 @@
 
 <div
 	class={compact
-		? 'flex items-center justify-center gap-3 px-6 py-2.5'
+		? 'flex items-center justify-center gap-8 px-6 py-2.5'
 		: 'flex flex-col items-center gap-3 px-6 py-4 sm:gap-5 sm:py-10'}
 	data-tid={EARNING_NO_POSITION_PLACEHOLDER}
 >
