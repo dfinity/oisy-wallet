@@ -131,7 +131,7 @@
 		"fake-indexeddb": "^6.2.6",
 		"jsdom": "^30.1.2",
 		"jsqr": "^1.4.0",
-		"lockfile-lint": "^5.0.1",
+		"lockfile-lint": "^5.1.0",
 		"pem-file": "^1.0.1",
 		"postcss": "^8.5.28",
 		"prettier": "^3.9.6",
