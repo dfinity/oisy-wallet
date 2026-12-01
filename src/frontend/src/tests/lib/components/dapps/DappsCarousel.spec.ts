@@ -10,7 +10,6 @@ import DappsCarousel from '$lib/components/dapps/DappsCarousel.svelte';
 import { LIQUIDIUM_TOP_RATE_CAROUSEL_SLIDE_ID } from '$lib/constants/liquidium.constants';
 import { CAROUSEL_CONTAINER } from '$lib/constants/test-ids.constants';
 import * as earningDerived from '$lib/derived/earning.derived';
-import { PLAUSIBLE_EVENT_SOURCE_LOCATIONS } from '$lib/enums/plausible';
 import { liquidiumStore } from '$lib/stores/liquidium.store';
 import { userProfileStore } from '$lib/stores/user-profile.store';
 import type { EarningTopRate } from '$lib/types/earning';
@@ -228,7 +227,7 @@ describe('DappsCarousel', () => {
 			await expect(findByText(title)).resolves.toBeInTheDocument();
 		});
 
-		it('opens the supply dialog with the carousel as the source, from a button named by its text', async () => {
+		it('opens the Liquidium page from a button named by its text', async () => {
 			const action = vi.fn().mockResolvedValue(undefined);
 			mockTopRates([topRate({ action })]);
 
@@ -236,7 +235,7 @@ describe('DappsCarousel', () => {
 
 			await fireEvent.click(getByRole('button', { name: callToAction }));
 
-			expect(action).toHaveBeenCalledExactlyOnceWith(PLAUSIBLE_EVENT_SOURCE_LOCATIONS.CAROUSEL);
+			expect(action).toHaveBeenCalledOnce();
 		});
 
 		it('leaves when its pool stops being a top rate, e.g. once the borrows are known', async () => {
