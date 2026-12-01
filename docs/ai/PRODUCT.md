@@ -411,6 +411,8 @@ A transfer cannot be undone, so OISY stops the user before an asset leaves the w
 
 Zero-amount sends are excluded deliberately. Anyone can push a zero-value transfer into someone's history, so counting them would let an attacker make a lookalike address vouch for itself.
 
+On Ethereum and the EVM chains, a token send counts only when the wallet itself sent it: the same transaction is in the history of the network's coin, sent from the wallet to the token contract as a transfer to that address. A token's history is the transfer log its contract writes, so it can list a transfer from the user that the user never made, or an extra one inside the user's own send; neither counts. Tokens that a spender the user approved pulls from the wallet, as a swap route does, do not count either, and an NFT transfer never does. A token send whose transaction is older than the loaded coin history counts once that history is loaded.
+
 One account is taken out of that set altogether: the NNS Cycles Minting Canister's deposit account for the user, which minting TCYCLES pays its ICP into. It is never listed as recently used and never counts as familiar, because ICP sent there by an ordinary transfer, without the mint memo, is never minted and cannot be recovered through OISY.
 
 ICP sent to the CMC to top up a canister stays out of that set too: a transfer with the CMC's top-up memo (see [Top up a canister](#top-up-a-canister)) is never listed as recently used and never makes its account familiar. That account is the CMC's deposit account for one canister, a different one for every canister, so the transfer is recognised by its memo. ICP sent there without the memo is never topped up.
