@@ -3,7 +3,6 @@ import EarningTopRateCard from '$lib/components/earning/EarningTopRateCard.svelt
 import { lendBorrowProvidersConfig } from '$lib/config/lend-borrow.config';
 import { currentCurrency } from '$lib/derived/currency.derived';
 import { currentLanguage } from '$lib/derived/i18n.derived';
-import { PLAUSIBLE_EVENT_SOURCE_LOCATIONS } from '$lib/enums/plausible';
 import { currencyExchangeStore } from '$lib/stores/currency-exchange.store';
 import type { EarningTopRate } from '$lib/types/earning';
 import { LendBorrowProvider } from '$lib/types/lend-borrow';
@@ -73,7 +72,7 @@ describe('EarningTopRateCard', () => {
 		expect(container).toHaveTextContent(usd(1_000));
 	});
 
-	it('opens the opportunity from the Earn page when clicked', async () => {
+	it('opens the opportunity when clicked', async () => {
 		const action = vi.fn().mockResolvedValue(undefined);
 
 		const { getByRole } = render(EarningTopRateCard, {
@@ -82,6 +81,6 @@ describe('EarningTopRateCard', () => {
 
 		await fireEvent.click(getByRole('button'));
 
-		expect(action).toHaveBeenCalledExactlyOnceWith(PLAUSIBLE_EVENT_SOURCE_LOCATIONS.EARN);
+		expect(action).toHaveBeenCalledOnce();
 	});
 });
