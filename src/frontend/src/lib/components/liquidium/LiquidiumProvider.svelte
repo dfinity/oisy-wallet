@@ -57,7 +57,6 @@
 	const linkSupplyModalId = Symbol();
 
 	let linkSupply = $state<{
-		asset?: string;
 		market?: LiquidiumMarket;
 		sourceLocation?: PLAUSIBLE_EVENT_SOURCE_LOCATIONS;
 	}>({});
@@ -79,33 +78,35 @@
 		}
 	});
 
-	// A link to this page can name an asset to supply (`?supply=USDT`). The dialog opens on the
-	// network where the user holds the most of it, or, when they hold none, on the picker showing the
-	// asset's networks. An asset the user can't supply opens it without a token.
+	// A link to this page can name an asset to supply (`?supply=USDT`). When the user holds some of
+	// it, the supply dialog opens on the network where they hold the most; otherwise, or when they
+	// can't supply it, the page just shows.
 	const openLinkSupply = (asset: string) => {
 		const source = page.url.searchParams.get(SOURCE_PARAM);
-		const supplyable = $liquidiumSupplyMarkets.some((market) => market.asset === asset);
 
-		linkSupply = {
-			asset: supplyable ? asset : undefined,
-			market: supplyable
-				? liquidiumHeldSupplyMarket({
-						markets: $liquidiumSupplyMarkets,
-						asset,
-						enabledTokens: $enabledFungibleTokens,
-						balances: $balancesStore
-					})
-				: undefined,
-			sourceLocation: enumFromStringExists({ obj: PLAUSIBLE_EVENT_SOURCE_LOCATIONS, value: source })
-				? (source as PLAUSIBLE_EVENT_SOURCE_LOCATIONS)
-				: undefined
-		};
+		const market = liquidiumHeldSupplyMarket({
+			markets: $liquidiumSupplyMarkets,
+			asset,
+			enabledTokens: $enabledFungibleTokens,
+			balances: $balancesStore
+		});
 
-		// Replaced rather than pushed, so going back or reloading doesn't open the dialog again.
+		// Replaced rather than pushed, so going back or reloading doesn't follow the link again.
 		const url = new URL(page.url);
 		url.searchParams.delete(SUPPLY_PARAM);
 		url.searchParams.delete(SOURCE_PARAM);
 		replaceState(url, {});
+
+		if (isNullish(market)) {
+			return;
+		}
+
+		linkSupply = {
+			market,
+			sourceLocation: enumFromStringExists({ obj: PLAUSIBLE_EVENT_SOURCE_LOCATIONS, value: source })
+				? (source as PLAUSIBLE_EVENT_SOURCE_LOCATIONS)
+				: undefined
+		};
 
 		modalStore.openLiquidiumSupply(linkSupplyModalId);
 	};
@@ -240,10 +241,6 @@
 	</div>
 
 	{#if $modalLiquidiumSupply && $modalStore?.id === linkSupplyModalId}
-		<LiquidiumSupplyModal
-			asset={linkSupply.asset}
-			market={linkSupply.market}
-			sourceLocation={linkSupply.sourceLocation}
-		/>
+		<LiquidiumSupplyModal market={linkSupply.market} sourceLocation={linkSupply.sourceLocation} />
 	{/if}
 {/if}

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { isNullish, nonNullish } from '@dfinity/utils';
 	import { SupplyAction, type Asset, type Chain } from '@liquidium/client';
-	import { onMount, setContext } from 'svelte';
+	import { setContext } from 'svelte';
 	import LiquidiumSelectTokenForm from '$lib/components/liquidium/LiquidiumSelectTokenForm.svelte';
 	import LiquidiumSupplyBtcWizard from '$lib/components/liquidium/supply/LiquidiumSupplyBtcWizard.svelte';
 	import LiquidiumSupplyEthWizard from '$lib/components/liquidium/supply/LiquidiumSupplyEthWizard.svelte';
@@ -35,17 +35,11 @@
 
 	interface Props {
 		market?: LiquidiumMarket;
-		// Without a market, opens the dialog on the picker showing this asset's networks.
-		asset?: string;
 		// Where the user started the supply, for the analytics.
 		sourceLocation?: PLAUSIBLE_EVENT_SOURCE_LOCATIONS;
 	}
 
-	let {
-		market,
-		asset,
-		sourceLocation = PLAUSIBLE_EVENT_SOURCE_LOCATIONS.LIQUIDIUM
-	}: Props = $props();
+	let { market, sourceLocation = PLAUSIBLE_EVENT_SOURCE_LOCATIONS.LIQUIDIUM }: Props = $props();
 
 	// Seeded from the initial prop only; later switches happen through the picker.
 	// svelte-ignore state_referenced_locally
@@ -136,15 +130,10 @@
 		goToStep(WizardStepsLiquidiumSupply.TOKENS_LIST);
 	};
 
-	// The asset a supply link opened the picker for: until the user leaves the picker, it lists only
-	// that asset's markets.
-	let pickerAsset = $state<string | undefined>();
-
 	// Cancelling the picker returns to the Supply step — the amount form when a market
 	// is chosen, or the select-token prompt on a neutral launch.
 	const closeTokensList = () => {
 		tokensListContext.setFilterQuery('');
-		pickerAsset = undefined;
 		goToStep(WizardStepsLiquidiumSupply.SUPPLY);
 	};
 
@@ -168,18 +157,10 @@
 		inflowFeeUnavailable = false;
 		supplyProgressStep = ProgressStepsLiquidiumSupply.INITIALIZATION;
 		currentStep = undefined;
-		pickerAsset = undefined;
 		tokensListContext.resetFilters();
 	};
 
 	const close = () => closeModal(reset);
-
-	onMount(() => {
-		if (nonNullish(asset) && isNullish(market)) {
-			pickerAsset = asset;
-			goToStep(WizardStepsLiquidiumSupply.TOKENS_LIST);
-		}
-	});
 </script>
 
 <TokenActionContext {token}>
@@ -194,7 +175,6 @@
 
 		{#if currentStep?.name === WizardStepsLiquidiumSupply.TOKENS_LIST}
 			<LiquidiumSupplyTokensList
-				asset={pickerAsset}
 				onClose={closeTokensList}
 				onSelectMarket={selectMarket}
 				{selectedMarket}
