@@ -2939,6 +2939,7 @@
 			"health_at_risk": "",
 			"health_critical": "",
 			"net_value": "純資産価値",
+			"top_earn_rates": "",
 			"markets": "マーケット",
 			"total_supplied": "合計供給額",
 			"no_assets_supplied": "供給された資産はありません",
