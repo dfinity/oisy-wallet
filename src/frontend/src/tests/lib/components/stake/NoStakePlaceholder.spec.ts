@@ -1,4 +1,5 @@
 import NoStakePlaceholder from '$lib/components/stake/NoStakePlaceholder.svelte';
+import { EARNING_NO_POSITION_PLACEHOLDER } from '$lib/constants/test-ids.constants';
 import * as earningDerived from '$lib/derived/earning.derived';
 import { Currency } from '$lib/enums/currency';
 import { Languages } from '$lib/enums/languages';
@@ -29,6 +30,24 @@ describe('NoStakePlaceholder', () => {
 		const { queryByText } = render(NoStakePlaceholder, { props: { hideDescription: true } });
 
 		expect(queryByText(en.stake.text.description_empty)).not.toBeInTheDocument();
+	});
+
+	it('shows its image with the usual room by default', () => {
+		const { getByAltText, getByTestId } = render(NoStakePlaceholder);
+
+		expect(getByAltText(en.stake.alt.placeholder_image)).toBeInTheDocument();
+		expect(getByTestId(EARNING_NO_POSITION_PLACEHOLDER)).toHaveClass('py-4', 'sm:py-10');
+	});
+
+	it('leaves out its image and takes less room when compact', () => {
+		const { queryByAltText, getByTestId, getByText } = render(NoStakePlaceholder, {
+			props: { compact: true }
+		});
+
+		expect(queryByAltText(en.stake.alt.placeholder_image)).not.toBeInTheDocument();
+		expect(getByTestId(EARNING_NO_POSITION_PLACEHOLDER)).toHaveClass('py-2.5');
+		expect(getByTestId(EARNING_NO_POSITION_PLACEHOLDER)).not.toHaveClass('sm:py-10');
+		expect(getByText(en.stake.text.description_empty)).toBeInTheDocument();
 	});
 
 	it('should render the correct message when highest potential earning is below the threshold', () => {

@@ -105,7 +105,7 @@
 <EarningsListSkeletons {loading}>
 	<div class="flex flex-col gap-3">
 		{#if positionsToDisplay.length === 0}
-			<NoStakePlaceholder />
+			<NoStakePlaceholder compact={topRatesToDisplay.length > 0} />
 		{:else}
 			{#each positionsToDisplay as position (position.id)}
 				<div class="overflow-hidden rounded-xl" transition:fade>
