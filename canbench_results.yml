@@ -361,18 +361,36 @@ benches:
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
+  bench_user_transactions_full_history:
+    total:
+      instructions: 578405721
+      heap_increase: 0
+      stable_memory_increase: 0
+    scopes:
+      get_newest_page:
+        instructions: 27383476
+        heap_increase: 0
+        stable_memory_increase: 0
+      save_1:
+        instructions: 1761721
+        heap_increase: 0
+        stable_memory_increase: 0
+      save_500:
+        instructions: 549257334
+        heap_increase: 0
+        stable_memory_increase: 0
   bench_user_transactions_in_5000_keys:
     total:
-      instructions: 1570030
+      instructions: 1327005
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       get:
-        instructions: 388772
+        instructions: 643955
         heap_increase: 0
         stable_memory_increase: 0
       save:
-        instructions: 1179245
+        instructions: 680975
         heap_increase: 0
         stable_memory_increase: 0
 version: 0.1.18

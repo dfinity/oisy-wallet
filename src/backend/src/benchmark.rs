@@ -40,7 +40,11 @@ use shared::{
         tip::{MAX_TIP_MESSAGE_CHARS, TIP_RETENTION_AFTER_TERMINAL_NS},
         token_id::TokenId,
         user_profile::{StoredUserProfile, UserProfile},
-        user_transaction::{EvmTransactionData, NetworkTransactionData, UserTransaction},
+        user_transaction::{
+            EvmTransactionData, NetworkTransactionData, UserTransaction,
+            MAX_GET_USER_TRANSACTIONS_RESULTS, MAX_SAVE_USER_TRANSACTIONS_BATCH,
+            MAX_USER_TRANSACTIONS_PER_TOKEN,
+        },
         Stats,
     },
 };
@@ -1383,6 +1387,75 @@ fn bench_user_transactions_in_5000_keys() -> BenchResult {
                     principal,
                     &token_id,
                     &[bench_user_transaction(TOKENS)],
+                )
+            }));
+        }
+    })
+}
+
+/// Saves into a history that holds `MAX_USER_TRANSACTIONS_PER_TOKEN` transactions, so every save
+/// also drops the oldest ones, then reads its newest page. A save costs what it adds, however long
+/// the history.
+#[bench(raw)]
+fn bench_user_transactions_full_history() -> BenchResult {
+    let principal = Principal::from_slice(&[42; 29]);
+    let token_id = TokenId::EvmNative(1);
+    let full = u64::try_from(MAX_USER_TRANSACTIONS_PER_TOKEN).expect("bench: history size");
+    let batch = u64::try_from(MAX_SAVE_USER_TRANSACTIONS_BATCH).expect("bench: batch size");
+
+    mutate_state(|s| {
+        for first in (0..full).step_by(MAX_SAVE_USER_TRANSACTIONS_BATCH) {
+            let transactions: Vec<UserTransaction> =
+                (first..first + batch).map(bench_user_transaction).collect();
+            user_transactions_model::save_transactions(
+                &mut s.user_transaction_rows,
+                &mut s.user_transaction_counts,
+                principal,
+                &token_id,
+                &transactions,
+            )
+            .expect("bench: seeding user transactions failed");
+        }
+    });
+
+    bench_fn(|| {
+        {
+            let _scope = bench_scope("save_1");
+            std::hint::black_box(mutate_state(|s| {
+                user_transactions_model::save_transactions(
+                    &mut s.user_transaction_rows,
+                    &mut s.user_transaction_counts,
+                    principal,
+                    &token_id,
+                    &[bench_user_transaction(full)],
+                )
+            }));
+        }
+        {
+            let _scope = bench_scope("save_500");
+            let transactions: Vec<UserTransaction> = (full + 1..=full + batch)
+                .map(bench_user_transaction)
+                .collect();
+            std::hint::black_box(mutate_state(|s| {
+                user_transactions_model::save_transactions(
+                    &mut s.user_transaction_rows,
+                    &mut s.user_transaction_counts,
+                    principal,
+                    &token_id,
+                    &transactions,
+                )
+            }));
+        }
+        {
+            let _scope = bench_scope("get_newest_page");
+            std::hint::black_box(read_state(|s| {
+                user_transactions_model::get_transactions(
+                    &s.user_transaction_rows,
+                    &s.user_transaction_counts,
+                    principal,
+                    &token_id,
+                    None,
+                    MAX_GET_USER_TRANSACTIONS_RESULTS,
                 )
             }));
         }
