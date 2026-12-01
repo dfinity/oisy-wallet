@@ -577,7 +577,7 @@ describe('earning top rates', () => {
 			supplyApy
 		});
 
-		it("lists Liquidium's three best supply rates, below 5% too, best first", () => {
+		it("lists Liquidium's three best supply rates, below 3% too, best first", () => {
 			liquidiumStore.set({
 				markets: [
 					pool({ asset: 'USDT', supplyApy: 6.47 }),
