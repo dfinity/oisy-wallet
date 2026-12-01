@@ -174,7 +174,14 @@ const initAuthStore = (): AuthStore => {
 
 		const isAuthenticated: boolean = authClient.isAuthenticated();
 
-		set({ identity: isAuthenticated ? await authClient.getIdentity() : null });
+		const identity = isAuthenticated ? await authClient.getIdentity() : null;
+
+		// `isAuthenticated()` only reads an expiration that every tab shares, while the identity comes
+		// from what this client found in storage. Everyone shares the anonymous identity, so it never
+		// counts as signed in.
+		set({
+			identity: nonNullish(identity) && !identity.getPrincipal().isAnonymous() ? identity : null
+		});
 	};
 
 	return {
