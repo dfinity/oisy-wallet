@@ -3,6 +3,7 @@ import { BTC_MAINNET_NETWORK } from '$env/networks/networks.btc.env';
 import { ETHEREUM_NETWORK } from '$env/networks/networks.eth.env';
 import { ICP_NETWORK } from '$env/networks/networks.icp.env';
 import { SOLANA_MAINNET_NETWORK } from '$env/networks/networks.sol.env';
+import { USDC_DECIMALS, USDC_TOKEN } from '$env/tokens/tokens-spl/tokens.usdc.env';
 import { XRP_TOKEN } from '$env/tokens/tokens.xrp.env';
 import type { EthTransactionUi } from '$eth/types/eth-transaction';
 import type { IcTransactionUi } from '$icp/types/ic-transaction';
@@ -1167,6 +1168,80 @@ describe('export-data.utils', () => {
 			// would render as 1970-01-01.
 			expect(row.timestamp_iso).toBe(TIMESTAMP_ISO);
 			expect(row.tx_id).toMatch(/^[A-HJ-NP-Za-km-z1-9]{87,88}$/);
+		});
+
+		describe('a Solana record with a summary', () => {
+			const spentSol = { delta: -500_000_000n };
+			const receivedUsdc = {
+				tokenAddress: USDC_TOKEN.address,
+				decimals: USDC_DECIMALS,
+				delta: 75_000_000n
+			};
+
+			// Shaped as the service shapes a swap: typed by its outgoing half, valued by the SOL spent.
+			const swap: SolTransactionUi = {
+				...solTx,
+				type: 'send',
+				value: 500_000_000n,
+				summary: { kind: 'swap', spent: spentSol, received: receivedUsdc },
+				netChanges: [spentSol, receivedUsdc]
+			};
+
+			const rowsOf = (transactions: AllTransactionUiWithCmp[]) =>
+				buildTransactionRows({
+					transactions,
+					userAddresses,
+					nativeSymbolByNetworkId,
+					contacts: [],
+					exportedAt
+				});
+
+			it('should state each side of a swap in its own token, the way it went', () => {
+				const [solRow, usdcRow] = rowsOf([
+					{ component: 'solana', transaction: swap, token: solToken },
+					{ component: 'solana', transaction: swap, token: USDC_TOKEN }
+				]);
+
+				expect(solRow).toMatchObject({
+					type: 'send',
+					direction: 'out',
+					amount: '0.5',
+					amount_raw: 500_000_000n,
+					fee: '0.000005',
+					debit: '-0.500005'
+				});
+
+				expect(usdcRow).toMatchObject({
+					type: 'receive',
+					type_raw: 'send',
+					direction: 'in',
+					amount: '75.0',
+					amount_raw: 75_000_000n,
+					credit: '75.0',
+					debit: '',
+					fee: ''
+				});
+			});
+
+			it("should keep the amount that moved for a transfer between the user's own accounts", () => {
+				const moved = { delta: -2_000_000_000n };
+
+				const [row] = rowsOf([
+					{
+						component: 'solana',
+						transaction: {
+							...solTx,
+							to: solTx.from,
+							toOwner: solTx.fromOwner,
+							summary: { kind: 'self', spent: moved },
+							netChanges: [{ delta: ZERO }]
+						},
+						token: solToken
+					}
+				]);
+
+				expect(row).toMatchObject({ amount: '2.0', direction: 'out', credit: '' });
+			});
 		});
 
 		it('renders an XRP send with fee in XRP (6 decimals) and an XRPScan explorer URL', () => {
