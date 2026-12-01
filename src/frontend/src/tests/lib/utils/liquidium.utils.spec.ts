@@ -17,6 +17,7 @@ import {
 	liquidiumFreeCollateralUsd,
 	liquidiumHealthFactorPercent,
 	liquidiumHealthLevel,
+	liquidiumHeldSupplyMarket,
 	liquidiumMarketToken,
 	liquidiumMaxBorrowBaseUnits,
 	liquidiumMaxLtv,
@@ -44,6 +45,7 @@ import {
 	mockLiquidiumRepaySubaccount,
 	mockLiquidiumSupplySubaccount
 } from '$tests/mocks/liquidium-inflow.mock';
+import { nonNullish } from '@dfinity/utils';
 import { Principal } from '@icp-sdk/core/principal';
 import {
 	HEALTH_FACTOR_DECIMALS,
@@ -1240,6 +1242,84 @@ describe('liquidium.utils', () => {
 
 			expect(
 				liquidiumEnabledRailToken({ chain: 'SOL', asset: 'SOL', enabledTokens: [ckSolToken] })
+			).toBeUndefined();
+		});
+	});
+
+	describe('liquidiumHeldSupplyMarket', () => {
+		const ckUsdtToken = {
+			...mockValidIcCkToken,
+			id: parseTokenId('ckUSDT'),
+			symbol: 'ckUSDT',
+			decimals: 6,
+			network: ICP_TOKEN.network
+		} as Token;
+
+		const usdtMarket = (chain: string): LiquidiumMarket => ({
+			poolId: 'pool-usdt',
+			asset: 'USDT',
+			chain,
+			supplyApy: 6.5,
+			borrowApy: 9,
+			frozen: false,
+			available: true
+		});
+
+		const btcMarket: LiquidiumMarket = { ...usdtMarket('BTC'), poolId: 'pool-btc', asset: 'BTC' };
+
+		const markets = [usdtMarket('ETH'), usdtMarket('ICP'), btcMarket];
+
+		const balances = ({ usdt, ckUsdt }: { usdt?: bigint; ckUsdt?: bigint }) => ({
+			...(nonNullish(usdt) ? { [USDT_TOKEN.id]: { data: usdt, certified: true } } : {}),
+			...(nonNullish(ckUsdt) ? { [ckUsdtToken.id]: { data: ckUsdt, certified: true } } : {}),
+			[BTC_MAINNET_TOKEN.id]: { data: 100_000_000_000n, certified: true }
+		});
+
+		const enabledTokens = [USDT_TOKEN, ckUsdtToken, BTC_MAINNET_TOKEN];
+
+		it('picks the network where the user holds the most of the asset', () => {
+			expect(
+				liquidiumHeldSupplyMarket({
+					markets,
+					asset: 'USDT',
+					enabledTokens,
+					balances: balances({ usdt: 1_000_000n, ckUsdt: 2_000_000n })
+				})
+			).toEqual(usdtMarket('ICP'));
+
+			expect(
+				liquidiumHeldSupplyMarket({
+					markets,
+					asset: 'USDT',
+					enabledTokens,
+					balances: balances({ usdt: 3_000_000n, ckUsdt: 2_000_000n })
+				})
+			).toEqual(usdtMarket('ETH'));
+		});
+
+		it('ignores a network whose token is not enabled', () => {
+			expect(
+				liquidiumHeldSupplyMarket({
+					markets,
+					asset: 'USDT',
+					enabledTokens: [USDT_TOKEN],
+					balances: balances({ usdt: 1_000_000n, ckUsdt: 2_000_000n })
+				})
+			).toEqual(usdtMarket('ETH'));
+		});
+
+		it('returns undefined when the user holds none of the asset', () => {
+			expect(
+				liquidiumHeldSupplyMarket({
+					markets,
+					asset: 'USDT',
+					enabledTokens,
+					balances: balances({ usdt: ZERO })
+				})
+			).toBeUndefined();
+
+			expect(
+				liquidiumHeldSupplyMarket({ markets, asset: 'USDT', enabledTokens, balances: undefined })
 			).toBeUndefined();
 		});
 	});
