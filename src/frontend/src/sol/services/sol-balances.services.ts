@@ -1,13 +1,21 @@
 import { ZERO } from '$lib/constants/app.constants';
 import { getMultipleAccountsInfo } from '$sol/api/solana.api';
-import { SOLANA_MAX_MULTIPLE_ACCOUNTS } from '$sol/constants/sol.constants';
+import {
+	SOLANA_MAX_MULTIPLE_ACCOUNTS,
+	TOKEN_2022_PROGRAM_ADDRESS
+} from '$sol/constants/sol.constants';
 import { calculateAssociatedTokenAddress } from '$sol/services/spl-accounts.services';
 import type { SolAddress } from '$sol/types/address';
 import type { SolanaNetworkType } from '$sol/types/network';
 import type { SolNetworkBalances } from '$sol/types/sol-balance';
 import type { SolanaParsedAccountsInfo } from '$sol/types/sol-rpc';
-import type { SplToken, SplTokenAddress } from '$sol/types/spl';
+import type { SplScaledUiAmountConfig, SplToken, SplTokenAddress } from '$sol/types/spl';
 import { parseTokenAccountState } from '$sol/utils/sol-simulation.utils';
+import {
+	parseScaledUiAmountConfig,
+	scaledUiAmountMultiplier,
+	toScaledUiAmount
+} from '$sol/utils/spl-scaled-ui-amount.utils';
 import { isNullish } from '@dfinity/utils';
 
 const loadAccountsInfo = async ({
@@ -37,6 +45,10 @@ const loadAccountsInfo = async ({
  *
  * Each token's associated token account is derived with the token's own program, so Token-2022
  * accounts are found and parsed like legacy ones.
+ *
+ * A Token-2022 mint can scale what its accounts hold, as the tokenized stocks do: one raw unit is
+ * then worth the mint's multiplier in the token's own terms. Its account is read in the same round,
+ * and its balance is the scaled one, the amount every other wallet shows for it.
  */
 export const loadSolNetworkBalances = async ({
 	address,
@@ -53,10 +65,37 @@ export const loadSolNetworkBalances = async ({
 		)
 	);
 
-	const [wallet, ...ataAccounts] = await loadAccountsInfo({
-		addresses: [address, ...ataAddresses],
+	const mints = tokens
+		.filter(({ owner }) => owner === TOKEN_2022_PROGRAM_ADDRESS)
+		.map(({ address: tokenAddress }) => tokenAddress);
+
+	const [wallet, ...accounts] = await loadAccountsInfo({
+		addresses: [address, ...ataAddresses, ...mints],
 		network
 	});
+
+	const ataAccounts = accounts.slice(0, ataAddresses.length);
+
+	// `null` for a mint that does not scale. A mint that cannot be read has no entry: without its
+	// multiplier, a balance of it cannot be stated either way.
+	const scales = mints.reduce<Map<SplTokenAddress, SplScaledUiAmountConfig | null>>(
+		(acc, mint, index) => {
+			const account = accounts[ataAddresses.length + index];
+
+			if (isNullish(account)) {
+				return acc;
+			}
+
+			try {
+				acc.set(mint, parseScaledUiAmountConfig(account) ?? null);
+			} catch (_: unknown) {
+				// Left out, as an account that cannot be read is.
+			}
+
+			return acc;
+		},
+		new Map()
+	);
 
 	const spl = tokens.reduce<Partial<Record<SplTokenAddress, bigint>>>(
 		(acc, { address: tokenAddress, owner: tokenOwnerAddress }, index) => {
@@ -85,12 +124,43 @@ export const loadSolNetworkBalances = async ({
 
 			// The address is the wallet's ATA, but `SetAuthority` can hand the account to someone
 			// else. What it holds is then theirs, and the wallet holds none of it.
-			acc[tokenAddress] = tokenAccount.owner === address ? tokenAccount.amount : ZERO;
+			if (tokenAccount.owner !== address) {
+				acc[tokenAddress] = ZERO;
+				return acc;
+			}
+
+			if (tokenOwnerAddress !== TOKEN_2022_PROGRAM_ADDRESS) {
+				acc[tokenAddress] = tokenAccount.amount;
+				return acc;
+			}
+
+			if (!scales.has(tokenAddress)) {
+				return acc;
+			}
+
+			const config = scales.get(tokenAddress);
+
+			acc[tokenAddress] = isNullish(config)
+				? tokenAccount.amount
+				: toScaledUiAmount({
+						amount: tokenAccount.amount,
+						decimals: tokenAccount.decimals,
+						multiplier: scaledUiAmountMultiplier({ config })
+					});
+
 			return acc;
 		},
 		{}
 	);
 
+	const scaledUiAmounts = [...scales.entries()].reduce<
+		Partial<Record<SplTokenAddress, SplScaledUiAmountConfig>>
+	>((acc, [mint, config]) => (isNullish(config) ? acc : { ...acc, [mint]: config }), {});
+
 	// A wallet that never received anything has no account on chain.
-	return { sol: isNullish(wallet) ? ZERO : BigInt(wallet.lamports), spl };
+	return {
+		sol: isNullish(wallet) ? ZERO : BigInt(wallet.lamports),
+		spl,
+		...(Object.keys(scaledUiAmounts).length > 0 && { scaledUiAmounts })
+	};
 };

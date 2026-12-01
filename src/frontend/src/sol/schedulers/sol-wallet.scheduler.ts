@@ -169,7 +169,10 @@ const balancesEqual = ({
 }): boolean =>
 	current.sol === next.sol &&
 	Object.keys(current.spl).length === Object.keys(next.spl).length &&
-	Object.entries(current.spl).every(([mint, balance]) => next.spl[mint] === balance);
+	Object.entries(current.spl).every(([mint, balance]) => next.spl[mint] === balance) &&
+	// A new multiplier can be scheduled while every balance stays the same, and the UI converts what
+	// the user types with it.
+	JSON.stringify(current.scaledUiAmounts ?? {}) === JSON.stringify(next.scaledUiAmounts ?? {});
 
 /**
  * Syncs every balance and the newest history of one Solana network: the wallet and the associated
