@@ -61,6 +61,20 @@
 	}: Props = $props();
 
 	const contentId = $props.id();
+
+	// With a title action, the row button is named by every part of the row but that action, which
+	// has a name of its own.
+	let rowLabelledBy = $derived(
+		[
+			nonNullish(logo) ? `${contentId}-logo` : undefined,
+			nonNullish(title) ? `${contentId}-title` : undefined,
+			nonNullish(subtitle) ? `${contentId}-subtitle` : undefined,
+			nonNullish(description) ? `${contentId}-description` : undefined,
+			`${contentId}-end`
+		]
+			.filter(nonNullish)
+			.join(' ')
+	);
 </script>
 
 {#snippet content()}
@@ -80,7 +94,7 @@
 				</span>
 			{/if}
 			{#if nonNullish(logo)}
-				<span class="mr-2 flex">{@render logo()}</span>
+				<span id={`${contentId}-logo`} class="mr-2 flex">{@render logo()}</span>
 			{/if}
 			<span class="flex min-w-0 flex-col text-left">
 				<!-- A title action keeps the line from clipping: its tap area and focus ring reach past the
@@ -88,6 +102,7 @@
 				<span class="flex min-w-0 items-center text-nowrap" class:truncate={isNullish(titleAction)}>
 					{#if nonNullish(title)}
 						<span
+							id={`${contentId}-title`}
 							class={`logo-button-title text-lg font-bold text-nowrap text-primary ${titleStyleClass}`}
 							class:min-w-0={isNullish(subtitle)}
 							class:truncate={isNullish(subtitle)}
@@ -104,20 +119,23 @@
 						{#if dividers}
 							<span class="text-tertiary"><Divider /></span>
 						{/if}
-						<span class={`truncate text-base text-nowrap text-tertiary ${subtitleStyleClass}`}>
+						<span
+							id={`${contentId}-subtitle`}
+							class={`truncate text-base text-nowrap text-tertiary ${subtitleStyleClass}`}
+						>
 							{@render subtitle()}
 						</span>
 					{/if}
 				</span>
 				{#if nonNullish(description)}
-					<span class="truncate text-sm text-tertiary">
+					<span id={`${contentId}-description`} class="truncate text-sm text-tertiary">
 						{@render description()}
 					</span>
 				{/if}
 			</span>
 		</span>
 
-		<span class="flex items-center text-nowrap">
+		<span id={`${contentId}-end`} class="flex items-center text-nowrap">
 			<span class="flex flex-col text-right text-nowrap">
 				{#if nonNullish(titleEnd)}
 					<span class="text-lg font-bold text-nowrap">
@@ -149,21 +167,21 @@
 	class:w-full={dividers || fullWidth}
 >
 	{#if nonNullish(titleAction)}
-		<!-- The button covers the row from underneath and takes its name from the content, which lets
-		     presses through to it everywhere except on the title action. -->
+		<!-- The button covers the row from underneath and takes its name from the rest of the row, which
+		     lets presses through to it everywhere except on the title action. -->
 		<button
 			style="--focus-outline-offset: -3px"
 			class="absolute inset-0 rounded-lg border-0"
 			class:cursor-default={isNullish(onClick)}
 			class:cursor-not-allowed={disabled}
 			aria-expanded={expanded}
-			aria-labelledby={contentId}
+			aria-labelledby={rowLabelledBy}
 			aria-pressed={selected}
 			data-tid={testId}
 			{disabled}
 			onclick={onClick}
 		></button>
-		<span id={contentId} class="pointer-events-none relative flex w-full px-2">
+		<span class="pointer-events-none relative flex w-full px-2">
 			{@render content()}
 		</span>
 	{:else}

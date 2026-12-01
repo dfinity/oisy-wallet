@@ -69,12 +69,15 @@ describe('LogoButton', () => {
 			expect(rowButton).not.toContainElement(getByRole('button', { name: 'Tag' }));
 		});
 
-		it('names the row button by its content', () => {
+		it('names the row button by the rest of the row, without the title action', () => {
+			const subtitle = createRawSnippet(() => ({ render: () => '<span>Tether</span>' }));
+			const titleEnd = createRawSnippet(() => ({ render: () => '<span>$5.00</span>' }));
+
 			const { getByTestId } = render(LogoButton, {
-				props: { onClick: vi.fn(), title, titleAction, testId: 'row' }
+				props: { onClick: vi.fn(), title, subtitle, titleEnd, titleAction, testId: 'row' }
 			});
 
-			expect(getByTestId('row')).toHaveAccessibleName(/USDT/);
+			expect(getByTestId('row')).toHaveAccessibleName('USDT Tether $5.00');
 		});
 
 		it('opens the row only from the row button', async () => {
