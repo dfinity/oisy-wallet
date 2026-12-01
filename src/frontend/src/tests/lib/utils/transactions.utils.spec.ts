@@ -32,6 +32,7 @@ import {
 import { ICP_TOKEN, ICP_TOKEN_ID } from '$env/tokens/tokens.icp.env';
 import { SOLANA_TOKEN, SOLANA_TOKEN_ID } from '$env/tokens/tokens.sol.env';
 import { XRP_TOKEN, XRP_TOKEN_ID } from '$env/tokens/tokens.xrp.env';
+import { ERC20_ABI } from '$eth/constants/erc20.constants';
 import type {
 	EthCertifiedTransaction,
 	EthCertifiedTransactionsData
@@ -53,6 +54,7 @@ import {
 	areTransactionsStoresLoading,
 	filterReceivedMicroTransactions,
 	findOldestTransaction,
+	getEthKnownDestinations,
 	getKnownDestinations,
 	getReceivedMicroTransactions,
 	isTransactionsStoreEmpty,
@@ -64,10 +66,14 @@ import {
 import type { SolCertifiedTransactionsData } from '$sol/stores/sol-transactions.store';
 import type { SolTransactionUi } from '$sol/types/sol-transaction';
 import { createMockBtcTransactionsUi } from '$tests/mocks/blockchain-transactions.mock';
+import { mockCkMinterInfo } from '$tests/mocks/ck-minter.mock';
+import { mockValidErc1155Token } from '$tests/mocks/erc1155-tokens.mock';
+import { mockValidErc721Token } from '$tests/mocks/erc721-tokens.mock';
 import {
 	createMockEthCertifiedTransactions,
 	mockEthTransaction
 } from '$tests/mocks/eth-transactions.mock';
+import { mockEthAddress, mockEthAddress2, mockEthAddress3 } from '$tests/mocks/eth.mock';
 import { getMockExchanges, mockExchanges } from '$tests/mocks/exchanges.mock';
 import { mockValidIcrcToken } from '$tests/mocks/ic-tokens.mock';
 import {
@@ -84,6 +90,7 @@ import { createMockSolTransactionsUi } from '$tests/mocks/sol-transactions.mock'
 import type { XrpTransactionUi } from '$xrp/types/xrp-transaction';
 import { Cbor } from '@icp-sdk/core/agent';
 import { Principal } from '@icp-sdk/core/principal';
+import { Interface } from 'ethers/abi';
 
 describe('transactions.utils', () => {
 	describe('mapAllTransactionsUi', () => {
@@ -1993,6 +2000,155 @@ describe('transactions.utils', () => {
 				expect(burn.type).toBe('burn');
 				expect(getKnownDestinations([{ ...burn, token }])).toEqual({});
 			});
+		});
+	});
+
+	describe('getEthKnownDestinations', () => {
+		const tokens: Token[] = [
+			ETHEREUM_TOKEN,
+			USDC_TOKEN,
+			PEPE_TOKEN,
+			mockValidErc721Token,
+			mockValidErc1155Token
+		];
+
+		const lookAlike = '0x1f07024baadbb532b58368f8881b4a10796ddc99';
+
+		const transferData = (recipient: string): string =>
+			new Interface(ERC20_ABI).encodeFunctionData('transfer', [recipient, 1_000_000n]);
+
+		const ethSend = { ...mockEthTransaction, hash: '0x1', to: mockEthAddress2, timestamp: 100 };
+
+		// The coin history row of a USDC send: the wallet calls `transfer` on the token contract.
+		const walletUsdcTransfer = {
+			...mockEthTransaction,
+			hash: '0x2',
+			to: USDC_TOKEN.address,
+			value: ZERO,
+			data: transferData(mockEthAddress3),
+			timestamp: 200
+		};
+
+		// The USDC history row of the same send, as the token contract logs it.
+		const usdcSend = {
+			...mockEthTransaction,
+			hash: '0x2',
+			to: mockEthAddress3,
+			value: 1_000_000n,
+			timestamp: 200
+		};
+
+		const getDestinations = (transactions: EthCertifiedTransactionsData) =>
+			getEthKnownDestinations({
+				transactions,
+				ckMinterInfo: { data: mockCkMinterInfo, certified: true },
+				ethAddress: mockEthAddress,
+				tokens,
+				networkId: ETHEREUM_NETWORK_ID
+			});
+
+		it('should count a send of the network coin and a token send the wallet signed', () => {
+			expect(
+				getDestinations({
+					[ETHEREUM_TOKEN_ID]: [
+						{ data: ethSend, certified: false },
+						{ data: walletUsdcTransfer, certified: false }
+					],
+					[USDC_TOKEN_ID]: [{ data: usdcSend, certified: false }]
+				})
+			).toEqual({
+				[mockEthAddress2]: {
+					amounts: [{ value: ethSend.value, token: ETHEREUM_TOKEN }],
+					timestamp: ethSend.timestamp,
+					address: mockEthAddress2
+				},
+				[mockEthAddress3]: {
+					amounts: [{ value: usdcSend.value, token: USDC_TOKEN }],
+					timestamp: usdcSend.timestamp,
+					address: mockEthAddress3
+				}
+			});
+		});
+
+		it.each([
+			{
+				name: 'the wallet sent no transaction with its hash',
+				walletTransaction: { ...walletUsdcTransfer, hash: '0x3' }
+			},
+			{
+				name: 'its transaction was sent by someone else',
+				walletTransaction: { ...walletUsdcTransfer, from: mockEthAddress2 }
+			},
+			{
+				name: 'the wallet sent its transaction to another contract',
+				walletTransaction: { ...walletUsdcTransfer, to: PEPE_TOKEN.address }
+			},
+			{
+				name: 'its transaction transfers to another address',
+				walletTransaction: { ...walletUsdcTransfer, data: transferData(lookAlike) }
+			},
+			{
+				name: 'its transaction is not a transfer call',
+				walletTransaction: { ...walletUsdcTransfer, data: '0xabcdef' }
+			}
+		])('should not count a token transfer from the user when $name', ({ walletTransaction }) => {
+			expect(
+				getDestinations({
+					[ETHEREUM_TOKEN_ID]: [{ data: walletTransaction, certified: false }],
+					[USDC_TOKEN_ID]: [{ data: usdcSend, certified: false }]
+				})
+			).toEqual({});
+		});
+
+		it('should not count an extra transfer the token logs inside a send the wallet signed', () => {
+			const extraTransfer = { ...usdcSend, to: lookAlike, value: 1n };
+
+			expect(
+				getDestinations({
+					[ETHEREUM_TOKEN_ID]: [{ data: walletUsdcTransfer, certified: false }],
+					[USDC_TOKEN_ID]: [
+						{ data: usdcSend, certified: false },
+						{ data: extraTransfer, certified: false }
+					]
+				})
+			).toEqual({
+				[mockEthAddress3]: {
+					amounts: [{ value: usdcSend.value, token: USDC_TOKEN }],
+					timestamp: usdcSend.timestamp,
+					address: mockEthAddress3
+				}
+			});
+		});
+
+		it('should count a token send that logs less than the call names', () => {
+			const feeTakingSend = { ...usdcSend, value: 999_000n };
+
+			expect(
+				getDestinations({
+					[ETHEREUM_TOKEN_ID]: [{ data: walletUsdcTransfer, certified: false }],
+					[USDC_TOKEN_ID]: [{ data: feeTakingSend, certified: false }]
+				})
+			).toEqual({
+				[mockEthAddress3]: {
+					amounts: [{ value: feeTakingSend.value, token: USDC_TOKEN }],
+					timestamp: feeTakingSend.timestamp,
+					address: mockEthAddress3
+				}
+			});
+		});
+
+		it.each([
+			{ name: 'an ERC-721 collection', token: mockValidErc721Token },
+			{ name: 'an ERC-1155 collection', token: mockValidErc1155Token }
+		])('should not count a transfer from the user listed by $name', ({ token }) => {
+			expect(
+				getDestinations({
+					[ETHEREUM_TOKEN_ID]: [
+						{ data: { ...walletUsdcTransfer, to: token.address }, certified: false }
+					],
+					[token.id]: [{ data: usdcSend, certified: false }]
+				})
+			).toEqual({});
 		});
 	});
 
