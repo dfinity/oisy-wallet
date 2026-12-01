@@ -10,6 +10,7 @@
 	import NoStakePlaceholder from '$lib/components/stake/NoStakePlaceholder.svelte';
 	import VaultCard from '$lib/components/vaults/VaultCard.svelte';
 	import { ZERO } from '$lib/constants/app.constants';
+	import { EARNING_TOP_RATES_COUNT } from '$lib/constants/earning.constants';
 	import { AppPath, VAULT_PARAM } from '$lib/constants/routes.constants';
 	import { earningTopRates, earningUninvestedUsd } from '$lib/derived/earning.derived';
 	import { liquidiumPortfolio, liquidiumPortfolioLoading } from '$lib/derived/liquidium.derived';
@@ -70,16 +71,18 @@
 			: supplyReserves.filter(({ asset }) => asset.toLowerCase().includes(filter.toLowerCase()))
 	);
 
-	// The top rates the user has no position in yet, under their positions; the search filters them
-	// by token like the positions.
+	// The best top rates the user has no position in yet, under their positions. The search filters
+	// them by token like the positions, among all of them rather than only the best ones.
 	let topRatesToDisplay = $derived(
-		$earningTopRates.filter(
-			({ hasPosition, symbol, token }) =>
-				!hasPosition &&
-				(filter === '' ||
-					symbol.toLowerCase().includes(filter.toLowerCase()) ||
-					doesTokenMatchFilter({ token, filter }))
-		)
+		$earningTopRates
+			.filter(
+				({ hasPosition, symbol, token }) =>
+					!hasPosition &&
+					(filter === '' ||
+						symbol.toLowerCase().includes(filter.toLowerCase()) ||
+						doesTokenMatchFilter({ token, filter }))
+			)
+			.slice(0, EARNING_TOP_RATES_COUNT)
 	);
 
 	// One combined list sorted by USD value (highest first), so Autopilot stakes and Liquidium
