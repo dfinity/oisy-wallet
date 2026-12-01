@@ -24,6 +24,15 @@ vi.mock('$env/earning', () => ({
 }));
 
 describe('LandingPage', () => {
+	// The sections and the artwork are lazy chunks. Loading them once here keeps their first import,
+	// slow on a busy CI shard, out of the first test's 5 s budget.
+	beforeAll(async () => {
+		await Promise.all([
+			import('$lib/components/auth/LandingSections.svelte'),
+			import('$lib/components/auth/LandingWalletPreview.svelte')
+		]);
+	}, 10_000);
+
 	beforeEach(() => {
 		earningFeature.enabled = true;
 	});
@@ -49,8 +58,7 @@ describe('LandingPage', () => {
 			landing.connect_title,
 			landing.close_title
 		]) {
-			// The sections are a lazy chunk that pulls in token and swap-provider data; a cold load can
-			// take longer than findBy's default second.
+			// Rendering every section after the lazy chunk resolves can take more than findBy's default second.
 			await expect(
 				findByRole('heading', { level: 2, name: title }, { timeout: 5000 })
 			).resolves.toBeInTheDocument();

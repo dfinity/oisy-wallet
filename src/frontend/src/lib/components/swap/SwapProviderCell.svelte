@@ -25,7 +25,8 @@
 	import type { TokenId } from '$lib/types/token';
 	import { formatCurrency } from '$lib/utils/format.utils';
 	import { replacePlaceholders, resolveText } from '$lib/utils/i18n.utils';
-	import { calculateSwapGainUsd, findSwapProvider } from '$lib/utils/swap.utils';
+	import { findSwapProvider } from '$lib/utils/swap-provider-details.utils';
+	import { calculateSwapGainUsd } from '$lib/utils/swap.utils';
 	import { fade, fly, slide } from '$lib/utils/transitions.utils';
 
 	interface Props {
