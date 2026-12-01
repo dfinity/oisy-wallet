@@ -8,7 +8,10 @@ import {
 import { isTokenErc20 } from '$eth/utils/erc20.utils';
 import { ZERO } from '$lib/constants/app.constants';
 import { EARNING_TOP_RATE_HIGHLIGHT_MIN_APY } from '$lib/constants/earning.constants';
-import { LIQUIDIUM_PROVIDER_ID } from '$lib/constants/liquidium.constants';
+import {
+	LIQUIDIUM_PROVIDER_ID,
+	LIQUIDIUM_TOP_EARN_RATES_COUNT
+} from '$lib/constants/liquidium.constants';
 import { AppPath, VAULT_PARAM } from '$lib/constants/routes.constants';
 import { HARVEST_AUTOPILOT_PROVIDER_ID } from '$lib/derived/harvest-autopilot-earning.derived';
 import {
@@ -217,6 +220,20 @@ export const earningTopRates: Readable<EarningTopRate[]> = derived(
 	([$liquidiumTopRates, $harvestAutopilotTopRates, $earningUninvestedUsd]) =>
 		[...$liquidiumTopRates, ...$harvestAutopilotTopRates]
 			.sort((a, b) => b.apy - a.apy)
+			.map((topRate) => ({
+				...topRate,
+				earningPotentialUsd: ($earningUninvestedUsd * topRate.apy) / 100
+			}))
+);
+
+// Liquidium's best supply rates, whatever the rate, for the Liquidium page: one entry per pool the
+// user can supply, best first.
+export const liquidiumTopEarnRates: Readable<EarningTopRate[]> = derived(
+	[liquidiumTopRates, earningUninvestedUsd],
+	([$liquidiumTopRates, $earningUninvestedUsd]) =>
+		[...$liquidiumTopRates]
+			.sort((a, b) => b.apy - a.apy)
+			.slice(0, LIQUIDIUM_TOP_EARN_RATES_COUNT)
 			.map((topRate) => ({
 				...topRate,
 				earningPotentialUsd: ($earningUninvestedUsd * topRate.apy) / 100
