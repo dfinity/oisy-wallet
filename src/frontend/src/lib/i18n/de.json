@@ -2816,7 +2816,9 @@
 		"text": {
 			"next_slide": "Nächste Folie",
 			"prev_slide": "Vorherige Folie",
-			"indicator": "Zur Folie $index springen"
+			"indicator": "Zur Folie $index springen",
+			"liquidium_top_rate_title": "",
+			"liquidium_top_rate_cta": ""
 		}
 	},
 	"agreements": {

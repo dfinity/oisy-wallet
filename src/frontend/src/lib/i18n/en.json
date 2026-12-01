@@ -2816,7 +2816,9 @@
 		"text": {
 			"next_slide": "Next slide",
 			"prev_slide": "Previous slide",
-			"indicator": "Jump to slide $index"
+			"indicator": "Jump to slide $index",
+			"liquidium_top_rate_title": "Earn $apy APY on $token with Liquidium",
+			"liquidium_top_rate_cta": "Supply $token"
 		}
 	},
 	"agreements": {

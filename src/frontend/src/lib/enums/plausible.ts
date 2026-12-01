@@ -328,6 +328,7 @@ export enum PLAUSIBLE_EVENT_SOURCE_LOCATIONS {
 	SCANNER = 'scanner',
 	WELCOME = 'welcome',
 	EARN = 'earn',
+	CAROUSEL = 'carousel',
 	SIGNER = 'signer',
 	REWARDS = 'rewards',
 	TRANSACTIONS = 'transactions',

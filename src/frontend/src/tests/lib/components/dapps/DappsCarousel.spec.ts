@@ -5,15 +5,23 @@ import {
 	FEATURED_REWARD_CAROUSEL_SLIDE_ID,
 	SPRINKLES_SEASON_1_EPISODE_6_ID
 } from '$env/reward-campaigns.env';
+import { USDT_TOKEN } from '$env/tokens/tokens-erc20/tokens.usdt.env';
 import DappsCarousel from '$lib/components/dapps/DappsCarousel.svelte';
+import { LIQUIDIUM_TOP_RATE_CAROUSEL_SLIDE_ID } from '$lib/constants/liquidium.constants';
 import { CAROUSEL_CONTAINER } from '$lib/constants/test-ids.constants';
+import * as earningDerived from '$lib/derived/earning.derived';
+import { PLAUSIBLE_EVENT_SOURCE_LOCATIONS } from '$lib/enums/plausible';
+import { liquidiumStore } from '$lib/stores/liquidium.store';
 import { userProfileStore } from '$lib/stores/user-profile.store';
-import { replaceOisyPlaceholders } from '$lib/utils/i18n.utils';
+import type { EarningTopRate } from '$lib/types/earning';
+import { formatStakeApyNumber } from '$lib/utils/format.utils';
+import { replaceOisyPlaceholders, replacePlaceholders } from '$lib/utils/i18n.utils';
 import { mockDappsDescriptions } from '$tests/mocks/dapps.mock';
 import en from '$tests/mocks/i18n.mock';
 import { mockUserProfile, mockUserSettings } from '$tests/mocks/user-profile.mock';
 import { nonNullish, toNullable } from '@dfinity/utils';
 import { fireEvent, render } from '@testing-library/svelte';
+import { readable } from 'svelte/store';
 
 describe('DappsCarousel', () => {
 	beforeEach(() => {
@@ -21,6 +29,10 @@ describe('DappsCarousel', () => {
 		vi.restoreAllMocks();
 
 		userProfileStore.set({ profile: mockUserProfile, certified: false });
+
+		// The carousel waits for Liquidium's rates: every case starts from a settled, empty answer.
+		liquidiumStore.reset();
+		liquidiumStore.setLoaded(true);
 	});
 
 	it('should render nothing if there are no dApps and no rewards', () => {
@@ -129,5 +141,102 @@ describe('DappsCarousel', () => {
 		expect(
 			getByText(replaceOisyPlaceholders(en.rewards.text.carousel_slide_title))
 		).toBeInTheDocument();
+	});
+
+	describe('Liquidium top-rate card', () => {
+		const title = replacePlaceholders(en.carousel.text.liquidium_top_rate_title, {
+			$apy: `${formatStakeApyNumber(6.47)}%`,
+			$token: 'USDT'
+		});
+		const callToAction = replacePlaceholders(en.carousel.text.liquidium_top_rate_cta, {
+			$token: 'USDT'
+		});
+
+		const topRate = (overrides: Partial<EarningTopRate> = {}): EarningTopRate => ({
+			id: 'liquidium-pool-usdt',
+			providerId: 'liquidium',
+			token: USDT_TOKEN,
+			symbol: 'USDT',
+			networkIcons: [],
+			networkNames: [],
+			apy: 6.47,
+			earningPotentialUsd: 0,
+			hasPosition: false,
+			tokenIds: [],
+			action: vi.fn().mockResolvedValue(undefined),
+			...overrides
+		});
+
+		const mockTopRates = (topRates: EarningTopRate[]) =>
+			vi.spyOn(earningDerived, 'earningTopRates', 'get').mockReturnValue(readable(topRates));
+
+		beforeEach(() => {
+			vi.spyOn(rewards, 'rewardCampaigns', 'get').mockReturnValue([]);
+			vi.spyOn(dapps, 'dAppDescriptions', 'get').mockReturnValue([]);
+		});
+
+		it("shows Liquidium's best top rate", () => {
+			mockTopRates([topRate()]);
+
+			const { getByText } = render(DappsCarousel);
+
+			expect(getByText(title)).toBeInTheDocument();
+		});
+
+		it('takes only a Liquidium top rate', () => {
+			mockTopRates([topRate({ id: 'harvest-autopilot-0x0d87', providerId: 'harvest-autopilot' })]);
+
+			const { container } = render(DappsCarousel);
+
+			expect(container.textContent).toBe('');
+		});
+
+		it("waits for Liquidium's rates before it shows", async () => {
+			mockTopRates([topRate()]);
+			liquidiumStore.setLoaded(false);
+
+			const { container, findByText } = render(DappsCarousel);
+
+			expect(container.textContent).toBe('');
+
+			liquidiumStore.setLoaded(true);
+
+			await expect(findByText(title)).resolves.toBeInTheDocument();
+		});
+
+		it('opens the supply dialog with the carousel as the source, from a button named by its text', async () => {
+			const action = vi.fn().mockResolvedValue(undefined);
+			mockTopRates([topRate({ action })]);
+
+			const { getByRole } = render(DappsCarousel);
+
+			await fireEvent.click(getByRole('button', { name: callToAction }));
+
+			expect(action).toHaveBeenCalledExactlyOnceWith(PLAUSIBLE_EVENT_SOURCE_LOCATIONS.CAROUSEL);
+		});
+
+		it('stays hidden once closed', () => {
+			mockTopRates([topRate()]);
+
+			const settings: Settings = {
+				...mockUserSettings,
+				dapp: {
+					...mockUserSettings.dapp,
+					dapp_carousel: {
+						...mockUserSettings.dapp.dapp_carousel,
+						hidden_dapp_ids: [LIQUIDIUM_TOP_RATE_CAROUSEL_SLIDE_ID]
+					}
+				}
+			};
+
+			userProfileStore.set({
+				profile: { ...mockUserProfile, settings: toNullable(settings) },
+				certified: false
+			});
+
+			const { container } = render(DappsCarousel);
+
+			expect(container.textContent).toBe('');
+		});
 	});
 });
