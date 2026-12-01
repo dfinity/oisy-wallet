@@ -11,11 +11,13 @@ import {
 	solTransactionsStore,
 	type SolCertifiedTransaction
 } from '$sol/stores/sol-transactions.store';
+import { splScaledUiAmountStore } from '$sol/stores/spl-scaled-ui-amount.store';
 import type {
 	SolPostMessageDataResponseWallet,
 	SolWalletRouting
 } from '$sol/types/sol-post-message';
 import type { SolResolvedTransaction, SolTransactionUi } from '$sol/types/sol-transaction';
+import { mapNetworkIdToNetwork } from '$sol/utils/network.utils';
 import { isNullish, jsonReviver, nonNullish } from '@dfinity/utils';
 import { get } from 'svelte/store';
 
@@ -76,12 +78,20 @@ export const syncWallet = ({
 }) => {
 	const {
 		wallet: {
-			balances: { sol, spl },
+			balances: { sol, spl, scaledUiAmounts },
 			newTransactions,
 			unreadableTransactions = [],
 			transactionsUnavailable
 		}
 	} = data;
+
+	// Written before the balances they scaled: what the user types for one of these tokens is
+	// converted back with them.
+	const solanaNetwork = mapNetworkIdToNetwork(network.id);
+
+	if (nonNullish(solanaNetwork) && nonNullish(scaledUiAmounts)) {
+		splScaledUiAmountStore.set({ network: solanaNetwork, configs: scaledUiAmounts });
+	}
 
 	balancesStore.batchSet({ id: nativeTokenId, data: { data: sol, certified: false } });
 
