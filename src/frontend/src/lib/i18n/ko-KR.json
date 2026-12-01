@@ -2938,6 +2938,7 @@
 			"health_at_risk": "",
 			"health_critical": "",
 			"net_value": "순자산 가치",
+			"top_earn_rates": "",
 			"markets": "마켓",
 			"total_supplied": "총 공급액",
 			"no_assets_supplied": "공급된 자산 없음",

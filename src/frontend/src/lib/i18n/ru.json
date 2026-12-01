@@ -2938,6 +2938,7 @@
 			"health_at_risk": "",
 			"health_critical": "",
 			"net_value": "Чистая стоимость",
+			"top_earn_rates": "",
 			"markets": "Рынки",
 			"total_supplied": "Всего предоставлено",
 			"no_assets_supplied": "нет предоставленных активов",
