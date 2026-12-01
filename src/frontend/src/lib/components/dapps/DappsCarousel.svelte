@@ -8,6 +8,7 @@
 	import Carousel from '$lib/components/carousel/Carousel.svelte';
 	import DappsCarouselSlide from '$lib/components/dapps/DappsCarouselSlide.svelte';
 	import { lendBorrowProvidersConfig } from '$lib/config/lend-borrow.config';
+	import { EARNING_TOP_RATE_HIGHLIGHT_MIN_APY } from '$lib/constants/earning.constants';
 	import {
 		LIQUIDIUM_PROVIDER_ID,
 		LIQUIDIUM_TOP_RATE_CAROUSEL_SLIDE_ID
@@ -43,6 +44,10 @@
 
 	const liquidium = lendBorrowProvidersConfig[LendBorrowProvider.LIQUIDIUM];
 
+	// Only a Liquidium top rate from EARNING_TOP_RATE_HIGHLIGHT_MIN_APY makes a card.
+	const isCardTopRate = ({ providerId, apy }: EarningTopRate): boolean =>
+		providerId === LIQUIDIUM_PROVIDER_ID && apy >= EARNING_TOP_RATE_HIGHLIGHT_MIN_APY;
+
 	// The carousel takes its cards once, when it shows, so it waits for Liquidium's rates and takes
 	// Liquidium's best top rate as it is then.
 	let liquidiumTopRateTaken = $state(false);
@@ -53,9 +58,7 @@
 			return;
 		}
 
-		liquidiumTopRate = untrack(() =>
-			$earningTopRates.find(({ providerId }) => providerId === LIQUIDIUM_PROVIDER_ID)
-		);
+		liquidiumTopRate = untrack(() => $earningTopRates.find(isCardTopRate));
 		liquidiumTopRateTaken = true;
 	});
 
@@ -126,12 +129,14 @@
 	let carousel = $state<Carousel>();
 
 	// A later Liquidium answer can take the card's pool out of the top rates, e.g. once it knows the
-	// user's borrows, or when the rate drops. The card then leaves the carousel the way a closed card
-	// does, but is not hidden for good.
+	// user's borrows, or drop its rate below the card's minimum. The card then leaves the carousel the
+	// way a closed card does, but is not hidden for good.
 	$effect(() => {
 		if (
 			isNullish(liquidiumTopRate) ||
-			$earningTopRates.some(({ id }) => id === liquidiumTopRate?.id)
+			$earningTopRates.some(
+				(topRate) => topRate.id === liquidiumTopRate?.id && isCardTopRate(topRate)
+			)
 		) {
 			return;
 		}
