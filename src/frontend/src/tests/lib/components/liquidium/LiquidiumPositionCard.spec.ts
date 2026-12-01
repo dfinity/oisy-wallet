@@ -48,11 +48,11 @@ describe('LiquidiumPositionCard', () => {
 	});
 
 	it('renders the Liquidium provider tag', () => {
-		const { container } = render(LiquidiumPositionCard, { props: { reserve: reserve() } });
+		const { getByRole } = render(LiquidiumPositionCard, { props: { reserve: reserve() } });
 
-		expect(container).toHaveTextContent(
-			lendBorrowProvidersConfig[LendBorrowProvider.LIQUIDIUM].name
-		);
+		expect(
+			getByRole('img', { name: lendBorrowProvidersConfig[LendBorrowProvider.LIQUIDIUM].name })
+		).toBeInTheDocument();
 	});
 
 	it('does not render a Withdraw action button', () => {

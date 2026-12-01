@@ -43,13 +43,13 @@ describe('LiquidiumTopEarnRates', () => {
 			assetPrices: {}
 		});
 
-		const { container, getAllByRole } = render(LiquidiumTopEarnRates);
+		const { container, getAllByRole, queryByRole } = render(LiquidiumTopEarnRates);
 
 		expect(container).toHaveTextContent(en.liquidium.text.top_earn_rates);
 		expect(getAllByRole('button')).toHaveLength(3);
-		expect(container).not.toHaveTextContent(
-			lendBorrowProvidersConfig[LendBorrowProvider.LIQUIDIUM].name
-		);
+		expect(
+			queryByRole('img', { name: lendBorrowProvidersConfig[LendBorrowProvider.LIQUIDIUM].name })
+		).not.toBeInTheDocument();
 	});
 
 	it('is hidden while there is no rate', () => {
