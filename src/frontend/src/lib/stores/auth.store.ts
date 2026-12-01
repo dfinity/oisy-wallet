@@ -167,10 +167,24 @@ const initAuthStore = (): AuthStore => {
 		return await safeCreateAuthClient();
 	};
 
+	// A client reads the session from storage only once, when it is built. A tab that is signed in
+	// keeps its client, and so its identity, when another tab signs in later. A tab whose client was
+	// built before any session existed holds only the anonymous identity, so it builds a new client,
+	// which reads the session the other tab stored.
+	const forceSyncAuthClient = async (): Promise<AuthClient> => {
+		const { createAuthClient } = AuthClientProvider.getInstance();
+
+		const cached = await createAuthClient();
+
+		const cachedIdentity = await cached.getIdentity();
+
+		return cachedIdentity.getPrincipal().isAnonymous()
+			? await createAuthClient({ forceRecreate: true })
+			: cached;
+	};
+
 	const sync = async ({ forceSync }: { forceSync: boolean }) => {
-		authClient = forceSync
-			? await AuthClientProvider.getInstance().createAuthClient()
-			: await pickAuthClient();
+		authClient = forceSync ? await forceSyncAuthClient() : await pickAuthClient();
 
 		const isAuthenticated: boolean = authClient.isAuthenticated();
 
