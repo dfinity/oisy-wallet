@@ -10,7 +10,6 @@
 	import { LIQUIDIUM_PROVIDER_ID } from '$lib/constants/liquidium.constants';
 	import { currentCurrency } from '$lib/derived/currency.derived';
 	import { currentLanguage } from '$lib/derived/i18n.derived';
-	import type { PLAUSIBLE_EVENT_SOURCE_LOCATIONS } from '$lib/enums/plausible';
 	import { currencyExchangeStore } from '$lib/stores/currency-exchange.store';
 	import { i18n } from '$lib/stores/i18n.store';
 	import type { EarningTopRate } from '$lib/types/earning';
@@ -23,11 +22,9 @@
 		topRate: EarningTopRate;
 		// The user's balance outside any earning position, which the yearly amount is based on.
 		uninvestedUsd: number;
-		// Where the row is shown, for the analytics of what it opens.
-		sourceLocation: PLAUSIBLE_EVENT_SOURCE_LOCATIONS;
 	}
 
-	let { topRate, uninvestedUsd, sourceLocation }: Props = $props();
+	let { topRate, uninvestedUsd }: Props = $props();
 
 	let { token, symbol, providerId, networkIcons, networkNames, apy, earningPotentialUsd } =
 		$derived(topRate);
@@ -51,7 +48,7 @@
 </script>
 
 <div class="flex w-full flex-col">
-	<LogoButton onClick={() => topRate.action(sourceLocation)}>
+	<LogoButton onClick={() => topRate.action()}>
 		{#snippet logo()}
 			<!-- One width for every row, so the gap to the text never depends on the number of networks:
 			     the token logo (36 or 52px) plus two networks, the most a Liquidium pool has, sticking out

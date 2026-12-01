@@ -3,7 +3,6 @@ import EarningTopRateCard from '$lib/components/earning/EarningTopRateCard.svelt
 import { lendBorrowProvidersConfig } from '$lib/config/lend-borrow.config';
 import { currentCurrency } from '$lib/derived/currency.derived';
 import { currentLanguage } from '$lib/derived/i18n.derived';
-import { PLAUSIBLE_EVENT_SOURCE_LOCATIONS } from '$lib/enums/plausible';
 import { currencyExchangeStore } from '$lib/stores/currency-exchange.store';
 import type { EarningTopRate } from '$lib/types/earning';
 import { LendBorrowProvider } from '$lib/types/lend-borrow';
@@ -41,8 +40,7 @@ describe('EarningTopRateCard', () => {
 		const { container } = render(EarningTopRateCard, {
 			props: {
 				topRate: topRate(),
-				uninvestedUsd: 1_000,
-				sourceLocation: PLAUSIBLE_EVENT_SOURCE_LOCATIONS.EARN
+				uninvestedUsd: 1_000
 			}
 		});
 
@@ -59,8 +57,7 @@ describe('EarningTopRateCard', () => {
 		const { container } = render(EarningTopRateCard, {
 			props: {
 				topRate: topRate({ providerId: 'harvest-autopilot' }),
-				uninvestedUsd: 1_000,
-				sourceLocation: PLAUSIBLE_EVENT_SOURCE_LOCATIONS.EARN
+				uninvestedUsd: 1_000
 			}
 		});
 
@@ -71,8 +68,7 @@ describe('EarningTopRateCard', () => {
 		const { getByRole } = render(EarningTopRateCard, {
 			props: {
 				topRate: topRate(),
-				uninvestedUsd: 1_000,
-				sourceLocation: PLAUSIBLE_EVENT_SOURCE_LOCATIONS.EARN
+				uninvestedUsd: 1_000
 			}
 		});
 
@@ -103,8 +99,7 @@ describe('EarningTopRateCard', () => {
 		const { getByText } = render(EarningTopRateCard, {
 			props: {
 				topRate: topRate(),
-				uninvestedUsd: 1_000,
-				sourceLocation: PLAUSIBLE_EVENT_SOURCE_LOCATIONS.EARN
+				uninvestedUsd: 1_000
 			}
 		});
 
@@ -115,8 +110,7 @@ describe('EarningTopRateCard', () => {
 		const { container, getByText } = render(EarningTopRateCard, {
 			props: {
 				topRate: topRate(),
-				uninvestedUsd: 1_000,
-				sourceLocation: PLAUSIBLE_EVENT_SOURCE_LOCATIONS.EARN
+				uninvestedUsd: 1_000
 			}
 		});
 
@@ -133,19 +127,18 @@ describe('EarningTopRateCard', () => {
 		expect(container).not.toHaveTextContent(usd(1_000));
 	});
 
-	it('opens the opportunity with where the row is shown when clicked', async () => {
+	it('opens the opportunity when clicked', async () => {
 		const action = vi.fn().mockResolvedValue(undefined);
 
 		const { getByRole } = render(EarningTopRateCard, {
 			props: {
 				topRate: topRate({ action }),
-				uninvestedUsd: 1_000,
-				sourceLocation: PLAUSIBLE_EVENT_SOURCE_LOCATIONS.EARNING_TAB
+				uninvestedUsd: 1_000
 			}
 		});
 
 		await fireEvent.click(getByRole('button'));
 
-		expect(action).toHaveBeenCalledExactlyOnceWith(PLAUSIBLE_EVENT_SOURCE_LOCATIONS.EARNING_TAB);
+		expect(action).toHaveBeenCalledOnce();
 	});
 });
