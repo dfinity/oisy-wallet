@@ -4,8 +4,10 @@ import { ZERO } from '$lib/constants/app.constants';
 import type { LifiQuoteRejectedError } from '$lib/types/errors';
 import { lifiRejectedError } from '$lib/utils/lifi-swap.utils';
 import {
+	ANCHOR_EVENT_IX_TAG,
 	JUPITER_ROUTE_V2_DISCRIMINATOR,
 	JUPITER_SHARED_ACCOUNTS_ROUTE_V2_DISCRIMINATOR,
+	JUPITER_SWAPS_EVENT_DISCRIMINATOR,
 	JUPITER_V6_PROGRAM,
 	LIFI_SOLANA_FEE_PROGRAM,
 	LIFI_SOLANA_FEE_PROGRAM_CLOCK,
@@ -25,7 +27,7 @@ import {
 } from '$sol/constants/sol.constants';
 import type { SolAddress } from '$sol/types/address';
 import type { SolInstruction } from '$sol/types/sol-instructions';
-import type { SolanaParsedAccountInfo } from '$sol/types/sol-rpc';
+import type { SolanaParsedAccountInfo, SolanaSimulatedInnerInstructions } from '$sol/types/sol-rpc';
 import type { SolSimulationResult } from '$sol/types/sol-simulation';
 import { calculateSolPrioritizationFee } from '$sol/utils/fee.utils';
 import { parseSolAtaInstruction } from '$sol/utils/sol-instructions-ata.utils';
@@ -45,9 +47,13 @@ import {
 	type ExtensionArgs
 } from '@solana-program/token-2022';
 import {
+	getAddressDecoder,
+	getArrayDecoder,
 	getBase16Decoder,
+	getBase58Encoder,
 	getStructDecoder,
 	getU16Decoder,
+	getU32Decoder,
 	getU64Decoder,
 	isSignerRole,
 	isWritableRole,
@@ -100,6 +106,8 @@ export interface LifiSolInstructions {
 	createdAccounts: LifiSolCreatedAccount[];
 	// Whether the transaction closes the user's wrapped SOL account, which unwraps whatever it holds.
 	closesWrappedSolAccount: boolean;
+	// How many legs the route runs: the steps of its route plan.
+	routePlanLength: number;
 }
 
 export interface JupiterRouteArguments {
@@ -108,6 +116,7 @@ export interface JupiterRouteArguments {
 	slippageBps: number;
 	platformFeeBps: number;
 	positiveSlippageBps: number;
+	routePlanLength: number;
 }
 
 const jupiterRouteArgumentsDecoder = getStructDecoder([
@@ -115,11 +124,84 @@ const jupiterRouteArgumentsDecoder = getStructDecoder([
 	['quotedOutAmount', getU64Decoder()],
 	['slippageBps', getU16Decoder()],
 	['platformFeeBps', getU16Decoder()],
-	['positiveSlippageBps', getU16Decoder()]
+	['positiveSlippageBps', getU16Decoder()],
+	// The route plan's length prefix: its steps themselves are not decoded.
+	['routePlanLength', getU32Decoder()]
 ]);
 
-// The arguments above, then the route plan's length prefix.
+// The arguments above, the route plan's length prefix last.
 const JUPITER_ROUTE_ARGUMENTS_MIN_LENGTH = 26;
+
+/**
+ * One leg of a Jupiter route as the program records it after running it: the mint it sold and how
+ * much, the mint it bought and how much, and the venue's program.
+ */
+export interface JupiterRouteLeg {
+	inputMint: SolAddress;
+	inputAmount: bigint;
+	outputMint: SolAddress;
+	outputAmount: bigint;
+	amm: SolAddress;
+}
+
+// `SwapsEvent { swap_events: Vec<SwapEventV2> }`, from the program's on-chain IDL (2026-12-01).
+const jupiterSwapsEventDecoder = getArrayDecoder(
+	getStructDecoder([
+		['inputMint', getAddressDecoder()],
+		['inputAmount', getU64Decoder()],
+		['outputMint', getAddressDecoder()],
+		['outputAmount', getU64Decoder()],
+		['amm', getAddressDecoder()]
+	])
+);
+
+const JUPITER_SWAPS_EVENT_PREFIX = `${ANCHOR_EVENT_IX_TAG}${JUPITER_SWAPS_EVENT_DISCRIMINATOR}`;
+
+// The event tag and the event's discriminator, eight bytes each.
+const JUPITER_SWAPS_EVENT_PREFIX_LENGTH = 16;
+
+/**
+ * The legs of the Jupiter route a simulated run made, as Jupiter records them itself in its
+ * `SwapsEvent`, which it emits by an instruction to itself; `undefined` unless the run holds exactly
+ * one such event and it reads whole.
+ *
+ * Unlike what the legs move, which legs a route runs and which mint each sells do not depend on the
+ * state the run meets: the run lists the same legs when the transaction lands.
+ */
+export const jupiterRouteLegs = (
+	innerInstructions: SolanaSimulatedInnerInstructions
+): JupiterRouteLeg[] | undefined => {
+	const events = [...innerInstructions]
+		.flatMap(({ instructions }) => [...instructions])
+		// The RPC hands an instruction it cannot parse over with its raw data, which is how an
+		// instruction of Jupiter's own comes.
+		.flatMap((instruction) =>
+			'programId' in instruction &&
+			'data' in instruction &&
+			instruction.programId === JUPITER_V6_PROGRAM
+				? [getBase58Encoder().encode(instruction.data)]
+				: []
+		)
+		.filter(
+			(data) =>
+				getBase16Decoder().decode(data.slice(0, JUPITER_SWAPS_EVENT_PREFIX_LENGTH)) ===
+				JUPITER_SWAPS_EVENT_PREFIX
+		);
+
+	const [event, ...otherEvents] = events;
+
+	if (isNullish(event) || otherEvents.length > 0) {
+		return;
+	}
+
+	try {
+		const [legs, end] = jupiterSwapsEventDecoder.read(event, JUPITER_SWAPS_EVENT_PREFIX_LENGTH);
+
+		return end === event.length ? legs : undefined;
+	} catch (_: unknown) {
+		return undefined;
+	}
+};
 
 // Where a route entrypoint's arguments start, and the position of each account the binding reads,
 // from the program's on-chain IDL (2026-10-23, the destination's 2026-10-28).
@@ -635,7 +717,8 @@ export const assertLifiSolInstructions = ({
 		computeUnitLimit: limit.units,
 		...(nonNullish(price) && { computeUnitPrice: price.microLamports }),
 		createdAccounts,
-		closesWrappedSolAccount: closes.some(({ account }) => account === accounts.wrappedSolAccount)
+		closesWrappedSolAccount: closes.some(({ account }) => account === accounts.wrappedSolAccount),
+		routePlanLength: route.route.routePlanLength
 	};
 };
 
@@ -782,10 +865,17 @@ export const callsUnpinnedProgram = (unreadPrograms: SolAddress[]): boolean =>
  *   wrapped SOL: the lamports it held are then the user's own coming back, and are not counted as
  *   received;
  * - no program called but known ones and the pinned LI.FI ones;
+ * - Jupiter's own record of the route (`jupiterRouteLegs`) listing one leg per step of its route
+ *   plan, `routePlanLength`, and no leg selling the destination token;
  * - no more than the amount of the source token spent, no other token account of the user's
  *   decreasing, and no more SOL spent than the amount of a native source plus `ceiling`;
  * - at least the reviewed minimum of the destination token received, or for native SOL, at least
  *   that minimum less `ceiling`, since the wallet's lamport change is net of the fee and the rent.
+ *
+ * Jupiter holds a route to its minimum by what its last legs pay into the destination, not by what
+ * the destination keeps: a leg selling the destination token from that account takes back what the
+ * route paid in, or what the account held, and how much it takes may differ once the transaction
+ * lands. Which legs run, and what each sells, does not differ, so those are what is held here.
  *
  * A simulation that failed, timed out or could not be read at one slot refuses the transaction.
  */
@@ -793,21 +883,34 @@ export const assertLifiSolSimulation = ({
 	result,
 	binding: { userAddress, fromToken, toToken, amount, displayedToAmountMin },
 	wrappedSolAccount,
-	ceiling
+	ceiling,
+	routePlanLength
 }: {
 	result: SolSimulationResult | undefined;
 	binding: LifiSolBinding;
 	wrappedSolAccount: SolAddress;
 	ceiling: bigint;
+	routePlanLength: number;
 }) => {
 	if (isNullish(result)) {
 		throw rejected('the simulation failed');
 	}
 
-	const { preview, unreadPrograms } = result;
+	const { preview, unreadPrograms, innerInstructions = [] } = result;
 
 	if (callsUnpinnedProgram(unreadPrograms)) {
 		throw rejected('the route calls a program outside the pinned ones');
+	}
+
+	const legs = jupiterRouteLegs(innerInstructions);
+
+	// A leg missing from the record is one whose sale could not be read.
+	if (isNullish(legs) || legs.length !== routePlanLength) {
+		throw rejected('the run does not record each leg of the route');
+	}
+
+	if (legs.some(({ inputMint }) => inputMint === routeMint(toToken))) {
+		throw rejected('a leg of the route sells the destination token');
 	}
 
 	if (isNullish(preview)) {

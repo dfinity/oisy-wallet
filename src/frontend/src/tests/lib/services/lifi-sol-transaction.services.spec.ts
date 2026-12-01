@@ -33,6 +33,8 @@ import type { CompilableTransactionMessage } from '$sol/types/sol-transaction-me
 import { selectSolSimulationAddresses } from '$sol/utils/sol-simulation.utils';
 import { parseSolBase64TransactionMessage } from '$sol/utils/sol-transactions.utils';
 import {
+	mockJupiterEventInstructions,
+	mockJupiterSwapsEventData,
 	mockLifiSolSolToPyusd,
 	mockLifiSolSolToUsdc,
 	mockLifiSolSolToUsdcWithWsolAccount,
@@ -196,6 +198,35 @@ describe('lifi-sol-transaction.services', () => {
 		}
 	});
 
+	const WHIRLPOOL = 'whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc';
+
+	// Jupiter's record of a route with legs selling `inputMint` for `outputMint`, made by the route at
+	// top-level `index`.
+	const recordOf = ({
+		legs,
+		index
+	}: {
+		legs: { inputMint: string; outputMint: string }[];
+		index: number;
+	}) =>
+		mockJupiterEventInstructions({
+			data: mockJupiterSwapsEventData(
+				legs.map((leg) => ({ ...leg, inputAmount: 1_000n, outputAmount: 1_000n, amm: WHIRLPOOL }))
+			),
+			index
+		});
+
+	// The fixtures' one-leg routes, at the index each transaction calls Jupiter.
+	const solToUsdcRecord = recordOf({
+		legs: [{ inputMint: WSOL_TOKEN.address, outputMint: USDC }],
+		index: 8
+	});
+
+	const usdcToSolRecord = recordOf({
+		legs: [{ inputMint: USDC, outputMint: WSOL_TOKEN.address }],
+		index: 5
+	});
+
 	beforeAll(() => {
 		// The derivation of associated token accounts hashes, which the kit refuses outside a secure
 		// context.
@@ -211,7 +242,8 @@ describe('lifi-sol-transaction.services', () => {
 		vi.mocked(simulateSolTransaction).mockResolvedValue({
 			preview: await solToUsdcPreview(),
 			parties: { sources: [], destinations: [], partial: false },
-			unreadPrograms: []
+			unreadPrograms: [],
+			innerInstructions: solToUsdcRecord
 		});
 	});
 
@@ -331,6 +363,7 @@ describe('lifi-sol-transaction.services', () => {
 				preview: await solToUsdcPreview(),
 				parties: { sources: [], destinations: [], partial: false },
 				unreadPrograms: [],
+				innerInstructions: solToUsdcRecord,
 				slot: 461_778_178n
 			});
 
@@ -556,7 +589,8 @@ describe('lifi-sol-transaction.services', () => {
 					controlChanges: []
 				},
 				parties: { sources: [], destinations: [], partial: false },
-				unreadPrograms: []
+				unreadPrograms: [],
+				innerInstructions: usdcToSolRecord
 			});
 
 			await expect(assertFixture({ fixture: mockLifiSolUsdcToSol })).resolves.toBeDefined();
@@ -594,7 +628,8 @@ describe('lifi-sol-transaction.services', () => {
 					controlChanges: []
 				},
 				parties: { sources: [], destinations: [], partial: false },
-				unreadPrograms: []
+				unreadPrograms: [],
+				innerInstructions: usdcToSolRecord
 			});
 
 			await expect(assertFixture({ fixture: mockLifiSolUsdcToSol })).resolves.toBeDefined();
@@ -669,7 +704,8 @@ describe('lifi-sol-transaction.services', () => {
 				vi.mocked(simulateSolTransaction).mockResolvedValue({
 					preview: { ...preview, solDelta: -100_000_000n - solToUsdcCeiling - 1n },
 					parties: { sources: [], destinations: [], partial: false },
-					unreadPrograms: []
+					unreadPrograms: [],
+					innerInstructions: solToUsdcRecord
 				});
 
 				await expect(
@@ -688,10 +724,45 @@ describe('lifi-sol-transaction.services', () => {
 						closedAccounts: [{ account: wrappedSolAccount, lamports: rentExemptMinimum }]
 					},
 					parties: { sources: [], destinations: [], partial: false },
-					unreadPrograms: []
+					unreadPrograms: [],
+					innerInstructions: solToUsdcRecord
 				});
 
 				await expect(assertFixture({ fixture: mockLifiSolSolToUsdc })).resolves.toBeDefined();
+			});
+
+			// What the first leg pays in, the second could take back once the transaction lands.
+			it('should hold the run to legs that do not sell the destination token', async () => {
+				vi.mocked(simulateSolTransaction).mockResolvedValue({
+					preview: await solToUsdcPreview(),
+					parties: { sources: [], destinations: [], partial: false },
+					unreadPrograms: [],
+					innerInstructions: recordOf({ legs: [{ inputMint: USDC, outputMint: USDC }], index: 8 })
+				});
+
+				await expect(assertFixture({ fixture: mockLifiSolSolToUsdc })).rejects.toThrow(
+					LifiQuoteRejectedError
+				);
+			});
+
+			// The fixture's route plan has one step.
+			it("should hold the run's record to the route plan's steps", async () => {
+				vi.mocked(simulateSolTransaction).mockResolvedValue({
+					preview: await solToUsdcPreview(),
+					parties: { sources: [], destinations: [], partial: false },
+					unreadPrograms: [],
+					innerInstructions: recordOf({
+						legs: [
+							{ inputMint: WSOL_TOKEN.address, outputMint: USDC },
+							{ inputMint: WSOL_TOKEN.address, outputMint: USDC }
+						],
+						index: 8
+					})
+				});
+
+				await expect(assertFixture({ fixture: mockLifiSolSolToUsdc })).rejects.toThrow(
+					LifiQuoteRejectedError
+				);
 			});
 		});
 	});

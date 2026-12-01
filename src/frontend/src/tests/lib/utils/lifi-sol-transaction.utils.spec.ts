@@ -7,9 +7,11 @@ import {
 	assertLifiSolUserAccounts,
 	callsUnpinnedProgram,
 	decodeJupiterRoute,
+	jupiterRouteLegs,
 	jupiterRouteMinimum,
 	lifiSolNetworkFee,
 	token2022AccountSize,
+	type JupiterRouteLeg,
 	type LifiSolBinding,
 	type LifiSolDerivedAccounts
 } from '$lib/utils/lifi-sol-transaction.utils';
@@ -30,6 +32,9 @@ import type { SolanaParsedAccountInfo } from '$sol/types/sol-rpc';
 import type { SolSimulationPreview, SolSimulationResult } from '$sol/types/sol-simulation';
 import { mapSolSimulationPreview } from '$sol/utils/sol-simulation.utils';
 import {
+	mockJupiterEventInstructions,
+	mockJupiterSwapsEventData,
+	mockJupiterSwapsEventUsdtToJitoSol,
 	mockLifiSolSolToPyusd,
 	mockLifiSolSolToUsdc,
 	mockLifiSolSolToUsdcWithWsolAccount,
@@ -47,7 +52,14 @@ import {
 	mockSolAddress2
 } from '$tests/mocks/sol.mock';
 import { assertNonNullish, nonNullish } from '@dfinity/utils';
-import { AccountRole, address, getBase16Encoder } from '@solana/kit';
+import {
+	AccountRole,
+	address,
+	getBase16Encoder,
+	getBase58Decoder,
+	getBase58Encoder,
+	type ReadonlyUint8Array
+} from '@solana/kit';
 
 const USDC = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
 const PYUSD = '2b1kV6DkPAnxd5ixfnxCpjxmKwqjjaYmCZfHsFu24GXo';
@@ -250,8 +262,20 @@ describe('lifi-sol-transaction.utils', () => {
 				quotedOutAmount: 10_390_499n,
 				slippageBps: 50,
 				platformFeeBps: 0,
-				positiveSlippageBps: 0
+				positiveSlippageBps: 0,
+				routePlanLength: 1
 			});
+		});
+
+		it('should read how many steps the route plan has', () => {
+			const route = instructionAt({
+				instructions: instructionsOf(mockLifiSolSolToPyusd),
+				programAddress: JUPITER
+			});
+
+			assertNonNullish(route.data);
+
+			expect(decodeJupiterRoute(route.data)?.routePlanLength).toBe(2);
 		});
 
 		it('should decode shared_accounts_route_v2, whose arguments follow an id', () => {
@@ -287,6 +311,107 @@ describe('lifi-sol-transaction.utils', () => {
 				expect.objectContaining({ inAmount: 99_750_000n })
 			);
 			expect(decodeJupiterRoute(route.data.slice(0, 33))).toBeUndefined();
+		});
+	});
+
+	describe('jupiterRouteLegs', () => {
+		const USDT = 'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB';
+		const JITOSOL = 'J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn';
+
+		const record = getBase58Encoder().encode(mockJupiterSwapsEventUsdtToJitoSol);
+		const recordWith = (bytes: ReadonlyUint8Array) =>
+			mockJupiterEventInstructions({ data: getBase58Decoder().decode(bytes), index: 6 });
+
+		it('should read the legs of the record a mainnet run returned', () => {
+			expect(
+				jupiterRouteLegs(
+					mockJupiterEventInstructions({ data: mockJupiterSwapsEventUsdtToJitoSol, index: 6 })
+				)
+			).toEqual([
+				{
+					inputMint: USDT,
+					inputAmount: 1_995_000n,
+					outputMint: WSOL_TOKEN.address,
+					outputAmount: 27_009_118n,
+					amm: 'BiSoNHVpsVZW2F7rx2eQ59yQwKxzU5NvBcmKshCSUypi'
+				},
+				{
+					inputMint: WSOL_TOKEN.address,
+					inputAmount: 27_009_118n,
+					outputMint: JITOSOL,
+					outputAmount: 20_556_842n,
+					amm: 'MNFSTqtC93rEfYHB6hF82sKdZpUDFWkViLByLd1k1Ms'
+				}
+			]);
+		});
+
+		it('should skip the nested calls the RPC parsed', () => {
+			const [group] = recordWith(record);
+
+			assertNonNullish(group);
+
+			expect(
+				jupiterRouteLegs([
+					{
+						...group,
+						instructions: [
+							{
+								programId: TOKEN_PROGRAM_ADDRESS,
+								program: 'spl-token',
+								parsed: { type: 'transfer', info: {} },
+								stackHeight: 2
+							},
+							...group.instructions
+						]
+					}
+				] as unknown as Parameters<typeof jupiterRouteLegs>[0])
+			).toHaveLength(2);
+		});
+
+		it('should read nothing without a record', () => {
+			expect(jupiterRouteLegs([])).toBeUndefined();
+		});
+
+		it('should read nothing from two records', () => {
+			expect(
+				jupiterRouteLegs([...recordWith(record), ...recordWith(record)] as Parameters<
+					typeof jupiterRouteLegs
+				>[0])
+			).toBeUndefined();
+		});
+
+		it('should read nothing from the same data of another program', () => {
+			const [group] = recordWith(record);
+
+			assertNonNullish(group);
+
+			expect(
+				jupiterRouteLegs([
+					{
+						...group,
+						instructions: group.instructions.map((instruction) => ({
+							...instruction,
+							programId: mockSolAddress2
+						}))
+					}
+				] as unknown as Parameters<typeof jupiterRouteLegs>[0])
+			).toBeUndefined();
+		});
+
+		// `SwapEvent`, the one-leg event of the first route entrypoint.
+		it('should read nothing from another event of the program', () => {
+			const other = new Uint8Array(record);
+			other.set(getBase16Encoder().encode('40c6cde8260871e2'), 8);
+
+			expect(jupiterRouteLegs(recordWith(other))).toBeUndefined();
+		});
+
+		it('should read nothing from a record with bytes left over', () => {
+			expect(jupiterRouteLegs(recordWith(new Uint8Array([...record, 0])))).toBeUndefined();
+		});
+
+		it('should read nothing from a record cut short', () => {
+			expect(jupiterRouteLegs(recordWith(record.slice(0, -1)))).toBeUndefined();
 		});
 	});
 
@@ -454,7 +579,8 @@ describe('lifi-sol-transaction.utils', () => {
 							tokenProgram: TOKEN_PROGRAM_ADDRESS
 						}
 					],
-					closesWrappedSolAccount: true
+					closesWrappedSolAccount: true,
+					routePlanLength: 1
 				});
 			});
 
@@ -1878,13 +2004,52 @@ describe('lifi-sol-transaction.utils', () => {
 			createdAccounts: [{ account: usdcAccount, owner: user }]
 		};
 
+		const routeMintOf = (token: SolAddress): SolAddress =>
+			token === SYSTEM_PROGRAM_ADDRESS ? WSOL_TOKEN.address : token;
+
+		const leg = ({
+			inputMint,
+			outputMint
+		}: Pick<JupiterRouteLeg, 'inputMint' | 'outputMint'>): JupiterRouteLeg => ({
+			inputMint,
+			inputAmount: 1_000n,
+			outputMint,
+			outputAmount: 1_000n,
+			amm: WHIRLPOOL
+		});
+
+		const recordOf = (legs: JupiterRouteLeg[]) =>
+			mockJupiterEventInstructions({ data: mockJupiterSwapsEventData(legs) });
+
+		// Unless a case says otherwise, Jupiter records one leg selling the source token for the
+		// destination token.
 		const assertWith = ({
 			result,
-			binding = solToUsdc
+			binding = solToUsdc,
+			routePlanLength = 1
 		}: {
 			result: SolSimulationResult | undefined;
 			binding?: LifiSolBinding;
-		}) => assertLifiSolSimulation({ result, binding, wrappedSolAccount, ceiling });
+			routePlanLength?: number;
+		}) =>
+			assertLifiSolSimulation({
+				result:
+					nonNullish(result) && result.innerInstructions === undefined
+						? {
+								...result,
+								innerInstructions: recordOf([
+									leg({
+										inputMint: routeMintOf(binding.fromToken),
+										outputMint: routeMintOf(binding.toToken)
+									})
+								])
+							}
+						: result,
+				binding,
+				wrappedSolAccount,
+				ceiling,
+				routePlanLength
+			});
 
 		it('should accept a swap within every bound', () => {
 			expect(() => assertWith({ result: resultWith({ preview: solToUsdcPreview }) })).not.toThrow();
@@ -1932,6 +2097,119 @@ describe('lifi-sol-transaction.utils', () => {
 						})
 					})
 				).toThrow(LifiQuoteRejectedError);
+			});
+		});
+
+		describe('route legs', () => {
+			const USDT = 'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB';
+
+			// USDC → SOL spending the whole amount and receiving the minimum.
+			const usdcToSolPreview: SolSimulationPreview = {
+				solDelta: usdcToSol.displayedToAmountMin - ceiling,
+				tokenDeltas: [usdcDelta(-usdcToSol.amount)],
+				controlChanges: []
+			};
+
+			// A run whose record lists `legs`, or that holds no record at all.
+			const withRecord = ({
+				legs,
+				preview = solToUsdcPreview
+			}: {
+				legs?: JupiterRouteLeg[];
+				preview?: SolSimulationPreview;
+			}): SolSimulationResult => ({
+				...resultWith({ preview }),
+				innerInstructions: nonNullish(legs) ? recordOf(legs) : []
+			});
+
+			it('should accept two legs through another token, none selling the destination token', () => {
+				expect(() =>
+					assertWith({
+						result: withRecord({
+							legs: [
+								leg({ inputMint: WSOL_TOKEN.address, outputMint: USDT }),
+								leg({ inputMint: USDT, outputMint: USDC })
+							]
+						}),
+						routePlanLength: 2
+					})
+				).not.toThrow();
+			});
+
+			// What the first leg pays in, the second could take back once the transaction lands.
+			it('should refuse a leg selling the destination token', () => {
+				expect(() =>
+					assertWith({
+						result: withRecord({
+							legs: [
+								leg({ inputMint: WSOL_TOKEN.address, outputMint: USDC }),
+								leg({ inputMint: USDC, outputMint: USDT })
+							]
+						}),
+						routePlanLength: 2
+					})
+				).toThrow(LifiQuoteRejectedError);
+			});
+
+			it('should refuse a leg selling wrapped SOL for a native SOL destination', () => {
+				expect(() =>
+					assertWith({
+						result: withRecord({
+							legs: [
+								leg({ inputMint: USDC, outputMint: WSOL_TOKEN.address }),
+								leg({ inputMint: WSOL_TOKEN.address, outputMint: USDT })
+							],
+							preview: usdcToSolPreview
+						}),
+						binding: usdcToSol,
+						routePlanLength: 2
+					})
+				).toThrow(LifiQuoteRejectedError);
+			});
+
+			it('should accept a native SOL destination whose legs sell other tokens', () => {
+				expect(() =>
+					assertWith({
+						result: withRecord({
+							legs: [
+								leg({ inputMint: USDC, outputMint: USDT }),
+								leg({ inputMint: USDT, outputMint: WSOL_TOKEN.address })
+							],
+							preview: usdcToSolPreview
+						}),
+						binding: usdcToSol,
+						routePlanLength: 2
+					})
+				).not.toThrow();
+			});
+
+			// A leg that moved nothing might be left out of the record; what it would sell is unknown.
+			it('should refuse a record with fewer legs than the route plan has steps', () => {
+				expect(() =>
+					assertWith({
+						result: withRecord({
+							legs: [leg({ inputMint: WSOL_TOKEN.address, outputMint: USDC })]
+						}),
+						routePlanLength: 2
+					})
+				).toThrow(LifiQuoteRejectedError);
+			});
+
+			it('should refuse a record with more legs than the route plan has steps', () => {
+				expect(() =>
+					assertWith({
+						result: withRecord({
+							legs: [
+								leg({ inputMint: WSOL_TOKEN.address, outputMint: USDC }),
+								leg({ inputMint: WSOL_TOKEN.address, outputMint: USDC })
+							]
+						})
+					})
+				).toThrow(LifiQuoteRejectedError);
+			});
+
+			it("should refuse a run without Jupiter's record", () => {
+				expect(() => assertWith({ result: withRecord({}) })).toThrow(LifiQuoteRejectedError);
 			});
 		});
 
