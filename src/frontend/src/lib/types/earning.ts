@@ -1,4 +1,3 @@
-import type { PLAUSIBLE_EVENT_SOURCE_LOCATIONS } from '$lib/enums/plausible';
 import type { Token } from '$lib/types/token';
 
 export interface EarningCardData {
@@ -19,6 +18,6 @@ export interface EarningTopRate {
 	apy: number;
 	// What the user's balance outside any earning position would earn in a year at this rate, in USD.
 	earningPotentialUsd: number;
-	// Opens the opportunity; `source` is where the user started it, for the analytics.
-	action: (source: PLAUSIBLE_EVENT_SOURCE_LOCATIONS) => Promise<void>;
+	// Opens the opportunity's page: the Liquidium page, or the Autopilot vault's.
+	action: () => Promise<void>;
 }

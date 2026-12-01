@@ -17,7 +17,7 @@ import { tokens } from '$lib/derived/tokens.derived';
 import { earningProviders } from '$lib/providers/earning.providers';
 import type { EarningTopRate } from '$lib/types/earning';
 import type { EarningData, EarningProviderData } from '$lib/types/earning-provider';
-import { liquidiumMarketToken, liquidiumSupplyUrl } from '$lib/utils/liquidium.utils';
+import { liquidiumMarketToken } from '$lib/utils/liquidium.utils';
 import { isNullish, nonNullish } from '@dfinity/utils';
 import { derived, type Readable } from 'svelte/store';
 
@@ -129,7 +129,7 @@ const liquidiumTopRates: Readable<Omit<EarningTopRate, 'earningPotentialUsd'>[]>
 						networkIcons: $liquidiumAssetNetworkIcons[asset] ?? [],
 						networkNames: $liquidiumAssetNetworkNames[asset] ?? [],
 						apy: supplyApy,
-						action: (source) => goto(liquidiumSupplyUrl({ asset, source }))
+						action: () => goto(AppPath.ProvidersLiquidium)
 					}
 				];
 			},
