@@ -2815,7 +2815,9 @@
 		"text": {
 			"next_slide": "Trang chiếu tiếp theo",
 			"prev_slide": "Trang chiếu trước",
-			"indicator": "Chuyển đến trang chiếu $index"
+			"indicator": "Chuyển đến trang chiếu $index",
+			"liquidium_top_rate_title": "",
+			"liquidium_top_rate_cta": ""
 		}
 	},
 	"agreements": {

@@ -18,6 +18,9 @@ import type { Token } from '$lib/types/token';
 // Provider id for the earning-provider registry.
 export const LIQUIDIUM_PROVIDER_ID = 'liquidium';
 
+// Id of the carousel card with Liquidium's best top rate; a closed card stays hidden by this id.
+export const LIQUIDIUM_TOP_RATE_CAROUSEL_SLIDE_ID = 'liquidium-top-rate';
+
 // Partner id the Liquidium SDK attributes OISY's API requests and inflows/outflows to. Liquidium
 // allowlists it on their side, so it must stay exactly this value.
 export const LIQUIDIUM_PARTNER_ID = 'oisy';

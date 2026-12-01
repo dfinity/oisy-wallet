@@ -2815,7 +2815,9 @@
 		"text": {
 			"next_slide": "下一张幻灯片",
 			"prev_slide": "上一张幻灯片",
-			"indicator": "跳转到第 $index 幻灯片"
+			"indicator": "跳转到第 $index 幻灯片",
+			"liquidium_top_rate_title": "",
+			"liquidium_top_rate_cta": ""
 		}
 	},
 	"agreements": {

@@ -2815,7 +2815,9 @@
 		"text": {
 			"next_slide": "الشريحة التالية",
 			"prev_slide": "الشريحة السابقة",
-			"indicator": "انتقل إلى الشريحة $index"
+			"indicator": "انتقل إلى الشريحة $index",
+			"liquidium_top_rate_title": "",
+			"liquidium_top_rate_cta": ""
 		}
 	},
 	"agreements": {
