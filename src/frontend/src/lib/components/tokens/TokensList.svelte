@@ -26,11 +26,7 @@
 	import { replacePlaceholders } from '$lib/utils/i18n.utils';
 	import { transactionsUrl } from '$lib/utils/nav.utils';
 	import { isTokenUiGroup, sortTokenOrGroupUi } from '$lib/utils/token-group.utils';
-	import {
-		getDisabledOrModifiedTokens,
-		getFilteredTokenList,
-		getTokenRowKey
-	} from '$lib/utils/token-list.utils';
+	import { getDisabledOrModifiedTokens, getFilteredTokenList } from '$lib/utils/token-list.utils';
 	import {
 		filterTokensByCategory,
 		getTokenCategorySentenceLabel,
@@ -126,10 +122,8 @@
 
 	const groupKey = ({ id }: TokenUiGroup): string => `group:${id.description}`;
 
-	const getUiKey = (tokenOrGroup: TokenUiOrGroupUi): string =>
-		isTokenUiGroup(tokenOrGroup)
-			? groupKey(tokenOrGroup.group)
-			: getTokenRowKey(tokenOrGroup.token);
+	const getUiKey = (tokenOrGroup: TokenUiOrGroupUi): string | TokenId =>
+		isTokenUiGroup(tokenOrGroup) ? groupKey(tokenOrGroup.group) : tokenOrGroup.token.id;
 
 	let tokensWithKey = $derived(
 		filteredTokens.map((tokenOrGroup) => ({ tokenOrGroup, key: getUiKey(tokenOrGroup) }))
