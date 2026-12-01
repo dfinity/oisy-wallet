@@ -22,7 +22,6 @@ import {
 	liquidiumAssetNetworkNames
 } from '$lib/derived/liquidium.derived';
 import { enabledMainnetFungibleTokensUsdBalance } from '$lib/derived/tokens-ui.derived';
-import { PLAUSIBLE_EVENT_SOURCE_LOCATIONS } from '$lib/enums/plausible';
 import { liquidiumStore } from '$lib/stores/liquidium.store';
 import type { LiquidiumMarket, LiquidiumPortfolio } from '$lib/types/liquidium';
 import type { TokenUi } from '$lib/types/token-ui';
@@ -454,16 +453,14 @@ describe('earning top rates', () => {
 			expect(get(earningTopRates)).toEqual([]);
 		});
 
-		it('opens the Liquidium supply link with where the user started it', async () => {
+		it('opens the Liquidium page', async () => {
 			liquidiumStore.set({ markets: [usdtMarket('ETH')], portfolio: null, assetPrices: {} });
 
 			const [topRate] = get(earningTopRates);
 
-			await topRate.action(PLAUSIBLE_EVENT_SOURCE_LOCATIONS.EARN);
+			await topRate.action();
 
-			expect(mockGoto).toHaveBeenCalledExactlyOnceWith(
-				'/providers/liquidium/?supply=USDT&source=earn'
-			);
+			expect(mockGoto).toHaveBeenCalledExactlyOnceWith('/providers/liquidium/');
 		});
 
 		it('opens the Autopilot vault page', async () => {
@@ -471,7 +468,7 @@ describe('earning top rates', () => {
 
 			const [topRate] = get(earningTopRates);
 
-			await topRate.action(PLAUSIBLE_EVENT_SOURCE_LOCATIONS.EARN);
+			await topRate.action();
 
 			expect(mockGoto).toHaveBeenCalledExactlyOnceWith(
 				`/earn/autopilot/?vault=${BAUTOPILOT_USDC_TOKEN.address}`

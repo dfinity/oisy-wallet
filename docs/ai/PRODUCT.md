@@ -1210,11 +1210,7 @@ A top rate is an earning opportunity, whatever its APY: each place that shows to
 
 Each top rate shows what the user's balance outside any earning position would earn in a year at that rate. That balance is the same for every top rate, so they differ only by rate: the wallet total less the Autopilot vault tokens the wallet counts. A Liquidium supply has already left the wallet, so nothing is taken off for it.
 
-### Liquidium supply link
-
-A link to the Liquidium page can name an asset to supply, such as `/providers/liquidium/?supply=USDT`. Once Liquidium's markets and the balances of the asset's networks have loaded, the page opens its supply dialog on the network where the user holds the most of it. When they hold none of it, or cannot supply it, the page just shows, without the dialog. Either way the page then removes the link from the address, so going back or reloading does not follow it again.
-
-The link also says where it was followed from (`&source=earn`), and the analytics of a supply started in the dialog it opens record that place. A supply started on the Liquidium page itself records the Liquidium page, also after a link that opened no dialog.
+Tapping a Liquidium top rate opens the Liquidium page, where the user supplies; tapping an Autopilot one opens that vault's page.
 
 ---
 
