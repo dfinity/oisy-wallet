@@ -7,7 +7,10 @@ import {
 } from '$env/reward-campaigns.env';
 import { USDT_TOKEN } from '$env/tokens/tokens-erc20/tokens.usdt.env';
 import DappsCarousel from '$lib/components/dapps/DappsCarousel.svelte';
-import { LIQUIDIUM_TOP_RATE_CAROUSEL_SLIDE_ID } from '$lib/constants/liquidium.constants';
+import {
+	LIQUIDIUM_TOP_RATE_CAROUSEL_SLIDE_ID,
+	LIQUIDIUM_TOP_RATE_CAROUSEL_WAIT_MILLIS
+} from '$lib/constants/liquidium.constants';
 import { CAROUSEL_CONTAINER } from '$lib/constants/test-ids.constants';
 import * as earningDerived from '$lib/derived/earning.derived';
 import { liquidiumStore } from '$lib/stores/liquidium.store';
@@ -175,6 +178,10 @@ describe('DappsCarousel', () => {
 			vi.spyOn(dapps, 'dAppDescriptions', 'get').mockReturnValue([]);
 		});
 
+		afterEach(() => {
+			vi.useRealTimers();
+		});
+
 		it("shows Liquidium's best top rate", () => {
 			mockTopRates([topRate()]);
 
@@ -225,6 +232,31 @@ describe('DappsCarousel', () => {
 			liquidiumStore.setLoaded(true);
 
 			await expect(findByText(title)).resolves.toBeInTheDocument();
+		});
+
+		it('shows without the Liquidium card when Liquidium is too slow to answer', async () => {
+			vi.useFakeTimers();
+			mockTopRates([topRate()]);
+			vi.spyOn(dapps, 'dAppDescriptions', 'get').mockReturnValue(
+				mockDappsDescriptions.filter(({ carousel }) => nonNullish(carousel)).slice(0, 1)
+			);
+			liquidiumStore.setLoaded(false);
+
+			const { container, getByTestId, queryByText } = render(DappsCarousel);
+
+			await vi.advanceTimersByTimeAsync(LIQUIDIUM_TOP_RATE_CAROUSEL_WAIT_MILLIS - 1);
+
+			expect(container.textContent).toBe('');
+
+			await vi.advanceTimersByTimeAsync(1);
+
+			expect(getByTestId(CAROUSEL_CONTAINER)).toBeInTheDocument();
+			expect(queryByText(title)).not.toBeInTheDocument();
+
+			liquidiumStore.setLoaded(true);
+			await tick();
+
+			expect(queryByText(title)).not.toBeInTheDocument();
 		});
 
 		it('opens the Liquidium page from a button named by its text', async () => {

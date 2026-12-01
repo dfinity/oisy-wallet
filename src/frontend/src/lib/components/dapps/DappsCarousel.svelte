@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { isNullish, nonNullish } from '@dfinity/utils';
-	import { untrack } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import { dAppDescriptions } from '$env/dapp-descriptions.env';
 	import { rewardCampaigns, FEATURED_REWARD_CAROUSEL_SLIDE_ID } from '$env/reward-campaigns.env';
 	import type { RewardCampaignDescription } from '$env/types/env-reward';
@@ -11,7 +11,8 @@
 	import { EARNING_TOP_RATE_HIGHLIGHT_MIN_APY } from '$lib/constants/earning.constants';
 	import {
 		LIQUIDIUM_PROVIDER_ID,
-		LIQUIDIUM_TOP_RATE_CAROUSEL_SLIDE_ID
+		LIQUIDIUM_TOP_RATE_CAROUSEL_SLIDE_ID,
+		LIQUIDIUM_TOP_RATE_CAROUSEL_WAIT_MILLIS
 	} from '$lib/constants/liquidium.constants';
 	import { authIdentity } from '$lib/derived/auth.derived';
 	import { earningTopRates } from '$lib/derived/earning.derived';
@@ -59,6 +60,16 @@
 
 		liquidiumTopRate = untrack(() => $earningTopRates.find(isCardTopRate));
 		liquidiumTopRateTaken = true;
+	});
+
+	// A slow Liquidium must not hold back the other cards: past this wait, the carousel shows without
+	// the Liquidium card, and a later answer no longer adds it.
+	onMount(() => {
+		const timer = setTimeout(() => {
+			liquidiumTopRateTaken = true;
+		}, LIQUIDIUM_TOP_RATE_CAROUSEL_WAIT_MILLIS);
+
+		return () => clearTimeout(timer);
 	});
 
 	let liquidiumTopRateSlide = $derived(
