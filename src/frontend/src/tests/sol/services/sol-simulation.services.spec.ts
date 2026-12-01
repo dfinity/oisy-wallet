@@ -184,6 +184,22 @@ describe('sol-simulation.services', () => {
 		expect(result?.preview).toEqual({ solDelta: -6_000n, tokenDeltas: [], controlChanges: [] });
 	});
 
+	// What a program records of its own run, by calling itself, is only there.
+	it("should return the run's nested calls as the RPC gave them", async () => {
+		const innerInstructions = [
+			{ index: 0, instructions: [{ programId: mockSolAddress2, accounts: [], data: '3Bfod' }] }
+		] as unknown as SolanaSimulatedInnerInstructions;
+
+		vi.mocked(getMultipleAccountsInfo).mockResolvedValue([systemAccount(1_000_000n)]);
+		vi.mocked(simulateTransactionAccounts).mockResolvedValue(
+			simulated({ accounts: [systemAccount(994_000n)], innerInstructions })
+		);
+
+		const result = await simulateSolTransaction(params(message([])));
+
+		expect(result?.innerInstructions).toBe(innerInstructions);
+	});
+
 	it('should issue the pre-state read and the simulation for the same bounded address list', async () => {
 		vi.mocked(getMultipleAccountsInfo).mockResolvedValue([null, null]);
 		vi.mocked(simulateTransactionAccounts).mockResolvedValue(simulated({ accounts: [null, null] }));
