@@ -409,7 +409,7 @@ describe('earning top rates', () => {
 			]);
 		});
 
-		it('keeps only rates at or above the threshold, best rate first', () => {
+		it('keeps every rate, however low, best rate first', () => {
 			liquidiumStore.set({
 				markets: [btcMarket, usdtMarket('ETH')],
 				portfolio: null,
@@ -419,7 +419,8 @@ describe('earning top rates', () => {
 
 			expect(get(earningTopRates).map(({ symbol, apy }) => ({ symbol, apy }))).toEqual([
 				{ symbol: 'USDT', apy: 6.47 },
-				{ symbol: 'USDC', apy: 5.75 }
+				{ symbol: 'USDC', apy: 5.75 },
+				{ symbol: 'BTC', apy: 1 }
 			]);
 		});
 

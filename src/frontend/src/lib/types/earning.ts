@@ -6,8 +6,8 @@ export interface EarningCardData {
 	action: () => void;
 }
 
-// An earning opportunity whose rate is at or above the top-rate threshold: one Liquidium pool (all the
-// networks it can be supplied from) or one Autopilot vault.
+// An earning opportunity: one Liquidium pool (all the networks it can be supplied from) or one
+// Autopilot vault.
 export interface EarningTopRate {
 	id: string;
 	providerId: string;
