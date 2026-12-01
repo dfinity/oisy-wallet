@@ -1,12 +1,15 @@
+import { NFLXX_DECIMALS, NFLXX_TOKEN } from '$env/tokens/tokens-spl/tokens.nflxx.env';
 import { USDC_DECIMALS, USDC_TOKEN } from '$env/tokens/tokens-spl/tokens.usdc.env';
 import { SOLANA_TOKEN } from '$env/tokens/tokens.sol.env';
 import { ckSolDepositAddressesStore, ckSolMinterAddressStore } from '$icp/stores/cksol.store';
 import { EIGHT_DECIMALS } from '$lib/constants/app.constants';
 import { authStore } from '$lib/stores/auth.store';
+import { modalStore } from '$lib/stores/modal.store';
 import { formatToken, shortenWithMiddleEllipsis } from '$lib/utils/format.utils';
 import { replacePlaceholders } from '$lib/utils/i18n.utils';
 import { getTokenDisplaySymbol } from '$lib/utils/token.utils';
 import SolTransaction from '$sol/components/transactions/SolTransaction.svelte';
+import { splScaledUiAmountStore } from '$sol/stores/spl-scaled-ui-amount.store';
 import { splTokenMetadataStore } from '$sol/stores/spl-token-metadata.store';
 import { SolanaNetworks } from '$sol/types/network';
 import type { SolInstructionSummary } from '$sol/types/sol-instruction-summary';
@@ -23,7 +26,8 @@ import {
 	mockSolAddress3
 } from '$tests/mocks/sol.mock';
 import { assertNonNullish } from '@dfinity/utils';
-import { render } from '@testing-library/svelte';
+import { fireEvent, render } from '@testing-library/svelte';
+import { get } from 'svelte/store';
 
 describe('SolTransaction', () => {
 	const [mockTrx] = createMockSolTransactionsUi(1);
@@ -348,6 +352,75 @@ describe('SolTransaction', () => {
 
 		it('should show the USDC received on the USDC row', () => {
 			expect(amountOf(derived)).toBe(usdcReceived);
+		});
+	});
+
+	describe('a SOL to NFLXx swap on the NFLXx row, whose mint scales its amounts', () => {
+		const netChanges: SolNetBalanceChange[] = [
+			{ delta: -500_000_000n },
+			{ tokenAddress: NFLXX_TOKEN.address, decimals: NFLXX_DECIMALS, delta: 100_000_000n }
+		];
+
+		const transaction: SolTransactionUi = {
+			...mockTrx,
+			id: mockTrx.signature,
+			type: 'send',
+			fee: 5_000n,
+			summary: {
+				kind: 'swap',
+				spent: { delta: -500_000_000n },
+				received: netChanges[1]
+			},
+			netChanges
+		};
+
+		beforeEach(() => {
+			modalStore.close();
+
+			splScaledUiAmountStore.set({
+				network: SolanaNetworks.mainnet,
+				configs: {
+					[NFLXX_TOKEN.address]: {
+						multiplier: 1,
+						newMultiplier: 10,
+						newMultiplierEffectiveTimestamp: 0
+					}
+				}
+			});
+		});
+
+		const renderRow = () => render(SolTransaction, { props: { transaction, token: NFLXX_TOKEN } });
+
+		it('should show the NFLXx received in its scaled terms', () => {
+			const { container } = renderRow();
+
+			const amount = container.querySelector('div.leading-5>span.justify-end');
+
+			assertNonNullish(amount);
+
+			expect(amount.textContent).toBe(
+				`${formatToken({
+					value: 1_000_000_000n,
+					displayDecimals: EIGHT_DECIMALS,
+					unitName: NFLXX_DECIMALS,
+					showPlusSign: true
+				})} ${getTokenDisplaySymbol(NFLXX_TOKEN)}`
+			);
+		});
+
+		it('should open its details with the scaled amounts, and keep the record raw', async () => {
+			const { container } = renderRow();
+
+			const row = container.querySelector('button');
+
+			assertNonNullish(row);
+
+			await fireEvent.click(row);
+
+			const opened = get(modalStore)?.data as { transaction: SolTransactionUi } | undefined;
+
+			expect(opened?.transaction.netChanges?.[1]?.delta).toBe(1_000_000_000n);
+			expect(transaction.netChanges?.[1]?.delta).toBe(100_000_000n);
 		});
 	});
 

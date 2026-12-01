@@ -1,0 +1,238 @@
+import { SPL_TOKEN_MAX_AMOUNT } from '$sol/constants/sol.constants';
+import type { SolInstructionSummary } from '$sol/types/sol-instruction-summary';
+import type { SolSimulationPreview } from '$sol/types/sol-simulation';
+import type { SolTransactionUi } from '$sol/types/sol-transaction';
+import {
+	toDisplayedSolInstructions,
+	toDisplayedSolSimulationPreview,
+	toDisplayedSolTransaction,
+	toDisplayedSplAmount,
+	type SplScaledUiAmounts
+} from '$sol/utils/sol-scaled-ui-amount-display.utils';
+import { createMockSolTransactionsUi } from '$tests/mocks/sol-transactions.mock';
+import { mockSolAddress, mockSolAddress2, mockSplAddress } from '$tests/mocks/sol.mock';
+
+describe('sol-scaled-ui-amount-display.utils', () => {
+	const scaled = mockSplAddress;
+	const plain = mockSolAddress2;
+
+	const scaledUiAmounts: SplScaledUiAmounts = {
+		[scaled]: { multiplier: 1, newMultiplier: 10, newMultiplierEffectiveTimestamp: 0 },
+		[plain]: null
+	};
+
+	describe('toDisplayedSplAmount', () => {
+		it('should scale an amount of a mint with a scaled UI amount', () => {
+			expect(
+				toDisplayedSplAmount({ amount: 7n, tokenAddress: scaled, decimals: 8, scaledUiAmounts })
+			).toBe(70n);
+		});
+
+		it('should scale a change in a balance like its size', () => {
+			expect(
+				toDisplayedSplAmount({ amount: -7n, tokenAddress: scaled, decimals: 8, scaledUiAmounts })
+			).toBe(-70n);
+		});
+
+		it('should scale a line that carries no decimals all the same', () => {
+			expect(
+				toDisplayedSplAmount({
+					amount: 1_754_702_433n,
+					tokenAddress: scaled,
+					decimals: undefined,
+					scaledUiAmounts
+				})
+			).toBe(17_547_024_330n);
+		});
+
+		it('should keep an amount of a mint without one, of one not read yet and of SOL', () => {
+			expect(
+				toDisplayedSplAmount({ amount: 7n, tokenAddress: plain, decimals: 8, scaledUiAmounts })
+			).toBe(7n);
+			expect(
+				toDisplayedSplAmount({
+					amount: 7n,
+					tokenAddress: mockSolAddress,
+					decimals: 8,
+					scaledUiAmounts
+				})
+			).toBe(7n);
+			expect(
+				toDisplayedSplAmount({ amount: 7n, tokenAddress: undefined, decimals: 9, scaledUiAmounts })
+			).toBe(7n);
+			expect(
+				toDisplayedSplAmount({
+					amount: 7n,
+					tokenAddress: scaled,
+					decimals: 8,
+					scaledUiAmounts: undefined
+				})
+			).toBe(7n);
+		});
+
+		it('should keep the amount of an unlimited approval', () => {
+			expect(
+				toDisplayedSplAmount({
+					amount: SPL_TOKEN_MAX_AMOUNT,
+					tokenAddress: scaled,
+					decimals: 8,
+					scaledUiAmounts
+				})
+			).toBe(SPL_TOKEN_MAX_AMOUNT);
+		});
+	});
+
+	describe('toDisplayedSolInstructions', () => {
+		it('should scale the amounts and what a closed account held, nested lines included', () => {
+			const instructions: SolInstructionSummary[] = [
+				{
+					kind: 'route',
+					program: mockSolAddress,
+					children: [
+						{ kind: 'send', amount: 3n, tokenAddress: scaled, decimals: 8 },
+						{ kind: 'receive', amount: 5n, tokenAddress: plain, decimals: 6 }
+					]
+				},
+				{ kind: 'closeTokenAccount', tokenAddress: scaled, wrapped: 2n, returned: 2_039_280n },
+				{ kind: 'send', amount: 1_000n }
+			];
+
+			expect(toDisplayedSolInstructions({ instructions, scaledUiAmounts })).toStrictEqual([
+				{
+					kind: 'route',
+					program: mockSolAddress,
+					children: [
+						{ kind: 'send', amount: 30n, tokenAddress: scaled, decimals: 8 },
+						{ kind: 'receive', amount: 5n, tokenAddress: plain, decimals: 6 }
+					]
+				},
+				{ kind: 'closeTokenAccount', tokenAddress: scaled, wrapped: 20n, returned: 2_039_280n },
+				{ kind: 'send', amount: 1_000n }
+			]);
+		});
+	});
+
+	describe('toDisplayedSolTransaction', () => {
+		const [base] = createMockSolTransactionsUi(1);
+
+		it('should scale the summary, the net changes and the instructions, and nothing else', () => {
+			const transaction: SolTransactionUi = {
+				...base,
+				value: 3n,
+				fee: 5_000n,
+				summary: {
+					kind: 'swap',
+					spent: { tokenAddress: plain, decimals: 6, delta: -600_000_000n },
+					received: { tokenAddress: scaled, decimals: 8, delta: 100_000_000n }
+				},
+				netChanges: [
+					{ tokenAddress: plain, decimals: 6, delta: -600_000_000n },
+					{ tokenAddress: scaled, decimals: 8, delta: 100_000_000n },
+					{ delta: -5_000n }
+				],
+				instructions: [{ kind: 'receive', amount: 100_000_000n, tokenAddress: scaled, decimals: 8 }]
+			};
+
+			expect(
+				toDisplayedSolTransaction({ transaction, tokenAddress: scaled, scaledUiAmounts })
+			).toStrictEqual({
+				...transaction,
+				summary: {
+					kind: 'swap',
+					spent: { tokenAddress: plain, decimals: 6, delta: -600_000_000n },
+					received: { tokenAddress: scaled, decimals: 8, delta: 1_000_000_000n }
+				},
+				netChanges: [
+					{ tokenAddress: plain, decimals: 6, delta: -600_000_000n },
+					{ tokenAddress: scaled, decimals: 8, delta: 1_000_000_000n },
+					{ delta: -5_000n }
+				],
+				instructions: [
+					{ kind: 'receive', amount: 1_000_000_000n, tokenAddress: scaled, decimals: 8 }
+				]
+			});
+		});
+
+		it('should scale the value of a record without a summary in the token of its list', () => {
+			const {
+				summary: _,
+				netChanges: __,
+				instructions: ___,
+				...transaction
+			} = {
+				...base,
+				value: 3n
+			};
+
+			expect(
+				toDisplayedSolTransaction({ transaction, tokenAddress: scaled, scaledUiAmounts }).value
+			).toBe(30n);
+			expect(
+				toDisplayedSolTransaction({ transaction, tokenAddress: undefined, scaledUiAmounts }).value
+			).toBe(3n);
+		});
+
+		it('should leave the record it is given as it is', () => {
+			const transaction: SolTransactionUi = {
+				...base,
+				netChanges: [{ tokenAddress: scaled, decimals: 8, delta: 7n }]
+			};
+
+			toDisplayedSolTransaction({ transaction, tokenAddress: scaled, scaledUiAmounts });
+
+			expect(transaction.netChanges).toStrictEqual([
+				{ tokenAddress: scaled, decimals: 8, delta: 7n }
+			]);
+		});
+	});
+
+	describe('toDisplayedSolSimulationPreview', () => {
+		it('should scale the token deltas and the allowances, and keep an unlimited one', () => {
+			const preview: SolSimulationPreview = {
+				solDelta: -5_000n,
+				tokenDeltas: [
+					{ account: mockSolAddress, tokenAddress: scaled, decimals: 8, delta: -100_000_000n },
+					{ account: mockSolAddress2, tokenAddress: plain, decimals: 6, delta: 600_000_000n }
+				],
+				controlChanges: [
+					{
+						account: mockSolAddress,
+						field: 'allowance',
+						to: mockSolAddress2,
+						allowance: { tokenAddress: scaled, decimals: 8, amount: 5n }
+					},
+					{
+						account: mockSolAddress,
+						field: 'delegate',
+						to: mockSolAddress2,
+						allowance: { tokenAddress: scaled, decimals: 8, amount: SPL_TOKEN_MAX_AMOUNT }
+					},
+					{ account: mockSolAddress, field: 'owner', to: mockSolAddress2 }
+				]
+			};
+
+			expect(toDisplayedSolSimulationPreview({ preview, scaledUiAmounts })).toStrictEqual({
+				solDelta: -5_000n,
+				tokenDeltas: [
+					{ account: mockSolAddress, tokenAddress: scaled, decimals: 8, delta: -1_000_000_000n },
+					{ account: mockSolAddress2, tokenAddress: plain, decimals: 6, delta: 600_000_000n }
+				],
+				controlChanges: [
+					{
+						account: mockSolAddress,
+						field: 'allowance',
+						to: mockSolAddress2,
+						allowance: { tokenAddress: scaled, decimals: 8, amount: 50n }
+					},
+					{
+						account: mockSolAddress,
+						field: 'delegate',
+						to: mockSolAddress2,
+						allowance: { tokenAddress: scaled, decimals: 8, amount: SPL_TOKEN_MAX_AMOUNT }
+					},
+					{ account: mockSolAddress, field: 'owner', to: mockSolAddress2 }
+				]
+			});
+		});
+	});
+});
