@@ -6,7 +6,6 @@
 	import { liquidiumSupplyMarkets } from '$lib/derived/liquidium.derived';
 	import { modalLiquidiumSupply } from '$lib/derived/modal.derived';
 	import { enabledFungibleTokens } from '$lib/derived/tokens.derived';
-	import { PLAUSIBLE_EVENT_SOURCE_LOCATIONS } from '$lib/enums/plausible';
 	import { balancesStore } from '$lib/stores/balances.store';
 	import { i18n } from '$lib/stores/i18n.store';
 	import { modalStore } from '$lib/stores/modal.store';
@@ -32,7 +31,7 @@
 		modalStore.openLiquidiumSupply(supplyModalId);
 	};
 
-	// On this page a row always opens the supply dialog, rather than following the supply link.
+	// On this page a row opens the supply dialog, rather than the page it is already on.
 	let topEarnRates: EarningTopRate[] = $derived(
 		$liquidiumTopEarnRates.map((topRate) => ({
 			...topRate,
@@ -55,7 +54,6 @@
 				{#each topEarnRates as topRate (topRate.id)}
 					<EarningTopRateCard
 						showProvider={false}
-						sourceLocation={PLAUSIBLE_EVENT_SOURCE_LOCATIONS.LIQUIDIUM}
 						{topRate}
 						uninvestedUsd={$earningUninvestedUsd}
 					/>

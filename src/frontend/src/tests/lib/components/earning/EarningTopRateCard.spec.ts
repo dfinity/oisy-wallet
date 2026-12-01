@@ -59,7 +59,6 @@ describe('EarningTopRateCard', () => {
 			props: {
 				topRate: topRate(),
 				uninvestedUsd: 1_000,
-				sourceLocation: PLAUSIBLE_EVENT_SOURCE_LOCATIONS.LIQUIDIUM,
 				showProvider: false
 			}
 		});
