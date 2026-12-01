@@ -486,18 +486,20 @@ describe('EarningsList', () => {
 			mockAllVaultsStore([]);
 			mockTopRates([topRate({})]);
 
-			const { queryByAltText } = render(EarningsList);
+			const { getByAltText, queryByText } = render(EarningsList);
 
-			expect(queryByAltText(en.stake.alt.placeholder_image)).not.toBeInTheDocument();
+			expect(getByAltText(en.stake.alt.placeholder_image)).toHaveClass('size-14');
+			expect(queryByText(en.stake.text.description_empty)).not.toBeInTheDocument();
 		});
 
 		it('keeps the full empty-tab message without top rates', () => {
 			mockAllVaultsStore([]);
 			mockTopRates([topRate({ hasPosition: true })]);
 
-			const { getByAltText } = render(EarningsList);
+			const { getByAltText, getByText } = render(EarningsList);
 
-			expect(getByAltText(en.stake.alt.placeholder_image)).toBeInTheDocument();
+			expect(getByAltText(en.stake.alt.placeholder_image)).not.toHaveClass('size-14');
+			expect(getByText(en.stake.text.description_empty)).toBeInTheDocument();
 		});
 
 		it('hides the heading when no top rate is left', () => {
