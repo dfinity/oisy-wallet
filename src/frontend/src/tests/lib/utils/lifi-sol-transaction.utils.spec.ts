@@ -1152,6 +1152,75 @@ describe('lifi-sol-transaction.utils', () => {
 					})
 				});
 			});
+
+			// The SOL → USDC fixture's wrap, the second System transfer, and its sync, for the same user.
+			const solToUsdcWrap = () =>
+				instructionAt({
+					instructions: instructionsOf(mockLifiSolSolToUsdc),
+					programAddress: SYSTEM_PROGRAM_ADDRESS,
+					nth: 1
+				});
+
+			const solToUsdcSync = () =>
+				instructionAt({
+					instructions: instructionsOf(mockLifiSolSolToUsdc),
+					programAddress: TOKEN_PROGRAM_ADDRESS
+				});
+
+			it('should refuse a wrap for an SPL source', async () => {
+				await expectRejected({
+					fixture: mockLifiSolUsdcToUsdt,
+					instructions: [...instructionsOf(mockLifiSolUsdcToUsdt), solToUsdcWrap()]
+				});
+			});
+
+			it('should refuse a sync for an SPL source', async () => {
+				await expectRejected({
+					fixture: mockLifiSolUsdcToUsdt,
+					instructions: [...instructionsOf(mockLifiSolUsdcToUsdt), solToUsdcSync()]
+				});
+			});
+
+			const withWrap = (amount: bigint) => {
+				const instructions = instructionsOf(mockLifiSolSolToUsdc);
+				const index = indexOf({ instructions, programAddress: SYSTEM_PROGRAM_ADDRESS, nth: 1 });
+
+				return replaceAt({
+					instructions,
+					index,
+					instruction: withData({
+						instruction: solToUsdcWrap(),
+						edit: ({ view }) => view.setBigUint64(4, amount, true)
+					})
+				});
+			};
+
+			// The fixture wraps 99,750,000 lamports, which with the fee of 250,000 make the amount.
+			it('should refuse wrapping more than the amount less the fee', async () => {
+				await expectRejected({
+					fixture: mockLifiSolSolToUsdc,
+					instructions: withWrap(99_750_001n)
+				});
+			});
+
+			it('should accept wrapping less than the amount less the fee', async () => {
+				await expect(
+					assertWith({ fixture: mockLifiSolSolToUsdc, instructions: withWrap(99_749_999n) })
+				).resolves.toBeDefined();
+			});
+
+			it('should count every wrap toward the amount', async () => {
+				await expectRejected({
+					fixture: mockLifiSolSolToUsdc,
+					instructions: [
+						...instructionsOf(mockLifiSolSolToUsdc),
+						withData({
+							instruction: solToUsdcWrap(),
+							edit: ({ view }) => view.setBigUint64(4, 1n, true)
+						})
+					]
+				});
+			});
 		});
 
 		describe('closes', () => {

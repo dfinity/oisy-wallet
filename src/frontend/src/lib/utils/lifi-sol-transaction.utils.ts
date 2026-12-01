@@ -199,7 +199,8 @@ type LifiSolStep =
 	| { kind: 'computeUnitPrice'; microLamports: bigint }
 	| { kind: 'feeProgram' }
 	| { kind: 'fee'; amount: bigint }
-	| { kind: 'wrap' }
+	| { kind: 'wrap'; amount: bigint }
+	| { kind: 'sync' }
 	| ({ kind: 'create' } & LifiSolCreatedAccount)
 	| { kind: 'close'; account: SolAddress }
 	| { kind: 'route'; route: JupiterRouteArguments };
@@ -288,8 +289,10 @@ const systemStep = ({
 
 	const { destination } = parsed.accounts;
 
-	if (destination.address === wrappedSolAccount) {
-		return { kind: 'wrap' };
+	// Only a native source is spent from the user's wrapped SOL account. For any other source, SOL
+	// wrapped there would be one more balance of the user's for the route's legs to spend.
+	if (destination.address === wrappedSolAccount && fromToken === SYSTEM_PROGRAM_ADDRESS) {
+		return { kind: 'wrap', amount: parsed.data.amount };
 	}
 
 	// LI.FI takes its fee from a native source in SOL, and from an SPL source in that token.
@@ -378,12 +381,14 @@ const tokenStep = ({
 }): LifiSolStep | undefined => {
 	const parsed = parse({ parser: parseSolTokenInstruction, instruction });
 
+	// A sync counts the lamports an account holds beyond its reserve as wrapped SOL, as a wrap does.
 	if (
 		parsed?.instructionType === TokenInstruction.SyncNative &&
 		hasShape({ instruction, accountsLength: 1, dataLength: 1 }) &&
-		parsed.accounts.account.address === accounts.wrappedSolAccount
+		parsed.accounts.account.address === accounts.wrappedSolAccount &&
+		binding.fromToken === SYSTEM_PROGRAM_ADDRESS
 	) {
-		return { kind: 'wrap' };
+		return { kind: 'sync' };
 	}
 
 	// Which account it may close depends on the rest of the transaction; who it pays and who signs
@@ -529,8 +534,9 @@ const classify = (params: {
  * - exactly one compute unit limit, which the fee is priced from, and at most one price;
  * - LI.FI's fee instructions: its program with only its pinned accounts, and at most one fee
  *   transfer, to its pinned wallet, of at most `LIFI_FEE_BPS` of the amount;
- * - associated token accounts created for the user and paid by the user; the user's own wrapped SOL
- *   account funded by the user and synced;
+ * - associated token accounts created for the user and paid by the user; for a native source, the
+ *   user's own wrapped SOL account funded by the user, with no more than the amount less the fee,
+ *   and synced;
  * - closes paying the user, of accounts the transaction creates or of the user's wrapped SOL
  *   account (whether that one held wrapped SOL only the simulation says);
  * - exactly one Jupiter route, from the user's own account for the source mint to the destination
@@ -579,6 +585,13 @@ export const assertLifiSolInstructions = ({
 		feeAmount * BASIS_POINTS > binding.amount * LIFI_FEE_BPS
 	) {
 		throw rejected("the transaction's fee exceeds LI.FI's");
+	}
+
+	const wrapped = ofKind('wrap').reduce((acc, { amount }) => acc + amount, ZERO);
+
+	// What a native source's route wraps is SOL of the user's its legs can spend.
+	if (wrapped + feeAmount > binding.amount) {
+		throw rejected('the transaction wraps more than the amount');
 	}
 
 	const createdAccounts = ofKind('create').map(({ account, mint, tokenProgram }) => ({
