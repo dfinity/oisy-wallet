@@ -25,25 +25,17 @@ export type SplScaledUiAmounts = Partial<Record<SplTokenAddress, SplScaledUiAmou
 export const toDisplayedSplAmount = ({
 	amount,
 	tokenAddress,
-	decimals,
 	scaledUiAmounts
 }: {
 	amount: bigint;
 	tokenAddress: SplTokenAddress | undefined;
-	decimals: number | undefined;
 	scaledUiAmounts: SplScaledUiAmounts | undefined;
 }): bigint => {
 	const config = isNullish(tokenAddress) ? undefined : scaledUiAmounts?.[tokenAddress];
 
 	return isNullish(config) || amount === SPL_TOKEN_MAX_AMOUNT
 		? amount
-		: // In base units, the scaled amount does not depend on where the decimal point goes: a line
-			// that carries no decimals is scaled all the same.
-			toScaledUiAmount({
-				amount,
-				decimals: decimals ?? 0,
-				multiplier: scaledUiAmountMultiplier({ config })
-			});
+		: toScaledUiAmount({ amount, multiplier: scaledUiAmountMultiplier({ config }) });
 };
 
 const displayedChange = <T extends SolNetBalanceChange>({
@@ -57,7 +49,6 @@ const displayedChange = <T extends SolNetBalanceChange>({
 	delta: toDisplayedSplAmount({
 		amount: change.delta,
 		tokenAddress: change.tokenAddress,
-		decimals: change.decimals,
 		scaledUiAmounts
 	})
 });
@@ -75,7 +66,6 @@ export const toDisplayedSolInstructions = ({
 			amount: toDisplayedSplAmount({
 				amount,
 				tokenAddress: instruction.tokenAddress,
-				decimals: instruction.decimals,
 				scaledUiAmounts
 			})
 		}),
@@ -84,7 +74,6 @@ export const toDisplayedSolInstructions = ({
 			wrapped: toDisplayedSplAmount({
 				amount: wrapped,
 				tokenAddress: instruction.tokenAddress,
-				decimals: instruction.decimals,
 				scaledUiAmounts
 			})
 		}),
@@ -115,8 +104,6 @@ export const toDisplayedSolTransaction = ({
 				value: toDisplayedSplAmount({
 					amount: value,
 					tokenAddress,
-					// A record of that shape carries no decimals.
-					decimals: undefined,
 					scaledUiAmounts
 				})
 			}),
@@ -160,7 +147,6 @@ export const toDisplayedSolSimulationPreview = ({
 				amount: toDisplayedSplAmount({
 					amount: allowance.amount,
 					tokenAddress: allowance.tokenAddress,
-					decimals: allowance.decimals,
 					scaledUiAmounts
 				})
 			}

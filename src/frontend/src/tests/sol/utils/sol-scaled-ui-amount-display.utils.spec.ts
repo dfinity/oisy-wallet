@@ -23,48 +23,41 @@ describe('sol-scaled-ui-amount-display.utils', () => {
 
 	describe('toDisplayedSplAmount', () => {
 		it('should scale an amount of a mint with a scaled UI amount', () => {
-			expect(
-				toDisplayedSplAmount({ amount: 7n, tokenAddress: scaled, decimals: 8, scaledUiAmounts })
-			).toBe(70n);
+			expect(toDisplayedSplAmount({ amount: 7n, tokenAddress: scaled, scaledUiAmounts })).toBe(70n);
 		});
 
 		it('should scale a change in a balance like its size', () => {
-			expect(
-				toDisplayedSplAmount({ amount: -7n, tokenAddress: scaled, decimals: 8, scaledUiAmounts })
-			).toBe(-70n);
+			expect(toDisplayedSplAmount({ amount: -7n, tokenAddress: scaled, scaledUiAmounts })).toBe(
+				-70n
+			);
 		});
 
-		it('should scale a line that carries no decimals all the same', () => {
+		it('should scale the balance of a real holder exactly', () => {
 			expect(
 				toDisplayedSplAmount({
 					amount: 1_754_702_433n,
 					tokenAddress: scaled,
-					decimals: undefined,
 					scaledUiAmounts
 				})
 			).toBe(17_547_024_330n);
 		});
 
 		it('should keep an amount of a mint without one, of one not read yet and of SOL', () => {
-			expect(
-				toDisplayedSplAmount({ amount: 7n, tokenAddress: plain, decimals: 8, scaledUiAmounts })
-			).toBe(7n);
+			expect(toDisplayedSplAmount({ amount: 7n, tokenAddress: plain, scaledUiAmounts })).toBe(7n);
 			expect(
 				toDisplayedSplAmount({
 					amount: 7n,
 					tokenAddress: mockSolAddress,
-					decimals: 8,
 					scaledUiAmounts
 				})
 			).toBe(7n);
-			expect(
-				toDisplayedSplAmount({ amount: 7n, tokenAddress: undefined, decimals: 9, scaledUiAmounts })
-			).toBe(7n);
+			expect(toDisplayedSplAmount({ amount: 7n, tokenAddress: undefined, scaledUiAmounts })).toBe(
+				7n
+			);
 			expect(
 				toDisplayedSplAmount({
 					amount: 7n,
 					tokenAddress: scaled,
-					decimals: 8,
 					scaledUiAmounts: undefined
 				})
 			).toBe(7n);
@@ -75,7 +68,6 @@ describe('sol-scaled-ui-amount-display.utils', () => {
 				toDisplayedSplAmount({
 					amount: SPL_TOKEN_MAX_AMOUNT,
 					tokenAddress: scaled,
-					decimals: 8,
 					scaledUiAmounts
 				})
 			).toBe(SPL_TOKEN_MAX_AMOUNT);
