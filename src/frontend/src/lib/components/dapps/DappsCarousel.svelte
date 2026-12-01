@@ -21,7 +21,6 @@
 		userProfileVersion,
 		userSettings
 	} from '$lib/derived/user-profile.derived';
-	import { PLAUSIBLE_EVENT_SOURCE_LOCATIONS } from '$lib/enums/plausible';
 	import { i18n } from '$lib/stores/i18n.store';
 	import { userProfileStore } from '$lib/stores/user-profile.store';
 	import type {
@@ -206,9 +205,7 @@
 					{dappsCarouselSlide}
 					onCloseCarouselSlide={closeSlide}
 					onOpen={dappsCarouselSlide.id === LIQUIDIUM_TOP_RATE_CAROUSEL_SLIDE_ID
-						? () =>
-								liquidiumTopRate?.action(PLAUSIBLE_EVENT_SOURCE_LOCATIONS.CAROUSEL) ??
-								Promise.resolve()
+						? () => liquidiumTopRate?.action() ?? Promise.resolve()
 						: undefined}
 				/>
 			{/each}
