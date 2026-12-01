@@ -21,7 +21,8 @@ import en from '$tests/mocks/i18n.mock';
 import { mockUserProfile, mockUserSettings } from '$tests/mocks/user-profile.mock';
 import { nonNullish, toNullable } from '@dfinity/utils';
 import { fireEvent, render } from '@testing-library/svelte';
-import { readable } from 'svelte/store';
+import { tick } from 'svelte';
+import { readable, writable } from 'svelte/store';
 
 describe('DappsCarousel', () => {
 	beforeEach(() => {
@@ -213,6 +214,25 @@ describe('DappsCarousel', () => {
 			await fireEvent.click(getByRole('button', { name: callToAction }));
 
 			expect(action).toHaveBeenCalledExactlyOnceWith(PLAUSIBLE_EVENT_SOURCE_LOCATIONS.CAROUSEL);
+		});
+
+		it('leaves when its pool stops being a top rate, e.g. once the borrows are known', async () => {
+			const topRates = writable([topRate()]);
+			vi.spyOn(earningDerived, 'earningTopRates', 'get').mockReturnValue(topRates);
+			vi.spyOn(dapps, 'dAppDescriptions', 'get').mockReturnValue(
+				mockDappsDescriptions.filter(({ carousel }) => nonNullish(carousel)).slice(0, 1)
+			);
+
+			const { getAllByRole, getByText, queryByText } = render(DappsCarousel);
+
+			expect(getByText(title)).toBeInTheDocument();
+			expect(getAllByRole('button', { name: en.core.text.close })).toHaveLength(2);
+
+			topRates.set([]);
+			await tick();
+
+			expect(queryByText(title)).not.toBeInTheDocument();
+			expect(getAllByRole('button', { name: en.core.text.close })).toHaveLength(1);
 		});
 
 		it('stays hidden once closed', () => {
