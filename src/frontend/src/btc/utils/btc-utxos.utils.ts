@@ -249,6 +249,21 @@ export const filterAvailableUtxos = ({
 };
 
 /**
+ * The `limit` largest of `utxos` by value, largest first; all of them, in their order, when there
+ * are no more than `limit`.
+ */
+export const pickLargestUtxos = <T extends { value: bigint }>({
+	utxos,
+	limit
+}: {
+	utxos: T[];
+	limit: number;
+}): T[] =>
+	utxos.length <= limit
+		? utxos
+		: [...utxos].sort(({ value: a }, { value: b }) => (a > b ? -1 : a < b ? 1 : 0)).slice(0, limit);
+
+/**
  * The largest amount a send from `utxos` can actually carry: every available UTXO spent,
  * minus the fee for a transaction with that many inputs.
  *
@@ -293,12 +308,9 @@ export const calculateMaxSpendableAmount = ({
 		return ZERO;
 	}
 
-	const spentUtxos =
-		isNullish(maxInputs) || availableUtxos.length <= maxInputs
-			? availableUtxos
-			: [...availableUtxos]
-					.sort(({ value: a }, { value: b }) => (a > b ? -1 : a < b ? 1 : 0))
-					.slice(0, maxInputs);
+	const spentUtxos = isNullish(maxInputs)
+		? availableUtxos
+		: pickLargestUtxos({ utxos: availableUtxos, limit: maxInputs });
 
 	const totalValue = spentUtxos.reduce((sum, { value }) => sum + BigInt(value), ZERO);
 

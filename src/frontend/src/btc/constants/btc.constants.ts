@@ -45,6 +45,12 @@ export const BTC_LARGEST_OUTPUT_VSIZE = 43;
 // broadcasts. The backend's own limit, `MAX_BROADCAST_TX_INPUTS`, is 100.
 export const BTC_SEND_MAX_INPUTS = 38;
 
+// The most UTXOs a BTC flow loads straight from the Bitcoin canister (without
+// `BTC_SEND_VIA_BACKEND_ENABLED`). The canister lists an address's UTXOs newest first, 1,000 a page;
+// the flow reads every page and keeps the largest, so the wallet's largest UTXOs are there however
+// many the address holds, and a send or Max spends at most as many inputs as one page holds.
+export const BTC_LOADED_UTXOS_MAX = 1_000;
+
 // How many inputs of one transaction are signed at the same time. Each is a `btc_sign_prehash`
 // call, so one `sign_with_ecdsa` request. The subnet queues only 20 requests per key beyond the
 // pre-signatures it has ready, shared by every caller of the key, and refuses the rest. The chain

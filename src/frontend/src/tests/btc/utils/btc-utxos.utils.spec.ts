@@ -19,6 +19,7 @@ import {
 	extractUtxoOutpoints,
 	filterAvailableUtxos,
 	filterLockedUtxos,
+	pickLargestUtxos,
 	resetUtxosDataStores,
 	type UtxoSelectionResult
 } from '$btc/utils/btc-utxos.utils';
@@ -718,6 +719,49 @@ describe('btc-utxos.utils', () => {
 			});
 
 			expect(result).toEqual([]);
+		});
+	});
+
+	describe('pickLargestUtxos', () => {
+		it('should return every UTXO in its order when there are no more than the limit', () => {
+			const utxos = [
+				createMockUtxo({ value: 1_000, vout: 0 }),
+				createMockUtxo({ value: 5_000, vout: 1 }),
+				createMockUtxo({ value: 3_000, vout: 2 })
+			];
+
+			expect(pickLargestUtxos({ utxos, limit: 3 })).toEqual(utxos);
+			expect(pickLargestUtxos({ utxos, limit: 10 })).toEqual(utxos);
+		});
+
+		it('should keep the largest UTXOs, largest first, when there are more than the limit', () => {
+			const utxos = [
+				createMockUtxo({ value: 294, vout: 0 }),
+				createMockUtxo({ value: 5_000, vout: 1 }),
+				createMockUtxo({ value: 294, vout: 2 }),
+				createMockUtxo({ value: 70_000, vout: 3 }),
+				createMockUtxo({ value: 1_000, vout: 4 })
+			];
+
+			const result = pickLargestUtxos({ utxos, limit: 3 });
+
+			expect(result.map(({ value }) => value)).toEqual([70_000n, 5_000n, 1_000n]);
+			expect(result.map(({ outpoint: { vout } }) => vout)).toEqual([3, 1, 4]);
+		});
+
+		it('should not reorder the list it is given', () => {
+			const utxos = [
+				createMockUtxo({ value: 294, vout: 0 }),
+				createMockUtxo({ value: 5_000, vout: 1 })
+			];
+
+			pickLargestUtxos({ utxos, limit: 1 });
+
+			expect(utxos.map(({ outpoint: { vout } }) => vout)).toEqual([0, 1]);
+		});
+
+		it('should return nothing for no UTXOs', () => {
+			expect(pickLargestUtxos({ utxos: [], limit: 3 })).toEqual([]);
 		});
 	});
 

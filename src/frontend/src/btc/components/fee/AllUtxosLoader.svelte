@@ -1,8 +1,13 @@
 <script lang="ts">
-	import { isNullish, nonNullish } from '@dfinity/utils';
+	import { fromNullable, isNullish, nonNullish } from '@dfinity/utils';
+	import type { BitcoinDid } from '@icp-sdk/canisters/ckbtc';
 	import { type Snippet, untrack } from 'svelte';
-	import { CONFIRMED_BTC_TRANSACTION_MIN_CONFIRMATIONS } from '$btc/constants/btc.constants';
+	import {
+		BTC_LOADED_UTXOS_MAX,
+		CONFIRMED_BTC_TRANSACTION_MIN_CONFIRMATIONS
+	} from '$btc/constants/btc.constants';
 	import { allUtxosStore } from '$btc/stores/all-utxos.store';
+	import { pickLargestUtxos } from '$btc/utils/btc-utxos.utils';
 	import { BTC_SEND_VIA_BACKEND_ENABLED } from '$env/btc.env';
 	import {
 		BITCOIN_CANISTER_IDS,
@@ -32,15 +37,30 @@
 			return;
 		}
 
-		const { utxos: allUtxos } = await getUtxosQuery({
-			identity: $authIdentity,
-			address: source,
-			network,
-			bitcoinCanisterId: BITCOIN_CANISTER_IDS[IC_CKBTC_MINTER_CANISTER_ID],
-			minConfirmations: CONFIRMED_BTC_TRANSACTION_MIN_CONFIRMATIONS
-		});
+		// Every page from one address and identity, even if the props change while the pages load.
+		const address = source;
+		const identity = $authIdentity;
 
-		allUtxosStore.setAllUtxos({ allUtxos });
+		const allUtxos: BitcoinDid.utxo[] = [];
+		let page: Uint8Array | undefined;
+
+		do {
+			const { utxos, next_page } = await getUtxosQuery({
+				identity,
+				address,
+				network,
+				bitcoinCanisterId: BITCOIN_CANISTER_IDS[IC_CKBTC_MINTER_CANISTER_ID],
+				minConfirmations: CONFIRMED_BTC_TRANSACTION_MIN_CONFIRMATIONS,
+				page
+			});
+
+			allUtxos.push(...utxos);
+			page = fromNullable(next_page);
+		} while (nonNullish(page));
+
+		allUtxosStore.setAllUtxos({
+			allUtxos: pickLargestUtxos({ utxos: allUtxos, limit: BTC_LOADED_UTXOS_MAX })
+		});
 	};
 
 	$effect(() => {
