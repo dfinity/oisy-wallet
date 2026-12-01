@@ -21,6 +21,7 @@ import { parseToken } from '$lib/utils/parse.utils';
 import { waitForMilliseconds } from '$lib/utils/timeout.utils';
 import { solanaHttpRpc } from '$sol/providers/sol-rpc.providers';
 import { sendSignedTransaction } from '$sol/services/sol-send.services';
+import { toSplRawAmount } from '$sol/services/spl-scaled-ui-amount.services';
 import { SolanaNetworks } from '$sol/types/network';
 import type { SolSignedTransaction } from '$sol/types/sol-transaction';
 import {
@@ -121,7 +122,12 @@ export const fetchLifiSolSwap = async ({
 	const amount = parseToken({ value: `${swapAmount}`, unitName: sourceToken.decimals });
 	const displayedToAmountMin = BigInt(offer.swapDetails.estimate.toAmountMin);
 
-	if (BigInt(request.fromAmount) !== amount || request.fromAddress !== userAddress) {
+	// The request carries the raw amount; a source with a scaled UI amount is typed in its scaled
+	// terms.
+	if (
+		BigInt(request.fromAmount) !== (await toSplRawAmount({ token: sourceToken, amount })) ||
+		request.fromAddress !== userAddress
+	) {
 		throw new Error(get(i18n).swap.error.unexpected);
 	}
 

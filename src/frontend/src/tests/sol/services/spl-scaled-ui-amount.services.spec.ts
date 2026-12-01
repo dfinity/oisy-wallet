@@ -1,0 +1,217 @@
+import { USDC_TOKEN } from '$env/tokens/tokens-spl/tokens.usdc.env';
+import { SOLANA_TOKEN } from '$env/tokens/tokens.sol.env';
+import * as solanaApi from '$sol/api/solana.api';
+import {
+	SOLANA_MAX_MULTIPLE_ACCOUNTS,
+	TOKEN_2022_PROGRAM_ADDRESS
+} from '$sol/constants/sol.constants';
+import {
+	isSplScaledUiAmountToken,
+	loadSplScaledUiAmounts,
+	toSplRawAmount,
+	toSplScaledAmount
+} from '$sol/services/spl-scaled-ui-amount.services';
+import { splScaledUiAmountStore } from '$sol/stores/spl-scaled-ui-amount.store';
+import type { SolAddress } from '$sol/types/address';
+import { SolanaNetworks } from '$sol/types/network';
+import type { SolanaParsedAccountInfo } from '$sol/types/sol-rpc';
+import type { SplToken } from '$sol/types/spl';
+import { getAddressDecoder } from '@solana/kit';
+import { get } from 'svelte/store';
+import type { MockInstance } from 'vitest';
+
+describe('spl-scaled-ui-amount.services', () => {
+	const network = SolanaNetworks.mainnet;
+
+	// The store keeps what it read for the session, so every test reads mints of its own.
+	let mints = 0;
+
+	const newMint = (): SolAddress => {
+		mints++;
+
+		const bytes = new Uint8Array(32).fill(7);
+		bytes[0] = mints % 256;
+		bytes[1] = Math.floor(mints / 256);
+
+		return getAddressDecoder().decode(bytes);
+	};
+
+	const mintAccount = (
+		scaledUiAmountConfig?: Record<string, unknown>
+	): NonNullable<SolanaParsedAccountInfo> =>
+		({
+			data: {
+				parsed: {
+					type: 'mint',
+					info: {
+						decimals: 6,
+						...(scaledUiAmountConfig !== undefined && {
+							extensions: [{ extension: 'scaledUiAmountConfig', state: scaledUiAmountConfig }]
+						})
+					}
+				}
+			}
+		}) as unknown as NonNullable<SolanaParsedAccountInfo>;
+
+	const tenfold = { multiplier: '1', newMultiplier: '10', newMultiplierEffectiveTimestamp: 0 };
+
+	const token2022 = (address: SolAddress): SplToken => ({
+		...USDC_TOKEN,
+		address,
+		owner: TOKEN_2022_PROGRAM_ADDRESS
+	});
+
+	let accounts: Map<SolAddress, SolanaParsedAccountInfo>;
+	let spyGetMultipleAccountsInfo: MockInstance<typeof solanaApi.getMultipleAccountsInfo>;
+
+	beforeEach(() => {
+		vi.clearAllMocks();
+
+		accounts = new Map();
+
+		spyGetMultipleAccountsInfo = vi
+			.spyOn(solanaApi, 'getMultipleAccountsInfo')
+			.mockImplementation(({ addresses }) =>
+				Promise.resolve(addresses.map((address) => accounts.get(address) ?? null))
+			);
+	});
+
+	describe('loadSplScaledUiAmounts', () => {
+		it('should keep the scaled UI amount of each mint, and null for a mint without one', async () => {
+			const scaled = newMint();
+			const plain = newMint();
+
+			accounts.set(scaled, mintAccount(tenfold));
+			accounts.set(plain, mintAccount());
+
+			await loadSplScaledUiAmounts({ tokenAddresses: [scaled, plain], network });
+
+			expect(get(splScaledUiAmountStore)[network]?.[scaled]).toStrictEqual({
+				multiplier: 1,
+				newMultiplier: 10,
+				newMultiplierEffectiveTimestamp: 0
+			});
+			expect(get(splScaledUiAmountStore)[network]?.[plain]).toBeNull();
+		});
+
+		it('should read only the mints it does not hold yet', async () => {
+			const known = newMint();
+			const unknown = newMint();
+
+			accounts.set(known, mintAccount());
+			accounts.set(unknown, mintAccount());
+
+			await loadSplScaledUiAmounts({ tokenAddresses: [known], network });
+			await loadSplScaledUiAmounts({ tokenAddresses: [known, unknown, unknown], network });
+
+			expect(spyGetMultipleAccountsInfo).toHaveBeenCalledTimes(2);
+			expect(spyGetMultipleAccountsInfo).toHaveBeenLastCalledWith({
+				addresses: [unknown],
+				network
+			});
+		});
+
+		it('should leave a mint the network does not return unread', async () => {
+			const missing = newMint();
+
+			await loadSplScaledUiAmounts({ tokenAddresses: [missing], network });
+
+			expect(get(splScaledUiAmountStore)[network]).not.toHaveProperty(missing);
+		});
+
+		it('should read more than 100 mints in chunks', async () => {
+			const mints = Array.from({ length: SOLANA_MAX_MULTIPLE_ACCOUNTS + 1 }, newMint);
+
+			mints.forEach((mint) => accounts.set(mint, mintAccount()));
+
+			await loadSplScaledUiAmounts({ tokenAddresses: mints, network });
+
+			expect(spyGetMultipleAccountsInfo).toHaveBeenCalledTimes(2);
+			mints.forEach((mint) => expect(get(splScaledUiAmountStore)[network]?.[mint]).toBeNull());
+		});
+
+		it('should reject when the read fails', async () => {
+			spyGetMultipleAccountsInfo.mockRejectedValueOnce(new Error('RPC unavailable'));
+
+			await expect(
+				loadSplScaledUiAmounts({ tokenAddresses: [newMint()], network })
+			).rejects.toThrow('RPC unavailable');
+		});
+	});
+
+	describe('toSplRawAmount', () => {
+		it('should convert an amount of a token with a scaled UI amount', async () => {
+			const mint = newMint();
+
+			accounts.set(mint, mintAccount(tenfold));
+
+			await expect(toSplRawAmount({ token: token2022(mint), amount: 1_000_000n })).resolves.toBe(
+				100_000n
+			);
+		});
+
+		it('should keep an amount of a Token-2022 mint without one', async () => {
+			const mint = newMint();
+
+			accounts.set(mint, mintAccount());
+
+			await expect(toSplRawAmount({ token: token2022(mint), amount: 1_000_000n })).resolves.toBe(
+				1_000_000n
+			);
+		});
+
+		it('should keep an amount of any other token without reading anything', async () => {
+			await expect(toSplRawAmount({ token: USDC_TOKEN, amount: 7n })).resolves.toBe(7n);
+			await expect(toSplRawAmount({ token: SOLANA_TOKEN, amount: 7n })).resolves.toBe(7n);
+
+			expect(spyGetMultipleAccountsInfo).not.toHaveBeenCalled();
+		});
+
+		it('should reject when the mint cannot be read', async () => {
+			await expect(toSplRawAmount({ token: token2022(newMint()), amount: 7n })).rejects.toThrow();
+		});
+
+		it('should use the scaled UI amount the balances brought, without reading it again', async () => {
+			const mint = newMint();
+
+			splScaledUiAmountStore.set({
+				network,
+				configs: { [mint]: { multiplier: 4, newMultiplier: 4, newMultiplierEffectiveTimestamp: 0 } }
+			});
+
+			await expect(toSplRawAmount({ token: token2022(mint), amount: 400n })).resolves.toBe(100n);
+
+			expect(spyGetMultipleAccountsInfo).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('toSplScaledAmount', () => {
+		it('should state a raw amount of a token with a scaled UI amount in its scaled terms', async () => {
+			const mint = newMint();
+
+			accounts.set(mint, mintAccount(tenfold));
+
+			await expect(toSplScaledAmount({ token: token2022(mint), amount: 100_000n })).resolves.toBe(
+				1_000_000n
+			);
+		});
+
+		it('should keep an amount of any other token', async () => {
+			await expect(toSplScaledAmount({ token: USDC_TOKEN, amount: 7n })).resolves.toBe(7n);
+		});
+	});
+
+	describe('isSplScaledUiAmountToken', () => {
+		it('should tell a token with a scaled UI amount', async () => {
+			const scaled = newMint();
+			const plain = newMint();
+
+			accounts.set(scaled, mintAccount(tenfold));
+			accounts.set(plain, mintAccount());
+
+			await expect(isSplScaledUiAmountToken(token2022(scaled))).resolves.toBeTruthy();
+			await expect(isSplScaledUiAmountToken(token2022(plain))).resolves.toBeFalsy();
+			await expect(isSplScaledUiAmountToken(USDC_TOKEN)).resolves.toBeFalsy();
+		});
+	});
+});

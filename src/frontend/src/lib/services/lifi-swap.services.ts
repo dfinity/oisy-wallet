@@ -44,6 +44,7 @@ import { isNetworkIdSOLMainnet } from '$lib/utils/network.utils';
 import { resolveSwapTokenLookup } from '$lib/utils/swap-tokens-filter.utils';
 import { untilAborted } from '$lib/utils/timeout.utils';
 import { splTokens } from '$sol/derived/spl.derived';
+import { toSplRawAmount, toSplScaledAmount } from '$sol/services/spl-scaled-ui-amount.services';
 import { isNullish, nonNullish, notEmptyString } from '@dfinity/utils';
 import {
 	ChainId,
@@ -332,6 +333,29 @@ const loadLifiIntermediateToken = async ({
 	}
 };
 
+// LI.FI counts in raw amounts. A destination with a scaled UI amount is shown in its scaled terms;
+// the quote itself, which the swap binds and signs, keeps LI.FI's raw amounts.
+const toScaledLifiOffer = async ({
+	offer,
+	destinationToken
+}: {
+	offer: SwapMappedResult;
+	destinationToken: Token;
+}): Promise<SwapMappedResult> =>
+	offer.provider !== SwapProvider.LIFI
+		? offer
+		: {
+				...offer,
+				receiveAmount: await toSplScaledAmount({
+					token: destinationToken,
+					amount: offer.receiveAmount
+				}),
+				receiveOutMinimum: await toSplScaledAmount({
+					token: destinationToken,
+					amount: offer.receiveOutMinimum
+				})
+			};
+
 const loadLifiSwapQuote = async ({
 	request,
 	sourceToken,
@@ -344,9 +368,12 @@ const loadLifiSwapQuote = async ({
 	const signal = AbortSignal.timeout(LIFI_QUOTE_TIMEOUT_MS);
 
 	try {
-		const offer = mapLifiSwapResult(
-			await fetchExecutableLifiQuote({ request, sourceNetworkId, signal })
-		);
+		const offer = await toScaledLifiOffer({
+			offer: mapLifiSwapResult(
+				await fetchExecutableLifiQuote({ request, sourceNetworkId, signal })
+			),
+			destinationToken
+		});
 
 		const destinationUsdValue = get(exchanges)?.[destinationToken.id]?.usd;
 
@@ -433,13 +460,19 @@ export const fetchLifiSwapQuote = async (
 		return;
 	}
 
-	const request = buildLifiQuoteRequest(params);
+	const formRequest = buildLifiQuoteRequest(params);
 
-	if (isNullish(request)) {
+	if (isNullish(formRequest)) {
 		return;
 	}
 
 	params.onProviderParticipating?.(SwapProvider.LIFI);
+
+	// LI.FI is asked for the raw amount: a source with a scaled UI amount is typed in its scaled terms.
+	const request: QuoteRequestFromAmount = {
+		...formRequest,
+		fromAmount: `${await toSplRawAmount({ token: params.sourceToken, amount: params.amount })}`
+	};
 
 	const key = JSON.stringify(request);
 

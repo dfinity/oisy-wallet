@@ -31,6 +31,9 @@ import {
 import { nativeSwapTokenIdentifier } from '$lib/utils/swap-tokens-filter.utils';
 import { mapNearIntentsQuoteResult } from '$lib/utils/swap.utils';
 import { parseNetworkId } from '$lib/validation/network.validation';
+import { TOKEN_2022_PROGRAM_ADDRESS } from '$sol/constants/sol.constants';
+import { splScaledUiAmountStore } from '$sol/stores/spl-scaled-ui-amount.store';
+import { SolanaNetworks } from '$sol/types/network';
 import type { SplToken } from '$sol/types/spl';
 import { mockBtcAddress } from '$tests/mocks/btc.mock';
 import { mockValidErc20Token } from '$tests/mocks/erc20-tokens.mock';
@@ -518,6 +521,35 @@ describe('near-intents.services', () => {
 					receiveOutMinimum: BigInt(mockNearIntentsQuoteResponse.quote.minAmountOut ?? '0'),
 					swapDetails: mockNearIntentsQuoteResponse
 				});
+			});
+
+			it('should give no offer for a source with a scaled UI amount, which it would not convert', async () => {
+				splScaledUiAmountStore.set({
+					network: SolanaNetworks.mainnet,
+					configs: {
+						[solSourceToken.address]: {
+							multiplier: 1,
+							newMultiplier: 10,
+							newMultiplierEffectiveTimestamp: 0
+						}
+					}
+				});
+
+				const scaledSourceToken: SplToken = {
+					...solSourceToken,
+					owner: TOKEN_2022_PROGRAM_ADDRESS
+				};
+
+				const result = await fetchNearIntentsSwapQuote({
+					sourceToken: scaledSourceToken,
+					destinationToken: evmDestinationToken,
+					amount: 1_000_000n,
+					userAddress: mockSolAddress,
+					slippage
+				});
+
+				expect(result).toBeUndefined();
+				expect(nearIntentsApi.fetchNearIntentsQuote).not.toHaveBeenCalled();
 			});
 
 			it('should return undefined when userAddress is nullish', async () => {
