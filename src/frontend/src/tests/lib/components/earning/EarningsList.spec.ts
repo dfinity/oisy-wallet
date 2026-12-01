@@ -502,6 +502,17 @@ describe('EarningsList', () => {
 			expect(container).not.toHaveTextContent('USDT');
 		});
 
+		it("finds a top rate by its token's name", () => {
+			tokenListStore.set({ filter: 'tether' });
+			mockAllVaultsStore([]);
+			mockTopRates([topRate({}), usdc]);
+
+			const { container } = render(EarningsList);
+
+			expect(container).toHaveTextContent('USDT');
+			expect(container).not.toHaveTextContent('USDC');
+		});
+
 		it('opens a top rate with the Earning tab as its source', async () => {
 			const action = vi.fn().mockResolvedValue(undefined);
 

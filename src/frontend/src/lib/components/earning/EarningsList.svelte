@@ -21,6 +21,7 @@
 	import { showTokenFilteredBySelectedNetwork } from '$lib/utils/network.utils';
 	import { getFilteredTokenGroup } from '$lib/utils/token-list.utils';
 	import { filterEnabledToken } from '$lib/utils/token.utils';
+	import { doesTokenMatchFilter } from '$lib/utils/tokens.utils';
 	import { fade } from '$lib/utils/transitions.utils';
 
 	let loading = $derived($erc4626CustomTokensLoading || $liquidiumPortfolioLoading);
@@ -73,8 +74,11 @@
 	// by token like the positions.
 	let topRatesToDisplay = $derived(
 		$earningTopRates.filter(
-			({ hasPosition, symbol }) =>
-				!hasPosition && (filter === '' || symbol.toLowerCase().includes(filter.toLowerCase()))
+			({ hasPosition, symbol, token }) =>
+				!hasPosition &&
+				(filter === '' ||
+					symbol.toLowerCase().includes(filter.toLowerCase()) ||
+					doesTokenMatchFilter({ token, filter }))
 		)
 	);
 
