@@ -1,6 +1,6 @@
 import type { EnvIcrcTokenMetadataWithIcon } from '$env/types/env-icrc-token';
 import type { LedgerCanisterIdText } from '$icp/types/canister';
-import { createAgent, fromDefinedNullable, isNullish } from '@dfinity/utils';
+import { createAgent, fromDefinedNullable, isNullish, nonNullish } from '@dfinity/utils';
 import {
 	IcrcLedgerCanister,
 	fromCandidAccount,
@@ -78,10 +78,165 @@ const MIME_TO_EXT: Record<string, string> = {
 	'image/gif': 'gif'
 };
 
+// XML names may use any letter, including non-ASCII ones, so they are matched loosely.
+const XML_NAME = `[^\\s<>/=:"'!?]+`;
+
+// Elements that run scripts, embed other documents or navigate, in any namespace.
+const ACTIVE_SVG_ELEMENTS = [
+	'script',
+	'foreignobject',
+	'handler',
+	'listener',
+	'iframe',
+	'frame',
+	'object',
+	'embed',
+	'applet',
+	'portal',
+	'link',
+	'meta',
+	'base',
+	'form'
+];
+
+// Attributes that load or point to other documents, or change how links resolve. A drawing needs
+// only `href`, and only to point inside the file or to an embedded raster image.
+const LINK_SVG_ATTRIBUTES = [
+	'src',
+	'srcdoc',
+	'srcset',
+	'action',
+	'formaction',
+	'data',
+	'codebase',
+	'archive',
+	'background',
+	'poster',
+	'ping',
+	'base',
+	'http-equiv'
+];
+
+const EMBEDDED_RASTER_IMAGE = /^data:image\/(?:png|jpe?g|gif|webp);base64,[a-z0-9+/=\s]*$/i;
+
+const XML_NAMED_REFERENCES: Record<string, string> = {
+	lt: '<',
+	gt: '>',
+	amp: '&',
+	quot: '"',
+	apos: "'"
+};
+
+const decodeXmlReferences = (text: string): string =>
+	text.replace(
+		/&(?:#x([0-9a-f]+)|#(\d+)|([a-z]+));/gi,
+		(reference: string, hex?: string, decimal?: string, named?: string) => {
+			if (nonNullish(named)) {
+				return XML_NAMED_REFERENCES[named.toLowerCase()] ?? reference;
+			}
+
+			const codePoint = nonNullish(hex) ? parseInt(hex, 16) : Number(decimal);
+
+			return codePoint <= 0x10ffff ? String.fromCodePoint(codePoint) : '�';
+		}
+	);
+
+const isLocalOrEmbedded = (url: string): boolean =>
+	url.startsWith('#') || EMBEDDED_RASTER_IMAGE.test(url);
+
+/**
+ * Returns what makes an SVG more than a plain drawing, or undefined if it is one: no scripts or
+ * event handlers, no other documents, and nothing loaded from outside the file. Whatever the check
+ * cannot read with certainty counts as more than a drawing.
+ */
+const findActiveSvgContent = (buffer: Buffer): string | undefined => {
+	let svg: string;
+
+	try {
+		svg = new TextDecoder('utf-8', { fatal: true }).decode(buffer);
+	} catch (_: unknown) {
+		return 'text that is not UTF-8';
+	}
+
+	// eslint-disable-next-line no-control-regex
+	if (/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/.test(svg)) {
+		return 'control characters';
+	}
+
+	// A document type declaration without an internal subset declares nothing: browsers do not load
+	// the external one. An internal subset can define entities and default attributes that do not
+	// appear in the markup, so it stays refused.
+	const body = svg
+		.replace(
+			/^<\?xml\s+version\s*=\s*(["'])1\.0\1(?:\s+encoding\s*=\s*(["'])utf-8\2)?(?:\s+standalone\s*=\s*(["'])(?:yes|no)\3)?\s*\?>/i,
+			''
+		)
+		.replace(
+			/<!DOCTYPE\s+[^\s[\]>]+(?:\s+(?:PUBLIC\s+(["'])[^"']*\1\s+(["'])[^"']*\2|SYSTEM\s+(["'])[^"']*\3))?\s*>/i,
+			''
+		);
+
+	if (body.includes('<?')) {
+		return 'a processing instruction';
+	}
+
+	if (/<!(?!--|\[CDATA\[)/.test(body)) {
+		return 'a document type declaration';
+	}
+
+	for (const [, element] of body.matchAll(new RegExp(`<(?:${XML_NAME}:)?(${XML_NAME})`, 'g'))) {
+		if (ACTIVE_SVG_ELEMENTS.includes(element.toLowerCase())) {
+			return `a <${element}> element`;
+		}
+	}
+
+	// Each value is read from where its name is found, so text that only looks like an attribute
+	// cannot hide a real one inside its value.
+	for (const { 0: match, 1: name, 2: quote, index } of body.matchAll(
+		new RegExp(`(?:${XML_NAME}:)?(${XML_NAME})\\s*=\\s*(["'])`, 'g')
+	)) {
+		const start = index + match.length;
+		const end = body.indexOf(quote, start);
+		const value = decodeXmlReferences(body.slice(start, end === -1 ? undefined : end)).trim();
+
+		const attribute = name.toLowerCase();
+
+		if (attribute.startsWith('on') || LINK_SVG_ATTRIBUTES.includes(attribute)) {
+			return `the ${name} attribute`;
+		}
+
+		if (attribute === 'href' && !isLocalOrEmbedded(value)) {
+			return 'a link outside the file';
+		}
+
+		if (attribute === 'attributename' && /href|^on/i.test(value)) {
+			return 'an animation of a link or an event handler';
+		}
+	}
+
+	const decoded = decodeXmlReferences(body);
+
+	// CSS escapes can spell any function or keyword.
+	if (decoded.includes('\\')) {
+		return 'a backslash';
+	}
+
+	if (/@import|image-set\s*\(/i.test(decoded)) {
+		return 'a stylesheet or image loaded from outside the file';
+	}
+
+	for (const [, url] of decoded.matchAll(/url\(\s*["']?\s*([^"')\s]*)/gi)) {
+		if (!isLocalOrEmbedded(url)) {
+			return 'a reference outside the file';
+		}
+	}
+};
+
 /**
  * Saves an icon from a base64-encoded data URI (SVG, PNG, JPEG, WebP, GIF) to the
  * given directory. Returns the file extension on success, or undefined if the
- * data URI is invalid, not base64-encoded, or has an unsupported MIME type.
+ * data URI is invalid, not base64-encoded, has an unsupported MIME type, or is a new
+ * SVG that is more than a plain drawing. An existing file is kept as it is.
  */
 export const saveIcon = ({
 	logoData,
@@ -121,6 +276,16 @@ export const saveIcon = ({
 	const [, encodedStr] = logoData.split(',');
 
 	const buffer = Buffer.from(encodedStr, 'base64');
+
+	if (ext === 'svg' && !existsSync(filePath)) {
+		const activeContent = findActiveSvgContent(buffer);
+
+		if (nonNullish(activeContent)) {
+			console.warn(`Refusing the SVG logo for ${name}: it contains ${activeContent}`);
+
+			return;
+		}
+	}
 
 	try {
 		writeFileSync(filePath, buffer, { flag: 'wx' });
