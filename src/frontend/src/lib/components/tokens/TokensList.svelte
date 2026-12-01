@@ -16,7 +16,7 @@
 	import { SLIDE_PARAMS } from '$lib/constants/transition.constants';
 	import { allFungibleNetworkTokens } from '$lib/derived/all-network-tokens.derived';
 	import { authIdentity } from '$lib/derived/auth.derived';
-	import { earningTopRateApyByTokenId } from '$lib/derived/earning.derived';
+	import { earningTopRateByTokenId } from '$lib/derived/earning.derived';
 	import { currentLanguage } from '$lib/derived/i18n.derived';
 	import { selectedNetwork } from '$lib/derived/network.derived';
 	import { showTokenCategoryFilter, tokenCategoryFilter } from '$lib/derived/settings.derived';
@@ -26,7 +26,7 @@
 	import type { Token, TokenId } from '$lib/types/token';
 	import type { TokenUi } from '$lib/types/token-ui';
 	import type { TokenUiGroup, TokenUiOrGroupUi } from '$lib/types/token-ui-group';
-	import { heldTopRateApy } from '$lib/utils/earning.utils';
+	import { heldTopRate } from '$lib/utils/earning.utils';
 	import { replacePlaceholders } from '$lib/utils/i18n.utils';
 	import { transactionsUrl } from '$lib/utils/nav.utils';
 	import { isTokenUiGroup, sortTokenOrGroupUi } from '$lib/utils/token-group.utils';
@@ -171,14 +171,14 @@
 						<TokenGroupCard {tokenGroup} />
 					{:else}
 						{@const { token } = tokenOrGroup}
-						{@const topRateApy = heldTopRateApy({
+						{@const topRate = heldTopRate({
 							tokens: [token],
-							apyByTokenId: $earningTopRateApyByTokenId
+							topRateByTokenId: $earningTopRateByTokenId
 						})}
 
 						{#snippet topRateTag()}
-							{#if nonNullish(topRateApy)}
-								<EarningTopRateTag apy={topRateApy} />
+							{#if nonNullish(topRate)}
+								<EarningTopRateTag {topRate} />
 							{/if}
 						{/snippet}
 
@@ -187,7 +187,7 @@
 								data={token}
 								onClick={() => goto(transactionsUrl({ token }))}
 								showNetwork={false}
-								titleAction={nonNullish(topRateApy) ? topRateTag : undefined}
+								titleAction={nonNullish(topRate) ? topRateTag : undefined}
 							/>
 						</div>
 					{/if}

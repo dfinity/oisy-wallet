@@ -7,15 +7,16 @@
 	import Button from '$lib/components/ui/Button.svelte';
 	import { TOKEN_GROUP } from '$lib/constants/test-ids.constants';
 	import { SLIDE_PARAMS } from '$lib/constants/transition.constants';
-	import { earningTopRateApyByTokenId } from '$lib/derived/earning.derived';
+	import { earningTopRateByTokenId } from '$lib/derived/earning.derived';
 	import { showTokenCategoryFilter, tokenCategoryFilter } from '$lib/derived/settings.derived';
 	import { i18n } from '$lib/stores/i18n.store';
 	import { tokenGroupStore } from '$lib/stores/token-group.store';
 	import { tokenListStore } from '$lib/stores/token-list.store';
+	import type { EarningTopRate } from '$lib/types/earning';
 	import type { CardData } from '$lib/types/token-card';
 	import type { TokenUi } from '$lib/types/token-ui';
 	import type { TokenUiGroup } from '$lib/types/token-ui-group';
-	import { heldTopRateApy } from '$lib/utils/earning.utils';
+	import { heldTopRate } from '$lib/utils/earning.utils';
 	import { replacePlaceholders } from '$lib/utils/i18n.utils.js';
 	import { transactionsUrl } from '$lib/utils/nav.utils';
 	import { mapHeaderData } from '$lib/utils/token-card.utils';
@@ -67,8 +68,8 @@
 	const totalUsdBalance: number = $derived(sumTokensUiUsdBalance(filteredTokens));
 
 	// The best top rate among the group's tokens the user holds.
-	const topRateApy: number | undefined = $derived(
-		heldTopRateApy({ tokens: filteredTokens, apyByTokenId: $earningTopRateApyByTokenId })
+	const topRate: EarningTopRate | undefined = $derived(
+		heldTopRate({ tokens: filteredTokens, topRateByTokenId: $earningTopRateByTokenId })
 	);
 
 	// eslint-disable-next-line local-rules/prefer-object-params -- This is a sort function.
@@ -111,8 +112,8 @@
 </script>
 
 {#snippet topRateTag()}
-	{#if nonNullish(topRateApy)}
-		<EarningTopRateTag apy={topRateApy} />
+	{#if nonNullish(topRate)}
+		<EarningTopRateTag {topRate} />
 	{/if}
 {/snippet}
 
@@ -130,7 +131,7 @@
 			expanded={isExpanded}
 			onClick={() => toggleIsExpanded(!isExpanded)}
 			testIdPrefix={TOKEN_GROUP}
-			titleAction={nonNullish(topRateApy) ? topRateTag : undefined}
+			titleAction={nonNullish(topRate) ? topRateTag : undefined}
 		/>
 	</div>
 

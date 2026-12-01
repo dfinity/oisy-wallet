@@ -13,7 +13,7 @@ import {
 	allEarningPositionsUsd,
 	allEarningYearlyAmountUsd,
 	earningData,
-	earningTopRateApyByTokenId,
+	earningTopRateByTokenId,
 	earningTopRates,
 	earningUninvestedUsd,
 	highestApyEarning,
@@ -568,7 +568,7 @@ describe('earning top rates', () => {
 		});
 	});
 
-	describe('earningTopRateApyByTokenId', () => {
+	describe('earningTopRateByTokenId', () => {
 		const topRate = ({
 			apy,
 			tokenIds
@@ -591,42 +591,40 @@ describe('earning top rates', () => {
 		});
 
 		it('gives each token the best top rate it can enter', () => {
+			const best = topRate({ apy: 6.47, tokenIds: [USDT_TOKEN.id, BASE_USDC_TOKEN.id] });
+
 			mockStore({
 				store: earningTopRates,
-				value: [
-					topRate({ apy: 5.75, tokenIds: [USDT_TOKEN.id] }),
-					topRate({ apy: 6.47, tokenIds: [USDT_TOKEN.id, BASE_USDC_TOKEN.id] })
-				]
+				value: [topRate({ apy: 5.75, tokenIds: [USDT_TOKEN.id] }), best]
 			});
 
-			expect(get(earningTopRateApyByTokenId)).toEqual(
+			expect(get(earningTopRateByTokenId)).toEqual(
 				new Map([
-					[USDT_TOKEN.id, 6.47],
-					[BASE_USDC_TOKEN.id, 6.47]
+					[USDT_TOKEN.id, best],
+					[BASE_USDC_TOKEN.id, best]
 				])
 			);
 		});
 
 		it('leaves out top rates below 3%', () => {
+			const three = topRate({ apy: 3, tokenIds: [USDT_TOKEN.id] });
+
 			mockStore({
 				store: earningTopRates,
-				value: [
-					topRate({ apy: 3, tokenIds: [USDT_TOKEN.id] }),
-					topRate({ apy: 2.99, tokenIds: [BASE_USDC_TOKEN.id] })
-				]
+				value: [three, topRate({ apy: 2.99, tokenIds: [BASE_USDC_TOKEN.id] })]
 			});
 
-			expect(get(earningTopRateApyByTokenId)).toEqual(new Map([[USDT_TOKEN.id, 3]]));
+			expect(get(earningTopRateByTokenId)).toEqual(new Map([[USDT_TOKEN.id, three]]));
 		});
 
-		it('is empty while the Earn page is turned off', () => {
+		it('is empty while Earn is turned off', () => {
 			earningEnv.enabled = false;
 			mockStore({
 				store: earningTopRates,
 				value: [topRate({ apy: 6.47, tokenIds: [USDT_TOKEN.id] })]
 			});
 
-			expect(get(earningTopRateApyByTokenId).size).toBe(0);
+			expect(get(earningTopRateByTokenId).size).toBe(0);
 		});
 	});
 });
