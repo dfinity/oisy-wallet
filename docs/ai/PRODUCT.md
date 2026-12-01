@@ -1214,7 +1214,7 @@ Tapping a Liquidium top rate opens the Liquidium page, where the user supplies; 
 
 A top rate's row shows the yearly amount and the total not invested only while that total is at least $50. Below it, the amount would be close to zero, so the row shows only the APY, on the right.
 
-The Earn page lists them in a **Top rates** box above the earning opportunities, and leaves the box out when there are none. A row shows the token with every network it applies to, the provider and the APY. On the right it shows the yearly amount and, below it, the total not invested that amount is based on.
+The Earn page lists the best three in a **Top rates** box above the earning opportunities, and leaves the box out when there are none. A row shows the token with every network it applies to, the provider and the APY. On the right it shows the yearly amount and, below it, the total not invested that amount is based on.
 
 ---
 

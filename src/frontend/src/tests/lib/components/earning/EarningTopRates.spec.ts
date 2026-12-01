@@ -26,7 +26,7 @@ describe('EarningTopRates', () => {
 		vi.spyOn(earningDerived, 'earningUninvestedUsd', 'get').mockReturnValue(readable(1_000));
 	});
 
-	it('is hidden when no rate reaches the threshold', () => {
+	it('is hidden when there is no top rate', () => {
 		vi.spyOn(earningDerived, 'earningTopRates', 'get').mockReturnValue(readable([]));
 
 		const { container } = render(EarningTopRates);
@@ -80,5 +80,22 @@ describe('EarningTopRates', () => {
 		expect(getAllByRole('button')).toHaveLength(2);
 		expect(container).toHaveTextContent('USDT');
 		expect(container).toHaveTextContent('USDC');
+	});
+
+	it('lists only the best 3', () => {
+		vi.spyOn(earningDerived, 'earningTopRates', 'get').mockReturnValue(
+			readable([
+				topRate({}),
+				topRate({ id: 'liquidium-pool-usdc', symbol: 'USDC', apy: 5.75 }),
+				topRate({ id: 'liquidium-pool-btc', symbol: 'BTC', apy: 1 }),
+				topRate({ id: 'liquidium-pool-sol', symbol: 'SOL', apy: 0.5 })
+			])
+		);
+
+		const { container, getAllByRole } = render(EarningTopRates);
+
+		expect(getAllByRole('button')).toHaveLength(3);
+		expect(container).toHaveTextContent('BTC');
+		expect(container).not.toHaveTextContent('SOL');
 	});
 });
