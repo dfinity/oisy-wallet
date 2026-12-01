@@ -7,6 +7,7 @@ import {
 } from '$eth/derived/harvest-autopilots.derived';
 import { isTokenErc20 } from '$eth/utils/erc20.utils';
 import { ZERO } from '$lib/constants/app.constants';
+import { EARNING_TOP_RATE_HIGHLIGHT_MIN_APY } from '$lib/constants/earning.constants';
 import { LIQUIDIUM_PROVIDER_ID } from '$lib/constants/liquidium.constants';
 import { AppPath, VAULT_PARAM } from '$lib/constants/routes.constants';
 import { HARVEST_AUTOPILOT_PROVIDER_ID } from '$lib/derived/harvest-autopilot-earning.derived';
@@ -223,14 +224,17 @@ export const earningTopRates: Readable<EarningTopRate[]> = derived(
 );
 
 // The best top rate for each token it can be entered with, for the tag beside a token in the Tokens
-// list. Empty while the Earn page it opens is turned off.
+// list. Only rates from EARNING_TOP_RATE_HIGHLIGHT_MIN_APY on get a tag. Empty while the Earn page
+// it opens is turned off.
 export const earningTopRateApyByTokenId: Readable<Map<TokenId, number>> = derived(
 	[earningTopRates],
 	([$earningTopRates]) =>
 		EARNING_ENABLED
-			? $earningTopRates.reduce((acc, { tokenIds, apy }) => {
-					tokenIds.forEach((tokenId) => acc.set(tokenId, Math.max(apy, acc.get(tokenId) ?? 0)));
-					return acc;
-				}, new Map<TokenId, number>())
+			? $earningTopRates
+					.filter(({ apy }) => apy >= EARNING_TOP_RATE_HIGHLIGHT_MIN_APY)
+					.reduce((acc, { tokenIds, apy }) => {
+						tokenIds.forEach((tokenId) => acc.set(tokenId, Math.max(apy, acc.get(tokenId) ?? 0)));
+						return acc;
+					}, new Map<TokenId, number>())
 			: new Map()
 );
