@@ -6,6 +6,7 @@
 	import LogoButton from '$lib/components/ui/LogoButton.svelte';
 	import OverlappedLogos from '$lib/components/ui/OverlappedLogos.svelte';
 	import ProviderTag from '$lib/components/ui/ProviderTag.svelte';
+	import { EARNING_TOP_RATE_MIN_UNINVESTED_USD } from '$lib/constants/earning.constants';
 	import { LIQUIDIUM_PROVIDER_ID } from '$lib/constants/liquidium.constants';
 	import { currentCurrency } from '$lib/derived/currency.derived';
 	import { currentLanguage } from '$lib/derived/i18n.derived';
@@ -35,6 +36,12 @@
 			language: $currentLanguage
 		})
 	);
+
+	// With little outside earning positions the yearly amount would be close to zero, so the row then
+	// shows only the APY, on the right.
+	let showEarning = $derived(uninvestedUsd >= EARNING_TOP_RATE_MIN_UNINVESTED_USD);
+
+	let apyLabel = $derived(`${formatStakeApyNumber(apy)}% ${$i18n.earning.card_fields.apy}`);
 </script>
 
 <div class="flex w-full flex-col">
@@ -67,24 +74,30 @@
 		{/snippet}
 
 		{#snippet description()}
-			<Badge variant="success" width="w-fit">
-				{`${formatStakeApyNumber(apy)}% ${$i18n.earning.card_fields.apy}`}
-			</Badge>
+			{#if showEarning}
+				<Badge variant="success" width="w-fit">{apyLabel}</Badge>
+			{/if}
 		{/snippet}
 
 		{#snippet titleEnd()}
-			<span class="block min-w-12 text-sm text-nowrap sm:text-base">
-				<EarningYearlyAmount
-					showAsSuccess
-					showPlusSign
-					showWithShortenedLabel
-					value={earningPotentialUsd}
-				/>
-			</span>
+			{#if showEarning}
+				<span class="block min-w-12 text-sm text-nowrap sm:text-base">
+					<EarningYearlyAmount
+						showAsSuccess
+						showPlusSign
+						showWithShortenedLabel
+						value={earningPotentialUsd}
+					/>
+				</span>
+			{:else}
+				<Badge variant="success" width="w-fit">{apyLabel}</Badge>
+			{/if}
 		{/snippet}
 
 		{#snippet descriptionEnd()}
-			<span class="block min-w-12 text-nowrap">{formattedUninvested}</span>
+			{#if showEarning}
+				<span class="block min-w-12 text-nowrap">{formattedUninvested}</span>
+			{/if}
 		{/snippet}
 	</LogoButton>
 </div>

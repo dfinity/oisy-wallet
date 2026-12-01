@@ -34,6 +34,32 @@ describe('EarningTopRates', () => {
 		expect(container).not.toHaveTextContent(en.earning.text.top_rates);
 	});
 
+	it('shows only the APY, on the right, while the total not invested is below $50', () => {
+		vi.spyOn(earningDerived, 'earningUninvestedUsd', 'get').mockReturnValue(readable(49.99));
+		vi.spyOn(earningDerived, 'earningTopRates', 'get').mockReturnValue(
+			readable([topRate({ earningPotentialUsd: 3.23 })])
+		);
+
+		const { container, getAllByText } = render(EarningTopRates);
+
+		expect(getAllByText(/6\.47%/)).toHaveLength(1);
+		expect(container).not.toHaveTextContent('/yr');
+		expect(container).not.toHaveTextContent('49.99');
+	});
+
+	it('shows the yearly amount and the total not invested from $50 on', () => {
+		vi.spyOn(earningDerived, 'earningUninvestedUsd', 'get').mockReturnValue(readable(50));
+		vi.spyOn(earningDerived, 'earningTopRates', 'get').mockReturnValue(
+			readable([topRate({ earningPotentialUsd: 3.24 })])
+		);
+
+		const { container, getAllByText } = render(EarningTopRates);
+
+		expect(getAllByText(/6\.47%/)).toHaveLength(1);
+		expect(container).toHaveTextContent('/yr');
+		expect(container).toHaveTextContent('50.00');
+	});
+
 	it('lists one row per top rate under its title', () => {
 		vi.spyOn(earningDerived, 'earningTopRates', 'get').mockReturnValue(
 			readable([
