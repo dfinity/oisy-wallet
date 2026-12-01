@@ -101,6 +101,23 @@ describe('LogoButton', () => {
 			expect(onClick).toHaveBeenCalledOnce();
 		});
 
+		it("keeps the title line from clipping the action's tap area and focus ring", () => {
+			const { getByRole } = render(LogoButton, {
+				props: { onClick: vi.fn(), title, titleAction, testId: 'row' }
+			});
+
+			const actionWrapper = getByRole('button', { name: 'Tag' }).parentElement;
+
+			expect(actionWrapper).toHaveClass('shrink-0');
+			expect(actionWrapper?.parentElement).not.toHaveClass('truncate');
+		});
+
+		it('still truncates the title line of a row without a title action', () => {
+			const { container } = render(LogoButton, { props: { onClick: vi.fn(), title } });
+
+			expect(container.querySelector('.logo-button-title')?.parentElement).toHaveClass('truncate');
+		});
+
 		it('keeps the row fill on the wrapper of the row button', () => {
 			const { getByTestId } = render(LogoButton, {
 				props: { onClick: vi.fn(), title, titleAction, testId: 'row' }

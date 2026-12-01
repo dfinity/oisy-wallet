@@ -83,7 +83,9 @@
 				<span class="mr-2 flex">{@render logo()}</span>
 			{/if}
 			<span class="flex min-w-0 flex-col text-left">
-				<span class="flex min-w-0 items-center truncate text-nowrap">
+				<!-- A title action keeps the line from clipping: its tap area and focus ring reach past the
+				     line, so the text spans truncate themselves instead. -->
+				<span class="flex min-w-0 items-center text-nowrap" class:truncate={isNullish(titleAction)}>
 					{#if nonNullish(title)}
 						<span
 							class={`logo-button-title text-lg font-bold text-nowrap text-primary ${titleStyleClass}`}
@@ -94,7 +96,9 @@
 						</span>
 					{/if}
 					{#if nonNullish(titleAction)}
-						<span class="pointer-events-auto relative ml-2 flex">{@render titleAction()}</span>
+						<span class="pointer-events-auto relative ml-2 flex shrink-0"
+							>{@render titleAction()}</span
+						>
 					{/if}
 					{#if nonNullish(subtitle)}
 						{#if dividers}
