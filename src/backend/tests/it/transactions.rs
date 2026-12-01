@@ -8,8 +8,8 @@ use shared::types::{
     token_id::TokenId,
     user_transaction::{
         EvmTransactionData, GetUserTransactionsRequest, GetUserTransactionsResponse,
-        NetworkTransactionData, SaveUserTransactionsRequest, UserTransaction, UserTransactionError,
-        MAX_STORED_USER_TRANSACTION_DATA_LEN, MAX_USER_TRANSACTION_DATA_LEN,
+        NetworkTransactionData, SaveUserTransactionsRequest, SolTransactionData, UserTransaction,
+        UserTransactionError, MAX_STORED_USER_TRANSACTION_DATA_LEN, MAX_USER_TRANSACTION_DATA_LEN,
     },
 };
 
@@ -222,6 +222,32 @@ fn test_save_user_transactions_stores_only_what_the_wallet_shows() {
         vec![evm_tx_with_data(
             &data[..MAX_STORED_USER_TRANSACTION_DATA_LEN]
         )]
+    );
+}
+
+#[test]
+fn test_save_user_transactions_refuses_data_of_another_chain() {
+    let pic_setup = setup();
+    let caller = Principal::from_text(CALLER).unwrap();
+    pic_setup.ensure_user_profile(caller);
+
+    let mut sol_data = evm_tx_with_data("0x");
+    sol_data.network_data = NetworkTransactionData::Sol(SolTransactionData {
+        fee: None,
+        from_owner: None,
+        to_owner: None,
+    });
+
+    let refused = save(&pic_setup, caller, eth_native_token(), vec![sol_data]);
+    assert!(
+        refused
+            .as_ref()
+            .is_err_and(|err| err.contains("Invalid transaction")),
+        "an EVM token should refuse Solana data; got {refused:?}"
+    );
+    assert_eq!(
+        stored_transaction_ids(&pic_setup, caller, &eth_native_token()),
+        Vec::<String>::new()
     );
 }
 
