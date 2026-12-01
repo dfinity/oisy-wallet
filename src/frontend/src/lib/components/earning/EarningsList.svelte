@@ -15,7 +15,6 @@
 	import { earningTopRates, earningUninvestedUsd } from '$lib/derived/earning.derived';
 	import { liquidiumPortfolio, liquidiumPortfolioLoading } from '$lib/derived/liquidium.derived';
 	import { pseudoNetworkChainFusion, selectedNetwork } from '$lib/derived/network.derived';
-	import { PLAUSIBLE_EVENT_SOURCE_LOCATIONS } from '$lib/enums/plausible';
 	import { i18n } from '$lib/stores/i18n.store';
 	import { tokenListStore } from '$lib/stores/token-list.store';
 	import { transactionsUrl } from '$lib/utils/nav.utils';
@@ -134,11 +133,7 @@
 
 			{#each topRatesToDisplay as topRate (topRate.id)}
 				<div class="overflow-hidden rounded-xl" transition:fade>
-					<EarningTopRateCard
-						sourceLocation={PLAUSIBLE_EVENT_SOURCE_LOCATIONS.EARNING_TAB}
-						{topRate}
-						uninvestedUsd={$earningUninvestedUsd}
-					/>
+					<EarningTopRateCard {topRate} uninvestedUsd={$earningUninvestedUsd} />
 				</div>
 			{/each}
 		{/if}

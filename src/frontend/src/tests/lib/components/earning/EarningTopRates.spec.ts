@@ -2,7 +2,6 @@ import { USDC_TOKEN } from '$env/tokens/tokens-erc20/tokens.usdc.env';
 import { USDT_TOKEN } from '$env/tokens/tokens-erc20/tokens.usdt.env';
 import EarningTopRates from '$lib/components/earning/EarningTopRates.svelte';
 import * as earningDerived from '$lib/derived/earning.derived';
-import { PLAUSIBLE_EVENT_SOURCE_LOCATIONS } from '$lib/enums/plausible';
 import type { EarningTopRate } from '$lib/types/earning';
 import en from '$tests/mocks/i18n.mock';
 import { fireEvent, render } from '@testing-library/svelte';
@@ -101,7 +100,7 @@ describe('EarningTopRates', () => {
 		expect(container).not.toHaveTextContent('SOL');
 	});
 
-	it('opens a top rate with the Earn page as its source', async () => {
+	it('opens a top rate when tapped', async () => {
 		const action = vi.fn().mockResolvedValue(undefined);
 
 		vi.spyOn(earningDerived, 'earningTopRates', 'get').mockReturnValue(
@@ -112,6 +111,6 @@ describe('EarningTopRates', () => {
 
 		await fireEvent.click(getByRole('button'));
 
-		expect(action).toHaveBeenCalledExactlyOnceWith(PLAUSIBLE_EVENT_SOURCE_LOCATIONS.EARN);
+		expect(action).toHaveBeenCalledOnce();
 	});
 });

@@ -16,7 +16,6 @@ import {
 import * as earningDerived from '$lib/derived/earning.derived';
 import * as networkDerived from '$lib/derived/network.derived';
 import { userNetworks } from '$lib/derived/user-networks.derived';
-import { PLAUSIBLE_EVENT_SOURCE_LOCATIONS } from '$lib/enums/plausible';
 import { liquidiumStore } from '$lib/stores/liquidium.store';
 import { tokenListStore } from '$lib/stores/token-list.store';
 import type { EarningTopRate } from '$lib/types/earning';
@@ -566,7 +565,7 @@ describe('EarningsList', () => {
 			expect(container).not.toHaveTextContent('USDC');
 		});
 
-		it('opens a top rate with the Earning tab as its source', async () => {
+		it('opens a top rate when tapped', async () => {
 			const action = vi.fn().mockResolvedValue(undefined);
 
 			mockAllVaultsStore([]);
@@ -576,7 +575,7 @@ describe('EarningsList', () => {
 
 			await fireEvent.click(getByRole('button'));
 
-			expect(action).toHaveBeenCalledExactlyOnceWith(PLAUSIBLE_EVENT_SOURCE_LOCATIONS.EARNING_TAB);
+			expect(action).toHaveBeenCalledOnce();
 		});
 	});
 });
