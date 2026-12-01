@@ -45,7 +45,7 @@ describe('NoStakePlaceholder', () => {
 		});
 
 		expect(getByAltText(en.stake.alt.placeholder_image)).toHaveClass('size-14', 'sm:size-16');
-		expect(getByTestId(EARNING_NO_POSITION_PLACEHOLDER)).toHaveClass('py-2.5');
+		expect(getByTestId(EARNING_NO_POSITION_PLACEHOLDER)).toHaveClass('gap-8', 'py-2.5');
 		expect(getByTestId(EARNING_NO_POSITION_PLACEHOLDER)).not.toHaveClass('flex-col');
 		expect(getByTestId(EARNING_NO_POSITION_PLACEHOLDER)).not.toHaveClass('sm:py-10');
 		expect(queryByText(en.stake.text.description_empty)).not.toBeInTheDocument();
