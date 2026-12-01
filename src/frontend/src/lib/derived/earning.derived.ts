@@ -4,7 +4,6 @@ import {
 	enabledHarvestAutopilotsUsdBalance,
 	harvestAutopilots
 } from '$eth/derived/harvest-autopilots.derived';
-import { EARNING_TOP_RATE_MIN_APY } from '$lib/constants/earning.constants';
 import { LIQUIDIUM_PROVIDER_ID } from '$lib/constants/liquidium.constants';
 import { AppPath, VAULT_PARAM } from '$lib/constants/routes.constants';
 import { HARVEST_AUTOPILOT_PROVIDER_ID } from '$lib/derived/harvest-autopilot-earning.derived';
@@ -173,13 +172,13 @@ const harvestAutopilotTopRates: Readable<Omit<EarningTopRate, 'earningPotentialU
 		)
 );
 
-// Opportunities at or above the top-rate threshold, best rate first. The earning potential is based
-// on the same uninvested balance for all of them, so they differ only by rate.
+// Every opportunity, whatever its rate, best rate first: each place that shows them picks its own.
+// The earning potential is based on the same uninvested balance for all of them, so they differ
+// only by rate.
 export const earningTopRates: Readable<EarningTopRate[]> = derived(
 	[liquidiumTopRates, harvestAutopilotTopRates, earningUninvestedUsd],
 	([$liquidiumTopRates, $harvestAutopilotTopRates, $earningUninvestedUsd]) =>
 		[...$liquidiumTopRates, ...$harvestAutopilotTopRates]
-			.filter(({ apy }) => apy >= EARNING_TOP_RATE_MIN_APY)
 			.sort((a, b) => b.apy - a.apy)
 			.map((topRate) => ({
 				...topRate,
