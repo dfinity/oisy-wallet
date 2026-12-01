@@ -18,8 +18,9 @@ interface SplScaledUiAmountStore extends Readable<SplScaledUiAmountData> {
 }
 
 /**
- * The scaled UI amount of the Token-2022 mints read so far, kept for the session: a mint cannot gain
- * or lose the extension, and each balance sync brings the multipliers of the enabled tokens again.
+ * The scaled UI amount of the Token-2022 mints read so far, kept for the session: a mint has the
+ * extension from its creation on or never, and each balance sync brings the multipliers of the
+ * enabled tokens again.
  */
 const initSplScaledUiAmountStore = (): SplScaledUiAmountStore => {
 	const { subscribe, update } = writable<SplScaledUiAmountData>({});
