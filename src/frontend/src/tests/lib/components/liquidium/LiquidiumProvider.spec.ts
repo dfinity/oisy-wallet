@@ -107,13 +107,14 @@ describe('LiquidiumProvider', () => {
 
 		beforeEach(() => {
 			initialLoading.set(false);
+			balancesStore.reinitialize();
 			liquidiumStore.set({ markets: [market, usdtMarket], portfolio: null, assetPrices: {} });
 			liquidiumStore.setLoaded(true);
 		});
 
 		afterEach(() => {
 			initialLoading.set(true);
-			balancesStore.reset(USDT_TOKEN.id);
+			balancesStore.reinitialize();
 			vi.restoreAllMocks();
 		});
 
@@ -149,6 +150,26 @@ describe('LiquidiumProvider', () => {
 			const { getByRole } = render(LiquidiumProvider);
 
 			expect(getByRole('dialog')).toHaveTextContent(en.liquidium.text.select_supply_token);
+		});
+
+		it("waits for the balances of the asset's networks before it uses the link", async () => {
+			vi.spyOn(enabledFungibleTokens, 'subscribe').mockImplementation((fn) => {
+				fn([USDT_TOKEN]);
+				return () => {};
+			});
+			mockPage.mockUrl(new URL(`${pageUrl}?supply=USDT&source=earn`));
+
+			const { findByRole } = render(LiquidiumProvider);
+
+			expect(get(modalStore)).toBeNull();
+			expect(replaceState).not.toHaveBeenCalled();
+
+			balancesStore.set({ id: USDT_TOKEN.id, data: { data: 5_000_000n, certified: true } });
+
+			const dialog = await findByRole('dialog');
+
+			expect(dialog).not.toHaveTextContent(en.liquidium.text.select_supply_token);
+			expect(replaceState).toHaveBeenCalledExactlyOnceWith(new URL(pageUrl), {});
 		});
 
 		it('opens the dialog on the amount when the user holds the asset', () => {

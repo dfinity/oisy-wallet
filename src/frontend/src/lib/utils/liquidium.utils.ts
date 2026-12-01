@@ -122,6 +122,27 @@ export const liquidiumEnabledRailToken = ({
 	return nonNullish(token) && enabledTokens.some(({ id }) => id === token.id) ? token : undefined;
 };
 
+// Whether every enabled network of `asset` has its balance in, loaded or failed (`null`), so that
+// `liquidiumHeldSupplyMarket` compares real balances rather than ones still on their way.
+export const liquidiumSupplyBalancesLoaded = ({
+	markets,
+	asset,
+	enabledTokens,
+	balances
+}: {
+	markets: LiquidiumMarket[];
+	asset: string;
+	enabledTokens: Token[];
+	balances: CertifiedStoreData<BalancesData>;
+}): boolean =>
+	markets
+		.filter((market) => market.asset === asset)
+		.every(({ chain }) => {
+			const token = liquidiumEnabledRailToken({ chain, asset, enabledTokens });
+
+			return isNullish(token) || balances?.[token.id] !== undefined;
+		});
+
 // The supply market of `asset` on the network where the user holds the most of it, among the tokens
 // they enabled; undefined when they hold none of it on any network.
 export const liquidiumHeldSupplyMarket = ({

@@ -31,6 +31,7 @@ import {
 	liquidiumProjectedHealthPercent,
 	liquidiumReserveRails,
 	liquidiumResultingLtvPercent,
+	liquidiumSupplyBalancesLoaded,
 	liquidiumSupplyInterestUsd,
 	liquidiumSupplyUrl,
 	liquidiumSupportedRails,
@@ -1323,6 +1324,77 @@ describe('liquidium.utils', () => {
 			expect(
 				liquidiumHeldSupplyMarket({ markets, asset: 'USDT', enabledTokens, balances: undefined })
 			).toBeUndefined();
+		});
+	});
+
+	describe('liquidiumSupplyBalancesLoaded', () => {
+		const ckUsdtToken = {
+			...mockValidIcCkToken,
+			id: parseTokenId('ckUSDT'),
+			symbol: 'ckUSDT',
+			decimals: 6,
+			network: ICP_TOKEN.network
+		} as Token;
+
+		const usdtMarket = (chain: string): LiquidiumMarket => ({
+			poolId: 'pool-usdt',
+			asset: 'USDT',
+			chain,
+			supplyApy: 6.5,
+			borrowApy: 9,
+			frozen: false,
+			available: true
+		});
+
+		const btcMarket: LiquidiumMarket = { ...usdtMarket('BTC'), poolId: 'pool-btc', asset: 'BTC' };
+
+		const markets = [usdtMarket('ETH'), usdtMarket('ICP'), btcMarket];
+
+		const enabledTokens = [USDT_TOKEN, ckUsdtToken, BTC_MAINNET_TOKEN];
+
+		it("is false while a network's balance has not arrived", () => {
+			expect(
+				liquidiumSupplyBalancesLoaded({
+					markets,
+					asset: 'USDT',
+					enabledTokens,
+					balances: { [USDT_TOKEN.id]: { data: 1_000_000n, certified: true } }
+				})
+			).toBeFalsy();
+
+			expect(
+				liquidiumSupplyBalancesLoaded({
+					markets,
+					asset: 'USDT',
+					enabledTokens,
+					balances: undefined
+				})
+			).toBeFalsy();
+		});
+
+		it('is true once every network has its balance, a failed one included', () => {
+			expect(
+				liquidiumSupplyBalancesLoaded({
+					markets,
+					asset: 'USDT',
+					enabledTokens,
+					balances: {
+						[USDT_TOKEN.id]: { data: ZERO, certified: true },
+						[ckUsdtToken.id]: null
+					}
+				})
+			).toBeTruthy();
+		});
+
+		it('looks only at the enabled networks of the asset', () => {
+			expect(
+				liquidiumSupplyBalancesLoaded({
+					markets,
+					asset: 'USDT',
+					enabledTokens: [USDT_TOKEN, BTC_MAINNET_TOKEN],
+					balances: { [USDT_TOKEN.id]: { data: ZERO, certified: true } }
+				})
+			).toBeTruthy();
 		});
 	});
 

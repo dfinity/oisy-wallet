@@ -44,7 +44,10 @@
 	import type { LiquidiumMarket } from '$lib/types/liquidium';
 	import { enumFromStringExists } from '$lib/utils/enum.utils';
 	import { replaceOisyPlaceholders, resolveText } from '$lib/utils/i18n.utils';
-	import { liquidiumHeldSupplyMarket } from '$lib/utils/liquidium.utils';
+	import {
+		liquidiumHeldSupplyMarket,
+		liquidiumSupplyBalancesLoaded
+	} from '$lib/utils/liquidium.utils';
 
 	const liquidium = lendBorrowProvidersConfig[LendBorrowProvider.LIQUIDIUM];
 
@@ -116,6 +119,18 @@
 			isNullish(asset) ||
 			$liquidiumPortfolioLoading ||
 			$initialLoading
+		) {
+			return;
+		}
+
+		// The network is picked by balance, and the link is gone once used, so it waits for them.
+		if (
+			!liquidiumSupplyBalancesLoaded({
+				markets: $liquidiumSupplyMarkets,
+				asset,
+				enabledTokens: $enabledFungibleTokens,
+				balances: $balancesStore
+			})
 		) {
 			return;
 		}
