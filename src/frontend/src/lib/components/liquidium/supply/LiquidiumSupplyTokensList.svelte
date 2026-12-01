@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { nonNullish } from '@dfinity/utils';
+	import { isNullish, nonNullish } from '@dfinity/utils';
 	import { getContext } from 'svelte';
 	import ModalTokensList from '$lib/components/tokens/ModalTokensList.svelte';
 	import ModalTokensListItem from '$lib/components/tokens/ModalTokensListItem.svelte';
@@ -17,11 +17,13 @@
 	interface Props {
 		// Omitted on a neutral (token-less) launch — then nothing is excluded.
 		selectedMarket?: LiquidiumMarket;
+		// Set when a supply link opens the picker: only that asset's markets are listed.
+		asset?: string;
 		onSelectMarket: (market: LiquidiumMarket) => void;
 		onClose: () => void;
 	}
 
-	let { selectedMarket, onSelectMarket, onClose }: Props = $props();
+	let { selectedMarket, asset, onSelectMarket, onClose }: Props = $props();
 
 	const { setTokens } = getContext<ModalTokensListContext>(MODAL_TOKENS_LIST_CONTEXT_KEY);
 
@@ -39,6 +41,7 @@
 			.filter(
 				(entry): entry is { market: LiquidiumMarket; token: Token } =>
 					nonNullish(entry.token) &&
+					(isNullish(asset) || entry.market.asset === asset) &&
 					!(
 						entry.market.poolId === selectedMarket?.poolId &&
 						entry.market.chain === selectedMarket?.chain

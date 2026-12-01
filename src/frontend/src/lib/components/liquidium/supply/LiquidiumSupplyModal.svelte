@@ -136,10 +136,15 @@
 		goToStep(WizardStepsLiquidiumSupply.TOKENS_LIST);
 	};
 
+	// The asset a supply link opened the picker for: until the user leaves the picker, it lists only
+	// that asset's markets.
+	let pickerAsset = $state<string | undefined>();
+
 	// Cancelling the picker returns to the Supply step — the amount form when a market
 	// is chosen, or the select-token prompt on a neutral launch.
 	const closeTokensList = () => {
 		tokensListContext.setFilterQuery('');
+		pickerAsset = undefined;
 		goToStep(WizardStepsLiquidiumSupply.SUPPLY);
 	};
 
@@ -163,6 +168,7 @@
 		inflowFeeUnavailable = false;
 		supplyProgressStep = ProgressStepsLiquidiumSupply.INITIALIZATION;
 		currentStep = undefined;
+		pickerAsset = undefined;
 		tokensListContext.resetFilters();
 	};
 
@@ -170,7 +176,7 @@
 
 	onMount(() => {
 		if (nonNullish(asset) && isNullish(market)) {
-			tokensListContext.setFilterQuery(asset);
+			pickerAsset = asset;
 			goToStep(WizardStepsLiquidiumSupply.TOKENS_LIST);
 		}
 	});
@@ -188,6 +194,7 @@
 
 		{#if currentStep?.name === WizardStepsLiquidiumSupply.TOKENS_LIST}
 			<LiquidiumSupplyTokensList
+				asset={pickerAsset}
 				onClose={closeTokensList}
 				onSelectMarket={selectMarket}
 				{selectedMarket}

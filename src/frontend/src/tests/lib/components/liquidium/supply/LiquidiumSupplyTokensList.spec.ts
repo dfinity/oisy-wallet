@@ -136,6 +136,23 @@ describe('LiquidiumSupplyTokensList', () => {
 		expect(getByText(ETHEREUM_TOKEN.symbol)).toBeInTheDocument();
 	});
 
+	it("lists only the asset's markets for a supply link", () => {
+		liquidiumStore.set({
+			markets: [btcMarket, usdcMarket, ethMarket],
+			portfolio: null,
+			assetPrices: {}
+		});
+
+		const { getByText, queryByText } = render(LiquidiumSupplyTokensList, {
+			props: { asset: 'ETH', onSelectMarket: () => {}, onClose: () => {} },
+			context
+		});
+
+		expect(getByText(ETHEREUM_TOKEN.symbol)).toBeInTheDocument();
+		expect(queryByText(USDC_TOKEN.symbol)).toBeNull();
+		expect(queryByText(BTC_MAINNET_TOKEN.symbol)).toBeNull();
+	});
+
 	it('omits the rails of the networks the user disabled, keeping their ck twins', () => {
 		userProfileStore.set({
 			certified: true,
