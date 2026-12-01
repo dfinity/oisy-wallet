@@ -1241,7 +1241,7 @@ A top rate's row shows the token's symbol with its name below. On the right it s
 
 The Earn page lists the best three in a **Top rates** box above the earning opportunities, and leaves the box out when there are none. A row shows the token with every network it applies to and the provider, with the APY and yearly amount on the right as above.
 
-The Earning tab on Assets lists the top rates the user has no position in yet (no Liquidium supply in the pool, none of the vault's tokens), under a **Top rates** heading below their positions, or below the empty-tab message when they have none. The tab's search filters them by token, as it does the positions. With top rates below it, the empty-tab message takes less room: a small image sits beside the text, and the sentence below is left out. Tapping a row works as on the Earn page.
+The Earning tab on Assets lists the best three top rates the user has no position in yet (no Liquidium supply in the pool, none of the vault's tokens), under a **Top rates** heading below their positions, or below the empty-tab message when they have none. The tab's search filters them by token, as it does the positions, and looks through all of them, not only the three shown. With top rates below it, the empty-tab message takes less room: a small image sits beside the text, and the sentence below is left out. Tapping a row works as on the Earn page.
 
 ---
 

@@ -522,6 +522,39 @@ describe('EarningsList', () => {
 			expect(container).not.toHaveTextContent('USDT');
 		});
 
+		it('lists only the best 3 top rates the user has no position in', () => {
+			mockAllVaultsStore([]);
+			mockTopRates([
+				topRate({ hasPosition: true }),
+				usdc,
+				topRate({ id: 'liquidium-pool-btc', symbol: 'BTC', apy: 1 }),
+				topRate({ id: 'liquidium-pool-sol', symbol: 'SOL', apy: 0.8 }),
+				topRate({ id: 'liquidium-pool-icp', symbol: 'ICP', apy: 0.5 })
+			]);
+
+			const { container, getAllByRole } = render(EarningsList);
+
+			expect(getAllByRole('button')).toHaveLength(3);
+			expect(container).toHaveTextContent(/USDC.*BTC.*SOL/);
+			expect(container).not.toHaveTextContent('ICP');
+		});
+
+		it('searches all the top rates, not only the best 3', () => {
+			tokenListStore.set({ filter: 'icp' });
+			mockAllVaultsStore([]);
+			mockTopRates([
+				topRate({}),
+				usdc,
+				topRate({ id: 'liquidium-pool-btc', symbol: 'BTC', apy: 1 }),
+				topRate({ id: 'liquidium-pool-icp', symbol: 'ICP', apy: 0.5 })
+			]);
+
+			const { container } = render(EarningsList);
+
+			expect(container).toHaveTextContent('ICP');
+			expect(container).not.toHaveTextContent('BTC');
+		});
+
 		it("finds a top rate by its token's name", () => {
 			tokenListStore.set({ filter: 'tether' });
 			mockAllVaultsStore([]);
