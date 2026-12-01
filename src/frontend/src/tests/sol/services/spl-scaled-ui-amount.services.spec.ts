@@ -127,6 +127,7 @@ describe('spl-scaled-ui-amount.services', () => {
 			await loadSplScaledUiAmounts({ tokenAddresses: mints, network });
 
 			expect(spyGetMultipleAccountsInfo).toHaveBeenCalledTimes(2);
+
 			mints.forEach((mint) => expect(get(splScaledUiAmountStore)[network]?.[mint]).toBeNull());
 		});
 
