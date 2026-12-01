@@ -192,6 +192,29 @@ describe('DappsCarousel', () => {
 			expect(container.textContent).toBe('');
 		});
 
+		it('shows a top rate of 3%', () => {
+			mockTopRates([topRate({ apy: 3 })]);
+
+			const { getByText } = render(DappsCarousel);
+
+			expect(
+				getByText(
+					replacePlaceholders(en.carousel.text.liquidium_top_rate_title, {
+						$apy: `${formatStakeApyNumber(3)}%`,
+						$token: 'USDT'
+					})
+				)
+			).toBeInTheDocument();
+		});
+
+		it('takes no top rate below 3%', () => {
+			mockTopRates([topRate({ apy: 2.99 })]);
+
+			const { container } = render(DappsCarousel);
+
+			expect(container.textContent).toBe('');
+		});
+
 		it("waits for Liquidium's rates before it shows", async () => {
 			mockTopRates([topRate()]);
 			liquidiumStore.setLoaded(false);
@@ -233,6 +256,23 @@ describe('DappsCarousel', () => {
 
 			expect(queryByText(title)).not.toBeInTheDocument();
 			expect(getAllByRole('button', { name: en.core.text.close })).toHaveLength(1);
+		});
+
+		it('leaves when its rate drops below 3%', async () => {
+			const topRates = writable([topRate()]);
+			vi.spyOn(earningDerived, 'earningTopRates', 'get').mockReturnValue(topRates);
+			vi.spyOn(dapps, 'dAppDescriptions', 'get').mockReturnValue(
+				mockDappsDescriptions.filter(({ carousel }) => nonNullish(carousel)).slice(0, 1)
+			);
+
+			const { getByText, queryByText } = render(DappsCarousel);
+
+			expect(getByText(title)).toBeInTheDocument();
+
+			topRates.set([topRate({ apy: 2.99 })]);
+			await tick();
+
+			expect(queryByText(title)).not.toBeInTheDocument();
 		});
 
 		it('stays hidden once closed', () => {
