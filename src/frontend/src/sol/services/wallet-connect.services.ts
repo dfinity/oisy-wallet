@@ -43,6 +43,7 @@ import {
 import { signTransaction as executeSign } from '$sol/services/sol-sign.services';
 import { simulateSolTransaction } from '$sol/services/sol-simulation.services';
 import { calculateAssociatedTokenAddress } from '$sol/services/spl-accounts.services';
+import { loadSplScaledUiAmounts } from '$sol/services/spl-scaled-ui-amount.services';
 import { loadSplTokenMetadata } from '$sol/services/spl-token-metadata.services';
 import type { OptionSolAddress, SolAddress } from '$sol/types/address';
 import type { SolanaNetworkType } from '$sol/types/network';
@@ -59,6 +60,7 @@ import {
 	type CreateSignerParams
 } from '$sol/utils/sol-sign.utils';
 import { solUnreviewedNotDescribed } from '$sol/utils/sol-simulation.utils';
+import { flattenInstructions } from '$sol/utils/sol-transaction-summary.utils';
 import {
 	countSolRequiredSignatures,
 	decodeTransactionMessage,
@@ -207,6 +209,13 @@ export const decode = async ({
 		signsForMultisig
 	} = simulation ?? {};
 
+	const previewTokenAddresses = [
+		...(preview?.tokenDeltas ?? []).map(({ tokenAddress }) => tokenAddress),
+		...(preview?.controlChanges ?? [])
+			.map(({ allowance }) => allowance?.tokenAddress)
+			.filter(nonNullish)
+	];
+
 	// Name the mints and the programs the review is about to show. Best effort and awaited, since
 	// the review is synchronous and a name that landed after the modal opened would arrive too late
 	// to read.
@@ -221,15 +230,19 @@ export const decode = async ({
 			network: solNetwork
 		}),
 		// An allowance names its token too, and moves no balance that would name it otherwise.
-		loadSplTokenMetadata({
+		loadSplTokenMetadata({ tokenAddresses: previewTokenAddresses, network: solNetwork }),
+		// The review shows each amount of a mint that scales its amounts in its scaled terms.
+		loadSplScaledUiAmounts({
 			tokenAddresses: [
-				...(preview?.tokenDeltas ?? []).map(({ tokenAddress }) => tokenAddress),
-				...(preview?.controlChanges ?? [])
-					.map(({ allowance }) => allowance?.tokenAddress)
+				...previewTokenAddresses,
+				...flattenInstructions(simulatedInstructions ?? [])
+					.map(({ tokenAddress }) => tokenAddress)
 					.filter(nonNullish)
 			],
 			network: solNetwork
-		})
+		}).catch((err: unknown) =>
+			consoleWarn('Could not read how Solana tokens scale their amounts', err)
+		)
 	]);
 
 	const mapped = {

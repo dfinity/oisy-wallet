@@ -1,3 +1,4 @@
+import { NFLXX_TOKEN } from '$env/tokens/tokens-spl/tokens.nflxx.env';
 import { SOLANA_TOKEN } from '$env/tokens/tokens.sol.env';
 import { balancesStore } from '$lib/stores/balances.store';
 import { exchangeStore } from '$lib/stores/exchange.store';
@@ -5,6 +6,7 @@ import { shortenWithMiddleEllipsis } from '$lib/utils/format.utils';
 import { replacePlaceholders } from '$lib/utils/i18n.utils';
 import SolWalletConnectSignReview from '$sol/components/wallet-connect/SolWalletConnectSignReview.svelte';
 import { STAKE_PROGRAM_ADDRESS } from '$sol/constants/sol.constants';
+import { splScaledUiAmountStore } from '$sol/stores/spl-scaled-ui-amount.store';
 import { splTokenMetadataStore } from '$sol/stores/spl-token-metadata.store';
 import { SolanaNetworks } from '$sol/types/network';
 import en from '$tests/mocks/i18n.mock';
@@ -41,6 +43,41 @@ describe('SolWalletConnectSignReview', () => {
 	});
 
 	describe('balance changes', () => {
+		it('should show a change of a mint that scales its amounts in its scaled terms', () => {
+			splScaledUiAmountStore.set({
+				network: SolanaNetworks.mainnet,
+				configs: {
+					[NFLXX_TOKEN.address]: {
+						multiplier: 1,
+						newMultiplier: 10,
+						newMultiplierEffectiveTimestamp: 0
+					}
+				}
+			});
+
+			const { getByTestId } = render(SolWalletConnectSignReview, {
+				props: {
+					...props,
+					parties: { sources: [], destinations: [], partial: false },
+					preview: {
+						solDelta: -5_000n,
+						tokenDeltas: [
+							{
+								account: mockAtaAddress,
+								tokenAddress: NFLXX_TOKEN.address,
+								decimals: NFLXX_TOKEN.decimals,
+								delta: -150_000_000n
+							}
+						],
+						controlChanges: []
+					}
+				}
+			});
+
+			// 1.5 raw tokens, 15 in the scaled terms. The test lists no tokens, so the mint goes unnamed.
+			expect(getByTestId('simulated-token-delta')).toHaveTextContent(/^-15 /);
+		});
+
 		it('should state that it could not determine them when there is no simulation', () => {
 			// An absent section is indistinguishable from a transaction that moves nothing.
 			const { getByText } = render(SolWalletConnectSignReview, {
