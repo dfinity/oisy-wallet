@@ -172,6 +172,7 @@ pub async fn btc_add_pending_transaction(
                 principal,
                 &source_address,
                 &current_utxos,
+                None,
                 snapshot_started_ns,
                 reserved_at_ns,
             );
@@ -364,6 +365,7 @@ pub async fn btc_broadcast_transaction(
                 principal,
                 &source_address,
                 &current_utxos,
+                None,
                 snapshot_started_ns,
                 reserved_at_ns,
             );
@@ -551,6 +553,7 @@ async fn get_utxos_and_prune(
             principal,
             &source_address,
             &current_utxos,
+            None,
             snapshot_started_ns,
             now_ns,
         );

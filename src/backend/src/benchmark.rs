@@ -687,6 +687,7 @@ fn bench_btc_add_pending_transaction_with_count(existing_count: u8) -> BenchResu
                     principal,
                     &address,
                     &current_utxos,
+                    None,
                     now_ns,
                     now_ns,
                 );
@@ -747,7 +748,7 @@ fn bench_btc_get_pending_transactions_with_count(count: u8) -> BenchResult {
     bench_fn(|| {
         let stored = mutate_state(|state| {
             with_btc_pending_model(state, |model| {
-                model.prune_pending_transactions(principal, &address, &utxos, now_ns, now_ns);
+                model.prune_pending_transactions(principal, &address, &utxos, None, now_ns, now_ns);
                 model.get_pending_transactions(&principal, &address)
             })
         });
