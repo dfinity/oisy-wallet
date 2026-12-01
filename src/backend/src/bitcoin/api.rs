@@ -1,11 +1,15 @@
-use std::{cell::RefCell, collections::HashMap, future::Future};
+use std::{
+    cell::RefCell,
+    collections::{HashMap, HashSet},
+    future::Future,
+};
 
 use candid::Principal;
 use ic_cdk::call::{CallResult, Error as CallError, RejectCode};
 use ic_cdk_bitcoin_canister::{
     bitcoin_get_balance, bitcoin_get_current_fee_percentiles, bitcoin_get_utxos,
     bitcoin_send_transaction, GetBalanceRequest, GetCurrentFeePercentilesRequest, GetUtxosRequest,
-    GetUtxosResponse, MillisatoshiPerByte, Network as BitcoinNetwork, Page, Satoshi,
+    GetUtxosResponse, MillisatoshiPerByte, Network as BitcoinNetwork, OutPoint, Page, Satoshi,
     SendTransactionRequest, Utxo, UtxosFilterInRequest,
 };
 use ic_cdk_timers::{set_timer, set_timer_interval};
@@ -16,7 +20,10 @@ use shared::types::{
     signer::RateLimitError,
 };
 
-use super::broadcast_state_model::BroadcastOutcome;
+use super::{
+    broadcast_state_model::BroadcastOutcome,
+    utxo_read_model::{UnfinishedUtxoReads, UtxoRead},
+};
 use crate::utils::rate_limiter::BTC_UTXO_PAGES_RATE_LIMITER;
 
 /// The start of the reject message the Bitcoin canister sends when its `send_transaction` returns
@@ -35,6 +42,10 @@ thread_local! {
     static FEE_PERCENTILES_CACHE: RefCell<HashMap<BitcoinNetwork, Vec<MillisatoshiPerByte>>> = RefCell::new(HashMap::new());
     /// `None` = idle; `Some(timestamp_ns)` = update started at that IC time.
     static FEE_UPDATE_STARTED_AT: RefCell<Option<u64>> = const { RefCell::new(None) };
+    /// The callers' UTXO reads that ran out of page budget (see [`get_all_utxos`]). Heap only: after
+    /// an upgrade, such a read starts over.
+    static UNFINISHED_UTXO_READS: RefCell<UnfinishedUtxoReads> =
+        RefCell::new(UnfinishedUtxoReads::default());
 }
 
 /// Returns the UTXOs of the given bitcoin address.
@@ -75,36 +86,61 @@ pub async fn get_balance(
 
 /// Why [`get_all_utxos`] returned no UTXOs.
 pub enum GetAllUtxosError {
-    /// The caller has no further pages left in `BTC_UTXO_PAGES_RATE_LIMITER`.
+    /// The caller has no further pages left in `BTC_UTXO_PAGES_RATE_LIMITER`. The read so far is
+    /// kept, if `UnfinishedUtxoReads` has room for it, for the caller's next read to continue.
     RateLimited(RateLimitError),
     InternalError(String),
 }
 
-/// Returns all the UTXOs of a specific address, which the Bitcoin canister returns 1,000 per page.
+/// All the UTXOs of an address, as the chain was when the read's first page was read.
+pub struct AllUtxos {
+    pub utxos: Vec<Utxo>,
+    /// When the first page was read. A read the caller continued over several calls has the time
+    /// of the call it started in.
+    pub read_started_ns: u64,
+}
+
+/// Returns all the UTXOs of a specific address, which the Bitcoin canister returns newest first,
+/// 1,000 per page.
 ///
 /// The first page is covered by the calling endpoint's own limiter. Each further page is taken from
 /// the caller's `BTC_UTXO_PAGES_RATE_LIMITER` budget before it is read. When the budget runs out,
 /// the read stops with `RateLimited` and returns none of the UTXOs: a part of the list would make
 /// `prune_pending_transactions` drop reservations whose UTXOs are on a page not read.
+///
+/// The pages read are kept for the caller (`UnfinishedUtxoReads`), and the caller's next read
+/// continues from the page it stopped at. So an address with more UTXOs than one minute of the
+/// budget reads is read over several calls. Its pages list the UTXOs as of the call that read the
+/// first page (`AllUtxos::read_started_ns`); the call that completes it adds the address's newest
+/// UTXOs, so a UTXO that has cleared `min_confirmations` since is listed too.
 pub async fn get_all_utxos(
     network: BitcoinNetwork,
     address: String,
     min_confirmations: Option<u32>,
     caller: Principal,
-) -> Result<Vec<Utxo>, GetAllUtxosError> {
+) -> Result<AllUtxos, GetAllUtxosError> {
     let final_min_confirmations = if network == BitcoinNetwork::Regtest {
         // Tests with Regtest fail if min_confirmations is higher than 1.
         Some(1)
     } else {
         min_confirmations
     };
-    let filter = final_min_confirmations.map(UtxosFilterInRequest::MinConfirmations);
-    let first_page = get_utxos(network, address.clone(), filter)
-        .await
-        .map_err(GetAllUtxosError::InternalError)?;
 
-    read_further_pages(
-        first_page,
+    let now_ns = ic_cdk::api::time();
+    let unfinished = UNFINISHED_UTXO_READS.with_borrow_mut(|reads| {
+        reads.take(caller, network, &address, final_min_confirmations, now_ns)
+    });
+
+    read_all_utxos(
+        unfinished,
+        now_ns,
+        || {
+            get_utxos(
+                network,
+                address.clone(),
+                final_min_confirmations.map(UtxosFilterInRequest::MinConfirmations),
+            )
+        },
         || BTC_UTXO_PAGES_RATE_LIMITER.with(|limiter| limiter.check_principal(caller)),
         |page| {
             get_utxos(
@@ -113,32 +149,122 @@ pub async fn get_all_utxos(
                 Some(UtxosFilterInRequest::Page(page)),
             )
         },
+        |read| {
+            UNFINISHED_UTXO_READS.with_borrow_mut(|reads| {
+                reads.keep(
+                    caller,
+                    network,
+                    address.clone(),
+                    final_min_confirmations,
+                    read,
+                    ic_cdk::api::time(),
+                );
+            });
+        },
     )
     .await
 }
 
-/// Adds the UTXOs of every page after `first_page`, taking each page from `take_page` before
+/// [`get_all_utxos`] from the caller's `unfinished` read, if any, with the calls and the budget as
+/// closures, so unit tests can drive it: `fetch_first_page` reads the address's first page, and
+/// `keep` keeps a read that ran out of budget for the caller's next read.
+async fn read_all_utxos<FirstPageFut, PageFut>(
+    unfinished: Option<UtxoRead>,
+    now_ns: u64,
+    mut fetch_first_page: impl FnMut() -> FirstPageFut,
+    take_page: impl FnMut() -> Result<(), RateLimitError>,
+    fetch_page: impl FnMut(Page) -> PageFut,
+    keep: impl FnOnce(UtxoRead),
+) -> Result<AllUtxos, GetAllUtxosError>
+where
+    FirstPageFut: Future<Output = Result<GetUtxosResponse, String>>,
+    PageFut: Future<Output = Result<GetUtxosResponse, String>>,
+{
+    let continued = unfinished.is_some();
+
+    let read = if let Some(read) = unfinished {
+        read
+    } else {
+        let first_page = fetch_first_page()
+            .await
+            .map_err(GetAllUtxosError::InternalError)?;
+
+        UtxoRead {
+            started_at_ns: now_ns,
+            utxos: first_page.utxos,
+            next_page: first_page.next_page,
+        }
+    };
+
+    match read_further_pages(read, take_page, fetch_page).await {
+        Ok(UtxoRead {
+            started_at_ns,
+            mut utxos,
+            ..
+        }) => {
+            if continued {
+                let newest = fetch_first_page()
+                    .await
+                    .map_err(GetAllUtxosError::InternalError)?;
+                add_missing_utxos(&mut utxos, newest.utxos);
+            }
+
+            Ok(AllUtxos {
+                utxos,
+                read_started_ns: started_at_ns,
+            })
+        }
+        Err(ReadStopped::RateLimited(err, read)) => {
+            keep(read);
+            Err(GetAllUtxosError::RateLimited(err))
+        }
+        Err(ReadStopped::Failed(msg)) => Err(GetAllUtxosError::InternalError(msg)),
+    }
+}
+
+/// Adds the UTXOs of `newest` that `utxos` does not list yet.
+fn add_missing_utxos(utxos: &mut Vec<Utxo>, newest: Vec<Utxo>) {
+    let mut missing: HashSet<OutPoint> = newest.iter().map(|utxo| utxo.outpoint.clone()).collect();
+    for utxo in utxos.iter() {
+        missing.remove(&utxo.outpoint);
+    }
+
+    utxos.extend(
+        newest
+            .into_iter()
+            .filter(|utxo| missing.contains(&utxo.outpoint)),
+    );
+}
+
+/// Why [`read_further_pages`] stopped before the last page.
+enum ReadStopped {
+    /// The page budget ran out before the next page; the read so far, to be continued.
+    RateLimited(RateLimitError, UtxoRead),
+    /// A page could not be read.
+    Failed(String),
+}
+
+/// Adds the UTXOs of every page after those `read` holds, taking each page from `take_page` before
 /// `fetch_page` reads it. Both are closures so unit tests can drive them.
 async fn read_further_pages<Fut>(
-    first_page: GetUtxosResponse,
+    mut read: UtxoRead,
     mut take_page: impl FnMut() -> Result<(), RateLimitError>,
     mut fetch_page: impl FnMut(Page) -> Fut,
-) -> Result<Vec<Utxo>, GetAllUtxosError>
+) -> Result<UtxoRead, ReadStopped>
 where
     Fut: Future<Output = Result<GetUtxosResponse, String>>,
 {
-    let mut all_utxos = first_page.utxos;
-    let mut next_page = first_page.next_page;
-    while let Some(page) = next_page {
-        take_page().map_err(GetAllUtxosError::RateLimited)?;
-        let response = fetch_page(page)
-            .await
-            .map_err(GetAllUtxosError::InternalError)?;
-        all_utxos.extend(response.utxos);
-        next_page = response.next_page;
+    while let Some(page) = read.next_page.take() {
+        if let Err(err) = take_page() {
+            read.next_page = Some(page);
+            return Err(ReadStopped::RateLimited(err, read));
+        }
+        let response = fetch_page(page).await.map_err(ReadStopped::Failed)?;
+        read.utxos.extend(response.utxos);
+        read.next_page = response.next_page;
     }
 
-    Ok(all_utxos)
+    Ok(read)
 }
 
 /// Broadcasts a signed transaction from the backend's own cycles.
@@ -394,12 +520,20 @@ mod tests {
         CallPerformFailed, CallRejected, Error as CallError, InsufficientLiquidCycleBalance,
         RejectCode,
     };
-    use ic_cdk_bitcoin_canister::{GetUtxosResponse, OutPoint, Txid, Utxo};
+    use ic_cdk_bitcoin_canister::{
+        GetUtxosResponse, Network as BitcoinNetwork, OutPoint, Txid, Utxo,
+    };
     use pretty_assertions::assert_eq;
     use serde_bytes::ByteBuf;
     use shared::types::signer::RateLimitError;
 
-    use super::{broadcast_outcome, read_further_pages, BroadcastOutcome, GetAllUtxosError};
+    use super::{
+        add_missing_utxos, broadcast_outcome, read_all_utxos, read_further_pages, AllUtxos,
+        BroadcastOutcome, GetAllUtxosError, ReadStopped, UtxoRead,
+    };
+    use crate::bitcoin::utxo_read_model::UnfinishedUtxoReads;
+
+    const ADDRESS: &str = "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq";
 
     fn utxo(id: u8) -> Utxo {
         Utxo {
@@ -419,6 +553,15 @@ mod tests {
             tip_block_hash: vec![],
             tip_height: 100,
             next_page: next.map(|n| ByteBuf::from(vec![n])),
+        }
+    }
+
+    /// A read that has read only the first page, `first_page`.
+    fn first_page_read(first_page: GetUtxosResponse) -> UtxoRead {
+        UtxoRead {
+            started_at_ns: 7,
+            utxos: first_page.utxos,
+            next_page: first_page.next_page,
         }
     }
 
@@ -444,12 +587,12 @@ mod tests {
     #[test]
     fn a_single_page_takes_nothing_from_the_budget() {
         let result = block_on(read_further_pages(
-            page(1, None),
+            first_page_read(page(1, None)),
             || panic!("a single page must not take from the budget"),
             |_| ready(Err("a single page must not fetch another".to_string())),
         ));
 
-        assert_eq!(result.ok(), Some(vec![utxo(1)]));
+        assert_eq!(result.ok().map(|read| read.utxos), Some(vec![utxo(1)]));
     }
 
     #[test]
@@ -458,7 +601,7 @@ mod tests {
         let taken = RefCell::new(0);
 
         let result = block_on(read_further_pages(
-            page(1, Some(2)),
+            first_page_read(page(1, Some(2))),
             || {
                 // Taken before the page is read: one more taken than fetched.
                 assert_eq!(*taken.borrow(), fetched.borrow().len());
@@ -468,18 +611,25 @@ mod tests {
             fetch_from_three_pages(&fetched),
         ));
 
-        assert_eq!(result.ok(), Some(vec![utxo(1), utxo(2), utxo(3)]));
+        assert_eq!(
+            result.ok(),
+            Some(UtxoRead {
+                started_at_ns: 7,
+                utxos: vec![utxo(1), utxo(2), utxo(3)],
+                next_page: None,
+            })
+        );
         assert_eq!(*taken.borrow(), 2);
         assert_eq!(*fetched.borrow(), vec![2, 3]);
     }
 
     #[test]
-    fn a_used_up_budget_stops_before_the_next_page_and_returns_no_utxos() {
+    fn a_used_up_budget_stops_before_the_next_page_and_returns_the_read_so_far() {
         let fetched = RefCell::new(vec![]);
         let mut left = 1;
 
         let result = block_on(read_further_pages(
-            page(1, Some(2)),
+            first_page_read(page(1, Some(2))),
             || {
                 if left == 0 {
                     return Err(rate_limit_error());
@@ -490,24 +640,214 @@ mod tests {
             fetch_from_three_pages(&fetched),
         ));
 
-        assert!(matches!(
-            &result,
-            Err(GetAllUtxosError::RateLimited(e)) if *e == rate_limit_error()
-        ));
+        let Err(ReadStopped::RateLimited(err, read)) = result else {
+            panic!("a used-up budget must stop the read as rate-limited");
+        };
+        assert_eq!(err, rate_limit_error());
+        assert_eq!(
+            read,
+            UtxoRead {
+                started_at_ns: 7,
+                utxos: vec![utxo(1), utxo(2)],
+                next_page: Some(ByteBuf::from(vec![3])),
+            }
+        );
         assert_eq!(*fetched.borrow(), vec![2]);
+    }
+
+    #[test]
+    fn a_stopped_read_continues_from_its_next_page_and_keeps_its_start() {
+        let fetched = RefCell::new(vec![]);
+
+        let result = block_on(read_further_pages(
+            UtxoRead {
+                started_at_ns: 7,
+                utxos: vec![utxo(1), utxo(2)],
+                next_page: Some(ByteBuf::from(vec![3])),
+            },
+            || Ok(()),
+            fetch_from_three_pages(&fetched),
+        ));
+
+        assert_eq!(
+            result.ok(),
+            Some(UtxoRead {
+                started_at_ns: 7,
+                utxos: vec![utxo(1), utxo(2), utxo(3)],
+                next_page: None,
+            })
+        );
+        assert_eq!(*fetched.borrow(), vec![3]);
+    }
+
+    /// One read of caller 1's address, whose pages are 1 to 3 and whose first page is now
+    /// `first_page`, at `now_ns` with `budget` further pages.
+    fn read_at(
+        reads: &RefCell<UnfinishedUtxoReads>,
+        now_ns: u64,
+        budget: u32,
+        first_page: &GetUtxosResponse,
+        fetched: &RefCell<Vec<u8>>,
+    ) -> Result<AllUtxos, GetAllUtxosError> {
+        let caller = Principal::from_slice(&[1]);
+        let unfinished =
+            reads
+                .borrow_mut()
+                .take(caller, BitcoinNetwork::Mainnet, ADDRESS, Some(4), now_ns);
+        let mut left = budget;
+
+        block_on(read_all_utxos(
+            unfinished,
+            now_ns,
+            || ready(Ok(first_page.clone())),
+            || {
+                if left == 0 {
+                    return Err(rate_limit_error());
+                }
+                left -= 1;
+                Ok(())
+            },
+            fetch_from_three_pages(fetched),
+            |read| {
+                reads.borrow_mut().keep(
+                    caller,
+                    BitcoinNetwork::Mainnet,
+                    ADDRESS.to_string(),
+                    Some(4),
+                    read,
+                    now_ns,
+                );
+            },
+        ))
+    }
+
+    #[test]
+    fn an_address_read_over_two_calls_returns_every_utxo_as_of_the_first() {
+        let reads = RefCell::new(UnfinishedUtxoReads::default());
+        let fetched = RefCell::new(vec![]);
+
+        let first = read_at(&reads, 10, 1, &page(1, Some(2)), &fetched);
+
+        assert!(matches!(first, Err(GetAllUtxosError::RateLimited(_))));
+        assert_eq!(*fetched.borrow(), vec![2]);
+
+        // By the next call, a UTXO has cleared the confirmation floor: the address's first page
+        // now lists it before the others.
+        let newest = GetUtxosResponse {
+            utxos: vec![utxo(9), utxo(1)],
+            ..page(1, Some(2))
+        };
+        let second = read_at(&reads, 70, 1, &newest, &fetched);
+
+        let Ok(AllUtxos {
+            utxos,
+            read_started_ns,
+        }) = second
+        else {
+            panic!("the second call must finish the read");
+        };
+        assert_eq!(utxos, vec![utxo(1), utxo(2), utxo(3), utxo(9)]);
+        assert_eq!(read_started_ns, 10);
+        assert_eq!(*fetched.borrow(), vec![2, 3]);
+
+        let third = read_at(&reads, 71, 0, &page(1, Some(2)), &fetched);
+
+        assert!(
+            matches!(third, Err(GetAllUtxosError::RateLimited(_))),
+            "a finished read is not kept: the next one starts over"
+        );
+    }
+
+    #[test]
+    fn a_read_finished_in_one_call_reads_the_first_page_once_and_keeps_nothing() {
+        let first_pages = RefCell::new(0);
+        let kept = RefCell::new(false);
+        let fetched = RefCell::new(vec![]);
+
+        let result = block_on(read_all_utxos(
+            None,
+            10,
+            || {
+                *first_pages.borrow_mut() += 1;
+                ready(Ok(page(1, Some(2))))
+            },
+            || Ok(()),
+            fetch_from_three_pages(&fetched),
+            |_| *kept.borrow_mut() = true,
+        ));
+
+        let Ok(AllUtxos {
+            utxos,
+            read_started_ns,
+        }) = result
+        else {
+            panic!("a read within the budget must finish");
+        };
+        assert_eq!(utxos, vec![utxo(1), utxo(2), utxo(3)]);
+        assert_eq!(read_started_ns, 10);
+        assert_eq!(*first_pages.borrow(), 1);
+        assert!(!*kept.borrow());
+    }
+
+    #[test]
+    fn a_read_stopped_by_a_failed_page_is_not_kept() {
+        let kept = RefCell::new(false);
+
+        let result = block_on(read_all_utxos(
+            Some(UtxoRead {
+                started_at_ns: 10,
+                utxos: vec![utxo(1)],
+                next_page: Some(ByteBuf::from(vec![2])),
+            }),
+            70,
+            || ready(Ok(page(1, Some(2)))),
+            || Ok(()),
+            |_| ready(Err("page unavailable".to_string())),
+            |_| *kept.borrow_mut() = true,
+        ));
+
+        assert!(matches!(
+            result,
+            Err(GetAllUtxosError::InternalError(msg)) if msg == "page unavailable"
+        ));
+        assert!(!*kept.borrow());
+    }
+
+    #[test]
+    fn the_newest_utxos_not_listed_yet_are_added_once() {
+        let mut utxos = vec![utxo(1), utxo(2)];
+
+        add_missing_utxos(&mut utxos, vec![utxo(3), utxo(1), utxo(4)]);
+
+        assert_eq!(utxos, vec![utxo(1), utxo(2), utxo(3), utxo(4)]);
+    }
+
+    #[test]
+    fn a_listed_utxo_is_kept_as_listed() {
+        let mut utxos = vec![utxo(1)];
+
+        add_missing_utxos(
+            &mut utxos,
+            vec![Utxo {
+                height: 101,
+                ..utxo(1)
+            }],
+        );
+
+        assert_eq!(utxos, vec![utxo(1)]);
     }
 
     #[test]
     fn a_failed_page_returns_no_utxos() {
         let result = block_on(read_further_pages(
-            page(1, Some(2)),
+            first_page_read(page(1, Some(2))),
             || Ok(()),
             |_| ready(Err("page unavailable".to_string())),
         ));
 
         assert!(matches!(
             &result,
-            Err(GetAllUtxosError::InternalError(msg)) if msg == "page unavailable"
+            Err(ReadStopped::Failed(msg)) if msg == "page unavailable"
         ));
     }
 

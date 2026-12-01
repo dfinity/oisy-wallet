@@ -25,7 +25,7 @@ use shared::types::{
 
 use crate::{
     bitcoin::{
-        api::{self, GetAllUtxosError},
+        api::{self, AllUtxos, GetAllUtxosError},
         broadcast_state_model::{
             begin_broadcast, finish_broadcast, reserve_without_broadcast,
             retain_reserved_broadcasts, with_btc_broadcast_states, BroadcastTarget,
@@ -130,8 +130,10 @@ pub async fn btc_add_pending_transaction(
             .await
             .map_err(|msg| BtcAddPendingTransactionError::InternalError { msg })?;
 
-        let snapshot_started_ns = time();
-        let current_utxos = api::get_all_utxos(
+        let AllUtxos {
+            utxos: current_utxos,
+            read_started_ns: snapshot_started_ns,
+        } = api::get_all_utxos(
             params.network,
             source_address.clone(),
             Some(MIN_CONFIRMATIONS_ACCEPTED_BTC_TX),
@@ -322,8 +324,10 @@ pub async fn btc_broadcast_transaction(
             .map_err(|msg| BtcBroadcastTransactionError::InternalError { msg })?;
         let source_address = signer::btc_p2wpkh_address(&public_key, params.network);
 
-        let snapshot_started_ns = time();
-        let current_utxos = api::get_all_utxos(
+        let AllUtxos {
+            utxos: current_utxos,
+            read_started_ns: snapshot_started_ns,
+        } = api::get_all_utxos(
             params.network,
             source_address.clone(),
             Some(MIN_CONFIRMATIONS_ACCEPTED_BTC_TX),
@@ -532,8 +536,10 @@ async fn get_utxos_and_prune(
         .await
         .map_err(GetAllUtxosError::InternalError)?;
 
-    let snapshot_started_ns = time();
-    let current_utxos = api::get_all_utxos(
+    let AllUtxos {
+        utxos: current_utxos,
+        read_started_ns: snapshot_started_ns,
+    } = api::get_all_utxos(
         network,
         source_address.clone(),
         Some(MIN_CONFIRMATIONS_ACCEPTED_BTC_TX),

@@ -61,7 +61,8 @@ thread_local! {
     ///
     /// A page holds up to 1,000 UTXOs and the backend pays for each one: this budget keeps the
     /// backend's cost per caller bounded however many UTXOs the address holds. 20 a minute lets
-    /// the wallet read about 10,000 UTXOs twice a minute.
+    /// the wallet read about 10,000 UTXOs twice a minute. A read that runs out continues on the
+    /// caller's next call from the page it stopped at (`bitcoin::api::get_all_utxos`).
     pub(crate) static BTC_UTXO_PAGES_RATE_LIMITER: RateLimiter =
         RateLimiter::new(20, 60 * 1_000_000_000);
 
