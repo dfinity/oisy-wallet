@@ -16,7 +16,10 @@ import { LIFI_EXTERNAL_REF_KEYS } from '$lib/types/lifi';
 import { SwapProvider, type SwapLifiSolParams } from '$lib/types/swap';
 import { consoleError } from '$lib/utils/console.utils';
 import { toLifiExternalRefsMap } from '$lib/utils/lifi-active-tx.utils';
+import { TOKEN_2022_PROGRAM_ADDRESS } from '$sol/constants/sol.constants';
 import { sendSignedTransaction } from '$sol/services/sol-send.services';
+import { splScaledUiAmountStore } from '$sol/stores/spl-scaled-ui-amount.store';
+import { SolanaNetworks } from '$sol/types/network';
 import { signTransaction } from '$sol/utils/sol-sign.utils';
 import { decodeTransactionMessage } from '$sol/utils/sol-transactions.utils';
 import { mockActiveUserTransaction } from '$tests/mocks/active-user-transactions.mock';
@@ -266,6 +269,46 @@ describe('lifi-sol-swap.services', () => {
 				expect(fetchLifiQuote).not.toHaveBeenCalled();
 
 				expectNothingSigned();
+			});
+
+			describe('a source with a scaled UI amount', () => {
+				// Ten times the raw units the request asks for, typed in the scaled terms.
+				const scaledSource = {
+					...mockValidSplToken,
+					address: request.fromToken,
+					owner: TOKEN_2022_PROGRAM_ADDRESS,
+					decimals: SOLANA_TOKEN.decimals,
+					network: SOLANA_MAINNET_NETWORK
+				};
+
+				beforeEach(() => {
+					splScaledUiAmountStore.set({
+						network: SolanaNetworks.mainnet,
+						configs: {
+							[request.fromToken]: {
+								multiplier: 10,
+								newMultiplier: 10,
+								newMultiplierEffectiveTimestamp: 0
+							}
+						}
+					});
+				});
+
+				it('should go on for the raw amount the request carries', async () => {
+					await fetchLifiSolSwap({ ...params, sourceToken: scaledSource, swapAmount: '1' });
+
+					expect(fetchLifiQuote).toHaveBeenCalledOnce();
+				});
+
+				it('should refuse an offer whose request carries the scaled amount as raw', async () => {
+					await expect(
+						fetchLifiSolSwap({ ...params, sourceToken: scaledSource, swapAmount: '0.1' })
+					).rejects.toThrow(en.swap.error.unexpected);
+
+					expect(fetchLifiQuote).not.toHaveBeenCalled();
+
+					expectNothingSigned();
+				});
 			});
 
 			it('should abort as slippage when LI.FI now guarantees less than displayed', async () => {

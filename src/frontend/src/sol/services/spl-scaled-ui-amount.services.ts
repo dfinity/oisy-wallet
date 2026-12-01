@@ -1,0 +1,134 @@
+import type { Token } from '$lib/types/token';
+import { getMultipleAccountsInfo } from '$sol/api/solana.api';
+import {
+	SOLANA_MAX_MULTIPLE_ACCOUNTS,
+	TOKEN_2022_PROGRAM_ADDRESS
+} from '$sol/constants/sol.constants';
+import { splScaledUiAmountStore } from '$sol/stores/spl-scaled-ui-amount.store';
+import type { SolanaNetworkType } from '$sol/types/network';
+import type { SplScaledUiAmountConfig, SplTokenAddress } from '$sol/types/spl';
+import { safeMapNetworkIdToNetwork } from '$sol/utils/safe-network.utils';
+import {
+	fromScaledUiAmount,
+	parseScaledUiAmountConfig,
+	scaledUiAmountMultiplier,
+	toScaledUiAmount
+} from '$sol/utils/spl-scaled-ui-amount.utils';
+import { isTokenSpl } from '$sol/utils/spl.utils';
+import { isNullish, nonNullish } from '@dfinity/utils';
+import { get } from 'svelte/store';
+
+/**
+ * Reads the scaled UI amount of the mints the store does not hold yet, in one call.
+ *
+ * Unlike a token's name, a multiplier decides what an amount is: a read that fails rejects, and a
+ * mint the network does not return stays unread, so that no caller goes on without it.
+ */
+export const loadSplScaledUiAmounts = async ({
+	tokenAddresses,
+	network
+}: {
+	tokenAddresses: SplTokenAddress[];
+	network: SolanaNetworkType;
+}): Promise<void> => {
+	const known = get(splScaledUiAmountStore)[network] ?? {};
+
+	const missing = [...new Set(tokenAddresses)].filter((address) => !(address in known));
+
+	if (missing.length === 0) {
+		return;
+	}
+
+	const chunks: SplTokenAddress[][] = [];
+
+	for (let i = 0; i < missing.length; i += SOLANA_MAX_MULTIPLE_ACCOUNTS) {
+		chunks.push(missing.slice(i, i + SOLANA_MAX_MULTIPLE_ACCOUNTS));
+	}
+
+	const accounts = (
+		await Promise.all(chunks.map((addresses) => getMultipleAccountsInfo({ addresses, network })))
+	).flat();
+
+	splScaledUiAmountStore.set({
+		network,
+		configs: missing.reduce<Partial<Record<SplTokenAddress, SplScaledUiAmountConfig | null>>>(
+			(acc, address, index) => {
+				const account = accounts[index];
+
+				if (isNullish(account)) {
+					return acc;
+				}
+
+				acc[address] = parseScaledUiAmountConfig(account) ?? null;
+
+				return acc;
+			},
+			{}
+		)
+	});
+};
+
+/**
+ * The multiplier a token's amounts are scaled by now, `undefined` when they are not scaled: every
+ * token but a Token-2022 mint with a scaled UI amount. Rejects when such a mint cannot be read.
+ */
+const loadSplScaledUiAmountMultiplier = async (token: Token): Promise<number | undefined> => {
+	if (!isTokenSpl(token) || token.owner !== TOKEN_2022_PROGRAM_ADDRESS) {
+		return;
+	}
+
+	const network = safeMapNetworkIdToNetwork(token.network.id);
+
+	await loadSplScaledUiAmounts({ tokenAddresses: [token.address], network });
+
+	const config = get(splScaledUiAmountStore)[network]?.[token.address];
+
+	if (config === undefined) {
+		throw new Error(`The scaled UI amount of ${token.address} could not be read.`);
+	}
+
+	return isNullish(config) ? undefined : scaledUiAmountMultiplier({ config });
+};
+
+/**
+ * Whether a token's amounts are scaled: a Token-2022 mint with a scaled UI amount. Rejects when such
+ * a mint cannot be read.
+ */
+export const isSplScaledUiAmountToken = async (token: Token): Promise<boolean> =>
+	nonNullish(await loadSplScaledUiAmountMultiplier(token));
+
+/**
+ * An amount of a token as OISY shows and takes it, scaled for a mint with a scaled UI amount, as
+ * the raw amount the chain and a swap provider count in. Unchanged for every other token.
+ */
+export const toSplRawAmount = async ({
+	token,
+	amount
+}: {
+	token: Token;
+	amount: bigint;
+}): Promise<bigint> => {
+	const multiplier = await loadSplScaledUiAmountMultiplier(token);
+
+	return isNullish(multiplier)
+		? amount
+		: fromScaledUiAmount({ amount, decimals: token.decimals, multiplier });
+};
+
+/**
+ * A raw amount of a token, as the chain and a swap provider count it, as OISY shows it: scaled for a
+ * mint with a scaled UI amount, unchanged for every other token.
+ */
+export const toSplScaledAmount = async ({
+	token,
+	amount
+}: {
+	token: Token;
+	amount: bigint;
+}): Promise<bigint> => {
+	const multiplier = await loadSplScaledUiAmountMultiplier(token);
+
+	return isNullish(multiplier)
+		? amount
+		: toScaledUiAmount({ amount, decimals: token.decimals, multiplier });
+};

@@ -32,6 +32,10 @@ import type { LifiTokenRef } from '$lib/types/lifi';
 import { SwapProvider } from '$lib/types/swap';
 import type { Token } from '$lib/types/token';
 import { parseTokenId } from '$lib/validation/token.validation';
+import { TOKEN_2022_PROGRAM_ADDRESS } from '$sol/constants/sol.constants';
+import { splScaledUiAmountStore } from '$sol/stores/spl-scaled-ui-amount.store';
+import { SolanaNetworks } from '$sol/types/network';
+import type { SplToken } from '$sol/types/spl';
 import { mockBtcAddress } from '$tests/mocks/btc.mock';
 import { mockLifiBtcLayerswapQuote } from '$tests/mocks/lifi-btc.mock';
 import { mockLifiSolSolToUsdc, mockLifiSolUser } from '$tests/mocks/lifi-sol-transaction.mock';
@@ -42,7 +46,7 @@ import {
 	mockLifiQuote,
 	mockLifiUserAddress
 } from '$tests/mocks/lifi.mock';
-import { mockSolAddress } from '$tests/mocks/sol.mock';
+import { mockSolAddress, mockSolAddress3 } from '$tests/mocks/sol.mock';
 import { mockValidSplToken } from '$tests/mocks/spl-tokens.mock';
 import { btcSendViaBackend } from '$tests/utils/btc-env.test-utils';
 import { nonNullish } from '@dfinity/utils';
@@ -251,6 +255,50 @@ describe('lifi-swap.services', () => {
 				expect(loadLifiSolQuoteCeiling).toHaveBeenCalledExactlyOnceWith({
 					quote: solQuote,
 					request: expect.objectContaining({ fromChain: ChainId.SOL, toChain: ChainId.SOL })
+				});
+			});
+
+			describe('with a scaled UI amount', () => {
+				const tenfold = { multiplier: 1, newMultiplier: 10, newMultiplierEffectiveTimestamp: 0 };
+
+				beforeEach(() => {
+					splScaledUiAmountStore.set({
+						network: SolanaNetworks.mainnet,
+						configs: { [mockSolAddress3]: tenfold, [fixtureRequest.toToken]: tenfold }
+					});
+				});
+
+				it('should ask LI.FI for the raw amount of a source typed in its scaled terms', async () => {
+					const sourceToken: SplToken = {
+						...mockValidSplToken,
+						address: mockSolAddress3,
+						owner: TOKEN_2022_PROGRAM_ADDRESS
+					};
+
+					await fetchLifiSwapQuote({ ...solParams, sourceToken, amount: 10_000_000n });
+
+					expect(vi.mocked(fetchLifiQuote).mock.calls[0]?.[0]).toMatchObject({
+						fromToken: mockSolAddress3,
+						fromAmount: '1000000'
+					});
+				});
+
+				it('should state the offer of a destination in its scaled terms, and keep the quote', async () => {
+					const destinationToken: SplToken = {
+						...solParams.destinationToken,
+						owner: TOKEN_2022_PROGRAM_ADDRESS
+					};
+
+					await expect(
+						fetchLifiSwapQuote({ ...solParams, destinationToken })
+					).resolves.toStrictEqual({
+						provider: SwapProvider.LIFI,
+						receiveAmount: BigInt(fixtureQuote.estimate.toAmount) * 10n,
+						receiveOutMinimum: mockLifiSolSolToUsdc.toAmountMin * 10n,
+						swapDetails: solQuote,
+						request: expect.objectContaining({ fromAmount: fixtureRequest.fromAmount }),
+						solFeeCeiling: 380_000n
+					});
 				});
 			});
 
