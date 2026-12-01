@@ -125,6 +125,30 @@
 
 	let carousel = $state<Carousel>();
 
+	// A later Liquidium answer can take the card's pool out of the top rates, e.g. once it knows the
+	// user's borrows, or when the rate drops. The card then leaves the carousel the way a closed card
+	// does, but is not hidden for good.
+	$effect(() => {
+		if (
+			isNullish(liquidiumTopRate) ||
+			$earningTopRates.some(({ id }) => id === liquidiumTopRate?.id)
+		) {
+			return;
+		}
+
+		untrack(() => {
+			const idx = dappsCarouselSlides.findIndex(
+				({ id }) => id === LIQUIDIUM_TOP_RATE_CAROUSEL_SLIDE_ID
+			);
+
+			liquidiumTopRate = undefined;
+
+			if (idx !== -1) {
+				carousel?.removeSlide(idx);
+			}
+		});
+	});
+
 	const closeSlide = async (dappId: CarouselSlideOisyDappDescription['id']) => {
 		if (isNullish(carousel)) {
 			return;
