@@ -154,7 +154,7 @@ export const fetchNearIntentsSwapQuote = async ({
 	}
 
 	// 1Click counts in raw amounts, and nothing converts an amount of a token with a scaled UI
-	// amount for it: such a pair gets no offer rather than one for the wrong amount.
+	// amount for it: such a pair gets no offer.
 	if (
 		(await isSplScaledUiAmountToken(sourceToken)) ||
 		(await isSplScaledUiAmountToken(destinationToken))
