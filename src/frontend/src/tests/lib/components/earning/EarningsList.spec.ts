@@ -482,6 +482,24 @@ describe('EarningsList', () => {
 			expect(container).toHaveTextContent(new RegExp(`${en.earning.text.top_rates}.*USDT`));
 		});
 
+		it('makes the empty-tab message compact while top rates show below it', () => {
+			mockAllVaultsStore([]);
+			mockTopRates([topRate({})]);
+
+			const { queryByAltText } = render(EarningsList);
+
+			expect(queryByAltText(en.stake.alt.placeholder_image)).not.toBeInTheDocument();
+		});
+
+		it('keeps the full empty-tab message without top rates', () => {
+			mockAllVaultsStore([]);
+			mockTopRates([topRate({ hasPosition: true })]);
+
+			const { getByAltText } = render(EarningsList);
+
+			expect(getByAltText(en.stake.alt.placeholder_image)).toBeInTheDocument();
+		});
+
 		it('hides the heading when no top rate is left', () => {
 			mockAllVaultsStore([]);
 			mockTopRates([topRate({ hasPosition: true })]);

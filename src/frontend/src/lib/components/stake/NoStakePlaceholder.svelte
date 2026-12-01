@@ -12,22 +12,26 @@
 
 	interface Props {
 		hideDescription?: boolean;
+		// With the top rates below it: no image, and less room above and below.
+		compact?: boolean;
 	}
 
-	let { hideDescription = false }: Props = $props();
+	let { hideDescription = false, compact = false }: Props = $props();
 
 	const USD_AMOUNT_THRESHOLD = 20;
 </script>
 
 <div
-	class="flex flex-col items-center gap-3 px-6 py-4 sm:gap-5 sm:py-10"
+	class={`flex flex-col items-center gap-3 px-6 sm:gap-5 ${compact ? 'py-2.5' : 'py-4 sm:py-10'}`}
 	data-tid={EARNING_NO_POSITION_PLACEHOLDER}
 >
-	<Img
-		alt={$i18n.stake.alt.placeholder_image}
-		src={noEarningBanner}
-		styleClass="h-16 w-16 sm:h-auto sm:w-auto"
-	/>
+	{#if !compact}
+		<Img
+			alt={$i18n.stake.alt.placeholder_image}
+			src={noEarningBanner}
+			styleClass="h-16 w-16 sm:h-auto sm:w-auto"
+		/>
+	{/if}
 
 	<div class="flex flex-col items-center gap-2">
 		{#if notEmptyString($i18n.stake.text.title_empty_1)}
