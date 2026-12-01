@@ -14,7 +14,9 @@ import {
 	solTransactionsStore,
 	type SolCertifiedTransaction
 } from '$sol/stores/sol-transactions.store';
+import { splScaledUiAmountStore } from '$sol/stores/spl-scaled-ui-amount.store';
 import type { SolAddress } from '$sol/types/address';
+import { SolanaNetworks } from '$sol/types/network';
 import type { SolNetworkBalances } from '$sol/types/sol-balance';
 import type {
 	SolPostMessageDataResponseWallet,
@@ -125,6 +127,20 @@ describe('sol-listener.services', () => {
 			expect(balances?.[nativeTokenId]).toEqual({ data: 1000n, certified: false });
 			expect(balances?.[splTokenId]).toEqual({ data: 5n, certified: false });
 			expect(balances?.[splTokenId2]).toEqual({ data: 7n, certified: false });
+		});
+
+		it('should keep the scaled UI amounts the balances were read with, per network', () => {
+			const config = { multiplier: 1, newMultiplier: 10, newMultiplierEffectiveTimestamp: 0 };
+
+			syncWallet({
+				data: mockPostMessage({
+					balances: { ...mockBalances, scaledUiAmounts: { [mint]: config } }
+				}),
+				routing
+			});
+
+			expect(get(splScaledUiAmountStore)[SolanaNetworks.mainnet]?.[mint]).toStrictEqual(config);
+			expect(get(splScaledUiAmountStore)[SolanaNetworks.devnet]?.[mint]).toBeUndefined();
 		});
 
 		// The balances leave out a mint whose account could not be read, so as not to report zero for a

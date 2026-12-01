@@ -868,6 +868,56 @@ describe('sol-wallet.scheduler', () => {
 			expect(posts[0].data.wallet.balances).toEqual(balances);
 			expect(postedTransactions(posts[0])).toEqual([]);
 		});
+
+		it('should post the balances when only a scaled UI amount changed', async () => {
+			const scaled = {
+				...mockBalances,
+				scaledUiAmounts: {
+					[mint]: { multiplier: 1, newMultiplier: 1, newMultiplierEffectiveTimestamp: 0 }
+				}
+			};
+
+			vi.mocked(loadSolNetworkBalances).mockResolvedValue(scaled);
+
+			await scheduler.trigger(data);
+
+			const rescheduled = {
+				...scaled,
+				scaledUiAmounts: {
+					[mint]: {
+						multiplier: 1,
+						newMultiplier: 10,
+						newMultiplierEffectiveTimestamp: 2_000_000_000
+					}
+				}
+			};
+			vi.mocked(loadSolNetworkBalances).mockResolvedValue(rescheduled);
+			postMessageMock.mockClear();
+
+			await scheduler.trigger(data);
+
+			const posts = walletPosts();
+
+			expect(posts).toHaveLength(1);
+			expect(posts[0].data.wallet.balances).toEqual(rescheduled);
+		});
+
+		it('should not post when the same scaled UI amounts come again', async () => {
+			vi.mocked(loadSolNetworkBalances).mockResolvedValue({
+				...mockBalances,
+				scaledUiAmounts: {
+					[mint]: { multiplier: 1, newMultiplier: 10, newMultiplierEffectiveTimestamp: 0 }
+				}
+			});
+
+			await scheduler.trigger(data);
+
+			postMessageMock.mockClear();
+
+			await scheduler.trigger(data);
+
+			expect(walletPosts()).toHaveLength(0);
+		});
 	});
 
 	describe('backend', () => {
