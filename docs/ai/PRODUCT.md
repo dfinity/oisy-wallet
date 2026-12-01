@@ -1237,9 +1237,9 @@ Each top rate shows what the user's balance outside any earning position would e
 
 ### Liquidium supply link
 
-A link to the Liquidium page can name an asset to supply, such as `/providers/liquidium/?supply=USDT`. Once Liquidium's markets have loaded, the page opens its supply dialog on that asset, on the network where the user holds the most of it. When they hold none of it, the dialog opens on the token picker, showing the asset's networks. An asset the user cannot supply opens the dialog without a token. The page then removes the link from the address, so going back or reloading does not open the dialog again.
+A link to the Liquidium page can name an asset to supply, such as `/providers/liquidium/?supply=USDT`. Once Liquidium's markets and the balances of the asset's networks have loaded, the page opens its supply dialog on the network where the user holds the most of it. When they hold none of it, or cannot supply it, the page just shows, without the dialog. Either way the page then removes the link from the address, so going back or reloading does not follow it again.
 
-The link also says where it was followed from (`&source=earn`), and the supply's analytics record that place. A supply started on the Liquidium page itself records the Liquidium page.
+The link also says where it was followed from (`&source=earn`), and the analytics of a supply started in the dialog it opens record that place. A supply started on the Liquidium page itself records the Liquidium page, also after a link that opened no dialog.
 
 ---
 

@@ -1,6 +1,5 @@
 import { replaceState } from '$app/navigation';
 import { USDT_TOKEN } from '$env/tokens/tokens-erc20/tokens.usdt.env';
-import { ETHEREUM_TOKEN } from '$env/tokens/tokens.eth.env';
 import LiquidiumProvider from '$lib/components/liquidium/LiquidiumProvider.svelte';
 import { ZERO } from '$lib/constants/app.constants';
 import { enabledFungibleTokens } from '$lib/derived/tokens.derived';
@@ -119,7 +118,16 @@ describe('LiquidiumProvider', () => {
 			vi.restoreAllMocks();
 		});
 
+		const holdUsdt = (amount: bigint) => {
+			vi.spyOn(enabledFungibleTokens, 'subscribe').mockImplementation((fn) => {
+				fn([USDT_TOKEN]);
+				return () => {};
+			});
+			balancesStore.set({ id: USDT_TOKEN.id, data: { data: amount, certified: true } });
+		};
+
 		it('opens the supply dialog and drops the link from the address', () => {
+			holdUsdt(5_000_000n);
 			mockPage.mockUrl(new URL(`${pageUrl}?supply=USDT&source=earn`));
 
 			render(LiquidiumProvider);
@@ -145,12 +153,25 @@ describe('LiquidiumProvider', () => {
 			expect(replaceState).not.toHaveBeenCalled();
 		});
 
-		it('opens the dialog on the picker when the user holds none of the asset', () => {
+		it('just shows the page when the user holds none of the asset', () => {
+			holdUsdt(ZERO);
 			mockPage.mockUrl(new URL(`${pageUrl}?supply=USDT&source=earn`));
 
-			const { getByRole } = render(LiquidiumProvider);
+			const { queryByRole } = render(LiquidiumProvider);
 
-			expect(getByRole('dialog')).toHaveTextContent(en.liquidium.text.select_supply_token);
+			expect(queryByRole('dialog')).not.toBeInTheDocument();
+			expect(get(modalStore)).toBeNull();
+			expect(replaceState).toHaveBeenCalledExactlyOnceWith(new URL(pageUrl), {});
+		});
+
+		it('just shows the page for an asset the user cannot supply', () => {
+			holdUsdt(5_000_000n);
+			mockPage.mockUrl(new URL(`${pageUrl}?supply=DOGE&source=earn`));
+
+			render(LiquidiumProvider);
+
+			expect(get(modalStore)).toBeNull();
+			expect(replaceState).toHaveBeenCalledExactlyOnceWith(new URL(pageUrl), {});
 		});
 
 		it("waits for the balances of the asset's networks before it uses the link", async () => {
@@ -173,32 +194,8 @@ describe('LiquidiumProvider', () => {
 			expect(replaceState).toHaveBeenCalledExactlyOnceWith(new URL(pageUrl), {});
 		});
 
-		it("lists only the asset's networks when the user holds none of it", () => {
-			const ethMarket: LiquidiumMarket = { ...usdtMarket, poolId: 'pool-eth', asset: 'ETH' };
-
-			liquidiumStore.set({ markets: [ethMarket, usdtMarket], portfolio: null, assetPrices: {} });
-			vi.spyOn(enabledFungibleTokens, 'subscribe').mockImplementation((fn) => {
-				fn([ETHEREUM_TOKEN, USDT_TOKEN]);
-				return () => {};
-			});
-			balancesStore.set({ id: ETHEREUM_TOKEN.id, data: { data: ZERO, certified: true } });
-			balancesStore.set({ id: USDT_TOKEN.id, data: { data: 5_000_000n, certified: true } });
-			mockPage.mockUrl(new URL(`${pageUrl}?supply=ETH&source=earn`));
-
-			const { getByRole } = render(LiquidiumProvider);
-
-			// "Tether USD" contains "eth", so a text search for the asset would list USDT as well.
-			expect(getByRole('dialog')).toHaveTextContent(en.liquidium.text.select_supply_token);
-			expect(getByRole('dialog')).toHaveTextContent(ETHEREUM_TOKEN.name);
-			expect(getByRole('dialog')).not.toHaveTextContent(USDT_TOKEN.name);
-		});
-
 		it('opens the dialog on the amount when the user holds the asset', () => {
-			vi.spyOn(enabledFungibleTokens, 'subscribe').mockImplementation((fn) => {
-				fn([USDT_TOKEN]);
-				return () => {};
-			});
-			balancesStore.set({ id: USDT_TOKEN.id, data: { data: 5_000_000n, certified: true } });
+			holdUsdt(5_000_000n);
 			mockPage.mockUrl(new URL(`${pageUrl}?supply=USDT&source=earn`));
 
 			const { getByRole } = render(LiquidiumProvider);
