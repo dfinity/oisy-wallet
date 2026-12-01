@@ -4,14 +4,18 @@ import { SOLANA_TOKEN } from '$env/tokens/tokens.sol.env';
 import { signWithSchnorr } from '$lib/api/signer.api';
 import { ZERO } from '$lib/constants/app.constants';
 import { replacePlaceholders } from '$lib/utils/i18n.utils';
+import * as solanaApi from '$sol/api/solana.api';
 import { TOKEN_2022_PROGRAM_ADDRESS } from '$sol/constants/sol.constants';
 import { solanaHttpRpc, solanaWebSocketRpc } from '$sol/providers/sol-rpc.providers';
 import { sendSol } from '$sol/services/sol-send.services';
 import * as accountServices from '$sol/services/spl-accounts.services';
 import type { SolAddress } from '$sol/types/address';
+import { SolanaNetworks } from '$sol/types/network';
 import type { SolInstruction } from '$sol/types/sol-instructions';
+import type { SolanaParsedAccountInfo } from '$sol/types/sol-rpc';
 import type { SplToken } from '$sol/types/spl';
 import * as networkUtils from '$sol/utils/safe-network.utils';
+import { toScaledUiAmount } from '$sol/utils/spl-scaled-ui-amount.utils';
 import en from '$tests/mocks/i18n.mock';
 import { mockIdentity } from '$tests/mocks/identity.mock';
 import {
@@ -148,7 +152,41 @@ describe('sol-send.services', () => {
 		} as unknown as Rpc<SolanaRpcApi>;
 		const mockRpcSubscriptions = {} as RpcSubscriptions<SolanaRpcSubscriptionsApi>;
 
+		const token2022 = { ...DEVNET_USDC_TOKEN, owner: TOKEN_2022_PROGRAM_ADDRESS } as SplToken;
+
+		const mintAccount = (
+			scaledUiAmountConfig?: Record<string, unknown>
+		): NonNullable<SolanaParsedAccountInfo> =>
+			({
+				data: {
+					parsed: {
+						type: 'mint',
+						info: {
+							decimals: token2022.decimals,
+							...(scaledUiAmountConfig !== undefined && {
+								extensions: [{ extension: 'scaledUiAmountConfig', state: scaledUiAmountConfig }]
+							})
+						}
+					}
+				}
+			}) as unknown as NonNullable<SolanaParsedAccountInfo>;
+
+		const tokenAccount = (amount: bigint): NonNullable<SolanaParsedAccountInfo> =>
+			({
+				data: {
+					parsed: {
+						type: 'account',
+						info: {
+							mint: token2022.address,
+							owner: mockSolAddress,
+							tokenAmount: { amount: `${amount}`, decimals: token2022.decimals }
+						}
+					}
+				}
+			}) as unknown as NonNullable<SolanaParsedAccountInfo>;
+
 		let spyMapNetworkIdToNetwork: MockInstance;
+		let spyGetMultipleAccountsInfo: MockInstance<typeof solanaApi.getMultipleAccountsInfo>;
 
 		let spyCalculateAssociatedTokenAddress: MockInstance;
 		let spyCreateAtaInstruction: MockInstance;
@@ -171,6 +209,10 @@ describe('sol-send.services', () => {
 			vi.mocked(estimateComputeUnitLimitFactory).mockReturnValue(() => Promise.resolve(123));
 
 			spyMapNetworkIdToNetwork = vi.spyOn(networkUtils, 'safeMapNetworkIdToNetwork');
+
+			spyGetMultipleAccountsInfo = vi
+				.spyOn(solanaApi, 'getMultipleAccountsInfo')
+				.mockResolvedValue([mintAccount(), null]);
 
 			spyCalculateAssociatedTokenAddress = vi
 				.spyOn(accountServices, 'calculateAssociatedTokenAddress')
@@ -268,9 +310,14 @@ describe('sol-send.services', () => {
 			await expect(
 				sendSol({
 					...mockParams,
-					token: { ...DEVNET_USDC_TOKEN, owner: TOKEN_2022_PROGRAM_ADDRESS } as SplToken
+					token: token2022
 				})
 			).resolves.not.toThrow();
+
+			expect(spyGetMultipleAccountsInfo).toHaveBeenCalledExactlyOnceWith({
+				addresses: [token2022.address, mockAtaAddress],
+				network: SolanaNetworks.devnet
+			});
 
 			expect(spyMapNetworkIdToNetwork).toHaveBeenCalledWith(DEVNET_USDC_TOKEN.network.id);
 
@@ -290,6 +337,101 @@ describe('sol-send.services', () => {
 				},
 				{ programAddress: TOKEN_2022_PROGRAM_ADDRESS }
 			);
+		});
+
+		describe('with a scaled UI amount', () => {
+			const transferredAmount = () =>
+				vi.mocked(getTransferCheckedInstruction).mock.calls[0]?.[0].amount;
+
+			it('should transfer the raw amount for the scaled amount typed', async () => {
+				spyGetMultipleAccountsInfo.mockResolvedValue([
+					mintAccount({ multiplier: '1', newMultiplier: '10', newMultiplierEffectiveTimestamp: 0 }),
+					tokenAccount(5_000_000n)
+				]);
+
+				await sendSol({ ...mockParams, amount: 1_000_000n, token: token2022 });
+
+				expect(transferredAmount()).toBe(100_000n);
+			});
+
+			it('should convert with the multiplier in effect now', async () => {
+				spyGetMultipleAccountsInfo.mockResolvedValue([
+					mintAccount({
+						multiplier: '2',
+						newMultiplier: '10',
+						newMultiplierEffectiveTimestamp: Date.now() / 1000 + 3_600
+					}),
+					tokenAccount(5_000_000n)
+				]);
+
+				await sendSol({ ...mockParams, amount: 1_000_000n, token: token2022 });
+
+				expect(transferredAmount()).toBe(500_000n);
+			});
+
+			it('should transfer the whole raw balance for the whole scaled balance', async () => {
+				const multiplier = 1.0039051234;
+				const balance = 1_234_567n;
+
+				spyGetMultipleAccountsInfo.mockResolvedValue([
+					mintAccount({
+						multiplier: `${multiplier}`,
+						newMultiplier: `${multiplier}`,
+						newMultiplierEffectiveTimestamp: 0
+					}),
+					tokenAccount(balance)
+				]);
+
+				await sendSol({
+					...mockParams,
+					amount: toScaledUiAmount({ amount: balance, decimals: token2022.decimals, multiplier }),
+					token: token2022
+				});
+
+				expect(transferredAmount()).toBe(balance);
+			});
+
+			it('should transfer the smallest raw amount that states the scaled amount typed', async () => {
+				spyGetMultipleAccountsInfo.mockResolvedValue([
+					mintAccount({
+						multiplier: '0.5111362527152737',
+						newMultiplier: '0.5111362527152737',
+						newMultiplierEffectiveTimestamp: 0
+					}),
+					tokenAccount(5_000_000n)
+				]);
+
+				await sendSol({ ...mockParams, amount: 1n, token: token2022 });
+
+				// 2 raw units are 1.02 scaled units, stated as 1; 1 raw unit is stated as 0.
+				expect(transferredAmount()).toBe(2n);
+			});
+
+			it('should refuse to send when the mint cannot be read', async () => {
+				spyGetMultipleAccountsInfo.mockResolvedValue([null, tokenAccount(5_000_000n)]);
+
+				await expect(sendSol({ ...mockParams, token: token2022 })).rejects.toThrow();
+
+				expect(getTransferCheckedInstruction).not.toHaveBeenCalled();
+				expect(signWithSchnorr).not.toHaveBeenCalled();
+			});
+
+			it('should refuse to send when the scaled UI amount cannot be read', async () => {
+				spyGetMultipleAccountsInfo.mockResolvedValue([
+					mintAccount({ multiplier: 'x', newMultiplier: '1', newMultiplierEffectiveTimestamp: 0 }),
+					tokenAccount(5_000_000n)
+				]);
+
+				await expect(sendSol({ ...mockParams, token: token2022 })).rejects.toThrow();
+
+				expect(getTransferCheckedInstruction).not.toHaveBeenCalled();
+			});
+		});
+
+		it('should not read the mint of a legacy SPL token', async () => {
+			await sendSol({ ...mockParams, token: DEVNET_USDC_TOKEN });
+
+			expect(spyGetMultipleAccountsInfo).not.toHaveBeenCalled();
 		});
 
 		it('should send add ATA creation instructions if needed', async () => {
