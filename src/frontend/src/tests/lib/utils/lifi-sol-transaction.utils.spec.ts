@@ -4,6 +4,7 @@ import { LifiQuoteRejectedError } from '$lib/types/errors';
 import {
 	assertLifiSolInstructions,
 	assertLifiSolSimulation,
+	assertLifiSolUserAccounts,
 	callsUnpinnedProgram,
 	decodeJupiterRoute,
 	jupiterRouteMinimum,
@@ -1689,6 +1690,130 @@ describe('lifi-sol-transaction.utils', () => {
 
 				await expectRejected({ fixture: mockLifiSolUsdcToUsdt, instructions });
 			});
+		});
+	});
+
+	describe('assertLifiSolUserAccounts', () => {
+		const user = mockLifiSolUser;
+		const source = mockAtaAddress;
+		const destination = mockAtaAddress2;
+		const other = mockAtaAddress3;
+
+		// A token account as the RPC parses it; a wrapped SOL one states its rent-exempt reserve.
+		const tokenAccount = ({
+			owner = user,
+			amount,
+			lamports = 2_039_280n,
+			rentExemptReserve
+		}: {
+			owner?: SolAddress;
+			amount: bigint;
+			lamports?: bigint;
+			rentExemptReserve?: bigint;
+		}): NonNullable<SolanaParsedAccountInfo> =>
+			({
+				executable: false,
+				lamports,
+				owner: TOKEN_PROGRAM_ADDRESS,
+				space: 165n,
+				data: {
+					program: 'spl-token',
+					space: 165n,
+					parsed: {
+						type: 'account',
+						info: {
+							mint: nonNullish(rentExemptReserve) ? WSOL_TOKEN.address : USDC,
+							owner,
+							tokenAmount: { amount: `${amount}`, decimals: 6 },
+							...(nonNullish(rentExemptReserve) && {
+								isNative: true,
+								rentExemptReserve: { amount: `${rentExemptReserve}` }
+							})
+						}
+					}
+				}
+			}) as unknown as NonNullable<SolanaParsedAccountInfo>;
+
+		const systemAccount = {
+			executable: false,
+			lamports: 1_000_000_000n,
+			owner: SYSTEM_PROGRAM_ADDRESS,
+			space: ZERO,
+			data: ['', 'base64']
+		} as unknown as NonNullable<SolanaParsedAccountInfo>;
+
+		const assertWith = (accounts: { address: SolAddress; info: SolanaParsedAccountInfo }[]) =>
+			assertLifiSolUserAccounts({
+				accounts,
+				userAddress: user,
+				boundAccounts: [source, destination]
+			});
+
+		it('should accept the source and the destination holding a balance', () => {
+			expect(() =>
+				assertWith([
+					{ address: source, info: tokenAccount({ amount: 1_000n }) },
+					{ address: destination, info: tokenAccount({ amount: 1_000n }) }
+				])
+			).not.toThrow();
+		});
+
+		// Such as the accounts a route passes its tokens through between legs.
+		it("should accept another token account of the user's holding nothing", () => {
+			expect(() =>
+				assertWith([{ address: other, info: tokenAccount({ amount: ZERO }) }])
+			).not.toThrow();
+		});
+
+		it("should refuse another token account of the user's holding a balance", () => {
+			expect(() => assertWith([{ address: other, info: tokenAccount({ amount: 1n }) }])).toThrow(
+				LifiQuoteRejectedError
+			);
+		});
+
+		it("should refuse the user's wrapped SOL account holding lamports beyond its reserve, unsynced", () => {
+			expect(() =>
+				assertWith([
+					{
+						address: other,
+						info: tokenAccount({
+							amount: ZERO,
+							lamports: 2_039_281n,
+							rentExemptReserve: 2_039_280n
+						})
+					}
+				])
+			).toThrow(LifiQuoteRejectedError);
+		});
+
+		it("should accept the user's wrapped SOL account holding its reserve alone", () => {
+			expect(() =>
+				assertWith([
+					{
+						address: other,
+						info: tokenAccount({
+							amount: ZERO,
+							lamports: 2_039_280n,
+							rentExemptReserve: 2_039_280n
+						})
+					}
+				])
+			).not.toThrow();
+		});
+
+		it("should accept anyone else's token account holding a balance", () => {
+			expect(() =>
+				assertWith([{ address: other, info: tokenAccount({ owner: mockSolAddress2, amount: 1n }) }])
+			).not.toThrow();
+		});
+
+		it("should accept the user's own wallet and accounts that do not exist", () => {
+			expect(() =>
+				assertWith([
+					{ address: user, info: systemAccount },
+					{ address: other, info: null }
+				])
+			).not.toThrow();
 		});
 	});
 

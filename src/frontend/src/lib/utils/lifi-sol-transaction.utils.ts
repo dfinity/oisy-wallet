@@ -25,6 +25,7 @@ import {
 } from '$sol/constants/sol.constants';
 import type { SolAddress } from '$sol/types/address';
 import type { SolInstruction } from '$sol/types/sol-instructions';
+import type { SolanaParsedAccountInfo } from '$sol/types/sol-rpc';
 import type { SolSimulationResult } from '$sol/types/sol-simulation';
 import { calculateSolPrioritizationFee } from '$sol/utils/fee.utils';
 import { parseSolAtaInstruction } from '$sol/utils/sol-instructions-ata.utils';
@@ -32,6 +33,7 @@ import { parseSolComputeBudgetInstruction } from '$sol/utils/sol-instructions-co
 import { parseSolSystemInstruction } from '$sol/utils/sol-instructions-system.utils';
 import { parseSolToken2022Instruction } from '$sol/utils/sol-instructions-token-2022.utils';
 import { parseSolTokenInstruction } from '$sol/utils/sol-instructions-token.utils';
+import { parseTokenAccountState } from '$sol/utils/sol-simulation.utils';
 import { isNullish, nonNullish } from '@dfinity/utils';
 import { ComputeBudgetInstruction } from '@solana-program/compute-budget';
 import { SystemInstruction } from '@solana-program/system';
@@ -167,8 +169,8 @@ const jupiterEntrypointOf = (data: ReadonlyUint8Array): JupiterEntrypoint | unde
 /**
  * The leading arguments of a Jupiter v6 `route_v2` or `shared_accounts_route_v2` instruction, as
  * the program's on-chain IDL lays them out; `undefined` for any other instruction of the program, or
- * data too short to hold them. The route plan that follows is not decoded: what it does is bound by
- * the minimum the program enforces on its output.
+ * data too short to hold them. The route plan that follows is not decoded: which of the user's
+ * accounts its legs can spend from is bound instead (`assertLifiSolUserAccounts`).
  */
 export const decodeJupiterRoute = (data: ReadonlyUint8Array): JupiterRouteArguments | undefined => {
 	const entrypoint = jupiterEntrypointOf(data);
@@ -424,18 +426,19 @@ const routeMint = (token: SolAddress): SolAddress =>
 	token === SYSTEM_PROGRAM_ADDRESS ? WSOL_TOKEN.address : token;
 
 /**
- * A Jupiter route spending from the user's own account for the source mint and paying the
+ * A Jupiter route naming the user's own account for the source mint as its source and paying the
  * destination mint into the user's own account for it, signed for by the user.
  *
- * The simulation alone does not bind its source: lamports sent to the user's wrapped SOL account
- * and never synced are not part of its token amount, so a route that syncs and spends them leaves
- * that amount as it was, and the run shows no decrease. Bound to the source account, the route's
- * input is also in the source token's units, which the bound on the amount assumes.
+ * The source it names does not bind what its legs spend: Jupiter takes each leg's input from the
+ * token account the leg names itself, whichever account of the user's that is, and a simulation
+ * shows only what they spend at the moment it runs. Which of the user's accounts the legs can spend
+ * from is bound instead: SOL is wrapped for a native source only, and the transaction names no other
+ * account of the user's holding a balance (`assertLifiSolUserAccounts`).
  *
- * Nor does it bind the destination: it counts every token account the user owns, and anyone can
- * open one for the user without their signature. Paid into such an account, the output would still
- * be the user's, but OISY reads and spends only the associated one, so it would be lost to the
- * wallet.
+ * Nor does the simulation bind the destination: it counts every token account the user owns, and
+ * anyone can open one for the user without their signature. Paid into such an account, the output
+ * would still be the user's, but OISY reads and spends only the associated one, so it would be lost
+ * to the wallet.
  */
 const routeStep = ({
 	instruction,
@@ -634,6 +637,47 @@ export const assertLifiSolInstructions = ({
 		createdAccounts,
 		closesWrappedSolAccount: closes.some(({ account }) => account === accounts.wrappedSolAccount)
 	};
+};
+
+/**
+ * Refuses a LI.FI Solana transaction naming, as writable, a token account the user owns that holds
+ * a balance, other than `boundAccounts`: those of the source and the destination the binding
+ * derives. `accounts` are the transaction's writable accounts, as read from the chain.
+ *
+ * Jupiter takes each leg's input from the token account the leg names, signed for by the user, so a
+ * leg can spend from any token account of the user's the transaction names, and a simulation shows
+ * only what it spends at the moment it runs. An account holding nothing has nothing to spend; the
+ * accounts a route passes its tokens through between legs are such accounts. A wrapped SOL account
+ * holds every lamport beyond its rent-exempt reserve, synced or not: anyone may sync it.
+ */
+export const assertLifiSolUserAccounts = ({
+	accounts,
+	userAddress,
+	boundAccounts
+}: {
+	accounts: { address: SolAddress; info: SolanaParsedAccountInfo }[];
+	userAddress: SolAddress;
+	boundAccounts: SolAddress[];
+}) => {
+	const holdsBalance = ({ address, info }: (typeof accounts)[number]): boolean => {
+		if (isNullish(info) || boundAccounts.includes(address)) {
+			return false;
+		}
+
+		const state = parseTokenAccountState(info);
+
+		if (isNullish(state) || state.owner !== userAddress) {
+			return false;
+		}
+
+		const { amount, nativeReserve } = state;
+
+		return amount > ZERO || (nonNullish(nativeReserve) && info.lamports > nativeReserve);
+	};
+
+	if (accounts.some(holdsBalance)) {
+		throw rejected("the transaction names a token account of the user's holding a balance");
+	}
 };
 
 /**
