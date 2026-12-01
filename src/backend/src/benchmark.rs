@@ -1346,7 +1346,8 @@ fn bench_user_transactions_in_5000_keys() -> BenchResult {
             let principal = Principal::from_slice(&user.to_be_bytes());
             for token in 0..TOKENS {
                 user_transactions_model::save_transactions(
-                    &mut s.user_transactions,
+                    &mut s.user_transaction_rows,
+                    &mut s.user_transaction_counts,
                     principal,
                     &erc20_token_id(token),
                     &[bench_user_transaction(token)],
@@ -1364,7 +1365,8 @@ fn bench_user_transactions_in_5000_keys() -> BenchResult {
             let _scope = bench_scope("get");
             std::hint::black_box(read_state(|s| {
                 user_transactions_model::get_transactions(
-                    &s.user_transactions,
+                    &s.user_transaction_rows,
+                    &s.user_transaction_counts,
                     principal,
                     &token_id,
                     None,
@@ -1376,7 +1378,8 @@ fn bench_user_transactions_in_5000_keys() -> BenchResult {
             let _scope = bench_scope("save");
             std::hint::black_box(mutate_state(|s| {
                 user_transactions_model::save_transactions(
-                    &mut s.user_transactions,
+                    &mut s.user_transaction_rows,
+                    &mut s.user_transaction_counts,
                     principal,
                     &token_id,
                     &[bench_user_transaction(TOKENS)],

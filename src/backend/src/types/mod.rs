@@ -4,10 +4,11 @@ pub(crate) mod storable;
 pub(crate) use self::{
     maps::{
         ActiveUserTransactionsMap, ActiveUserTransactionsSeenMap, AgreementHistoryMap,
-        BtcUserPendingTransactionsMap, UserProfileMap, UserProfileUpdatedMap, UserTransactionsMap,
-        VMem,
+        BtcUserPendingTransactionsMap, UserProfileMap, UserProfileUpdatedMap,
+        UserTransactionCountsMap, UserTransactionRowsMap, VMem,
     },
     storable::{
         ActiveUserTransactionKey, Candid, StoredPrincipal, StoredTokenId, UserTransactionKey,
+        UserTransactionRowKey,
     },
 };

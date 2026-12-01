@@ -36,7 +36,8 @@ pub fn get_user_transactions(request: GetUserTransactionsRequest) -> GetUserTran
 
     let response = read_state(|state| {
         model::get_transactions(
-            &state.user_transactions,
+            &state.user_transaction_rows,
+            &state.user_transaction_counts,
             principal,
             &token_id,
             start,
@@ -87,7 +88,8 @@ pub fn save_user_transactions(request: SaveUserTransactionsRequest) -> SaveUserT
 
     let result = mutate_state(|state| {
         model::save_transactions(
-            &mut state.user_transactions,
+            &mut state.user_transaction_rows,
+            &mut state.user_transaction_counts,
             principal,
             &token_id,
             &transactions,

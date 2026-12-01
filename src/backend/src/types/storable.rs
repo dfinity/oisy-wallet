@@ -215,6 +215,61 @@ impl Storable for UserTransactionKey {
     }
 }
 
+/// Key of one saved transaction: the (user, token) history it belongs to, then its place in that
+/// history. The rows of a history sort by block, then by id, the order the history is read in.
+///
+/// Encoding: `[u32 BE history_len][history_bytes][u64 BE block_index][id_bytes]`, the history as
+/// [`UserTransactionKey`] encodes it.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct UserTransactionRowKey {
+    pub history: UserTransactionKey,
+    pub block_index: u64,
+    pub id: String,
+}
+
+impl Storable for UserTransactionRowKey {
+    const BOUND: Bound = Bound::Unbounded;
+
+    fn to_bytes(&self) -> Cow<'_, [u8]> {
+        let history_bytes = self.history.to_bytes();
+        let history_len =
+            u32::try_from(history_bytes.len()).expect("history key length should fit in u32");
+        let mut buf = Vec::with_capacity(4 + history_bytes.len() + 8 + self.id.len());
+        buf.extend_from_slice(&history_len.to_be_bytes());
+        buf.extend_from_slice(&history_bytes);
+        buf.extend_from_slice(&self.block_index.to_be_bytes());
+        buf.extend_from_slice(self.id.as_bytes());
+        Cow::Owned(buf)
+    }
+
+    fn into_bytes(self) -> Vec<u8> {
+        self.to_bytes().to_vec()
+    }
+
+    fn from_bytes(bytes: Cow<'_, [u8]>) -> Self {
+        let history_len = u32::from_be_bytes(
+            bytes[..4]
+                .try_into()
+                .expect("failed to decode history key length"),
+        ) as usize;
+        let history_end = 4 + history_len;
+        let history = UserTransactionKey::from_bytes(Cow::Borrowed(&bytes[4..history_end]));
+        let block_index = u64::from_be_bytes(
+            bytes[history_end..history_end + 8]
+                .try_into()
+                .expect("failed to decode block index"),
+        );
+        let id = std::str::from_utf8(&bytes[history_end + 8..])
+            .expect("user transaction id should be valid UTF-8")
+            .to_owned();
+        Self {
+            history,
+            block_index,
+            id,
+        }
+    }
+}
+
 #[cfg(test)]
 mod stored_token_id_tests {
     use std::borrow::Cow;
@@ -227,7 +282,7 @@ mod stored_token_id_tests {
         token_id::TokenId,
     };
 
-    use super::{StoredPrincipal, StoredTokenId, UserTransactionKey};
+    use super::{StoredPrincipal, StoredTokenId, UserTransactionKey, UserTransactionRowKey};
 
     const ERC_ADDRESS: &str = "0x0000000000000000000000000000000000000abc";
     const SPL_ADDRESS: &str = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
@@ -339,6 +394,67 @@ mod stored_token_id_tests {
 
             assert_eq!(UserTransactionKey::from_bytes(Cow::Owned(bytes)), key);
         }
+    }
+
+    fn row_key(
+        principal: u8,
+        token_id: TokenId,
+        block_index: u64,
+        id: &str,
+    ) -> UserTransactionRowKey {
+        UserTransactionRowKey {
+            history: UserTransactionKey(
+                StoredPrincipal(Principal::from_slice(&[principal; 29])),
+                StoredTokenId(token_id),
+            ),
+            block_index,
+            id: id.to_string(),
+        }
+    }
+
+    #[test]
+    fn round_trips_a_user_transaction_row_key() {
+        for token_id in one_of_each_kind() {
+            for (block_index, id) in [(0, ""), (7, "0xabc"), (u64::MAX, "sïgnature-1")] {
+                let key = row_key(3, token_id.clone(), block_index, id);
+                let bytes = key.to_bytes().into_owned();
+
+                assert_eq!(UserTransactionRowKey::from_bytes(Cow::Owned(bytes)), key);
+            }
+        }
+    }
+
+    #[test]
+    fn keeps_each_history_together_and_in_block_order_in_a_stable_map() {
+        let mut map: StableBTreeMap<UserTransactionRowKey, u64, _> =
+            StableBTreeMap::init(DefaultMemoryImpl::default());
+        let mut keys = Vec::new();
+        for principal in [1, 2] {
+            for token_id in [
+                TokenId::EvmNative(1),
+                TokenId::EvmNative(2),
+                TokenId::SolNativeMainnet,
+            ] {
+                for (block_index, id) in [(9, "a"), (10, "b"), (10, "a"), (1, "z")] {
+                    keys.push(row_key(principal, token_id.clone(), block_index, id));
+                }
+            }
+        }
+        for key in keys.iter().rev() {
+            map.insert(key.clone(), 0);
+        }
+
+        let in_map: Vec<UserTransactionRowKey> = map.keys().collect();
+        keys.sort();
+
+        assert_eq!(in_map, keys);
+        assert_eq!(
+            in_map[..4]
+                .iter()
+                .map(|key| (key.block_index, key.id.as_str()))
+                .collect::<Vec<_>>(),
+            vec![(1, "z"), (9, "a"), (10, "a"), (10, "b")]
+        );
     }
 }
 

@@ -22,7 +22,8 @@ use crate::{
         TIP_SECRETS_ENCRYPTED_MAPS_MEMORY_ID, TIP_SECRETS_KEY_MANAGER_ACCESS_MEMORY_ID,
         TIP_SECRETS_KEY_MANAGER_CONFIG_MEMORY_ID, TIP_SECRETS_KEY_MANAGER_SHARED_MEMORY_ID,
         TOKEN_ACTIVITY_MEMORY_ID, USER_CUSTOM_TOKEN_MEMORY_ID, USER_PROFILE_MEMORY_ID,
-        USER_PROFILE_UPDATED_MEMORY_ID, USER_TOKEN_MEMORY_ID, USER_TRANSACTIONS_MEMORY_ID,
+        USER_PROFILE_UPDATED_MEMORY_ID, USER_TOKEN_MEMORY_ID, USER_TRANSACTION_COUNTS_MEMORY_ID,
+        USER_TRANSACTION_ROWS_MEMORY_ID,
     },
     tips::secrets::TIP_SECRETS_DOMAIN_SEPARATOR,
     types::{
@@ -31,7 +32,7 @@ use crate::{
             ApiKeysCell, BtcUserPendingTransactionsMap, ConfigCell, ContactImageMap, ContactMap,
             CustomTokenMap, ExchangeRateMap, PersonalNoteShareMap, PersonalNoteSharesByCreatorMap,
             TipMap, TipsBySenderMap, TokenActivityMap, UserProfileMap, UserProfileUpdatedMap,
-            UserTokenMap, UserTransactionsMap,
+            UserTokenMap, UserTransactionCountsMap, UserTransactionRowsMap,
         },
         storable::Candid,
     },
@@ -61,7 +62,10 @@ pub(crate) struct State {
     // TODO: limit the map size with an eviction policy
     pub(crate) token_activity: TokenActivityMap,
     pub(crate) exchange_rates: ExchangeRateMap,
-    pub(crate) user_transactions: UserTransactionsMap,
+    /// Saved transaction history, one row per transaction. Written only together with
+    /// `user_transaction_counts`, which keeps the number of rows in each history.
+    pub(crate) user_transaction_rows: UserTransactionRowsMap,
+    pub(crate) user_transaction_counts: UserTransactionCountsMap,
     /// Per-user audit trail of agreement consent/rejection events.
     pub(crate) agreement_history: AgreementHistoryMap,
     /// Per-user in-flight high-level operations (swaps, converts, …). Survives
@@ -112,7 +116,7 @@ impl From<&State> for Stats {
             custom_token_count: state.custom_token.len(),
             token_activity_count: state.token_activity.len(),
             exchange_rates_count: state.exchange_rates.len(),
-            user_transactions_count: state.user_transactions.len(),
+            user_transactions_count: state.user_transaction_counts.len(),
             agreement_history_count: state.agreement_history.len(),
             active_user_transactions_count: state.active_user_transactions.len(),
             personal_notes_count: state
@@ -142,7 +146,8 @@ thread_local! {
             ),
             token_activity: TokenActivityMap::init(mm.borrow().get(TOKEN_ACTIVITY_MEMORY_ID)),
             exchange_rates: ExchangeRateMap::init(mm.borrow().get(EXCHANGE_RATE_MEMORY_ID)),
-            user_transactions: UserTransactionsMap::init(mm.borrow().get(USER_TRANSACTIONS_MEMORY_ID)),
+            user_transaction_rows: UserTransactionRowsMap::init(mm.borrow().get(USER_TRANSACTION_ROWS_MEMORY_ID)),
+            user_transaction_counts: UserTransactionCountsMap::init(mm.borrow().get(USER_TRANSACTION_COUNTS_MEMORY_ID)),
             agreement_history: AgreementHistoryMap::init(mm.borrow().get(AGREEMENT_HISTORY_MEMORY_ID)),
             active_user_transactions: ActiveUserTransactionsMap::init(mm.borrow().get(ACTIVE_USER_TRANSACTIONS_MEMORY_ID)),
             active_user_transactions_seen: ActiveUserTransactionsSeenMap::init(mm.borrow().get(ACTIVE_USER_TRANSACTIONS_SEEN_MEMORY_ID)),

@@ -136,14 +136,19 @@ fn evm_transaction(id: &str, block_index: u64) -> UserTransaction {
     }
 }
 
-fn save_transactions(pic_setup: &PicBackend, caller: Principal, token_id: &TokenId) {
+fn save_transactions(
+    pic_setup: &PicBackend,
+    caller: Principal,
+    token_id: &TokenId,
+    transactions: Vec<UserTransaction>,
+) {
     let result = pic_setup
         .update::<SaveUserTransactionsResult>(
             caller,
             "save_user_transactions",
             SaveUserTransactionsRequest {
                 token_id: token_id.clone(),
-                transactions: vec![evm_transaction("0xa", 1), evm_transaction("0xb", 2)],
+                transactions,
             },
         )
         .expect("save_user_transactions should be accepted");
@@ -169,6 +174,22 @@ fn stored_transaction_ids(
         GetUserTransactionsResult::Ok(response) => {
             response.transactions.into_iter().map(|tx| tx.id).collect()
         }
+        GetUserTransactionsResult::Err(err) => panic!("Expected Ok, got Err: {err:?}"),
+    }
+}
+
+fn stored_total(pic_setup: &PicBackend, caller: Principal, token_id: &TokenId) -> u64 {
+    let request = GetUserTransactionsRequest {
+        token_id: token_id.clone(),
+        start: None,
+        max_results: 0,
+    };
+
+    match pic_setup
+        .query::<GetUserTransactionsResult>(caller, "get_user_transactions", request)
+        .expect("get_user_transactions should be accepted")
+    {
+        GetUserTransactionsResult::Ok(response) => response.total_stored,
         GetUserTransactionsResult::Err(err) => panic!("Expected Ok, got Err: {err:?}"),
     }
 }
@@ -291,7 +312,12 @@ fn test_user_transactions_survive_canister_upgrade() {
         1,
     );
     for token_id in [&eth_native_token(), &erc20] {
-        save_transactions(&pic_setup, caller, token_id);
+        save_transactions(
+            &pic_setup,
+            caller,
+            token_id,
+            vec![evm_transaction("0xa", 1), evm_transaction("0xb", 2)],
+        );
     }
 
     // Same rate-limit idiom as `test_images_survive_canister_upgrade` in `contacts.rs`.
@@ -304,12 +330,27 @@ fn test_user_transactions_survive_canister_upgrade() {
         .upgrade_with_wasm(&BackendBuilder::default_wasm_path(), None)
         .expect("canister upgrade should succeed");
 
-    // The upgrade empties a store only while its keys are in the encoding used before the current
-    // one, so what this build wrote stays.
     for token_id in [&eth_native_token(), &erc20] {
         assert_eq!(
             stored_transaction_ids(&pic_setup, caller, token_id),
             vec!["0xb".to_string(), "0xa".to_string()]
         );
     }
+
+    // The history goes on where it stopped, its count included.
+    save_transactions(
+        &pic_setup,
+        caller,
+        &eth_native_token(),
+        vec![evm_transaction("0xb", 2), evm_transaction("0xc", 3)],
+    );
+    assert_eq!(
+        stored_transaction_ids(&pic_setup, caller, &eth_native_token()),
+        vec!["0xc".to_string(), "0xb".to_string(), "0xa".to_string()]
+    );
+    assert_eq!(
+        stored_total(&pic_setup, caller, &eth_native_token()),
+        3,
+        "the count should take only the new transaction"
+    );
 }

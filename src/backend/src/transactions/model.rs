@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::{collections::BTreeMap, ops::Range};
 
 use candid::{Nat, Principal};
 use shared::types::{
@@ -15,55 +15,52 @@ use shared::types::{
 };
 
 use crate::types::{
-    Candid, StoredPrincipal, StoredTokenId, UserTransactionKey, UserTransactionsMap,
+    Candid, StoredPrincipal, StoredTokenId, UserTransactionCountsMap, UserTransactionKey,
+    UserTransactionRowKey, UserTransactionRowsMap,
 };
 
-/// Read paginated transactions from the map without mutating state.
+/// Read one page of a user's saved history for a token, newest first, without mutating state.
 ///
-/// The cursor is a positional index into the sorted transaction list, making pagination
-/// correct even when multiple transactions share the same `block_index`.
-///
-/// **Performance note:** The current storage layout (`StableBTreeMap<Key, Candid<Vec<T>>>`)
-/// requires deserializing the full transaction list to serve any page. If per-token lists grow
-/// large (approaching `MAX_USER_TRANSACTIONS_PER_TOKEN`), consider migrating to individual
-/// entries keyed by `(principal, token_id, block_index)` for `O(page_size)` reads.
+/// The cursor is a position in the history, counted from the oldest transaction, making
+/// pagination correct even when multiple transactions share the same `block_index`. A page reads
+/// only its own rows, however long the history.
 pub fn get_transactions(
-    map: &UserTransactionsMap,
+    rows: &UserTransactionRowsMap,
+    counts: &UserTransactionCountsMap,
     principal: Principal,
     token_id: &TokenId,
     start: Option<u64>,
     max_results: u64,
 ) -> GetUserTransactionsResponse {
-    let key = make_key(principal, token_id);
+    let history = history_key(principal, token_id);
+    let total_stored = counts.get(&history).unwrap_or(0);
 
-    let transactions = map.get(&key).map(|c| c.0).unwrap_or_default();
+    let end = start.map_or(total_stored, |cursor| cursor.min(total_stored));
+    let start = end.saturating_sub(max_results.min(MAX_GET_USER_TRANSACTIONS_RESULTS));
 
-    let max_results = usize::try_from(max_results.min(MAX_GET_USER_TRANSACTIONS_RESULTS))
-        .expect("max_results should fit in usize");
+    // The page is `start..end` counted from the oldest row, listed newest first: past the
+    // `total_stored - end` newest rows, the next `end - start`.
+    let transactions: Vec<UserTransaction> = rows
+        .range(history_rows(&history))
+        .rev()
+        .skip(usize::try_from(total_stored - end).unwrap_or(usize::MAX))
+        .take(usize::try_from(end - start).unwrap_or(0))
+        .map(|row| row.value().0)
+        .collect();
 
-    let newest_block_index = transactions.last().map(|t| t.block_index);
-    let oldest_block_index = transactions.first().map(|t| t.block_index);
+    let oldest_block_index = rows
+        .keys_range(history_rows(&history))
+        .next()
+        .map(|key| key.block_index);
+    let newest_block_index = rows
+        .keys_range(history_rows(&history))
+        .next_back()
+        .map(|key| key.block_index);
 
-    let len = transactions.len();
-    let total_stored = u64::try_from(len).expect("len should fit in u64");
-
-    let end = match start {
-        None => len,
-        Some(cursor) => usize::try_from(cursor).unwrap_or(len).min(len),
-    };
-
-    let start = end.saturating_sub(max_results);
-
-    let page: Vec<UserTransaction> = transactions[start..end].iter().rev().cloned().collect();
-
-    let next_start = if start > 0 && !page.is_empty() {
-        Some(u64::try_from(start).expect("index should fit in u64"))
-    } else {
-        None
-    };
+    let next_start = (start > 0 && !transactions.is_empty()).then_some(start);
 
     GetUserTransactionsResponse {
-        transactions: page,
+        transactions,
         newest_block_index,
         oldest_block_index,
         total_stored,
@@ -81,8 +78,8 @@ pub fn get_transactions(
 /// payloads that are not transaction data are rejected.
 ///
 /// # Errors
-/// - If a transaction carries the data of another chain, or has a field over its cap. The message
-///   names the offending field.
+/// - If a transaction carries the data of another chain, sits at block `u64::MAX`, or has a field
+///   over its cap. The message names the offending field.
 pub fn validate_transactions(
     token_id: &TokenId,
     transactions: &[UserTransaction],
@@ -94,6 +91,11 @@ pub fn validate_transactions(
 }
 
 fn validate_transaction(token_id: &TokenId, tx: &UserTransaction) -> Result<(), String> {
+    // No chain is anywhere near this block. Keeping it free is what lets `history_rows` end a
+    // history right after its last row.
+    if tx.block_index == u64::MAX {
+        return Err(format!("block_index {} is not a block", u64::MAX));
+    }
     require_amount("value", &tx.value)?;
 
     match (token_id, &tx.network_data) {
@@ -192,14 +194,18 @@ pub fn validate_token_id(token_id: &TokenId) -> Result<(), String> {
     }
 }
 
-/// Save finalized transactions for a user and token.
-/// Transactions are deduplicated by hash and kept sorted by `block_index` ascending.
+/// Save finalized transactions for a user and token, each under its own key.
+///
+/// Transactions are deduplicated by block and hash, and a history is kept in block order. A save
+/// reads and writes only the transactions it adds and, once the history is full, the oldest ones
+/// it drops, never the rest of the history.
 ///
 /// Only what the wallet shows is kept: EVM input data is cut to
-/// `MAX_STORED_USER_TRANSACTION_DATA_LEN`. A token the user has no history for yet
-/// counts against `MAX_USER_TRANSACTION_TOKENS_PER_USER`.
+/// `MAX_STORED_USER_TRANSACTION_DATA_LEN`. A token the user has no history for yet counts against
+/// `MAX_USER_TRANSACTION_TOKENS_PER_USER`.
 pub fn save_transactions(
-    map: &mut UserTransactionsMap,
+    rows: &mut UserTransactionRowsMap,
+    counts: &mut UserTransactionCountsMap,
     principal: Principal,
     token_id: &TokenId,
     transactions: &[UserTransaction],
@@ -208,64 +214,79 @@ pub fn save_transactions(
         return Err(UserTransactionError::TooManyTransactions);
     }
 
-    let key = make_key(principal, token_id);
+    let history = history_key(principal, token_id);
 
-    let stored = map.get(&key);
-    let is_new_token = stored.is_none();
-
-    let mut existing = stored.map(|c| c.0).unwrap_or_default();
-
-    let mut known_ids: HashSet<String> = existing.iter().map(|e| e.id.clone()).collect();
-
-    let mut new_txs = Vec::new();
+    let mut new_rows = BTreeMap::new();
     for tx in transactions {
-        if !known_ids.insert(tx.id.clone()) {
-            continue;
+        let key = row_key(&history, tx);
+        if !rows.contains_key(&key) {
+            new_rows.entry(key).or_insert(tx);
         }
-        new_txs.push(tx.clone());
     }
 
-    // Nothing new: the stored history stays as it is, and a token without one gets no key.
-    if new_txs.is_empty() {
+    // Nothing new: the stored history stays as it is, and a token without one gets no count.
+    if new_rows.is_empty() {
         return Ok(());
     }
 
-    if is_new_token && count_tokens(map, principal) >= MAX_USER_TRANSACTION_TOKENS_PER_USER {
+    let stored = counts.get(&history);
+    if stored.is_none() && count_tokens(counts, principal) >= MAX_USER_TRANSACTION_TOKENS_PER_USER {
         return Err(UserTransactionError::TooManyTokens);
     }
 
-    new_txs.sort_unstable_by_key(|t| t.block_index);
-    existing = merge_sorted(existing, new_txs);
+    let mut count = stored.unwrap_or(0);
+    for (key, tx) in new_rows {
+        let mut tx = tx.clone();
+        cut_stored_data(&mut tx);
+        rows.insert(key, Candid(tx));
+        count += 1;
+    }
 
-    if existing.len() > MAX_USER_TRANSACTIONS_PER_TOKEN {
-        let mut trim_at = existing.len() - MAX_USER_TRANSACTIONS_PER_TOKEN;
+    let max_count = u64::try_from(MAX_USER_TRANSACTIONS_PER_TOKEN).unwrap_or(u64::MAX);
+    if count > max_count {
+        count -= drop_oldest(rows, &history, count - max_count);
+    }
 
-        // If the trim lands mid-block, advance to the next complete block boundary
-        // so we avoid storing a partial block at the oldest end.
-        if trim_at < existing.len() {
-            let boundary_block = existing[trim_at].block_index;
-            if trim_at > 0 && existing[trim_at - 1].block_index == boundary_block {
-                if let Some(offset) = existing[trim_at..]
-                    .iter()
-                    .position(|t| t.block_index != boundary_block)
-                {
-                    trim_at += offset;
-                }
-                // If every remaining tx shares the same block_index, keep the
-                // original trim_at to avoid dropping everything.
+    counts.insert(history, count);
+
+    Ok(())
+}
+
+/// Drops the `excess` oldest rows of `history`, together with the rest of the block the last of
+/// them sits in, so that the oldest block kept is complete. If that block is all the history
+/// would have left, it stays in part instead.
+///
+/// Returns how many rows it dropped.
+fn drop_oldest(
+    rows: &mut UserTransactionRowsMap,
+    history: &UserTransactionKey,
+    excess: u64,
+) -> u64 {
+    let dropped = {
+        let mut oldest = rows.keys_range(history_rows(history)).peekable();
+        let mut dropped: Vec<UserTransactionRowKey> = oldest
+            .by_ref()
+            .take(usize::try_from(excess).unwrap_or(usize::MAX))
+            .collect();
+
+        if let Some(block_index) = dropped.last().map(|key| key.block_index) {
+            let mut rest_of_block = Vec::new();
+            while let Some(key) = oldest.next_if(|key| key.block_index == block_index) {
+                rest_of_block.push(key);
+            }
+            if oldest.peek().is_some() {
+                dropped.append(&mut rest_of_block);
             }
         }
 
-        existing = existing.split_off(trim_at);
+        dropped
+    };
+
+    for key in &dropped {
+        rows.remove(key);
     }
 
-    // Every transaction, not only the new ones: history stored before the cut keeps its
-    // full data until a save rewrites it.
-    existing.iter_mut().for_each(cut_stored_data);
-
-    map.insert(key, Candid(existing));
-
-    Ok(())
+    u64::try_from(dropped.len()).unwrap_or(u64::MAX)
 }
 
 /// Cut the EVM input data to what the wallet reads from it.
@@ -278,87 +299,125 @@ fn cut_stored_data(tx: &mut UserTransaction) {
     }
 }
 
-/// The number of tokens the user stores transactions for. It walks keys only, so it
-/// decodes none of the stored history.
-fn count_tokens(map: &UserTransactionsMap, principal: Principal) -> usize {
-    // `EvmNative(0)` is the smallest token id, so the range starts at the user's first key.
-    map.keys_range(make_key(principal, &TokenId::EvmNative(0))..)
+/// The number of tokens the user stores transactions for. It walks the counts only, so it reads
+/// none of the stored transactions.
+fn count_tokens(counts: &UserTransactionCountsMap, principal: Principal) -> usize {
+    // `EvmNative(0)` is the smallest token id, so the range starts at the user's first history.
+    counts
+        .keys_range(history_key(principal, &TokenId::EvmNative(0))..)
         .take_while(|key| key.0 .0 == principal)
         .count()
 }
 
-fn merge_sorted(a: Vec<UserTransaction>, b: Vec<UserTransaction>) -> Vec<UserTransaction> {
-    let mut result = Vec::with_capacity(a.len() + b.len());
-    let mut a_iter = a.into_iter().peekable();
-    let mut b_iter = b.into_iter().peekable();
-
-    loop {
-        match (a_iter.peek(), b_iter.peek()) {
-            (Some(a_tx), Some(b_tx)) => {
-                if a_tx.block_index <= b_tx.block_index {
-                    result.push(a_iter.next().unwrap());
-                } else {
-                    result.push(b_iter.next().unwrap());
-                }
-            }
-            (Some(_), None) => {
-                result.extend(a_iter);
-                break;
-            }
-            (None, Some(_)) => {
-                result.extend(b_iter);
-                break;
-            }
-            (None, None) => break,
-        }
-    }
-
-    result
+fn history_key(principal: Principal, token_id: &TokenId) -> UserTransactionKey {
+    UserTransactionKey(StoredPrincipal(principal), StoredTokenId(token_id.clone()))
 }
 
-fn make_key(principal: Principal, token_id: &TokenId) -> UserTransactionKey {
-    UserTransactionKey(StoredPrincipal(principal), StoredTokenId(token_id.clone()))
+fn row_key(history: &UserTransactionKey, tx: &UserTransaction) -> UserTransactionRowKey {
+    UserTransactionRowKey {
+        history: history.clone(),
+        block_index: tx.block_index,
+        id: tx.id.clone(),
+    }
+}
+
+/// The keys of every row of `history`, oldest first. No row sits at block `u64::MAX`
+/// (`validate_transactions` refuses it), so the range ends right after the history's last row,
+/// before the next history's first.
+fn history_rows(history: &UserTransactionKey) -> Range<UserTransactionRowKey> {
+    let at_block = |block_index| UserTransactionRowKey {
+        history: history.clone(),
+        block_index,
+        id: String::new(),
+    };
+    at_block(0)..at_block(u64::MAX)
 }
 
 #[cfg(test)]
 mod tests {
-    use std::{borrow::Cow, cell::RefCell};
+    use std::cell::RefCell;
 
-    use candid::{CandidType, Nat, Principal};
+    use candid::{Nat, Principal};
     use ic_stable_structures::{
         memory_manager::{MemoryId, MemoryManager},
-        DefaultMemoryImpl, Storable,
+        DefaultMemoryImpl,
     };
     use pretty_assertions::assert_eq;
     use shared::types::{
         custom_token::{ErcTokenId, SplTokenId},
         token_id::TokenId,
         user_transaction::{
-            EvmTransactionData, IcrcTransactionData, IcrcTransactionType, NetworkTransactionData,
-            SolTransactionData, UserTransaction, UserTransactionError,
-            MAX_EVM_USER_TRANSACTION_ADDRESS_LEN, MAX_EVM_USER_TRANSACTION_ID_LEN,
-            MAX_GET_USER_TRANSACTIONS_RESULTS, MAX_SAVE_USER_TRANSACTIONS_BATCH,
-            MAX_SOL_USER_TRANSACTION_ADDRESS_LEN, MAX_SOL_USER_TRANSACTION_ID_LEN,
-            MAX_STORED_USER_TRANSACTION_DATA_LEN, MAX_USER_TRANSACTIONS_PER_TOKEN,
-            MAX_USER_TRANSACTION_DATA_LEN, MAX_USER_TRANSACTION_TOKENS_PER_USER,
+            EvmTransactionData, GetUserTransactionsResponse, IcrcTransactionData,
+            IcrcTransactionType, NetworkTransactionData, SolTransactionData, UserTransaction,
+            UserTransactionError, MAX_EVM_USER_TRANSACTION_ADDRESS_LEN,
+            MAX_EVM_USER_TRANSACTION_ID_LEN, MAX_GET_USER_TRANSACTIONS_RESULTS,
+            MAX_SAVE_USER_TRANSACTIONS_BATCH, MAX_SOL_USER_TRANSACTION_ADDRESS_LEN,
+            MAX_SOL_USER_TRANSACTION_ID_LEN, MAX_STORED_USER_TRANSACTION_DATA_LEN,
+            MAX_USER_TRANSACTIONS_PER_TOKEN, MAX_USER_TRANSACTION_DATA_LEN,
+            MAX_USER_TRANSACTION_TOKENS_PER_USER,
         },
     };
 
-    use super::{
-        count_tokens, get_transactions, make_key, save_transactions, validate_token_id,
-        validate_transactions,
-    };
-    use crate::types::{maps::UserTransactionsMap, storable::Candid};
+    use super::{count_tokens, history_key, validate_token_id, validate_transactions};
+    use crate::types::{UserTransactionCountsMap, UserTransactionRowsMap};
 
     const PRINCIPAL_TEXT: &str = "7blps-itamd-lzszp-7lbda-4nngn-fev5u-2jvpn-6y3ap-eunp7-kz57e-fqe";
 
-    fn setup() -> (
-        UserTransactionsMap,
-        RefCell<MemoryManager<DefaultMemoryImpl>>,
-    ) {
+    /// Both maps of the saved history, as `State` holds them.
+    struct Store {
+        rows: UserTransactionRowsMap,
+        counts: UserTransactionCountsMap,
+    }
+
+    impl Store {
+        fn init(memory_manager: &RefCell<MemoryManager<DefaultMemoryImpl>>) -> Self {
+            Self {
+                rows: UserTransactionRowsMap::init(memory_manager.borrow().get(MemoryId::new(0))),
+                counts: UserTransactionCountsMap::init(
+                    memory_manager.borrow().get(MemoryId::new(1)),
+                ),
+            }
+        }
+    }
+
+    fn setup() -> (Store, RefCell<MemoryManager<DefaultMemoryImpl>>) {
         let memory_manager = RefCell::new(MemoryManager::init(DefaultMemoryImpl::default()));
-        let map = UserTransactionsMap::init(memory_manager.borrow().get(MemoryId::new(0)));
-        (map, memory_manager)
+        let store = Store::init(&memory_manager);
+        (store, memory_manager)
+    }
+
+    /// [`super::save_transactions`] on both maps of `store`.
+    fn save_transactions(
+        store: &mut Store,
+        principal: Principal,
+        token_id: &TokenId,
+        transactions: &[UserTransaction],
+    ) -> Result<(), UserTransactionError> {
+        super::save_transactions(
+            &mut store.rows,
+            &mut store.counts,
+            principal,
+            token_id,
+            transactions,
+        )
+    }
+
+    /// [`super::get_transactions`] on both maps of `store`.
+    fn get_transactions(
+        store: &Store,
+        principal: Principal,
+        token_id: &TokenId,
+        start: Option<u64>,
+        max_results: u64,
+    ) -> GetUserTransactionsResponse {
+        super::get_transactions(
+            &store.rows,
+            &store.counts,
+            principal,
+            token_id,
+            start,
+            max_results,
+        )
     }
 
     fn make_tx(id: &str, block_index: u64, timestamp: u64) -> UserTransaction {
@@ -398,10 +457,11 @@ mod tests {
         TokenId::SolNativeMainnet
     }
 
-    fn insert_transactions(map: &mut UserTransactionsMap, txs: Vec<UserTransaction>) {
+    fn insert_transactions(store: &mut Store, txs: &[UserTransaction]) {
         let principal = Principal::from_text(PRINCIPAL_TEXT).unwrap();
-        let key = make_key(principal, &eth_native_token());
-        map.insert(key, Candid(txs));
+        for batch in txs.chunks(MAX_SAVE_USER_TRANSACTIONS_BATCH) {
+            save_transactions(store, principal, &eth_native_token(), batch).unwrap();
+        }
     }
 
     /// 2^256, one bit wider than any real chain amount.
@@ -498,6 +558,16 @@ mod tests {
     }
 
     #[test]
+    fn test_validate_rejects_the_last_block() {
+        let tx = make_tx("tx-1", u64::MAX, 1);
+        let err = validate_transactions(&eth_native_token(), &[tx]).unwrap_err();
+        assert!(err.contains("block_index"), "unexpected error: {err}");
+
+        validate_transactions(&eth_native_token(), &[make_tx("tx-1", u64::MAX - 1, 1)])
+            .expect("any other block should be accepted");
+    }
+
+    #[test]
     fn test_validate_rejects_oversized_evm_data() {
         let mut tx = make_tx("tx-1", 1, 1);
         tx.network_data = NetworkTransactionData::Evm(EvmTransactionData {
@@ -573,7 +643,7 @@ mod tests {
         let txs: Vec<UserTransaction> = (10..15)
             .map(|i| make_tx(&format!("0xhash{i}"), i, i * 10))
             .collect();
-        insert_transactions(&mut map, txs);
+        insert_transactions(&mut map, &txs);
 
         let result = get_transactions(&map, principal, &eth_native_token(), None, 10);
 
@@ -589,7 +659,7 @@ mod tests {
         let txs: Vec<UserTransaction> = (5..10)
             .map(|i| make_tx(&format!("0xhash{i}"), i, i * 10))
             .collect();
-        insert_transactions(&mut map, txs);
+        insert_transactions(&mut map, &txs);
 
         let result = get_transactions(&map, principal, &eth_native_token(), None, 10);
 
@@ -607,7 +677,7 @@ mod tests {
         let txs: Vec<UserTransaction> = (0..count)
             .map(|i| make_tx(&format!("0xhash{i}"), i, i * 10))
             .collect();
-        insert_transactions(&mut map, txs);
+        insert_transactions(&mut map, &txs);
 
         let result = get_transactions(&map, principal, &eth_native_token(), None, count + 1000);
 
@@ -626,7 +696,7 @@ mod tests {
         let txs: Vec<UserTransaction> = (0..7)
             .map(|i| make_tx(&format!("0xhash{i}"), i, i * 10))
             .collect();
-        insert_transactions(&mut map, txs);
+        insert_transactions(&mut map, &txs);
 
         // Page 1: newest 3
         let page1 = get_transactions(&map, principal, &eth_native_token(), None, 3);
@@ -658,7 +728,7 @@ mod tests {
         let txs: Vec<UserTransaction> = (0..10)
             .map(|i| make_tx(&format!("0xhash{i}"), i, i * 10))
             .collect();
-        insert_transactions(&mut map, txs);
+        insert_transactions(&mut map, &txs);
 
         let mut all_indices = Vec::new();
         let mut cursor: Option<u64> = None;
@@ -684,7 +754,7 @@ mod tests {
         let txs: Vec<UserTransaction> = (0..5)
             .map(|i| make_tx(&format!("0xhash{i}"), i, i * 10))
             .collect();
-        insert_transactions(&mut map, txs);
+        insert_transactions(&mut map, &txs);
 
         let result = get_transactions(&map, principal, &eth_native_token(), Some(0), 10);
 
@@ -704,7 +774,7 @@ mod tests {
         let txs: Vec<UserTransaction> = (0..5)
             .map(|i| make_tx(&format!("0xhash{i}"), i, i * 10))
             .collect();
-        insert_transactions(&mut map, txs);
+        insert_transactions(&mut map, &txs);
 
         let result_none = get_transactions(&map, principal, &eth_native_token(), None, 10);
         let result_len = get_transactions(&map, principal, &eth_native_token(), Some(5), 10);
@@ -723,7 +793,7 @@ mod tests {
         let txs: Vec<UserTransaction> = (0..5)
             .map(|i| make_tx(&format!("0xhash{i}"), i, i * 10))
             .collect();
-        insert_transactions(&mut map, txs);
+        insert_transactions(&mut map, &txs);
 
         let result = get_transactions(&map, principal, &eth_native_token(), Some(999), 10);
 
@@ -740,7 +810,7 @@ mod tests {
         let (mut map, _mm) = setup();
         let principal = Principal::from_text(PRINCIPAL_TEXT).unwrap();
 
-        insert_transactions(&mut map, vec![make_tx("0xhash42", 42, 420)]);
+        insert_transactions(&mut map, &[make_tx("0xhash42", 42, 420)]);
 
         let result = get_transactions(&map, principal, &eth_native_token(), None, 10);
 
@@ -943,10 +1013,9 @@ mod tests {
         let tx = make_tx("0xpersist", 42, 420);
 
         {
-            let memory = memory_manager.borrow().get(MemoryId::new(0));
-            let mut map = UserTransactionsMap::init(memory);
+            let mut store = Store::init(&memory_manager);
             save_transactions(
-                &mut map,
+                &mut store,
                 principal,
                 &eth_native_token(),
                 std::slice::from_ref(&tx),
@@ -956,11 +1025,11 @@ mod tests {
 
         // Re-init with same memory
         {
-            let memory = memory_manager.borrow().get(MemoryId::new(0));
-            let map = UserTransactionsMap::init(memory);
-            let result = get_transactions(&map, principal, &eth_native_token(), None, 10);
+            let store = Store::init(&memory_manager);
+            let result = get_transactions(&store, principal, &eth_native_token(), None, 10);
             assert_eq!(result.transactions.len(), 1);
             assert_eq!(result.transactions[0].id, "0xpersist");
+            assert_eq!(result.total_stored, 1);
         }
     }
 
@@ -1531,7 +1600,7 @@ mod tests {
         tx
     }
 
-    fn stored_data(map: &UserTransactionsMap, principal: Principal, id: &str) -> Option<String> {
+    fn stored_data(map: &Store, principal: Principal, id: &str) -> Option<String> {
         get_transactions(
             map,
             principal,
@@ -1644,41 +1713,14 @@ mod tests {
     }
 
     #[test]
-    fn test_save_cuts_stored_history_it_rewrites() {
-        let (mut map, _mm) = setup();
-        let principal = Principal::from_text(PRINCIPAL_TEXT).unwrap();
-
-        insert_transactions(
-            &mut map,
-            vec![evm_tx_with_data(
-                "tx-1",
-                1,
-                &"f".repeat(MAX_USER_TRANSACTION_DATA_LEN),
-            )],
-        );
-
-        save_transactions(
-            &mut map,
-            principal,
-            &eth_native_token(),
-            &[make_tx("tx-2", 2, 2)],
-        )
-        .unwrap();
-
-        assert_eq!(
-            stored_data(&map, principal, "tx-1"),
-            Some("f".repeat(MAX_STORED_USER_TRANSACTION_DATA_LEN))
-        );
-    }
-
-    #[test]
     fn test_save_empty_batch_stores_no_key() {
         let (mut map, _mm) = setup();
         let principal = Principal::from_text(PRINCIPAL_TEXT).unwrap();
 
         save_transactions(&mut map, principal, &eth_native_token(), &[]).unwrap();
 
-        assert!(map.is_empty());
+        assert!(map.rows.is_empty());
+        assert!(map.counts.is_empty());
     }
 
     #[test]
@@ -1700,7 +1742,15 @@ mod tests {
         let new_token = TokenId::EvmNative(u64::MAX);
         let result = save_transactions(&mut map, principal, &new_token, std::slice::from_ref(&tx));
         assert_eq!(result, Err(UserTransactionError::TooManyTokens));
-        assert!(map.get(&make_key(principal, &new_token)).is_none());
+        assert!(map
+            .counts
+            .get(&history_key(principal, &new_token))
+            .is_none());
+        assert_eq!(
+            map.rows.len(),
+            u64::try_from(MAX_USER_TRANSACTION_TOKENS_PER_USER).unwrap(),
+            "the refused token should store no row"
+        );
 
         // A token the user already stores transactions for keeps taking them.
         save_transactions(
@@ -1740,81 +1790,101 @@ mod tests {
         ];
         for principal in [below, user, above] {
             for token_id in &tokens {
-                map.insert(make_key(principal, token_id), Candid(vec![]));
+                map.counts.insert(history_key(principal, token_id), 1);
             }
         }
 
-        assert_eq!(count_tokens(&map, user), tokens.len());
-    }
-
-    /// The EVM fields as they were stored before `chain_id`, `nonce` and `gas_limit` were
-    /// dropped.
-    #[derive(CandidType)]
-    struct EarlierEvmTransactionData {
-        chain_id: Option<u64>,
-        nonce: Option<u64>,
-        gas_limit: Option<Nat>,
-        gas_price: Option<Nat>,
-        gas_used: Option<Nat>,
-        data: Option<String>,
-        nft_token_id: Option<Nat>,
-    }
-
-    #[derive(CandidType)]
-    enum EarlierNetworkTransactionData {
-        Evm(EarlierEvmTransactionData),
-    }
-
-    #[derive(CandidType)]
-    struct EarlierUserTransaction {
-        id: String,
-        block_index: u64,
-        timestamp: u64,
-        from: String,
-        to: Option<String>,
-        value: Nat,
-        network_data: EarlierNetworkTransactionData,
+        assert_eq!(count_tokens(&map.counts, user), tokens.len());
     }
 
     #[test]
-    fn test_decodes_history_stored_with_the_dropped_evm_fields() {
-        let stored = candid::encode_one(vec![EarlierUserTransaction {
-            id: "tx-1".to_string(),
-            block_index: 1,
-            timestamp: 10,
-            from: "0xabc".to_string(),
-            to: Some("0xdef".to_string()),
-            value: Nat::from(1000u64),
-            network_data: EarlierNetworkTransactionData::Evm(EarlierEvmTransactionData {
-                chain_id: Some(1),
-                nonce: Some(7),
-                gas_limit: Some(Nat::from(21000u64)),
-                gas_price: Some(Nat::from(20_000_000_000u64)),
-                gas_used: Some(Nat::from(21000u64)),
-                data: Some(transfer_data()),
-                nft_token_id: None,
-            }),
-        }])
+    fn test_reads_only_its_own_history() {
+        let (mut map, _mm) = setup();
+        let user = Principal::from_slice(&[2]);
+        let target = eth_native_token();
+
+        // The neighbours of the target history on both sides, by user and by token, each with
+        // rows at the lowest and the highest block a row can sit at.
+        let histories = [
+            (Principal::from_slice(&[1]), TokenId::EvmNative(1)),
+            (user, TokenId::EvmNative(0)),
+            (user, target.clone()),
+            (user, TokenId::EvmNative(2)),
+            (Principal::from_slice(&[3]), TokenId::EvmNative(1)),
+        ];
+        for (n, (principal, token_id)) in histories.iter().enumerate() {
+            let txs = [
+                make_tx(&format!("0xlow{n}"), 0, 1),
+                make_tx(&format!("0xhigh{n}"), u64::MAX - 1, 2),
+            ];
+            save_transactions(&mut map, *principal, token_id, &txs).unwrap();
+        }
+
+        let result = get_transactions(&map, user, &target, None, 10);
+
+        let ids: Vec<String> = result.transactions.into_iter().map(|tx| tx.id).collect();
+        assert_eq!(ids, vec!["0xhigh2".to_string(), "0xlow2".to_string()]);
+        assert_eq!(result.oldest_block_index, Some(0));
+        assert_eq!(result.newest_block_index, Some(u64::MAX - 1));
+        assert_eq!(result.total_stored, 2);
+    }
+
+    #[test]
+    fn test_save_counts_each_new_transaction_once() {
+        let (mut map, _mm) = setup();
+        let principal = Principal::from_text(PRINCIPAL_TEXT).unwrap();
+
+        let first = make_tx("0xa", 1, 1);
+        let second = make_tx("0xb", 2, 2);
+        save_transactions(
+            &mut map,
+            principal,
+            &eth_native_token(),
+            &[first.clone(), first.clone()],
+        )
+        .unwrap();
+        save_transactions(
+            &mut map,
+            principal,
+            &eth_native_token(),
+            &[first, second.clone(), second],
+        )
         .unwrap();
 
-        let Candid(decoded) = Candid::<Vec<UserTransaction>>::from_bytes(Cow::Owned(stored));
-
         assert_eq!(
-            decoded,
-            vec![UserTransaction {
-                id: "tx-1".to_string(),
-                block_index: 1,
-                timestamp: 10,
-                from: "0xabc".to_string(),
-                to: Some("0xdef".to_string()),
-                value: Nat::from(1000u64),
-                network_data: NetworkTransactionData::Evm(EvmTransactionData {
-                    gas_price: Some(Nat::from(20_000_000_000u64)),
-                    gas_used: Some(Nat::from(21000u64)),
-                    data: Some(transfer_data()),
-                    nft_token_id: None,
-                }),
-            }]
+            map.counts.get(&history_key(principal, &eth_native_token())),
+            Some(2)
+        );
+        assert_eq!(map.rows.len(), 2);
+    }
+
+    #[test]
+    fn test_eviction_keeps_a_partial_block_that_is_all_that_is_left() {
+        let (mut map, _mm) = setup();
+        let principal = Principal::from_text(PRINCIPAL_TEXT).unwrap();
+
+        let txs: Vec<UserTransaction> = (0..MAX_USER_TRANSACTIONS_PER_TOKEN)
+            .map(|i| make_tx(&format!("0xfill{i:05}"), 7, 70))
+            .collect();
+        insert_transactions(&mut map, &txs);
+
+        save_transactions(
+            &mut map,
+            principal,
+            &eth_native_token(),
+            &[make_tx("0xfill99999", 7, 70)],
+        )
+        .unwrap();
+
+        let result = get_transactions(&map, principal, &eth_native_token(), None, 1);
+        assert_eq!(
+            result.total_stored,
+            u64::try_from(MAX_USER_TRANSACTIONS_PER_TOKEN).unwrap()
+        );
+        assert_eq!(result.transactions[0].id, "0xfill99999");
+        assert_eq!(
+            map.rows.len(),
+            u64::try_from(MAX_USER_TRANSACTIONS_PER_TOKEN).unwrap()
         );
     }
 }
