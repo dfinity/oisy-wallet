@@ -29,12 +29,19 @@
 		SOLANA_PRIORITIZATION_FEE_WARNING_MULTIPLIER
 	} from '$sol/constants/sol.constants';
 	import { splTokens } from '$sol/derived/spl.derived';
+	import { splScaledUiAmountStore } from '$sol/stores/spl-scaled-ui-amount.store';
 	import { splTokenMetadataStore } from '$sol/stores/spl-token-metadata.store';
 	import type { SolInstructionSummary } from '$sol/types/sol-instruction-summary';
 	import type { SolSimulationPreview, SolUnreadProgram } from '$sol/types/sol-simulation';
 	import type { SolTransferParties } from '$sol/types/sol-transaction';
 	import type { SolTransactionSummary } from '$sol/types/sol-transaction-summary';
+	import { mapNetworkIdToNetwork } from '$sol/utils/network.utils';
 	import { solMessageMatchesSimulation } from '$sol/utils/sol-message-summary.utils';
+	import {
+		toDisplayedSolInstructions,
+		toDisplayedSolSimulationPreview,
+		toDisplayedSplAmount
+	} from '$sol/utils/sol-scaled-ui-amount-display.utils';
 	import { solTokenSymbol, solUnknownTokenAddresses } from '$sol/utils/sol-token-name.utils';
 	import {
 		flattenInstructions,
@@ -166,6 +173,24 @@
 
 	let feeExchangeRate = $derived($exchanges?.[feeToken.id]?.usd);
 
+	// The amounts of a mint with a scaled UI amount, as the review shows them. Only shown: every check
+	// here and before reads the raw amounts the run states.
+	let solanaNetwork = $derived(mapNetworkIdToNetwork(feeToken.network.id));
+
+	let scaledUiAmounts = $derived(
+		nonNullish(solanaNetwork) ? $splScaledUiAmountStore[solanaNetwork] : undefined
+	);
+
+	let displayedPreview = $derived(
+		nonNullish(preview) ? toDisplayedSolSimulationPreview({ preview, scaledUiAmounts }) : undefined
+	);
+
+	let displayedInstructions = $derived(
+		nonNullish(instructions)
+			? toDisplayedSolInstructions({ instructions, scaledUiAmounts })
+			: undefined
+	);
+
 	// Charged for every signature the message requires rather than once per message, so a message a
 	// dApp co-signs pays it twice.
 	let baseFee = $derived(SOLANA_LAMPORTS_PER_SIGNATURE * BigInt(requiredSignatures));
@@ -239,9 +264,11 @@
 							unknownTokenNamedLabel: $i18n.transaction.text.unknown_token_named,
 							nativeSymbol: feeToken.symbol
 						}),
-					amountOf: ({ delta, decimals }) =>
+					amountOf: ({ delta, decimals, tokenAddress }) =>
 						formatToken({
-							value: absBigInt(delta),
+							value: absBigInt(
+								toDisplayedSplAmount({ amount: delta, tokenAddress, decimals, scaledUiAmounts })
+							),
 							unitName: decimals ?? feeToken.decimals,
 							displayDecimals: decimals ?? feeToken.decimals
 						})
@@ -461,8 +488,8 @@
 				     from a transaction that moves nothing, which is the most dangerous thing this review
 				     could imply; the label says which of the two this is, and the missing answer is
 				     stated rather than left as a gap. -->
-				{#if nonNullish(preview)}
-					<SolWalletConnectSimulationPreview {feeToken} {preview} />
+				{#if nonNullish(displayedPreview)}
+					<SolWalletConnectSimulationPreview {feeToken} preview={displayedPreview} />
 				{:else if decoded}
 					<WalletConnectModalValue
 						label={simulationObtained
@@ -554,7 +581,7 @@
 			<!-- What the transaction is made of, shown here rather than left to the base64, which nobody
 			     can read. A simulated run reveals the calls made inside other programs, which the
 			     message states none of, so the heading says which of the two this is. -->
-			{#if nonNullish(instructions) && instructions.length > 0}
+			{#if nonNullish(displayedInstructions) && displayedInstructions.length > 0}
 				<WalletConnectModalValue
 					label={simulatedInstructions
 						? $i18n.wallet_connect.text.simulated_instructions
@@ -565,8 +592,8 @@
 					     which an unchecked transfer does not state and the list would otherwise read
 					     raw. -->
 					<SolInstructionsList
-						{instructions}
-						netChanges={preview?.tokenDeltas}
+						instructions={displayedInstructions}
+						netChanges={displayedPreview?.tokenDeltas}
 						{token}
 						userAddress={source}
 					/>

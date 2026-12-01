@@ -14,6 +14,7 @@ import { replacePlaceholders } from '$lib/utils/i18n.utils';
 import {
 	estimatePriorityFee,
 	getAccountInfo,
+	getMultipleAccountsInfo,
 	getSolCreateAccountFee,
 	getSplTokenMetadata
 } from '$sol/api/solana.api';
@@ -64,6 +65,8 @@ import {
 } from '$tests/mocks/sol-transactions.mock';
 import {
 	mockAtaAddress,
+	mockAtaAddress2,
+	mockAtaAddress3,
 	mockSolAddress,
 	mockSolAddress2,
 	mockSolAddress3,
@@ -667,6 +670,60 @@ describe('wallet-connect.services', () => {
 					addresses: [mockSplAddress],
 					network: 'mainnet'
 				});
+			});
+
+			it('should read how the mints it shows scale their amounts, those of the operations too', async () => {
+				const instructionMint = mockAtaAddress2;
+
+				vi.mocked(getSplTokenMetadata).mockResolvedValue({});
+				vi.mocked(getMultipleAccountsInfo).mockResolvedValue([null, null]);
+				vi.mocked(simulateSolTransaction).mockResolvedValue({
+					preview: {
+						tokenDeltas: [
+							{ account: mockAtaAddress, tokenAddress: mockSplAddress, decimals: 6, delta: -1n }
+						],
+						controlChanges: []
+					},
+					instructions: [
+						{
+							kind: 'route',
+							program: mockSolAddress2,
+							children: [{ kind: 'send', amount: 1n, tokenAddress: instructionMint, decimals: 6 }]
+						}
+					],
+					parties: mockParties,
+					unreadPrograms: []
+				});
+
+				await decode({
+					base64EncodedTransactionMessage,
+					networkId,
+					address: mockSolAddress
+				});
+
+				expect(getMultipleAccountsInfo).toHaveBeenCalledWith({
+					addresses: [mockSplAddress, instructionMint],
+					network: 'mainnet'
+				});
+			});
+
+			it('should still review when it cannot read how the mints scale their amounts', async () => {
+				vi.mocked(getSplTokenMetadata).mockResolvedValue({});
+				vi.mocked(getMultipleAccountsInfo).mockRejectedValue(new Error('RPC unavailable'));
+				vi.mocked(simulateSolTransaction).mockResolvedValue({
+					preview: {
+						tokenDeltas: [
+							{ account: mockAtaAddress, tokenAddress: mockAtaAddress3, decimals: 6, delta: -1n }
+						],
+						controlChanges: []
+					},
+					parties: mockParties,
+					unreadPrograms: []
+				});
+
+				await expect(
+					decode({ base64EncodedTransactionMessage, networkId, address: mockSolAddress })
+				).resolves.toHaveProperty('preview');
 			});
 		});
 
