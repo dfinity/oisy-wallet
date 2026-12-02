@@ -369,12 +369,16 @@ benches:
     scopes: {}
   bench_user_transactions_full_history:
     total:
-      instructions: 580035673
+      instructions: 666041825
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       get_newest_page:
-        instructions: 27201491
+        instructions: 27201505
+        heap_increase: 0
+        stable_memory_increase: 0
+      get_oldest_page:
+        instructions: 86004829
         heap_increase: 0
         stable_memory_increase: 0
       save_1:

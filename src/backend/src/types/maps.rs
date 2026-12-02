@@ -62,8 +62,8 @@ pub type TokenActivityMap = StableBTreeMap<StoredTokenId, Timestamp, VMem>;
 pub type ExchangeRateMap = StableBTreeMap<StoredTokenId, Candid<ExchangeRate>, VMem>;
 
 /// Saved finalized transactions, one row each. Rows of one (user, token) history sit together,
-/// oldest first, so that a save or a page reads and writes only its own rows, never the whole
-/// history.
+/// oldest first, so that a save reads and writes only the rows it adds or drops, and a page decodes
+/// only its own rows, never the whole history.
 pub type UserTransactionRowsMap =
     StableBTreeMap<UserTransactionRowKey, Candid<UserTransaction>, VMem>;
 

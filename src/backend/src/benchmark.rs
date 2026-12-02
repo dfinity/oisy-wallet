@@ -1393,8 +1393,8 @@ fn bench_user_transactions_in_5000_keys() -> BenchResult {
 }
 
 /// Saves into a history that holds `MAX_USER_TRANSACTIONS_PER_TOKEN` transactions, so every save
-/// also drops the oldest ones, then reads its newest page. A save costs what it adds, however long
-/// the history.
+/// also drops the oldest ones, then reads its newest and its oldest page. A save costs what it
+/// adds, however long the history; the oldest page also walks past the keys of every newer row.
 #[bench(raw)]
 fn bench_user_transactions_full_history() -> BenchResult {
     let principal = Principal::from_slice(&[42; 29]);
@@ -1453,6 +1453,18 @@ fn bench_user_transactions_full_history() -> BenchResult {
                     principal,
                     &token_id,
                     None,
+                    MAX_GET_USER_TRANSACTIONS_RESULTS,
+                )
+            }));
+        }
+        {
+            let _scope = bench_scope("get_oldest_page");
+            std::hint::black_box(read_state(|s| {
+                user_transactions_model::get_transactions(
+                    &s.user_transaction_store,
+                    principal,
+                    &token_id,
+                    Some(MAX_GET_USER_TRANSACTIONS_RESULTS),
                     MAX_GET_USER_TRANSACTIONS_RESULTS,
                 )
             }));

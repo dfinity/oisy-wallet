@@ -47,8 +47,9 @@ impl UserTransactionStore {
 /// Read one page of a user's saved history for a token, newest first, without mutating state.
 ///
 /// The cursor is a position in the history, counted from the oldest transaction, making
-/// pagination correct even when multiple transactions share the same `block_index`. A page reads
-/// only its own rows, however long the history.
+/// pagination correct even when multiple transactions share the same `block_index`. A page decodes
+/// only its own rows, but reaches them by walking past the keys of the newer ones: the stable map
+/// cannot seek to a position, so the deepest page of a full history walks past 9,900 keys.
 pub fn get_transactions(
     store: &UserTransactionStore,
     principal: Principal,
