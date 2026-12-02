@@ -115,19 +115,20 @@ Apply with `#[update(guard = "caller_is_X")]` /
 
 The canister pays to accept an ingress message, more for a larger one, before
 the guard runs. `inspect_message` in [`lib.rs`](../../../src/backend/src/lib.rs)
-runs before that at no cost to the canister, and refuses what the method would
-refuse anyway. The rules and lists are in
+runs before that at no cost to the canister. It refuses, by the rules in
 [`shared::ingress`](../../../src/shared/src/ingress.rs):
 
 - the anonymous principal, except on `ANONYMOUS_METHODS`, the endpoints
   without a guard;
-- an argument above `MAX_INGRESS_ARG_BYTES` (160 KiB), except on
-  `UNCAPPED_METHODS`, whose valid batches can reach the IC's 2 MiB limit.
+- an argument above `MAX_INGRESS_ARG_BYTES` (160 KiB), on any method.
 
 An endpoint without a guard goes into `ANONYMOUS_METHODS`. An endpoint whose
 valid requests can exceed the cap should take smaller requests (pages,
-batches); if it can't, raise the cap together with a test that encodes the
-largest valid request, as the contact and custom-token tests do.
+batches): the frontend's `splitByBackendArgBytes` splits a batch until each
+call fits, so the largest valid item has to fit on its own, as the transaction
+and custom-token tests check. If an endpoint can't take smaller requests, raise
+the cap together with a test that encodes its largest valid request, as the
+contact test does.
 
 Keep the guards: inspection runs on one node only and never for calls from
 other canisters. It doesn't check registration either, because that node may
