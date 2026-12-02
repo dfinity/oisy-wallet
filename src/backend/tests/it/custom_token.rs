@@ -15,7 +15,7 @@ use crate::{
     utils::{
         assertion::{assert_custom_tokens_eq, assert_tokens_data_eq},
         mock::CALLER,
-        pocketic::{controller, setup, PicCanisterTrait},
+        pocketic::{controller, setup, PicCanisterTrait, REFUSED_BY_INSPECTION},
     },
 };
 
@@ -676,10 +676,7 @@ fn test_anonymous_cannot_add_custom_token() {
     );
 
     assert!(result.is_err());
-    assert_eq!(
-        result.unwrap_err(),
-        "Update call error. RejectionCode: CanisterReject, Error: Update call error. RejectionCode: CanisterReject, Error: Anonymous caller not authorized.".to_string()
-    );
+    assert!(result.unwrap_err().contains(REFUSED_BY_INSPECTION));
 }
 
 #[test]
@@ -693,10 +690,7 @@ fn test_anonymous_cannot_list_custom_tokens() {
     );
 
     assert!(result.is_err());
-    assert_eq!(
-        &result.unwrap_err(),
-        "Update call error. RejectionCode: CanisterReject, Error: Update call error. RejectionCode: CanisterReject, Error: Anonymous caller not authorized."
-    );
+    assert!(result.unwrap_err().contains(REFUSED_BY_INSPECTION));
 }
 
 #[test]

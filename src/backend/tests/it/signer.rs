@@ -22,6 +22,7 @@ use crate::utils::{
     pocketic::{
         controller, pic_canister::PicCanisterTrait, setup, setup_with_ii,
         setup_with_ii_and_cycles_ledger, setup_with_production_config, BackendBuilder, PicBackend,
+        REFUSED_BY_INSPECTION,
     },
 };
 
@@ -161,9 +162,9 @@ fn test_get_allowed_cycles_requires_authenticated_user() {
         (),
     );
 
-    assert_eq!(
-        response,
-        Err("Update call error. RejectionCode: CanisterReject, Error: Update call error. RejectionCode: CanisterReject, Error: Anonymous caller not authorized.".to_string())
+    assert!(
+        response.is_err_and(|err| err.contains(REFUSED_BY_INSPECTION)),
+        "Message inspection should refuse the anonymous caller"
     );
 }
 
