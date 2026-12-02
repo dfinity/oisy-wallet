@@ -3077,6 +3077,7 @@
 			"active_earning": "Aktiver Verdienst",
 			"active_earning_per_year": "$amount/Jahr",
 			"active_earning_per_year_short": "$amount/J.",
+			"potential_earning_per_year_short": "",
 			"unproductive_assets": "Verfügbar",
 			"invested_assets": "Zugewiesen",
 			"visit_provider": "Website besuchen",

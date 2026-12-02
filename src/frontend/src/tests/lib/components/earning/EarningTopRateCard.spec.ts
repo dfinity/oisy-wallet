@@ -7,6 +7,8 @@ import { currencyExchangeStore } from '$lib/stores/currency-exchange.store';
 import type { EarningTopRate } from '$lib/types/earning';
 import { LendBorrowProvider } from '$lib/types/lend-borrow';
 import { formatCurrency, formatStakeApyNumber } from '$lib/utils/format.utils';
+import { replacePlaceholders } from '$lib/utils/i18n.utils';
+import { getTokenDisplayName } from '$lib/utils/token.utils';
 import en from '$tests/mocks/i18n.mock';
 import { fireEvent, render } from '@testing-library/svelte';
 import { get } from 'svelte/store';
@@ -63,13 +65,27 @@ describe('EarningTopRateCard', () => {
 		expect(getByRole('img', { name: 'Ethereum, Internet Computer' })).toBeInTheDocument();
 	});
 
-	it('shows the yearly amount and the total not invested it is based on', () => {
-		const { container } = render(EarningTopRateCard, {
+	it('names the token under its symbol', () => {
+		const { getByText } = render(EarningTopRateCard, {
 			props: { topRate: topRate(), uninvestedUsd: 1_000 }
 		});
 
-		expect(container).toHaveTextContent(`+${usd(64.7)}/yr`);
-		expect(container).toHaveTextContent(usd(1_000));
+		expect(getByText(getTokenDisplayName(USDT_TOKEN))).toBeInTheDocument();
+	});
+
+	it('shows in blue up to what the rate earns in a year, without the total not invested', () => {
+		const { container, getByText } = render(EarningTopRateCard, {
+			props: { topRate: topRate(), uninvestedUsd: 1_000 }
+		});
+
+		expect(
+			getByText(
+				replacePlaceholders(en.stake.text.potential_earning_per_year_short, {
+					$amount: `+${usd(64.7)}`
+				})
+			)
+		).toHaveClass('text-brand-primary-alt');
+		expect(container).not.toHaveTextContent(usd(1_000));
 	});
 
 	it('opens the opportunity when clicked', async () => {

@@ -3077,6 +3077,7 @@
 			"active_earning": "सक्रिय कमाई",
 			"active_earning_per_year": "$amount/वर्ष",
 			"active_earning_per_year_short": "$amount/वर्ष",
+			"potential_earning_per_year_short": "",
 			"unproductive_assets": "उपलब्ध",
 			"invested_assets": "आवंटित",
 			"visit_provider": "वेबसाइट देखें",

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import EarningYearlyAmount from '$lib/components/earning/EarningYearlyAmount.svelte';
+	import { nonNullish } from '@dfinity/utils';
 	import LiquidiumProviderTag from '$lib/components/liquidium/LiquidiumProviderTag.svelte';
 	import TokenLogo from '$lib/components/tokens/TokenLogo.svelte';
 	import Badge from '$lib/components/ui/Badge.svelte';
@@ -15,6 +15,8 @@
 	import type { EarningTopRate } from '$lib/types/earning';
 	import { isMobile } from '$lib/utils/device.utils';
 	import { formatCurrency, formatStakeApyNumber } from '$lib/utils/format.utils';
+	import { replacePlaceholders } from '$lib/utils/i18n.utils';
+	import { getTokenDisplayName } from '$lib/utils/token.utils';
 
 	interface Props {
 		topRate: EarningTopRate;
@@ -27,9 +29,9 @@
 	let { token, symbol, providerId, networkIcons, networkNames, apy, earningPotentialUsd } =
 		$derived(topRate);
 
-	let formattedUninvested = $derived(
+	let formattedEarningPotential = $derived(
 		formatCurrency({
-			value: uninvestedUsd,
+			value: earningPotentialUsd,
 			currency: $currentCurrency,
 			exchangeRate: $currencyExchangeStore,
 			language: $currentLanguage
@@ -37,7 +39,7 @@
 	);
 
 	// With little outside earning positions the yearly amount would be close to zero, so the row then
-	// shows only the APY, on the right.
+	// shows only the APY.
 	let showEarning = $derived(uninvestedUsd >= EARNING_TOP_RATE_MIN_UNINVESTED_USD);
 
 	let apyLabel = $derived(`${formatStakeApyNumber(apy)}% ${$i18n.earning.card_fields.apy}`);
@@ -73,29 +75,20 @@
 		{/snippet}
 
 		{#snippet description()}
-			{#if showEarning}
-				<Badge variant="success" width="w-fit">{apyLabel}</Badge>
-			{/if}
+			<span class="text-primary">{getTokenDisplayName(token)}</span>
 		{/snippet}
 
 		{#snippet titleEnd()}
-			{#if showEarning}
-				<span class="block min-w-12 text-sm text-nowrap sm:text-base">
-					<EarningYearlyAmount
-						showAsSuccess
-						showPlusSign
-						showWithShortenedLabel
-						value={earningPotentialUsd}
-					/>
-				</span>
-			{:else}
-				<Badge variant="success" width="w-fit">{apyLabel}</Badge>
-			{/if}
+			<Badge variant="success" width="w-fit">{apyLabel}</Badge>
 		{/snippet}
 
 		{#snippet descriptionEnd()}
-			{#if showEarning}
-				<span class="block min-w-12 text-nowrap">{formattedUninvested}</span>
+			{#if showEarning && nonNullish(formattedEarningPotential)}
+				<span class="block min-w-12 text-nowrap text-brand-primary-alt">
+					{replacePlaceholders($i18n.stake.text.potential_earning_per_year_short, {
+						$amount: `+${formattedEarningPotential}`
+					})}
+				</span>
 			{/if}
 		{/snippet}
 	</LogoButton>

@@ -3077,6 +3077,7 @@
 			"active_earning": "활성 수익",
 			"active_earning_per_year": "$amount/년",
 			"active_earning_per_year_short": "$amount/년",
+			"potential_earning_per_year_short": "",
 			"unproductive_assets": "이용 가능",
 			"invested_assets": "할당됨",
 			"visit_provider": "웹사이트 방문",

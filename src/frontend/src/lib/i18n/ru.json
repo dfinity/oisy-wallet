@@ -3077,6 +3077,7 @@
 			"active_earning": "Активный заработок",
 			"active_earning_per_year": "$amount/год",
 			"active_earning_per_year_short": "$amount/год",
+			"potential_earning_per_year_short": "",
 			"unproductive_assets": "Доступно",
 			"invested_assets": "Распределено",
 			"visit_provider": "Посетить сайт",

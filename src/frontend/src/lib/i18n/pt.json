@@ -3077,6 +3077,7 @@
 			"active_earning": "Ganho ativo",
 			"active_earning_per_year": "$amount/ano",
 			"active_earning_per_year_short": "$amount/ano",
+			"potential_earning_per_year_short": "",
 			"unproductive_assets": "Disponível",
 			"invested_assets": "Alocado",
 			"visit_provider": "Visitar site",

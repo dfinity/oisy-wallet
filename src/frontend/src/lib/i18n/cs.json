@@ -3077,6 +3077,7 @@
 			"active_earning": "Aktivní výdělek",
 			"active_earning_per_year": "$amount/rok",
 			"active_earning_per_year_short": "$amount/rok",
+			"potential_earning_per_year_short": "",
 			"unproductive_assets": "Dostupné",
 			"invested_assets": "Alokováno",
 			"visit_provider": "Navštívit web",

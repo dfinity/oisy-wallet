@@ -3077,6 +3077,7 @@
 			"active_earning": "Kiếm tiền đang hoạt động",
 			"active_earning_per_year": "$amount/năm",
 			"active_earning_per_year_short": "$amount/năm",
+			"potential_earning_per_year_short": "",
 			"unproductive_assets": "Khả dụng",
 			"invested_assets": "Đã phân bổ",
 			"visit_provider": "Truy cập trang web",
