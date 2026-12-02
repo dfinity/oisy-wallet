@@ -244,12 +244,21 @@ fn drop_oldest(
             .collect();
 
         if let Some(block_index) = dropped.last().map(|key| key.block_index) {
-            let mut rest_of_block = Vec::new();
-            while let Some(key) = oldest.next_if(|key| key.block_index == block_index) {
-                rest_of_block.push(key);
-            }
-            if oldest.peek().is_some() {
-                dropped.append(&mut rest_of_block);
+            // The newest row tells whether a later block follows, so a block that is all the
+            // history has left is kept without reading the rest of it. Only a block that goes on
+            // past the dropped rows needs that look.
+            let block_goes_on = oldest
+                .peek()
+                .is_some_and(|key| key.block_index == block_index);
+            let has_later_block = block_goes_on
+                && rows
+                    .keys_range(history_rows(history))
+                    .next_back()
+                    .is_some_and(|key| key.block_index > block_index);
+            if has_later_block {
+                while let Some(key) = oldest.next_if(|key| key.block_index == block_index) {
+                    dropped.push(key);
+                }
             }
         }
 
