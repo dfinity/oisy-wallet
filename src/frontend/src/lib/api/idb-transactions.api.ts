@@ -101,13 +101,15 @@ export const getIdbBtcTransactions = (
 // Only the session that sent a transaction waits for its receipt. A pending row restored after a
 // reload has nothing to resolve it, and the history leaves out a transaction that reverted, so it
 // would stay pending. It is left out instead: a send shows again once it is mined and listed.
-// A pending row has block 0, as the provider maps a missing block number, or none at all; block 0
-// is the genesis block and holds no user transaction.
+// A row the send flow added carries a `pendingTimestamp` until the explorer's row replaces it,
+// whatever block number the provider gave it: none, 0 for a missing one, or the block it was
+// already mined in. Block 0 is the genesis block and holds no user transaction.
 export const getIdbEthTransactions = async (
 	params: GetIdbTransactionsParams
 ): Promise<Transaction[] | undefined> =>
 	(await get<Transaction[]>(toKey(params), idbEthTransactionsStore))?.filter(
-		({ blockNumber }) => nonNullish(blockNumber) && blockNumber > 0
+		({ blockNumber, pendingTimestamp }) =>
+			isNullish(pendingTimestamp) && nonNullish(blockNumber) && blockNumber > 0
 	);
 
 export const getIdbIcTransactions = (

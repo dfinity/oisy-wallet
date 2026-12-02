@@ -248,13 +248,19 @@ describe('idb-transactions.api', () => {
 			);
 		});
 
-		// The provider maps the missing block number of a pending transaction to 0.
-		it.each([0, undefined])(
-			'should not restore a pending transaction with block number %s',
-			async (blockNumber) => {
+		// The send flow's rows carry a `pendingTimestamp` and whatever block the provider gave: none,
+		// 0 for a missing one, or the block the transaction was already mined in.
+		it.each([
+			{ blockNumber: 0, pendingTimestamp: 1_000 },
+			{ blockNumber: undefined, pendingTimestamp: 1_000 },
+			{ blockNumber: 456, pendingTimestamp: 1_000 },
+			{ blockNumber: 0, pendingTimestamp: undefined }
+		])(
+			'should not restore a row with block number $blockNumber and pending timestamp $pendingTimestamp',
+			async ({ blockNumber, pendingTimestamp }) => {
 				vi.mocked(idbKeyval.get).mockResolvedValue([
 					...mockTransactions1,
-					{ ...mockTransactions1[0], hash: '0xpending', blockNumber }
+					{ ...mockTransactions1[0], hash: '0xpending', blockNumber, pendingTimestamp }
 				]);
 
 				const result = await getIdbEthTransactions(getParams);
