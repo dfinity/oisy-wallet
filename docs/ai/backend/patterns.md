@@ -111,6 +111,28 @@ Apply with `#[update(guard = "caller_is_X")]` /
 `#[query(guard = "caller_is_X")]`. New guards live in
 `utils/guards.rs`.
 
+## Ingress inspection — refuse before the canister pays
+
+The canister pays to accept an ingress message, more for a larger one, before
+the guard runs. `inspect_message` in [`lib.rs`](../../../src/backend/src/lib.rs)
+runs before that at no cost to the canister, and refuses what the method would
+refuse anyway. The rules and lists are in
+[`shared::ingress`](../../../src/shared/src/ingress.rs):
+
+- the anonymous principal, except on `ANONYMOUS_METHODS`, the endpoints
+  without a guard;
+- an argument above `MAX_INGRESS_ARG_BYTES` (160 KiB), except on
+  `UNCAPPED_METHODS`, whose valid batches can reach the IC's 2 MiB limit.
+
+An endpoint without a guard goes into `ANONYMOUS_METHODS`. An endpoint whose
+valid requests can exceed the cap should take smaller requests (pages,
+batches); if it can't, raise the cap together with a test that encodes the
+largest valid request, as the contact and custom-token tests do.
+
+Keep the guards: inspection runs on one node only and never for calls from
+other canisters. It doesn't check registration either, because that node may
+not yet have applied a user's sign-up.
+
 ## Endpoint shape
 
 ```rust

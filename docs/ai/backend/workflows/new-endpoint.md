@@ -51,6 +51,10 @@ The default for user-facing endpoints is `caller_is_registered_user`.
 
    - Keep the handler thin: parse + dispatch.
    - Pick the right `#[query]` / `#[update]` and the right guard.
+   - No guard, or valid requests above `MAX_INGRESS_ARG_BYTES`? Update
+     [`shared::ingress`](../../../../src/shared/src/ingress.rs), or message
+     inspection refuses the calls; see
+     [patterns.md](../patterns.md#ingress-inspection--refuse-before-the-canister-pays).
    - Return a `*Result` Candid enum, mapping from the inner
      `Result<T, E>` via a `From` impl in `shared::types::impls` or a
      local `into()`.
