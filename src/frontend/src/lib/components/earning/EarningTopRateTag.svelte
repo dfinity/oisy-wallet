@@ -39,7 +39,7 @@
 	     aria-label names it, so the image is decorative. -->
 	<Badge variant="success" width="w-fit">
 		<span class="flex items-center gap-1">
-			<Img src={noEarningBanner} styleClass="size-4 shrink-0" />
+			<Img src={noEarningBanner} styleClass="size-5 shrink-0" />
 			<span class="flex flex-col items-start">
 				<span>{$i18n.earning.text.top_rate_tag_title}</span>
 				<span>{label}</span>
