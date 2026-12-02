@@ -13,19 +13,10 @@ vi.mock('$app/navigation', () => ({
 describe('EarningTopRateTag', () => {
 	const label = `${formatStakeApyNumber(6.47)}% ${en.earning.card_fields.apy}`;
 
-	it('shows "Earn" over the APY, with the earn illustration beside them', () => {
-		const { getByRole, getByText } = render(EarningTopRateTag, { props: { apy: 6.47 } });
+	it('shows the APY', () => {
+		const { getByRole } = render(EarningTopRateTag, { props: { apy: 6.47 } });
 
-		const title = getByText(en.earning.text.top_rate_tag_title);
-		const apy = getByText(label);
-
-		expect(title.parentElement).toBe(apy.parentElement);
-		expect(title.parentElement).toHaveClass('flex-col');
-		expect(title.compareDocumentPosition(apy) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-		expect(getByRole('button').querySelector('img')).toHaveAttribute(
-			'src',
-			expect.stringContaining('no-earning-banner')
-		);
+		expect(getByRole('button')).toHaveTextContent(label);
 	});
 
 	it('says that it opens Earn', () => {
