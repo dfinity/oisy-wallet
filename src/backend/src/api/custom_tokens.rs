@@ -163,9 +163,10 @@ mod tests {
         MAX_ALLOWED_EXTERNAL_CONTENT_SOURCE_URLS, MAX_ALLOWED_EXTERNAL_CONTENT_SOURCE_URL_LENGTH,
     };
 
-    /// Message inspection refuses a `set_custom_token` argument above `MAX_INGRESS_ARG_BYTES`
-    /// before the canister decodes it, so the largest token the validation accepts has to fit. The
-    /// URLs make up almost all of it.
+    /// Message inspection refuses a `set_custom_token` or `set_many_custom_tokens` argument above
+    /// `MAX_INGRESS_ARG_BYTES` before the canister decodes it, so the largest token the validation
+    /// accepts has to fit, alone and as a list of one: the frontend splits a list until each call
+    /// fits, down to a single token. The URLs make up almost all of it.
     #[test]
     fn the_largest_valid_custom_token_fits_the_ingress_cap() {
         let token = CustomToken {
@@ -189,6 +190,12 @@ mod tests {
         assert!(
             bytes <= MAX_INGRESS_ARG_BYTES,
             "The largest valid custom token encodes to {bytes} bytes, above the ingress cap of {MAX_INGRESS_ARG_BYTES}."
+        );
+
+        let list_bytes = encode_one(vec![token]).unwrap().len();
+        assert!(
+            list_bytes <= MAX_INGRESS_ARG_BYTES,
+            "A list of only the largest valid custom token encodes to {list_bytes} bytes, above the ingress cap of {MAX_INGRESS_ARG_BYTES}."
         );
     }
 }

@@ -147,8 +147,8 @@ pub fn post_upgrade(arg: Option<Arg>) {
     user_profile::start_long_qualifier_cleanup();
 }
 
-/// Accepts an ingress message only if its method could accept it, so the canister does not pay
-/// for a message it would refuse; see [`shared::ingress`].
+/// Refuses, before the canister pays for it, an ingress message from the anonymous principal to a
+/// guarded method or with an argument above the cap; see [`shared::ingress`].
 #[inspect_message]
 fn inspect_message() {
     if shared::ingress::accepts_ingress(&msg_method_name(), msg_caller(), msg_arg_data().len()) {
@@ -166,7 +166,7 @@ mod tests {
     };
 
     use candid_parser::utils::{service_compatible, CandidSource};
-    use shared::ingress::{ANONYMOUS_METHODS, UNCAPPED_METHODS};
+    use shared::ingress::ANONYMOUS_METHODS;
 
     /// Every Rust source file under `dir`.
     fn rust_sources(dir: &Path) -> Vec<PathBuf> {
@@ -218,11 +218,11 @@ mod tests {
         pretty_assertions::assert_eq!(unguarded, listed);
     }
 
-    /// The ingress lists name methods by string, so a renamed method would drop out of them.
+    /// The ingress list names methods by string, so a renamed method would drop out of it.
     #[test]
-    fn ingress_lists_name_canister_methods() {
+    fn anonymous_ingress_methods_are_canister_methods() {
         let interface = super::__export_service();
-        for method in ANONYMOUS_METHODS.iter().chain(&UNCAPPED_METHODS) {
+        for method in ANONYMOUS_METHODS {
             assert!(
                 interface.contains(&format!("{method} : (")),
                 "{method} is not a method of the canister."
