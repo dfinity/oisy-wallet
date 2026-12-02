@@ -449,6 +449,31 @@ describe('EarningsList', () => {
 			apy: 5.75
 		});
 
+		it("lists an Autopilot top rate only on its vault's network, and a Liquidium one on any", () => {
+			vi.spyOn(networkDerived, 'selectedNetwork', 'get').mockReturnValue(readable(BASE_NETWORK));
+			vi.spyOn(networkDerived, 'pseudoNetworkChainFusion', 'get').mockReturnValue(readable(false));
+			mockAllVaultsStore([]);
+			mockTopRates([topRate({}), usdc]);
+
+			const { container } = render(EarningsList);
+
+			expect(container).toHaveTextContent('USDT');
+			expect(container).not.toHaveTextContent('USDC');
+		});
+
+		it("lists an Autopilot top rate when its vault's network is selected", () => {
+			vi.spyOn(networkDerived, 'selectedNetwork', 'get').mockReturnValue(
+				readable(ETHEREUM_NETWORK)
+			);
+			vi.spyOn(networkDerived, 'pseudoNetworkChainFusion', 'get').mockReturnValue(readable(false));
+			mockAllVaultsStore([]);
+			mockTopRates([usdc]);
+
+			const { container } = render(EarningsList);
+
+			expect(container).toHaveTextContent('USDC');
+		});
+
 		it('lists the top rates without a position under the positions', () => {
 			mockAllVaultsStore([toVault({ token: mockAutopilotToken })]);
 			mockTopRates([topRate({}), usdc]);
