@@ -217,6 +217,27 @@ describe('alchemy.providers', () => {
 			});
 		});
 
+		it('should leave the block number out for a pending transaction', async () => {
+			mockGetTransaction.mockResolvedValue({
+				...mockEthTransaction,
+				blockNumber: null,
+				gas: 21000n,
+				input: '0x123456789'
+			});
+
+			const provider = alchemyProviders(ETHEREUM_NETWORK.id);
+
+			const transaction = await provider.getTransaction(mockEthAddress);
+
+			expect(transaction).not.toHaveProperty('blockNumber');
+			expect(transaction).toEqual({
+				...mockEthTransaction,
+				blockNumber: undefined,
+				gasLimit: 21000n,
+				data: '0x123456789'
+			});
+		});
+
 		it('should handle a nullish response', async () => {
 			mockGetTransaction.mockResolvedValue(undefined);
 
