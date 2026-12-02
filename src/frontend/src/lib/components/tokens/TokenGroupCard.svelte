@@ -67,9 +67,10 @@
 
 	const totalUsdBalance: number = $derived(sumTokensUiUsdBalance(filteredTokens));
 
-	// The best top rate among the group's tokens the user holds.
+	// The best top rate among the group's tokens the user holds, all of them rather than only those a
+	// search leaves: the header, and its tag, stand for the whole group.
 	const topRate: EarningTopRate | undefined = $derived(
-		heldTopRate({ tokens: filteredTokens, topRateByTokenId: $earningTopRateByTokenId })
+		heldTopRate({ tokens: tokenGroup.tokens, topRateByTokenId: $earningTopRateByTokenId })
 	);
 
 	// eslint-disable-next-line local-rules/prefer-object-params -- This is a sort function.

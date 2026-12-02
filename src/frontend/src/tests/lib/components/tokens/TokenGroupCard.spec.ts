@@ -323,6 +323,14 @@ describe('TokenGroupCard', () => {
 			expect(getByRole('button', { name: tagName })).toHaveTextContent(label);
 		});
 
+		it('keeps the best held rate of the whole group while a search leaves only some tokens', () => {
+			tokenListStore.set({ filter: cryptoTokenA.symbol });
+
+			const { getByRole } = render(TokenGroupCard, { props: { tokenGroup: heldGroup(1n) } });
+
+			expect(getByRole('button', { name: tagName })).toHaveTextContent(label);
+		});
+
 		it("opens the best rate's page from the tag, without expanding the group", async () => {
 			const { getByRole, getByTestId } = render(TokenGroupCard, {
 				props: { tokenGroup: heldGroup(1n) }
