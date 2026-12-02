@@ -533,7 +533,7 @@ For IC tokens a failed page does not count towards the Index-canister outage war
 
 ### Ethereum and EVM history
 
-On Ethereum and the EVM networks, Activity lists only the transactions that succeeded. A transaction that failed on the chain moved none of the value it carried, and neither did any transfer made inside it, so none of them is shown or saved to the backend copy of the history. That includes the user's own failed transactions: the fee they paid still leaves the balance, but they do not appear in Activity and do not count as a previous send to their address (see [First-time destination addresses](#first-time-destination-addresses)). A pending transaction disappears from the list once it reverts.
+On Ethereum and the EVM networks, Activity lists only the transactions that succeeded. A transaction that failed on the chain moved none of the value it carried, and neither did any transfer made inside it, so none of them is shown or saved to the backend copy of the history. That includes the user's own failed transactions: the fee they paid still leaves the balance, but they do not appear in Activity and do not count as a previous send to their address (see [First-time destination addresses](#first-time-destination-addresses)). A pending transaction disappears from the list once it reverts, and is not restored after a page reload: it shows again once it is mined and listed.
 
 ### Solana history
 

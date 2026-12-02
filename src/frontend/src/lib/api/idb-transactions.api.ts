@@ -16,7 +16,7 @@ import type {
 import type { Transaction } from '$lib/types/transaction';
 import type { SolCertifiedTransactionsData } from '$sol/stores/sol-transactions.store';
 import type { SolTransactionUi } from '$sol/types/sol-transaction';
-import { isNullish } from '@dfinity/utils';
+import { isNullish, nonNullish } from '@dfinity/utils';
 import { clear, createStore, get, set as idbSet, type UseStore } from 'idb-keyval';
 
 // There is no IndexedDB in SSG. Since this initialization occurs at the module's root, SvelteKit would encounter an error during the dapp bundling process, specifically a "ReferenceError [Error]: indexedDB is not defined". Therefore, the object for bundling on NodeJS side.
@@ -98,9 +98,15 @@ export const getIdbBtcTransactions = (
 	params: GetIdbTransactionsParams
 ): Promise<BtcTransactionUi[] | undefined> => get(toKey(params), idbBtcTransactionsStore);
 
-export const getIdbEthTransactions = (
+// Only the session that sent a transaction waits for its receipt. A pending row restored after a
+// reload has nothing to resolve it, and the history leaves out a transaction that reverted, so it
+// would stay pending. It is left out instead: a send shows again once it is mined and listed.
+export const getIdbEthTransactions = async (
 	params: GetIdbTransactionsParams
-): Promise<Transaction[] | undefined> => get(toKey(params), idbEthTransactionsStore);
+): Promise<Transaction[] | undefined> =>
+	(await get<Transaction[]>(toKey(params), idbEthTransactionsStore))?.filter(({ blockNumber }) =>
+		nonNullish(blockNumber)
+	);
 
 export const getIdbIcTransactions = (
 	params: GetIdbTransactionsParams
