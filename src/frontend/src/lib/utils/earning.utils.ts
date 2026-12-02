@@ -1,24 +1,23 @@
 import { ZERO } from '$lib/constants/app.constants';
-import type { EarningTopRate } from '$lib/types/earning';
 import type { TokenId } from '$lib/types/token';
 import type { TokenUi } from '$lib/types/token-ui';
 import { isNullish } from '@dfinity/utils';
 
 // The best top rate among the tokens the user holds, for the tag beside a token or a token group;
 // undefined when they hold none that has one.
-export const heldTopRate = ({
+export const heldTopRateApy = ({
 	tokens,
-	topRateByTokenId
+	apyByTokenId
 }: {
 	tokens: TokenUi[];
-	topRateByTokenId: Map<TokenId, EarningTopRate>;
-}): EarningTopRate | undefined =>
-	tokens.reduce<EarningTopRate | undefined>((best, { id, balance }) => {
-		const topRate = topRateByTokenId.get(id);
+	apyByTokenId: Map<TokenId, number>;
+}): number | undefined =>
+	tokens.reduce<number | undefined>((best, { id, balance }) => {
+		const apy = apyByTokenId.get(id);
 
-		if (isNullish(topRate) || isNullish(balance) || balance <= ZERO) {
+		if (isNullish(apy) || isNullish(balance) || balance <= ZERO) {
 			return best;
 		}
 
-		return isNullish(best) || topRate.apy > best.apy ? topRate : best;
+		return isNullish(best) || apy > best ? apy : best;
 	}, undefined);

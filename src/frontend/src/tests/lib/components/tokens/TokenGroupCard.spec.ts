@@ -1,13 +1,14 @@
+import { goto } from '$app/navigation';
 import { ETHEREUM_NETWORK } from '$env/networks/networks.eth.env';
 import { ICP_NETWORK } from '$env/networks/networks.icp.env';
 import TokenGroupCard from '$lib/components/tokens/TokenGroupCard.svelte';
 import { ZERO } from '$lib/constants/app.constants';
+import { AppPath } from '$lib/constants/routes.constants';
 import * as earningDerived from '$lib/derived/earning.derived';
 import { TokenCategoryTagValue, TokenTagType } from '$lib/enums/token-tag';
 import { hideTokenCategoryFilterStore, tokenCategoryFilterStore } from '$lib/stores/settings.store';
 import { tokenGroupStore } from '$lib/stores/token-group.store';
 import { tokenListStore } from '$lib/stores/token-list.store';
-import type { EarningTopRate } from '$lib/types/earning';
 import type { TokenUi } from '$lib/types/token-ui';
 import type { TokenUiGroup } from '$lib/types/token-ui-group';
 import { formatStakeApyNumber } from '$lib/utils/format.utils';
@@ -284,30 +285,12 @@ describe('TokenGroupCard', () => {
 			]
 		});
 
-		const topRate = ({ apy, token }: { apy: number; token: TokenUi }): EarningTopRate => ({
-			id: `top-rate-${apy}`,
-			providerId: 'liquidium',
-			token,
-			symbol: token.symbol,
-			networkIcons: [],
-			networkNames: [],
-			apy,
-			earningPotentialUsd: 0,
-			hasPosition: false,
-			tokenIds: [token.id],
-			action: vi.fn().mockResolvedValue(undefined)
-		});
-
-		let bestRate: EarningTopRate;
-
 		beforeEach(() => {
-			bestRate = topRate({ apy: 6.47, token: cryptoTokenB });
-
-			vi.spyOn(earningDerived, 'earningTopRateByTokenId', 'get').mockReturnValue(
+			vi.spyOn(earningDerived, 'earningTopRateApyByTokenId', 'get').mockReturnValue(
 				readable(
 					new Map([
-						[cryptoTokenA.id, topRate({ apy: 5.75, token: cryptoTokenA })],
-						[cryptoTokenB.id, bestRate]
+						[cryptoTokenA.id, 5.75],
+						[cryptoTokenB.id, 6.47]
 					])
 				)
 			);
@@ -331,14 +314,14 @@ describe('TokenGroupCard', () => {
 			expect(getByRole('button', { name: tagName })).toHaveTextContent(label);
 		});
 
-		it("opens the best rate's page from the tag, without expanding the group", async () => {
+		it('opens the Earn page from the tag, without expanding the group', async () => {
 			const { getByRole, getByTestId } = render(TokenGroupCard, {
 				props: { tokenGroup: heldGroup(1n) }
 			});
 
 			await fireEvent.click(getByRole('button', { name: tagName }));
 
-			expect(bestRate.action).toHaveBeenCalledOnce();
+			expect(goto).toHaveBeenCalledExactlyOnceWith(AppPath.Earn);
 			expect(getByTestId(/^token-group-/)).toHaveAttribute('aria-expanded', 'false');
 		});
 
