@@ -248,16 +248,20 @@ describe('idb-transactions.api', () => {
 			);
 		});
 
-		it('should not restore a pending transaction', async () => {
-			vi.mocked(idbKeyval.get).mockResolvedValue([
-				...mockTransactions1,
-				{ ...mockTransactions1[0], hash: '0xpending', blockNumber: undefined }
-			]);
+		// The provider maps the missing block number of a pending transaction to 0.
+		it.each([0, undefined])(
+			'should not restore a pending transaction with block number %s',
+			async (blockNumber) => {
+				vi.mocked(idbKeyval.get).mockResolvedValue([
+					...mockTransactions1,
+					{ ...mockTransactions1[0], hash: '0xpending', blockNumber }
+				]);
 
-			const result = await getIdbEthTransactions(getParams);
+				const result = await getIdbEthTransactions(getParams);
 
-			expect(result).toEqual(mockTransactions1);
-		});
+				expect(result).toEqual(mockTransactions1);
+			}
+		);
 
 		it('should return nothing when nothing is cached', async () => {
 			vi.mocked(idbKeyval.get).mockResolvedValue(undefined);
