@@ -26,7 +26,7 @@ import { earningProviders } from '$lib/providers/earning.providers';
 import type { EarningTopRate } from '$lib/types/earning';
 import type { EarningData, EarningProviderData } from '$lib/types/earning-provider';
 import type { TokenId } from '$lib/types/token';
-import { liquidiumMarketToken } from '$lib/utils/liquidium.utils';
+import { liquidiumMarketToken, liquidiumTopRateId } from '$lib/utils/liquidium.utils';
 import { isNullish, nonNullish } from '@dfinity/utils';
 import { derived, type Readable } from 'svelte/store';
 
@@ -128,7 +128,7 @@ const liquidiumTopRates: Readable<Omit<EarningTopRate, 'earningPotentialUsd'>[]>
 	]) =>
 		$liquidiumSupplyMarkets.reduce<Omit<EarningTopRate, 'earningPotentialUsd'>[]>(
 			(acc, { poolId, asset, chain, supplyApy }) => {
-				const id = `${LIQUIDIUM_PROVIDER_ID}-${poolId}`;
+				const id = liquidiumTopRateId(poolId);
 
 				const token = liquidiumMarketToken({ chain, asset, tokens: $tokens });
 

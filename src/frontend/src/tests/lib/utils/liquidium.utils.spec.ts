@@ -32,6 +32,8 @@ import {
 	liquidiumResultingLtvPercent,
 	liquidiumSupplyInterestUsd,
 	liquidiumSupportedRails,
+	liquidiumTopRateId,
+	liquidiumTopRateSupplyMarket,
 	mapLiquidiumMarket,
 	mapLiquidiumMarketRails,
 	mapLiquidiumPortfolio,
@@ -1320,6 +1322,69 @@ describe('liquidium.utils', () => {
 
 			expect(
 				liquidiumHeldSupplyMarket({ markets, asset: 'USDT', enabledTokens, balances: undefined })
+			).toBeUndefined();
+		});
+	});
+
+	describe('liquidiumTopRateId', () => {
+		it("names a pool's top rate after the provider and the pool", () => {
+			expect(liquidiumTopRateId('pool-usdt')).toBe('liquidium-pool-usdt');
+		});
+	});
+
+	describe('liquidiumTopRateSupplyMarket', () => {
+		const pool = ({ poolId, chain }: { poolId: string; chain: string }): LiquidiumMarket => ({
+			poolId,
+			asset: 'USDT',
+			chain,
+			supplyApy: 6.5,
+			borrowApy: 9,
+			frozen: false,
+			available: true
+		});
+
+		// Two pools of the same asset, on the same networks.
+		const markets = [
+			pool({ poolId: 'pool-a', chain: 'ETH' }),
+			pool({ poolId: 'pool-b', chain: 'ETH' }),
+			pool({ poolId: 'pool-b', chain: 'ICP' })
+		];
+
+		const held = { [USDT_TOKEN.id]: { data: 1_000_000n, certified: true } };
+
+		it("opens the rate's own pool on the network where the user holds its asset", () => {
+			expect(
+				liquidiumTopRateSupplyMarket({
+					markets,
+					topRateId: liquidiumTopRateId('pool-b'),
+					asset: 'USDT',
+					enabledTokens: [USDT_TOKEN],
+					balances: held
+				})
+			).toEqual(pool({ poolId: 'pool-b', chain: 'ETH' }));
+		});
+
+		it("opens the pool's first network when the user holds none of its asset", () => {
+			expect(
+				liquidiumTopRateSupplyMarket({
+					markets: [...markets].reverse(),
+					topRateId: liquidiumTopRateId('pool-b'),
+					asset: 'USDT',
+					enabledTokens: [USDT_TOKEN],
+					balances: undefined
+				})
+			).toEqual(pool({ poolId: 'pool-b', chain: 'ICP' }));
+		});
+
+		it('opens nothing for a pool without supply markets', () => {
+			expect(
+				liquidiumTopRateSupplyMarket({
+					markets,
+					topRateId: liquidiumTopRateId('pool-c'),
+					asset: 'USDT',
+					enabledTokens: [USDT_TOKEN],
+					balances: held
+				})
 			).toBeUndefined();
 		});
 	});
