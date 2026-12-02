@@ -5,10 +5,11 @@ pub(crate) use self::{
     maps::{
         ActiveUserTransactionsMap, ActiveUserTransactionsSeenMap, AgreementHistoryMap,
         BtcUserPendingTransactionsMap, UserProfileMap, UserProfileUpdatedMap,
-        UserTransactionCountsMap, UserTransactionRowsMap, VMem,
+        UserTransactionHistoriesMap, UserTransactionRowsMap, UserTransactionSavesMap,
+        UserTransactionTotalCell, VMem,
     },
     storable::{
-        ActiveUserTransactionKey, Candid, StoredPrincipal, StoredTokenId, UserTransactionKey,
-        UserTransactionRowKey,
+        ActiveUserTransactionKey, Candid, StoredPrincipal, StoredTokenId, UserTransactionHistory,
+        UserTransactionKey, UserTransactionRowKey, UserTransactionSaveKey,
     },
 };

@@ -1350,11 +1350,11 @@ fn bench_user_transactions_in_5000_keys() -> BenchResult {
             let principal = Principal::from_slice(&user.to_be_bytes());
             for token in 0..TOKENS {
                 user_transactions_model::save_transactions(
-                    &mut s.user_transaction_rows,
-                    &mut s.user_transaction_counts,
+                    &mut s.user_transaction_store,
                     principal,
                     &erc20_token_id(token),
                     &[bench_user_transaction(token)],
+                    TS0_NS,
                 )
                 .expect("bench: seeding user transactions failed");
             }
@@ -1369,8 +1369,7 @@ fn bench_user_transactions_in_5000_keys() -> BenchResult {
             let _scope = bench_scope("get");
             std::hint::black_box(read_state(|s| {
                 user_transactions_model::get_transactions(
-                    &s.user_transaction_rows,
-                    &s.user_transaction_counts,
+                    &s.user_transaction_store,
                     principal,
                     &token_id,
                     None,
@@ -1382,11 +1381,11 @@ fn bench_user_transactions_in_5000_keys() -> BenchResult {
             let _scope = bench_scope("save");
             std::hint::black_box(mutate_state(|s| {
                 user_transactions_model::save_transactions(
-                    &mut s.user_transaction_rows,
-                    &mut s.user_transaction_counts,
+                    &mut s.user_transaction_store,
                     principal,
                     &token_id,
                     &[bench_user_transaction(TOKENS)],
+                    TS0_NS,
                 )
             }));
         }
@@ -1408,11 +1407,11 @@ fn bench_user_transactions_full_history() -> BenchResult {
             let transactions: Vec<UserTransaction> =
                 (first..first + batch).map(bench_user_transaction).collect();
             user_transactions_model::save_transactions(
-                &mut s.user_transaction_rows,
-                &mut s.user_transaction_counts,
+                &mut s.user_transaction_store,
                 principal,
                 &token_id,
                 &transactions,
+                TS0_NS,
             )
             .expect("bench: seeding user transactions failed");
         }
@@ -1423,11 +1422,11 @@ fn bench_user_transactions_full_history() -> BenchResult {
             let _scope = bench_scope("save_1");
             std::hint::black_box(mutate_state(|s| {
                 user_transactions_model::save_transactions(
-                    &mut s.user_transaction_rows,
-                    &mut s.user_transaction_counts,
+                    &mut s.user_transaction_store,
                     principal,
                     &token_id,
                     &[bench_user_transaction(full)],
+                    TS0_NS,
                 )
             }));
         }
@@ -1438,11 +1437,11 @@ fn bench_user_transactions_full_history() -> BenchResult {
                 .collect();
             std::hint::black_box(mutate_state(|s| {
                 user_transactions_model::save_transactions(
-                    &mut s.user_transaction_rows,
-                    &mut s.user_transaction_counts,
+                    &mut s.user_transaction_store,
                     principal,
                     &token_id,
                     &transactions,
+                    TS0_NS,
                 )
             }));
         }
@@ -1450,8 +1449,7 @@ fn bench_user_transactions_full_history() -> BenchResult {
             let _scope = bench_scope("get_newest_page");
             std::hint::black_box(read_state(|s| {
                 user_transactions_model::get_transactions(
-                    &s.user_transaction_rows,
-                    &s.user_transaction_counts,
+                    &s.user_transaction_store,
                     principal,
                     &token_id,
                     None,
@@ -1459,5 +1457,48 @@ fn bench_user_transactions_full_history() -> BenchResult {
                 )
             }));
         }
+    })
+}
+
+/// Drops the least recently saved history, one of `MAX_USER_TRANSACTIONS_PER_TOKEN` transactions,
+/// from a store just over its limit: the most one history adds to an eviction batch.
+#[bench(raw)]
+fn bench_evict_full_user_transaction_history() -> BenchResult {
+    let token_id = TokenId::EvmNative(1);
+    let full = u64::try_from(MAX_USER_TRANSACTIONS_PER_TOKEN).expect("bench: history size");
+    let batch = u64::try_from(MAX_SAVE_USER_TRANSACTIONS_BATCH).expect("bench: batch size");
+
+    mutate_state(|s| {
+        // The full history is saved first, so it is the least recently saved.
+        for first in (0..full).step_by(MAX_SAVE_USER_TRANSACTIONS_BATCH) {
+            let transactions: Vec<UserTransaction> =
+                (first..first + batch).map(bench_user_transaction).collect();
+            user_transactions_model::save_transactions(
+                &mut s.user_transaction_store,
+                Principal::from_slice(&[42; 29]),
+                &token_id,
+                &transactions,
+                TS0_NS,
+            )
+            .expect("bench: seeding user transactions failed");
+        }
+        user_transactions_model::save_transactions(
+            &mut s.user_transaction_store,
+            Principal::from_slice(&[43; 29]),
+            &token_id,
+            &[bench_user_transaction(0)],
+            TS0_NS + 1,
+        )
+        .expect("bench: seeding user transactions failed");
+    });
+
+    bench_fn(|| {
+        std::hint::black_box(mutate_state(|s| {
+            user_transactions_model::evict_least_recently_saved(
+                &mut s.user_transaction_store,
+                1,
+                || true,
+            )
+        }));
     })
 }

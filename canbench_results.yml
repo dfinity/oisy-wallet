@@ -101,6 +101,12 @@ benches:
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
+  bench_evict_full_user_transaction_history:
+    total:
+      instructions: 4510632092
+      heap_increase: 41
+      stable_memory_increase: 0
+    scopes: {}
   bench_evict_inactive_tokens_2000:
     total:
       instructions: 412540005
@@ -363,34 +369,34 @@ benches:
     scopes: {}
   bench_user_transactions_full_history:
     total:
-      instructions: 578405721
+      instructions: 580035673
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       get_newest_page:
-        instructions: 27383476
+        instructions: 27201491
         heap_increase: 0
         stable_memory_increase: 0
       save_1:
-        instructions: 1761721
+        instructions: 1772171
         heap_increase: 0
         stable_memory_increase: 0
       save_500:
-        instructions: 549257334
+        instructions: 551058821
         heap_increase: 0
         stable_memory_increase: 0
   bench_user_transactions_in_5000_keys:
     total:
-      instructions: 1327005
+      instructions: 2021201
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       get:
-        instructions: 643955
+        instructions: 646869
         heap_increase: 0
         stable_memory_increase: 0
       save:
-        instructions: 680975
+        instructions: 1372216
         heap_increase: 0
         stable_memory_increase: 0
 version: 0.1.18

@@ -12,9 +12,37 @@ use shared::types::{
 };
 
 use crate::types::{
-    Candid, StoredPrincipal, StoredTokenId, UserTransactionCountsMap, UserTransactionKey,
-    UserTransactionRowKey, UserTransactionRowsMap,
+    Candid, StoredPrincipal, StoredTokenId, UserTransactionHistoriesMap, UserTransactionHistory,
+    UserTransactionKey, UserTransactionRowKey, UserTransactionRowsMap, UserTransactionSaveKey,
+    UserTransactionSavesMap, UserTransactionTotalCell, VMem,
 };
+
+/// The saved transaction histories: one row per transaction, what is kept about each history, the
+/// histories by last save, and the number of rows over all of them. Only this module writes
+/// them, so that the four always agree.
+pub struct UserTransactionStore {
+    rows: UserTransactionRowsMap,
+    histories: UserTransactionHistoriesMap,
+    saves: UserTransactionSavesMap,
+    total: UserTransactionTotalCell,
+}
+
+impl UserTransactionStore {
+    /// Opens the store on its four memories, as they were left.
+    pub fn init(rows: VMem, histories: VMem, saves: VMem, total: VMem) -> Self {
+        Self {
+            rows: UserTransactionRowsMap::init(rows),
+            histories: UserTransactionHistoriesMap::init(histories),
+            saves: UserTransactionSavesMap::init(saves),
+            total: UserTransactionTotalCell::init(total, 0),
+        }
+    }
+
+    /// The number of (user, token) histories stored.
+    pub fn history_count(&self) -> u64 {
+        self.histories.len()
+    }
+}
 
 /// Read one page of a user's saved history for a token, newest first, without mutating state.
 ///
@@ -22,15 +50,18 @@ use crate::types::{
 /// pagination correct even when multiple transactions share the same `block_index`. A page reads
 /// only its own rows, however long the history.
 pub fn get_transactions(
-    rows: &UserTransactionRowsMap,
-    counts: &UserTransactionCountsMap,
+    store: &UserTransactionStore,
     principal: Principal,
     token_id: &TokenId,
     start: Option<u64>,
     max_results: u64,
 ) -> GetUserTransactionsResponse {
+    let rows = &store.rows;
     let history = history_key(principal, token_id);
-    let total_stored = counts.get(&history).unwrap_or(0);
+    let total_stored = store
+        .histories
+        .get(&history)
+        .map_or(0, |stored| stored.rows);
 
     let end = start.map_or(total_stored, |cursor| cursor.min(total_stored));
     let start = end.saturating_sub(max_results.min(MAX_GET_USER_TRANSACTIONS_RESULTS));
@@ -73,13 +104,14 @@ pub fn get_transactions(
 ///
 /// Only what the wallet shows is kept: EVM input data is cut to
 /// `MAX_STORED_USER_TRANSACTION_DATA_LEN`. A token the user has no history for yet counts against
-/// `MAX_USER_TRANSACTION_TOKENS_PER_USER`.
+/// `MAX_USER_TRANSACTION_TOKENS_PER_USER`. A save that adds rows makes `now_ns` the history's last
+/// save, which keeps it from eviction longest.
 pub fn save_transactions(
-    rows: &mut UserTransactionRowsMap,
-    counts: &mut UserTransactionCountsMap,
+    store: &mut UserTransactionStore,
     principal: Principal,
     token_id: &TokenId,
     transactions: &[UserTransaction],
+    now_ns: u64,
 ) -> Result<(), UserTransactionError> {
     if transactions.len() > MAX_SAVE_USER_TRANSACTIONS_BATCH {
         return Err(UserTransactionError::TooManyTransactions);
@@ -90,7 +122,7 @@ pub fn save_transactions(
     let mut new_rows = BTreeMap::new();
     for tx in transactions {
         let key = row_key(&history, tx);
-        if !rows.contains_key(&key) {
+        if !store.rows.contains_key(&key) {
             new_rows.entry(key).or_insert(tx);
         }
     }
@@ -100,27 +132,97 @@ pub fn save_transactions(
         return Ok(());
     }
 
-    let stored = counts.get(&history);
-    if stored.is_none() && count_tokens(counts, principal) >= MAX_USER_TRANSACTION_TOKENS_PER_USER {
+    let stored = store.histories.get(&history);
+    if stored.is_none()
+        && count_tokens(&store.histories, principal) >= MAX_USER_TRANSACTION_TOKENS_PER_USER
+    {
         return Err(UserTransactionError::TooManyTokens);
     }
 
-    let mut count = stored.unwrap_or(0);
+    let stored_rows = stored.map_or(0, |stored| stored.rows);
+    let mut count = stored_rows;
     for (key, tx) in new_rows {
         let mut tx = tx.clone();
         cut_stored_data(&mut tx);
-        rows.insert(key, Candid(tx));
+        store.rows.insert(key, Candid(tx));
         count += 1;
     }
 
     let max_count = u64::try_from(MAX_USER_TRANSACTIONS_PER_TOKEN).unwrap_or(u64::MAX);
     if count > max_count {
-        count -= drop_oldest(rows, &history, count - max_count);
+        count -= drop_oldest(&mut store.rows, &history, count - max_count);
     }
 
-    counts.insert(history, count);
+    if let Some(stored) = stored {
+        store.saves.remove(&UserTransactionSaveKey {
+            saved_at_ns: stored.saved_at_ns,
+            history: history.clone(),
+        });
+    }
+    store.saves.insert(
+        UserTransactionSaveKey {
+            saved_at_ns: now_ns,
+            history: history.clone(),
+        },
+        (),
+    );
+    store.histories.insert(
+        history,
+        UserTransactionHistory {
+            rows: count,
+            saved_at_ns: now_ns,
+        },
+    );
+    let total = store
+        .total
+        .get()
+        .saturating_sub(stored_rows)
+        .saturating_add(count);
+    store.total.set(total);
 
     Ok(())
+}
+
+/// Drops whole histories, least recently saved first, while the store holds more than
+/// `max_rows` transactions, for as long as `within_budget` holds and always at least one, so that
+/// every batch makes progress. A history goes with all its rows, so none is ever left in part.
+///
+/// Returns whether the store still holds more than `max_rows`, together with the number of
+/// histories dropped. Intended for periodic housekeeping, in batches.
+pub fn evict_least_recently_saved(
+    store: &mut UserTransactionStore,
+    max_rows: u64,
+    mut within_budget: impl FnMut() -> bool,
+) -> (bool, u64) {
+    let mut evicted = 0;
+
+    while *store.total.get() > max_rows {
+        let Some(oldest) = store.saves.keys().next() else {
+            return (false, evicted);
+        };
+
+        let dropped = drop_history(&mut store.rows, &oldest.history);
+        store.histories.remove(&oldest.history);
+        store.saves.remove(&oldest);
+        let total = store.total.get().saturating_sub(dropped);
+        store.total.set(total);
+        evicted += 1;
+
+        if !within_budget() {
+            break;
+        }
+    }
+
+    (*store.total.get() > max_rows, evicted)
+}
+
+/// Removes every row of `history`. Returns how many there were.
+fn drop_history(rows: &mut UserTransactionRowsMap, history: &UserTransactionKey) -> u64 {
+    let keys: Vec<UserTransactionRowKey> = rows.keys_range(history_rows(history)).collect();
+    for key in &keys {
+        rows.remove(key);
+    }
+    u64::try_from(keys.len()).unwrap_or(u64::MAX)
 }
 
 /// Drops the `excess` oldest rows of `history`, together with the rest of the block the last of
@@ -170,11 +272,11 @@ fn cut_stored_data(tx: &mut UserTransaction) {
     }
 }
 
-/// The number of tokens the user stores transactions for. It walks the counts only, so it reads
+/// The number of tokens the user stores transactions for. It walks the histories only, so it reads
 /// none of the stored transactions.
-fn count_tokens(counts: &UserTransactionCountsMap, principal: Principal) -> usize {
+fn count_tokens(histories: &UserTransactionHistoriesMap, principal: Principal) -> usize {
     // `EvmNative(0)` is the smallest token id, so the range starts at the user's first history.
-    counts
+    histories
         .keys_range(history_key(principal, &TokenId::EvmNative(0))..)
         .take_while(|key| key.0 .0 == principal)
         .count()
@@ -206,7 +308,7 @@ fn history_rows(history: &UserTransactionKey) -> Range<UserTransactionRowKey> {
 
 #[cfg(test)]
 mod tests {
-    use std::cell::RefCell;
+    use std::{cell::RefCell, collections::BTreeMap};
 
     use candid::{Nat, Principal};
     use ic_stable_structures::{
@@ -226,51 +328,47 @@ mod tests {
         },
     };
 
-    use super::{count_tokens, history_key};
-    use crate::types::{UserTransactionCountsMap, UserTransactionRowsMap};
+    use super::{count_tokens, evict_least_recently_saved, history_key, UserTransactionStore};
+    use crate::types::{UserTransactionHistory, UserTransactionKey};
 
     const PRINCIPAL_TEXT: &str = "7blps-itamd-lzszp-7lbda-4nngn-fev5u-2jvpn-6y3ap-eunp7-kz57e-fqe";
 
-    /// Both maps of the saved history, as `State` holds them.
-    struct Store {
-        rows: UserTransactionRowsMap,
-        counts: UserTransactionCountsMap,
-    }
+    type Store = UserTransactionStore;
 
-    impl Store {
-        fn init(memory_manager: &RefCell<MemoryManager<DefaultMemoryImpl>>) -> Self {
-            Self {
-                rows: UserTransactionRowsMap::init(memory_manager.borrow().get(MemoryId::new(0))),
-                counts: UserTransactionCountsMap::init(
-                    memory_manager.borrow().get(MemoryId::new(1)),
-                ),
-            }
-        }
+    /// The store on the first four memories of `memory_manager`, as they were left.
+    fn open(memory_manager: &RefCell<MemoryManager<DefaultMemoryImpl>>) -> Store {
+        let memory = |id| memory_manager.borrow().get(MemoryId::new(id));
+        Store::init(memory(0), memory(1), memory(2), memory(3))
     }
 
     fn setup() -> (Store, RefCell<MemoryManager<DefaultMemoryImpl>>) {
         let memory_manager = RefCell::new(MemoryManager::init(DefaultMemoryImpl::default()));
-        let store = Store::init(&memory_manager);
+        let store = open(&memory_manager);
         (store, memory_manager)
     }
 
-    /// [`super::save_transactions`] on both maps of `store`.
+    /// [`super::save_transactions`] at time 0.
     fn save_transactions(
         store: &mut Store,
         principal: Principal,
         token_id: &TokenId,
         transactions: &[UserTransaction],
     ) -> Result<(), UserTransactionError> {
-        super::save_transactions(
-            &mut store.rows,
-            &mut store.counts,
-            principal,
-            token_id,
-            transactions,
-        )
+        super::save_transactions(store, principal, token_id, transactions, 0)
     }
 
-    /// [`super::get_transactions`] on both maps of `store`.
+    /// [`super::save_transactions`] at `now_ns`, which must succeed.
+    fn save_at(
+        store: &mut Store,
+        principal: Principal,
+        token_id: &TokenId,
+        transactions: &[UserTransaction],
+        now_ns: u64,
+    ) {
+        super::save_transactions(store, principal, token_id, transactions, now_ns)
+            .expect("save should succeed");
+    }
+
     fn get_transactions(
         store: &Store,
         principal: Principal,
@@ -278,14 +376,62 @@ mod tests {
         start: Option<u64>,
         max_results: u64,
     ) -> GetUserTransactionsResponse {
-        super::get_transactions(
-            &store.rows,
-            &store.counts,
+        super::get_transactions(store, principal, token_id, start, max_results)
+    }
+
+    /// The ids of the newest page of a history, newest first.
+    fn newest_ids(store: &Store, principal: Principal, token_id: &TokenId) -> Vec<String> {
+        get_transactions(
+            store,
             principal,
             token_id,
-            start,
-            max_results,
+            None,
+            MAX_GET_USER_TRANSACTIONS_RESULTS,
         )
+        .transactions
+        .into_iter()
+        .map(|tx| tx.id)
+        .collect()
+    }
+
+    /// Checks that the four parts of `store` agree: the total counts every row, each history
+    /// counts its own rows, and the index holds each history once, at its last save.
+    fn assert_consistent(store: &Store) {
+        assert_eq!(
+            *store.total.get(),
+            store.rows.len(),
+            "the total counts every row"
+        );
+
+        let mut rows_by_history: BTreeMap<UserTransactionKey, u64> = BTreeMap::new();
+        for key in store.rows.keys() {
+            *rows_by_history.entry(key.history).or_default() += 1;
+        }
+        let histories: BTreeMap<UserTransactionKey, UserTransactionHistory> = store
+            .histories
+            .iter()
+            .map(|entry| (entry.key().clone(), entry.value()))
+            .collect();
+        let counted: BTreeMap<UserTransactionKey, u64> = histories
+            .iter()
+            .map(|(history, stored)| (history.clone(), stored.rows))
+            .collect();
+        assert_eq!(counted, rows_by_history, "each history counts its own rows");
+
+        let mut last_saves: Vec<(u64, UserTransactionKey)> = histories
+            .into_iter()
+            .map(|(history, stored)| (stored.saved_at_ns, history))
+            .collect();
+        last_saves.sort();
+        let indexed: Vec<(u64, UserTransactionKey)> = store
+            .saves
+            .keys()
+            .map(|key| (key.saved_at_ns, key.history))
+            .collect();
+        assert_eq!(
+            indexed, last_saves,
+            "the index holds each history at its last save"
+        );
     }
 
     fn make_tx(id: &str, block_index: u64, timestamp: u64) -> UserTransaction {
@@ -708,7 +854,7 @@ mod tests {
         let tx = make_tx("0xpersist", 42, 420);
 
         {
-            let mut store = Store::init(&memory_manager);
+            let mut store = open(&memory_manager);
             save_transactions(
                 &mut store,
                 principal,
@@ -720,11 +866,13 @@ mod tests {
 
         // Re-init with same memory
         {
-            let store = Store::init(&memory_manager);
+            let store = open(&memory_manager);
             let result = get_transactions(&store, principal, &eth_native_token(), None, 10);
             assert_eq!(result.transactions.len(), 1);
             assert_eq!(result.transactions[0].id, "0xpersist");
             assert_eq!(result.total_stored, 1);
+            assert_eq!(*store.total.get(), 1);
+            assert_consistent(&store);
         }
     }
 
@@ -1374,7 +1522,9 @@ mod tests {
         save_transactions(&mut map, principal, &eth_native_token(), &[]).unwrap();
 
         assert!(map.rows.is_empty());
-        assert!(map.counts.is_empty());
+        assert!(map.histories.is_empty());
+        assert!(map.saves.is_empty());
+        assert_eq!(*map.total.get(), 0);
     }
 
     #[test]
@@ -1397,7 +1547,7 @@ mod tests {
         let result = save_transactions(&mut map, principal, &new_token, std::slice::from_ref(&tx));
         assert_eq!(result, Err(UserTransactionError::TooManyTokens));
         assert!(map
-            .counts
+            .histories
             .get(&history_key(principal, &new_token))
             .is_none());
         assert_eq!(
@@ -1423,6 +1573,7 @@ mod tests {
             std::slice::from_ref(&tx),
         )
         .expect("another user should not be affected by the cap");
+        assert_consistent(&map);
     }
 
     #[test]
@@ -1444,11 +1595,17 @@ mod tests {
         ];
         for principal in [below, user, above] {
             for token_id in &tokens {
-                map.counts.insert(history_key(principal, token_id), 1);
+                map.histories.insert(
+                    history_key(principal, token_id),
+                    UserTransactionHistory {
+                        rows: 1,
+                        saved_at_ns: 0,
+                    },
+                );
             }
         }
 
-        assert_eq!(count_tokens(&map.counts, user), tokens.len());
+        assert_eq!(count_tokens(&map.histories, user), tokens.len());
     }
 
     #[test]
@@ -1506,10 +1663,13 @@ mod tests {
         .unwrap();
 
         assert_eq!(
-            map.counts.get(&history_key(principal, &eth_native_token())),
+            map.histories
+                .get(&history_key(principal, &eth_native_token()))
+                .map(|stored| stored.rows),
             Some(2)
         );
         assert_eq!(map.rows.len(), 2);
+        assert_consistent(&map);
     }
 
     #[test]
@@ -1540,5 +1700,178 @@ mod tests {
             map.rows.len(),
             u64::try_from(MAX_USER_TRANSACTIONS_PER_TOKEN).unwrap()
         );
+        assert_consistent(&map);
+    }
+
+    #[test]
+    fn test_save_keeps_the_total_and_each_last_save() {
+        let (mut store, _mm) = setup();
+        let user = Principal::from_slice(&[1]);
+        let first = TokenId::EvmNative(1);
+        let second = TokenId::EvmNative(2);
+
+        save_at(
+            &mut store,
+            user,
+            &first,
+            &[make_tx("0xa", 1, 1), make_tx("0xb", 2, 2)],
+            10,
+        );
+        save_at(&mut store, user, &second, &[make_tx("0xc", 1, 1)], 20);
+        // Adding to the first history makes it the most recently saved.
+        save_at(&mut store, user, &first, &[make_tx("0xd", 3, 3)], 30);
+        // A save with nothing new changes nothing.
+        save_at(&mut store, user, &second, &[make_tx("0xc", 1, 1)], 40);
+
+        assert_eq!(*store.total.get(), 4);
+        assert_eq!(
+            store.histories.get(&history_key(user, &first)),
+            Some(UserTransactionHistory {
+                rows: 3,
+                saved_at_ns: 30
+            })
+        );
+        assert_eq!(
+            store.histories.get(&history_key(user, &second)),
+            Some(UserTransactionHistory {
+                rows: 1,
+                saved_at_ns: 20
+            })
+        );
+        assert_eq!(
+            store
+                .saves
+                .keys()
+                .map(|key| (key.saved_at_ns, key.history))
+                .collect::<Vec<_>>(),
+            vec![
+                (20, history_key(user, &second)),
+                (30, history_key(user, &first))
+            ]
+        );
+        assert_consistent(&store);
+    }
+
+    #[test]
+    fn test_save_at_capacity_keeps_the_total() {
+        let (mut store, _mm) = setup();
+        let principal = Principal::from_text(PRINCIPAL_TEXT).unwrap();
+
+        let txs: Vec<UserTransaction> = (0..MAX_USER_TRANSACTIONS_PER_TOKEN)
+            .map(|i| {
+                let block = u64::try_from(i).unwrap();
+                make_tx(&format!("0xfill{i:05}"), block, block)
+            })
+            .collect();
+        insert_transactions(&mut store, &txs);
+        save_transactions(
+            &mut store,
+            principal,
+            &eth_native_token(),
+            &[make_tx("0xnewest", 1_000_000, 1_000_000)],
+        )
+        .unwrap();
+
+        assert_eq!(
+            *store.total.get(),
+            u64::try_from(MAX_USER_TRANSACTIONS_PER_TOKEN).unwrap()
+        );
+        assert_consistent(&store);
+    }
+
+    /// Three histories of 3, 2 and 4 rows, saved at 10, 20 and 30, in another order than their
+    /// keys sort in, so that eviction is seen to follow the saves.
+    fn three_histories(store: &mut Store, user: Principal) -> [TokenId; 3] {
+        let tokens = [
+            TokenId::EvmNative(3),
+            TokenId::EvmNative(1),
+            TokenId::EvmNative(2),
+        ];
+        for (n, (token_id, rows)) in tokens.iter().zip([3u64, 2, 4]).enumerate() {
+            let txs: Vec<UserTransaction> = (0..rows)
+                .map(|block| make_tx(&format!("0x{n}-{block}"), block, block))
+                .collect();
+            save_at(
+                store,
+                user,
+                token_id,
+                &txs,
+                10 * (u64::try_from(n).unwrap() + 1),
+            );
+        }
+        tokens
+    }
+
+    #[test]
+    fn test_evict_drops_the_least_recently_saved_histories_whole() {
+        let (mut store, _mm) = setup();
+        let user = Principal::from_slice(&[1]);
+        let [oldest, middle, newest] = three_histories(&mut store, user);
+
+        // Dropping the oldest history leaves 6, still over 5, so the next one goes too.
+        assert_eq!(
+            evict_least_recently_saved(&mut store, 5, || true),
+            (false, 2)
+        );
+
+        assert_eq!(*store.total.get(), 4);
+        assert_eq!(newest_ids(&store, user, &oldest), Vec::<String>::new());
+        assert_eq!(newest_ids(&store, user, &middle), Vec::<String>::new());
+        assert_eq!(newest_ids(&store, user, &newest).len(), 4);
+        assert!(store.histories.get(&history_key(user, &oldest)).is_none());
+        assert_consistent(&store);
+
+        // A dropped history starts over with its next save.
+        save_at(&mut store, user, &oldest, &[make_tx("0xnew", 9, 9)], 40);
+        assert_eq!(newest_ids(&store, user, &oldest), vec!["0xnew".to_string()]);
+        assert_eq!(*store.total.get(), 5);
+        assert_consistent(&store);
+    }
+
+    #[test]
+    fn test_evict_does_nothing_within_the_limit() {
+        let (mut store, _mm) = setup();
+        let user = Principal::from_slice(&[1]);
+        let tokens = three_histories(&mut store, user);
+
+        assert_eq!(
+            evict_least_recently_saved(&mut store, 9, || true),
+            (false, 0)
+        );
+
+        assert_eq!(*store.total.get(), 9);
+        for (token_id, rows) in tokens.iter().zip([3, 2, 4]) {
+            assert_eq!(newest_ids(&store, user, token_id).len(), rows);
+        }
+        assert_consistent(&store);
+    }
+
+    #[test]
+    fn test_evict_drops_one_history_per_batch_once_out_of_budget() {
+        let (mut store, _mm) = setup();
+        let user = Principal::from_slice(&[1]);
+        three_histories(&mut store, user);
+
+        assert_eq!(
+            evict_least_recently_saved(&mut store, 0, || false),
+            (true, 1)
+        );
+        assert_eq!(*store.total.get(), 6);
+        assert_eq!(
+            evict_least_recently_saved(&mut store, 0, || false),
+            (true, 1)
+        );
+        assert_eq!(*store.total.get(), 4);
+        assert_eq!(
+            evict_least_recently_saved(&mut store, 0, || false),
+            (false, 1)
+        );
+        assert_eq!(
+            evict_least_recently_saved(&mut store, 0, || false),
+            (false, 0)
+        );
+
+        assert!(store.rows.is_empty());
+        assert_consistent(&store);
     }
 }

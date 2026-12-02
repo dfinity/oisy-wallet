@@ -24,7 +24,7 @@ use crate::{
     types::storable::{
         ActiveUserTransactionKey, Candid, ContactImageKey, PersonalNoteShareCreatorKey,
         PersonalNoteShareToken, StoredPrincipal, StoredTokenId, TipId, TipSenderKey,
-        UserTransactionKey, UserTransactionRowKey,
+        UserTransactionHistory, UserTransactionKey, UserTransactionRowKey, UserTransactionSaveKey,
     },
 };
 
@@ -67,9 +67,17 @@ pub type ExchangeRateMap = StableBTreeMap<StoredTokenId, Candid<ExchangeRate>, V
 pub type UserTransactionRowsMap =
     StableBTreeMap<UserTransactionRowKey, Candid<UserTransaction>, VMem>;
 
-/// The number of rows in each history of [`UserTransactionRowsMap`]. It caps a history and the
-/// histories of a user without counting their rows.
-pub type UserTransactionCountsMap = StableBTreeMap<UserTransactionKey, u64, VMem>;
+/// What is kept about each history of [`UserTransactionRowsMap`]: the number of its rows, which
+/// caps a history and the histories of a user without counting their rows, and its last save.
+pub type UserTransactionHistoriesMap =
+    StableBTreeMap<UserTransactionKey, UserTransactionHistory, VMem>;
+
+/// The histories of [`UserTransactionHistoriesMap`] by their last save, least recent first, so
+/// that eviction finds the least recently saved without reading the others.
+pub type UserTransactionSavesMap = StableBTreeMap<UserTransactionSaveKey, (), VMem>;
+
+/// The number of rows in [`UserTransactionRowsMap`], over all histories.
+pub type UserTransactionTotalCell = StableCell<u64, VMem>;
 
 /// Per-user audit trail of agreement consent/rejection events.
 pub type AgreementHistoryMap =

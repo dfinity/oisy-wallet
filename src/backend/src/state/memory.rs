@@ -22,7 +22,7 @@ pub(crate) const TOKEN_ACTIVITY_MEMORY_ID: MemoryId = MemoryId::new(8);
 pub(crate) const API_KEYS_MEMORY_ID: MemoryId = MemoryId::new(9);
 pub(crate) const EXCHANGE_RATE_MEMORY_ID: MemoryId = MemoryId::new(10);
 // MemoryId 11 held each (user, token) transaction history as one list, until histories moved to
-// one row per transaction (29 and 30). Do NOT reuse this ID: deployed canisters still have the
+// one row per transaction (29 to 32). Do NOT reuse this ID: deployed canisters still have the
 // lists at this slot. Nothing reads them, since the frontend saves a user's transactions again
 // when the backend holds none for a token.
 #[expect(dead_code)]
@@ -91,10 +91,13 @@ pub(crate) const TIP_SECRETS_ENCRYPTED_MAPS_MEMORY_ID: MemoryId = MemoryId::new(
 // Per-user "seen up to" mark over the active user transactions, keyed by principal.
 pub(crate) const ACTIVE_USER_TRANSACTIONS_SEEN_MEMORY_ID: MemoryId = MemoryId::new(27);
 
-// Saved transaction history, which replaces the lists at 11: one row per transaction, and the
-// number of rows in each (user, token) history.
+// Saved transaction history, which replaces the lists at 11: one row per transaction, what is
+// kept about each (user, token) history, the histories by last save, and the number of rows over
+// all of them. See `transactions::model::UserTransactionStore`.
 pub(crate) const USER_TRANSACTION_ROWS_MEMORY_ID: MemoryId = MemoryId::new(29);
-pub(crate) const USER_TRANSACTION_COUNTS_MEMORY_ID: MemoryId = MemoryId::new(30);
+pub(crate) const USER_TRANSACTION_HISTORIES_MEMORY_ID: MemoryId = MemoryId::new(30);
+pub(crate) const USER_TRANSACTION_SAVES_MEMORY_ID: MemoryId = MemoryId::new(31);
+pub(crate) const USER_TRANSACTION_TOTAL_MEMORY_ID: MemoryId = MemoryId::new(32);
 
 thread_local! {
     pub(crate) static MEMORY_MANAGER: RefCell<MemoryManager<DefaultMemoryImpl>> = RefCell::new(

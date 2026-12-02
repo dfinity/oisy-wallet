@@ -10,6 +10,11 @@ pub const MAX_USER_TRANSACTIONS_PER_TOKEN: usize = 10_000;
 /// Maximum number of tokens a user can store transactions for.
 pub const MAX_USER_TRANSACTION_TOKENS_PER_USER: usize = 500;
 
+/// The number of transactions the backend keeps over all users. A save always stores what is
+/// new; past this number, hourly housekeeping drops whole histories, least recently saved first,
+/// so that the newest transactions are the ones kept.
+pub const MAX_STORED_USER_TRANSACTIONS: u64 = 50_000_000;
+
 /// Maximum number of transactions that can be saved in a single request.
 pub const MAX_SAVE_USER_TRANSACTIONS_BATCH: usize = 500;
 
