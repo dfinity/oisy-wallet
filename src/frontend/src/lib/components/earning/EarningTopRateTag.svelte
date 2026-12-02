@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
+	import noEarningBanner from '$lib/assets/earning/no-earning-banner.svg';
 	import Badge from '$lib/components/ui/Badge.svelte';
+	import Img from '$lib/components/ui/Img.svelte';
 	import { AppPath } from '$lib/constants/routes.constants';
 	import { networkId } from '$lib/derived/network.derived';
 	import { i18n } from '$lib/stores/i18n.store';
@@ -33,5 +35,15 @@
 	onclick={openEarn}
 	type="button"
 >
-	<Badge variant="success" width="w-fit">{label}</Badge>
+	<!-- "Earn" over the rate, with the Earning tab's earn illustration beside both lines. The button's
+	     aria-label names it, so the image is decorative. -->
+	<Badge variant="success" width="w-fit">
+		<span class="flex items-center gap-1">
+			<Img src={noEarningBanner} styleClass="size-4 shrink-0" />
+			<span class="flex flex-col items-start">
+				<span>{$i18n.earning.text.top_rate_tag_title}</span>
+				<span>{label}</span>
+			</span>
+		</span>
+	</Badge>
 </button>
