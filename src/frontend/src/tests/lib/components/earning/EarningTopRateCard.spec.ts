@@ -93,18 +93,21 @@ describe('EarningTopRateCard', () => {
 		expect(getByText(getTokenDisplayName(USDT_TOKEN))).toBeInTheDocument();
 	});
 
-	it('shows in blue up to what the rate earns in a year, without the total not invested', () => {
+	it('shows in bold blue up to what the rate earns in a year, above the APY, without the total not invested', () => {
 		const { container, getByText } = render(EarningTopRateCard, {
 			props: { topRate: topRate(), uninvestedUsd: 1_000 }
 		});
 
+		const potential = replacePlaceholders(en.stake.text.potential_earning_per_year_short, {
+			$amount: `+${usd(64.7)}`
+		});
+		const apy = `${formatStakeApyNumber(6.47)}% ${en.earning.card_fields.apy}`;
+
+		expect(getByText(potential)).toHaveClass('text-brand-primary-alt', 'font-bold');
 		expect(
-			getByText(
-				replacePlaceholders(en.stake.text.potential_earning_per_year_short, {
-					$amount: `+${usd(64.7)}`
-				})
-			)
-		).toHaveClass('text-brand-primary-alt');
+			getByText(potential).compareDocumentPosition(getByText(apy)) &
+				Node.DOCUMENT_POSITION_FOLLOWING
+		).toBeTruthy();
 		expect(container).not.toHaveTextContent(usd(1_000));
 	});
 
