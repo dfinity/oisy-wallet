@@ -5,6 +5,7 @@ import {
 	SESSION_REQUEST_BTC_SIGN_PSBT
 } from '$btc/constants/wallet-connect.constants';
 import { BIP122_MAINNET_CHAINS_KEYS } from '$env/bip122-chains.env';
+import { SOLANA_MAINNET_NETWORK } from '$env/networks/networks.sol.env';
 import * as signerEnv from '$env/signer.env';
 import * as signerConstants from '$lib/constants/signer.constants';
 import { UNEXPECTED_ERROR, WALLET_CONNECT_METADATA } from '$lib/constants/wallet-connect.constants';
@@ -183,6 +184,15 @@ describe('wallet-connect.providers', () => {
 				}
 			};
 
+			const mockGrantedBip122: SessionTypes.Namespaces = {
+				bip122: {
+					chains: BIP122_MAINNET_CHAINS_KEYS,
+					methods: [SESSION_REQUEST_BTC_GET_ACCOUNT_ADDRESSES],
+					events: [],
+					accounts: BIP122_MAINNET_CHAINS_KEYS.map((chain) => `${chain}:${mockBtcAddress}`)
+				}
+			};
+
 			beforeEach(() => {
 				buildApprovedNamespacesMock.mockReturnValue({});
 
@@ -272,11 +282,64 @@ describe('wallet-connect.providers', () => {
 				expect(id).toBe(mockProposal.id);
 				expect(namespaces).toEqual({});
 
-				// A BTC mainnet address is present, so the account addresses are exposed as a session property.
+				// A BTC mainnet address is loaded, but no bip122 namespace is granted, so the Bitcoin
+				// account is not exposed.
+				expect(sessionProperties).toBeUndefined();
+			});
+
+			it('should expose bip122_getAccountAddresses when the bip122 namespace is granted', async () => {
+				buildApprovedNamespacesMock.mockReturnValue(mockGrantedBip122);
+
+				const listener = await WalletConnectClient.init(mockParams);
+
+				await listener.approveSession(mockProposal);
+
+				const [[{ sessionProperties }]] = mockApproveSession.mock.calls;
+
 				expect(JSON.parse(sessionProperties.bip122_getAccountAddresses)).toEqual([
 					expect.objectContaining({ address: mockBtcAddress, intention: 'payment' })
 				]);
 			});
+
+			// The review lists the granted networks only, so a session granted other networks must not
+			// carry the Bitcoin account.
+			it.each<{ granted: string; namespaces: SessionTypes.Namespaces }>([
+				{
+					granted: 'Ethereum only',
+					namespaces: {
+						eip155: {
+							chains: ['eip155:1'],
+							methods: [],
+							events: [],
+							accounts: [`eip155:1:${mockEthAddress}`]
+						}
+					}
+				},
+				{
+					granted: 'Solana only',
+					namespaces: {
+						solana: {
+							chains: [`solana:${SOLANA_MAINNET_NETWORK.chainId}`],
+							methods: [],
+							events: [],
+							accounts: [`solana:${SOLANA_MAINNET_NETWORK.chainId}:${mockSolAddress}`]
+						}
+					}
+				}
+			])(
+				'should not expose bip122_getAccountAddresses when the session is granted $granted',
+				async ({ namespaces }) => {
+					buildApprovedNamespacesMock.mockReturnValue(namespaces);
+
+					const listener = await WalletConnectClient.init(mockParams);
+
+					await listener.approveSession(mockProposal);
+
+					const [[{ sessionProperties }]] = mockApproveSession.mock.calls;
+
+					expect(sessionProperties).toBeUndefined();
+				}
+			);
 
 			// The review states these before the user approves, so they must be what approving sends.
 			it('should approve the session with the namespaces it states before approving', async () => {
@@ -308,6 +371,9 @@ describe('wallet-connect.providers', () => {
 			});
 
 			it('should not expose bip122_getAccountAddresses when only testnet/regtest addresses are present', async () => {
+				// Granted anyway, so only the missing mainnet address keeps the property out.
+				buildApprovedNamespacesMock.mockReturnValue(mockGrantedBip122);
+
 				const listener = await WalletConnectClient.init({
 					...mockParams,
 					btcAddressMainnet: undefined,

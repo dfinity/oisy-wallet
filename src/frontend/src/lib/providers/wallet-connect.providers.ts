@@ -344,8 +344,10 @@ export class WalletConnectClient extends WalletConnectListener {
 			id: proposal.id,
 			namespaces,
 			// Per the Reown bitcoin spec, expose the account addresses as a session property so dApps
-			// can consume them without a `getAccountAddresses` round-trip.
-			...(btcAccountAddresses.length > 0
+			// can consume them without a `getAccountAddresses` round-trip. Only a session granted the
+			// `bip122` namespace gets them: the connection review lists the granted networks only, so a
+			// dApp approved for other networks must not receive the Bitcoin account.
+			...(nonNullish(namespaces.bip122) && btcAccountAddresses.length > 0
 				? {
 						sessionProperties: {
 							bip122_getAccountAddresses: JSON.stringify(btcAccountAddresses)
