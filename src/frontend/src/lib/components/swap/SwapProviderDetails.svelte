@@ -18,7 +18,7 @@
 	import { i18n } from '$lib/stores/i18n.store';
 	import type { OptionAmount } from '$lib/types/send';
 	import { SwapProvider, type SwapMappedResult } from '$lib/types/swap';
-	import { findSwapProvider } from '$lib/utils/swap.utils';
+	import { findSwapProvider } from '$lib/utils/swap-provider-details.utils';
 	import { UrlSchema } from '$lib/validation/url.validation';
 
 	interface Props {
