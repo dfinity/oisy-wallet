@@ -770,6 +770,27 @@ describe('wallet-connect.providers', () => {
 					openConnection.close();
 				}
 			});
+
+			it('should leave no owner when the new owner cannot be recorded', async () => {
+				localStorage.setItem(WALLET_CONNECT_SESSIONS_OWNER_KEY, JSON.stringify(mockPrincipalText2));
+
+				const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+					throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+				});
+
+				const { WalletConnectClient, walletKitInit } = await loadProvider();
+
+				try {
+					await WalletConnectClient.init({ ...mockParams, cleanSlate: false });
+				} finally {
+					setItem.mockRestore();
+				}
+
+				await expect(hasSavedSessions()).resolves.toBeFalsy();
+
+				expect(walletKitInit).toHaveBeenCalledOnce();
+				expect(savedOwner()).toBeNull();
+			});
 		});
 
 		describe.todo('disconnect', () => {});

@@ -35,7 +35,7 @@ import {
 	WalletConnectListener,
 	type WalletConnectApproveRequestMessage
 } from '$lib/types/wallet-connect';
-import { get as getStorage, set as setStorage } from '$lib/utils/storage.utils';
+import { del as delStorage, get as getStorage, set as setStorage } from '$lib/utils/storage.utils';
 import {
 	SESSION_REQUEST_SOL_SIGN_AND_SEND_TRANSACTION,
 	SESSION_REQUEST_SOL_SIGN_MESSAGE,
@@ -75,6 +75,9 @@ const dropSessionsOfOtherIdentity = async (principal: Principal | undefined) => 
 	await deleteIdbDatabase(WALLET_CONNECT_IDB_NAME);
 
 	if (nonNullish(owner)) {
+		// `setStorage` swallows write errors, so the previous owner is removed first: a failed write
+		// leaves no owner, and the sessions are dropped again on the next start.
+		delStorage({ key: WALLET_CONNECT_SESSIONS_OWNER_KEY });
 		setStorage({ key: WALLET_CONNECT_SESSIONS_OWNER_KEY, value: owner });
 	}
 };
