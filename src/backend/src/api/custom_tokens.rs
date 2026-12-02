@@ -150,3 +150,45 @@ pub fn list_custom_tokens() -> Vec<CustomToken> {
 
     tokens
 }
+
+#[cfg(test)]
+mod tests {
+    use candid::{encode_one, Principal};
+    use shared::{
+        ingress::MAX_INGRESS_ARG_BYTES,
+        types::custom_token::{CustomToken, IcrcToken, Token, TokenSection},
+    };
+
+    use super::{
+        MAX_ALLOWED_EXTERNAL_CONTENT_SOURCE_URLS, MAX_ALLOWED_EXTERNAL_CONTENT_SOURCE_URL_LENGTH,
+    };
+
+    /// Message inspection refuses a `set_custom_token` argument above `MAX_INGRESS_ARG_BYTES`
+    /// before the canister decodes it, so the largest token the validation accepts has to fit. The
+    /// URLs make up almost all of it.
+    #[test]
+    fn the_largest_valid_custom_token_fits_the_ingress_cap() {
+        let token = CustomToken {
+            token: Token::Icrc(IcrcToken {
+                ledger_id: Principal::from_slice(&[1; 29]),
+                index_id: Some(Principal::from_slice(&[2; 29])),
+            }),
+            enabled: true,
+            version: Some(u64::MAX),
+            section: Some(TokenSection::Spam),
+            allow_external_content_source: Some(true),
+            allowed_external_content_source_urls: Some(vec![
+                "a".repeat(
+                    MAX_ALLOWED_EXTERNAL_CONTENT_SOURCE_URL_LENGTH
+                );
+                MAX_ALLOWED_EXTERNAL_CONTENT_SOURCE_URLS
+            ]),
+        };
+
+        let bytes = encode_one(&token).unwrap().len();
+        assert!(
+            bytes <= MAX_INGRESS_ARG_BYTES,
+            "The largest valid custom token encodes to {bytes} bytes, above the ingress cap of {MAX_INGRESS_ARG_BYTES}."
+        );
+    }
+}

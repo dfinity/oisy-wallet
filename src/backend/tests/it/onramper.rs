@@ -2,7 +2,7 @@
 //!
 //! The unit tests in `backend::onramper::model::tests` cover the canonicalization rules and the
 //! HMAC primitive, and `backend::signer::service::tests` cover the address encoders. Here we
-//! exercise the canister boundary: the `caller_is_not_anonymous` guard, the `SecretNotConfigured`
+//! exercise the canister boundary: the refusal of anonymous callers, the `SecretNotConfigured`
 //! error path, the per-caller rate limit, and — crucially — that the endpoint signs a supplied
 //! address only after confirming it matches the address the backend derives for the caller.
 //!
@@ -24,7 +24,7 @@ use shared::types::{
 
 use crate::utils::{
     mock::{CALLER, SIGNER_CANISTER_ID},
-    pocketic::{controller, setup, PicBackend, PicCanisterTrait},
+    pocketic::{controller, setup, PicBackend, PicCanisterTrait, REFUSED_BY_INSPECTION},
 };
 
 const TEST_SIGNING_SECRET: &str = "test-onramper-signing-secret";
@@ -115,15 +115,10 @@ fn sign_onramper_widget_url_rejects_anonymous_caller() {
         network_wallets_request(vec![]),
     );
 
+    assert!(result.is_err(), "anonymous caller should be rejected");
     assert!(
-        result.is_err(),
-        "anonymous caller should be rejected by the guard"
-    );
-    assert!(
-        result
-            .unwrap_err()
-            .contains("Anonymous caller not authorized"),
-        "error message should mention anonymous-caller rejection"
+        result.unwrap_err().contains(REFUSED_BY_INSPECTION),
+        "message inspection should refuse the anonymous caller"
     );
 }
 

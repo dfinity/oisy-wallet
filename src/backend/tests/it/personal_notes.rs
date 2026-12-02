@@ -12,7 +12,7 @@ use shared::types::{
 
 use crate::utils::{
     mock::CALLER,
-    pocketic::{setup, setup_with_ii, PicBackend, PicCanisterTrait},
+    pocketic::{setup, setup_with_ii, PicBackend, PicCanisterTrait, REFUSED_BY_INSPECTION},
 };
 
 // These tests deliberately share a small number of `setup()` calls (each spins
@@ -95,10 +95,8 @@ fn guards_reject_unauthorized_callers() {
         },
     );
     assert!(
-        set_anonymous
-            .unwrap_err()
-            .contains("Anonymous caller not authorized"),
-        "anonymous writes must be rejected by the guard"
+        set_anonymous.unwrap_err().contains(REFUSED_BY_INSPECTION),
+        "anonymous writes must be refused by message inspection"
     );
 
     // Anonymous read is rejected.
