@@ -859,6 +859,7 @@
 			"ext_custom_tokens": "",
 			"icpunks_custom_tokens": "",
 			"icrc7_custom_tokens": "",
+			"icrc7_collection_loading": "La colección con el canister $canisterId no responde y no se puede cargar en este momento. Inténtalo de nuevo más tarde. Si sigue fallando, puedes eliminarla en la página “Ayuda”.",
 			"custom_tokens": "",
 			"loading_wallet_timeout": "Tu billetera requiere algunos datos iniciales que aún no se han cargado. Por favor, inténtalo de nuevo.",
 			"allow_signing": "Ocurrió un problema al configurar tu billetera para firmar. Has sido desconectado. Si el problema persiste, contacta con el soporte.",
@@ -918,11 +919,11 @@
 			"withdraw": "Retirar",
 			"unavailable_tokens_title": "Tokens no disponibles",
 			"unavailable_tokens_description": "Estos tokens están en tu lista de tokens, pero $oisy_short no puede cargarlos.",
-			"unavailable_tokens_checking": "Comprobando el canister de Ledger…",
-			"unavailable_tokens_responding": "El canister de Ledger ya responde",
-			"unavailable_tokens_no_ledger": "No hay ningún ledger en este ID de canister",
-			"unavailable_tokens_not_responding": "El canister de Ledger no responde",
-			"unavailable_tokens_error": "El canister de Ledger responde con un error"
+			"unavailable_tokens_checking": "Comprobando el canister…",
+			"unavailable_tokens_responding": "El canister ya responde",
+			"unavailable_tokens_missing": "No hay nada en este ID de canister",
+			"unavailable_tokens_not_responding": "El canister no responde",
+			"unavailable_tokens_error": "El canister responde con un error"
 		},
 		"alt": {
 			"network_explorer_link": "Abrir el explorador de blockchain de $network para tu dirección",

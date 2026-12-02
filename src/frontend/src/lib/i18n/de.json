@@ -859,6 +859,7 @@
 			"ext_custom_tokens": "",
 			"icpunks_custom_tokens": "",
 			"icrc7_custom_tokens": "",
+			"icrc7_collection_loading": "Die Kollektion mit dem Kanister $canisterId antwortet nicht und kann momentan nicht geladen werden. Versuche später nochmal. Falls es weiterhin nicht klappt, kannst du sie auf der Seite „Hilfe“ löschen.",
 			"custom_tokens": "",
 			"loading_wallet_timeout": "Deine Wallet benötigt einige Anfangsdaten, die noch nicht geladen wurden. Bitte versuche es erneut.",
 			"allow_signing": "Ein Problem trat auf beim Einrichten deiner Wallet zum Signieren. Du wurdest abgemeldet. Wenn das Problem weiterhin besteht, kontaktiere den Support.",
@@ -918,11 +919,11 @@
 			"withdraw": "Auszahlen",
 			"unavailable_tokens_title": "Nicht verfügbare Token",
 			"unavailable_tokens_description": "Diese Token sind in deiner Tokenliste, aber $oisy_short kann sie nicht laden.",
-			"unavailable_tokens_checking": "Ledger Kanister wird geprüft…",
-			"unavailable_tokens_responding": "Ledger Kanister antwortet jetzt",
-			"unavailable_tokens_no_ledger": "Kein Ledger unter dieser Kanister-ID",
-			"unavailable_tokens_not_responding": "Ledger Kanister antwortet nicht",
-			"unavailable_tokens_error": "Ledger Kanister antwortet mit einem Fehler"
+			"unavailable_tokens_checking": "Kanister wird geprüft…",
+			"unavailable_tokens_responding": "Kanister antwortet jetzt",
+			"unavailable_tokens_missing": "Unter dieser Kanister-ID ist nichts",
+			"unavailable_tokens_not_responding": "Kanister antwortet nicht",
+			"unavailable_tokens_error": "Kanister antwortet mit einem Fehler"
 		},
 		"alt": {
 			"network_explorer_link": "Blockchain-Explorer von $network für deine Adresse öffnen",

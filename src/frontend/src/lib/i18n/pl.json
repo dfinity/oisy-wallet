@@ -859,6 +859,7 @@
 			"ext_custom_tokens": "",
 			"icpunks_custom_tokens": "",
 			"icrc7_custom_tokens": "",
+			"icrc7_collection_loading": "Kolekcja z kanistrem $canisterId nie odpowiada i nie może być teraz załadowana. Spróbuj ponownie później. Jeśli problem będzie się powtarzał, możesz ją usunąć na stronie „Pomoc”.",
 			"custom_tokens": "",
 			"loading_wallet_timeout": "Twój portfel wymaga danych początkowych, które nie zostały jeszcze załadowane. Spróbuj ponownie.",
 			"allow_signing": "Wystąpił problem podczas konfigurowania portfela do podpisywania. Zostałeś wylogowany. Jeśli problem będzie się powtarzał, skontaktuj się z pomocą techniczną.",
@@ -918,11 +919,11 @@
 			"withdraw": "Wypłać",
 			"unavailable_tokens_title": "Niedostępne tokeny",
 			"unavailable_tokens_description": "Te tokeny są na Twojej liście tokenów, ale $oisy_short nie może ich załadować.",
-			"unavailable_tokens_checking": "Sprawdzanie kanistra rejestru…",
-			"unavailable_tokens_responding": "Kanister rejestru teraz odpowiada",
-			"unavailable_tokens_no_ledger": "Brak rejestru pod tym ID kanistra",
-			"unavailable_tokens_not_responding": "Kanister rejestru nie odpowiada",
-			"unavailable_tokens_error": "Kanister rejestru odpowiada błędem"
+			"unavailable_tokens_checking": "Sprawdzanie kanistra…",
+			"unavailable_tokens_responding": "Kanister teraz odpowiada",
+			"unavailable_tokens_missing": "Pod tym ID kanistra nic nie ma",
+			"unavailable_tokens_not_responding": "Kanister nie odpowiada",
+			"unavailable_tokens_error": "Kanister odpowiada błędem"
 		},
 		"alt": {
 			"network_explorer_link": "Otwórz eksplorator blockchaina sieci $network dla swojego adresu",

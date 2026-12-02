@@ -859,6 +859,7 @@
 			"ext_custom_tokens": "加载 EXT 自定义代币时出错。",
 			"icpunks_custom_tokens": "",
 			"icrc7_custom_tokens": "",
+			"icrc7_collection_loading": "容器 $canisterId 的集合暂无响应，目前无法加载。请稍后再试。如果问题持续存在，你可以在“帮助”页面中将其删除。",
 			"custom_tokens": "",
 			"loading_wallet_timeout": "你的钱包需要一些尚未加载的初始数据，请重试。",
 			"allow_signing": "设置签名钱包时发生错误，你已被登出。如问题持续，请联系支持。",
@@ -918,11 +919,11 @@
 			"withdraw": "提取",
 			"unavailable_tokens_title": "不可用的代币",
 			"unavailable_tokens_description": "这些代币在你的代币列表中，但 $oisy_short 无法加载它们。",
-			"unavailable_tokens_checking": "正在检查账本容器…",
-			"unavailable_tokens_responding": "账本容器现在有响应",
-			"unavailable_tokens_no_ledger": "此容器 ID 上没有账本",
-			"unavailable_tokens_not_responding": "账本容器无响应",
-			"unavailable_tokens_error": "账本容器返回错误"
+			"unavailable_tokens_checking": "正在检查容器…",
+			"unavailable_tokens_responding": "容器现在有响应",
+			"unavailable_tokens_missing": "此容器 ID 上什么都没有",
+			"unavailable_tokens_not_responding": "容器无响应",
+			"unavailable_tokens_error": "容器返回错误"
 		},
 		"alt": {
 			"network_explorer_link": "为您的地址打开 $network 区块链浏览器",

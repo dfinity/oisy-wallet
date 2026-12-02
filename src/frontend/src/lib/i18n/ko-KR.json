@@ -859,6 +859,7 @@
 			"ext_custom_tokens": "EXT 커스텀 토큰을 불러오는 중 오류가 발생했습니다.",
 			"icpunks_custom_tokens": "ICPunks 커스텀 토큰을 불러오는 중 오류가 발생했습니다.",
 			"icrc7_custom_tokens": "",
+			"icrc7_collection_loading": "캐니스터 $canisterId 의 컬렉션이 응답하지 않아 현재 불러올 수 없습니다. 나중에 다시 시도해 주세요. 계속 실패하면 '도움말' 페이지에서 삭제할 수 있습니다.",
 			"custom_tokens": "",
 			"loading_wallet_timeout": "지갑에 필요한 초기 데이터가 아직 로드되지 않았습니다. 다시 시도해 주세요.",
 			"allow_signing": "서명을 위한 지갑 설정 중 문제가 발생하여 로그아웃되었습니다. 문제가 지속되면 지원팀에 문의하세요.",
@@ -918,11 +919,11 @@
 			"withdraw": "출금",
 			"unavailable_tokens_title": "사용할 수 없는 토큰",
 			"unavailable_tokens_description": "이 토큰들은 토큰 목록에 있지만 $oisy_short에서 불러올 수 없습니다.",
-			"unavailable_tokens_checking": "원장 캐니스터 확인 중…",
-			"unavailable_tokens_responding": "원장 캐니스터가 이제 응답합니다",
-			"unavailable_tokens_no_ledger": "이 캐니스터 ID에 원장이 없습니다",
-			"unavailable_tokens_not_responding": "원장 캐니스터가 응답하지 않습니다",
-			"unavailable_tokens_error": "원장 캐니스터가 오류를 반환합니다"
+			"unavailable_tokens_checking": "캐니스터 확인 중…",
+			"unavailable_tokens_responding": "캐니스터가 이제 응답합니다",
+			"unavailable_tokens_missing": "이 캐니스터 ID에는 아무것도 없습니다",
+			"unavailable_tokens_not_responding": "캐니스터가 응답하지 않습니다",
+			"unavailable_tokens_error": "캐니스터가 오류를 반환합니다"
 		},
 		"alt": {
 			"network_explorer_link": "사용자 주소로 $network 블록체인 탐색기 열기",

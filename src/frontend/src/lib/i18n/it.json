@@ -859,6 +859,7 @@
 			"ext_custom_tokens": "",
 			"icpunks_custom_tokens": "",
 			"icrc7_custom_tokens": "",
+			"icrc7_collection_loading": "La collezione con canister $canisterId non risponde e non può essere caricata al momento. Riprova più tardi. Se il problema persiste, puoi eliminarla nella pagina “Aiuto”.",
 			"custom_tokens": "",
 			"loading_wallet_timeout": "Il tuo wallet richiede alcuni dati iniziali che non sono ancora stati caricati. Riprova.",
 			"allow_signing": "Si è verificato un problema durante la configurazione del tuo wallet per la firma. Sei stato disconnesso. Se il problema persiste, contatta il supporto.",
@@ -918,11 +919,11 @@
 			"withdraw": "Preleva",
 			"unavailable_tokens_title": "Token non disponibili",
 			"unavailable_tokens_description": "Questi token sono nella tua lista di token, ma $oisy_short non riesce a caricarli.",
-			"unavailable_tokens_checking": "Verifica del canister ledger…",
-			"unavailable_tokens_responding": "Il canister ledger ora risponde",
-			"unavailable_tokens_no_ledger": "Nessun ledger su questo ID canister",
-			"unavailable_tokens_not_responding": "Il canister ledger non risponde",
-			"unavailable_tokens_error": "Il canister ledger risponde con un errore"
+			"unavailable_tokens_checking": "Verifica del canister…",
+			"unavailable_tokens_responding": "Il canister ora risponde",
+			"unavailable_tokens_missing": "Niente su questo ID canister",
+			"unavailable_tokens_not_responding": "Il canister non risponde",
+			"unavailable_tokens_error": "Il canister risponde con un errore"
 		},
 		"alt": {
 			"network_explorer_link": "Apri il blockchain explorer di $network per il tuo indirizzo",

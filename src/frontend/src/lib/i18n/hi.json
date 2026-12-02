@@ -859,6 +859,7 @@
 			"ext_custom_tokens": "",
 			"icpunks_custom_tokens": "",
 			"icrc7_custom_tokens": "",
+			"icrc7_collection_loading": "कैनिस्टर $canisterId वाला संग्रह जवाब नहीं दे रहा है और अभी लोड नहीं हो सकता। बाद में फिर से कोशिश करें। अगर यह समस्या बनी रहती है, तो आप इसे “सहायता” पेज पर मिटा सकते हैं।",
 			"custom_tokens": "",
 			"loading_wallet_timeout": "आपके वॉलेट को कुछ प्रारंभिक डेटा की आवश्यकता है जो अभी तक लोड नहीं हुआ है। कृपया पुनः प्रयास करें।",
 			"allow_signing": "आपके वॉलेट को साइन करने के लिए सेट करते समय एक समस्या हुई। आपको साइन आउट कर दिया गया है। यदि समस्या बनी रहती है, तो सहायता से संपर्क करें।",
@@ -918,11 +919,11 @@
 			"withdraw": "निकालें",
 			"unavailable_tokens_title": "अनुपलब्ध टोकन",
 			"unavailable_tokens_description": "ये टोकन आपकी टोकन सूची में हैं, लेकिन $oisy_short इन्हें लोड नहीं कर पा रहा है।",
-			"unavailable_tokens_checking": "लेजर कैनिस्टर की जाँच हो रही है…",
-			"unavailable_tokens_responding": "लेजर कैनिस्टर अब जवाब दे रहा है",
-			"unavailable_tokens_no_ledger": "इस कैनिस्टर ID पर कोई लेजर नहीं है",
-			"unavailable_tokens_not_responding": "लेजर कैनिस्टर जवाब नहीं दे रहा है",
-			"unavailable_tokens_error": "लेजर कैनिस्टर त्रुटि के साथ जवाब दे रहा है"
+			"unavailable_tokens_checking": "कैनिस्टर की जाँच हो रही है…",
+			"unavailable_tokens_responding": "कैनिस्टर अब जवाब दे रहा है",
+			"unavailable_tokens_missing": "इस कैनिस्टर ID पर कुछ नहीं है",
+			"unavailable_tokens_not_responding": "कैनिस्टर जवाब नहीं दे रहा है",
+			"unavailable_tokens_error": "कैनिस्टर त्रुटि के साथ जवाब दे रहा है"
 		},
 		"alt": {
 			"network_explorer_link": "अपने पते के लिए $network ब्लॉकचेन एक्सप्लोरर खोलें",

@@ -859,6 +859,7 @@
 			"ext_custom_tokens": "EXTカスタムトークンの読み込み中にエラーが発生しました。",
 			"icpunks_custom_tokens": "",
 			"icrc7_custom_tokens": "",
+			"icrc7_collection_loading": "キャニスター$canisterIdのコレクションを読み込めませんでした。現在、応答していません。後ほどもう一度お試しください。問題が解決しない場合は、「ヘルプ」ページから削除できます。",
 			"custom_tokens": "",
 			"loading_wallet_timeout": "ウォレットにはまだロードされていない初期データが必要です。もう一度お試しください。",
 			"allow_signing": "署名の準備中にエラーが発生しました。サインアウトされました。問題が解決しない場合は、サポートにお問い合わせください。",
@@ -918,11 +919,11 @@
 			"withdraw": "出金",
 			"unavailable_tokens_title": "利用できないトークン",
 			"unavailable_tokens_description": "これらのトークンはトークンリストにありますが、$oisy_shortで読み込めません。",
-			"unavailable_tokens_checking": "Ledgerキャニスターを確認中…",
-			"unavailable_tokens_responding": "Ledgerキャニスターは現在応答しています",
-			"unavailable_tokens_no_ledger": "このキャニスターIDにLedgerはありません",
-			"unavailable_tokens_not_responding": "Ledgerキャニスターが応答していません",
-			"unavailable_tokens_error": "Ledgerキャニスターがエラーを返しています"
+			"unavailable_tokens_checking": "キャニスターを確認中…",
+			"unavailable_tokens_responding": "キャニスターは現在応答しています",
+			"unavailable_tokens_missing": "このキャニスターIDには何もありません",
+			"unavailable_tokens_not_responding": "キャニスターが応答していません",
+			"unavailable_tokens_error": "キャニスターがエラーを返しています"
 		},
 		"alt": {
 			"network_explorer_link": "お客様のアドレスで $network のブロックチェーンエクスプローラーを開く",

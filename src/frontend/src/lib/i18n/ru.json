@@ -859,6 +859,7 @@
 			"ext_custom_tokens": "",
 			"icpunks_custom_tokens": "",
 			"icrc7_custom_tokens": "",
+			"icrc7_collection_loading": "Коллекция с канистером $canisterId не отвечает и не может быть загружена прямо сейчас. Попробуйте позже. Если ошибка повторяется, вы можете удалить её на странице «Помощь».",
 			"custom_tokens": "",
 			"loading_wallet_timeout": "Вашему кошельку требуются некоторые начальные данные, которые еще не загружены. Пожалуйста, попробуйте еще раз.",
 			"allow_signing": "Проблема с настройкой вашего кошелька для подписи. Вы были выведены из системы. Если проблема не исчезнет, обратитесь в службу поддержки.",
@@ -918,11 +919,11 @@
 			"withdraw": "Вывести",
 			"unavailable_tokens_title": "Недоступные токены",
 			"unavailable_tokens_description": "Эти токены есть в вашем списке токенов, но $oisy_short не может их загрузить.",
-			"unavailable_tokens_checking": "Проверка канистера леджера…",
-			"unavailable_tokens_responding": "Канистер леджера теперь отвечает",
-			"unavailable_tokens_no_ledger": "По этому ID канистера нет леджера",
-			"unavailable_tokens_not_responding": "Канистер леджера не отвечает",
-			"unavailable_tokens_error": "Канистер леджера отвечает ошибкой"
+			"unavailable_tokens_checking": "Проверка канистера…",
+			"unavailable_tokens_responding": "Канистер теперь отвечает",
+			"unavailable_tokens_missing": "По этому ID канистера ничего нет",
+			"unavailable_tokens_not_responding": "Канистер не отвечает",
+			"unavailable_tokens_error": "Канистер отвечает ошибкой"
 		},
 		"alt": {
 			"network_explorer_link": "Открыть обозреватель блокчейна $network для вашего адреса",

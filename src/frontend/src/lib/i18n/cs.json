@@ -859,6 +859,7 @@
 			"ext_custom_tokens": "Chyba při načítání vlastních EXT tokenů.",
 			"icpunks_custom_tokens": "",
 			"icrc7_custom_tokens": "",
+			"icrc7_collection_loading": "Kolekce s kanystrem $canisterId neodpovídá a momentálně ji nelze načíst. Zkuste to znovu později. Pokud problém přetrvá, můžete ji smazat na stránce „Nápověda“.",
 			"custom_tokens": "",
 			"loading_wallet_timeout": "Vaše peněženka vyžaduje některá počáteční data, která ještě nebyla načtena. Zkuste to prosím znovu.",
 			"allow_signing": "Při nastavování vaší peněženky pro podepisování došlo k problému. Byli jste odhlášeni. Pokud problém přetrvává, obraťte se na podporu.",
@@ -918,11 +919,11 @@
 			"withdraw": "Vybrat",
 			"unavailable_tokens_title": "Nedostupné tokeny",
 			"unavailable_tokens_description": "Tyto tokeny jsou ve vašem seznamu tokenů, ale $oisy_short je nemůže načíst.",
-			"unavailable_tokens_checking": "Kontrola Ledger kanystru…",
-			"unavailable_tokens_responding": "Ledger kanystr nyní odpovídá",
-			"unavailable_tokens_no_ledger": "Na tomto ID kanystru není žádný ledger",
-			"unavailable_tokens_not_responding": "Ledger kanystr neodpovídá",
-			"unavailable_tokens_error": "Ledger kanystr odpovídá chybou"
+			"unavailable_tokens_checking": "Kontrola kanystru…",
+			"unavailable_tokens_responding": "Kanystr nyní odpovídá",
+			"unavailable_tokens_missing": "Na tomto ID kanystru nic není",
+			"unavailable_tokens_not_responding": "Kanystr neodpovídá",
+			"unavailable_tokens_error": "Kanystr odpovídá chybou"
 		},
 		"alt": {
 			"network_explorer_link": "Otevřít průzkumník blockchainu sítě $network pro vaši adresu",

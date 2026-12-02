@@ -859,6 +859,7 @@
 			"ext_custom_tokens": "",
 			"icpunks_custom_tokens": "",
 			"icrc7_custom_tokens": "",
+			"icrc7_collection_loading": "Bộ sưu tập với canister $canisterId không phản hồi và không thể tải lúc này. Vui lòng thử lại sau. Nếu lỗi vẫn tiếp diễn, bạn có thể xóa bộ sưu tập này trên trang “Trợ giúp”.",
 			"custom_tokens": "",
 			"loading_wallet_timeout": "Ví của bạn yêu cầu một số dữ liệu ban đầu chưa được tải. Vui lòng thử lại.",
 			"allow_signing": "Đã xảy ra sự cố khi thiết lập ví của bạn để ký. Bạn đã bị đăng xuất. Nếu sự cố vẫn tiếp diễn, hãy liên hệ bộ phận hỗ trợ.",
@@ -918,11 +919,11 @@
 			"withdraw": "Rút",
 			"unavailable_tokens_title": "Token không khả dụng",
 			"unavailable_tokens_description": "Các token này có trong danh sách token của bạn, nhưng $oisy_short không thể tải chúng.",
-			"unavailable_tokens_checking": "Đang kiểm tra canister ledger…",
-			"unavailable_tokens_responding": "Canister ledger hiện đã phản hồi",
-			"unavailable_tokens_no_ledger": "Không có ledger nào ở ID canister này",
-			"unavailable_tokens_not_responding": "Canister ledger không phản hồi",
-			"unavailable_tokens_error": "Canister ledger phản hồi với lỗi"
+			"unavailable_tokens_checking": "Đang kiểm tra canister…",
+			"unavailable_tokens_responding": "Canister hiện đã phản hồi",
+			"unavailable_tokens_missing": "Không có gì ở ID canister này",
+			"unavailable_tokens_not_responding": "Canister không phản hồi",
+			"unavailable_tokens_error": "Canister phản hồi với lỗi"
 		},
 		"alt": {
 			"network_explorer_link": "Mở trình khám phá blockchain $network cho địa chỉ của bạn",
