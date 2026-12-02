@@ -3,7 +3,6 @@ use shared::types::{
     result_types::{GetUserTransactionsResult, SaveUserTransactionsResult},
     user_transaction::{
         GetUserTransactionsRequest, SaveUserTransactionsRequest, UserTransactionError,
-        MAX_SAVE_USER_TRANSACTIONS_BATCH,
     },
 };
 
@@ -60,29 +59,12 @@ pub fn save_user_transactions(request: SaveUserTransactionsRequest) -> SaveUserT
         return Err(UserTransactionError::RateLimited(e)).into();
     }
 
+    // The batch, the token and every transaction were checked while the request was decoded, so
+    // a request that does not fit was refused before the limiter above counted it.
     let SaveUserTransactionsRequest {
         token_id,
         transactions,
     } = request;
-
-    // Cheapest check first: an oversized batch is rejected before any of its
-    // fields are walked.
-    if transactions.len() > MAX_SAVE_USER_TRANSACTIONS_BATCH {
-        return Err(UserTransactionError::TooManyTransactions).into();
-    }
-
-    // A token the wallet keeps no history for, or a transaction with another chain's data
-    // or an oversized field, is not chain data, so the call is rejected outright rather
-    // than returned as an error, the same way `set_custom_token` handles input that is
-    // too large. Kept out of the doc comment because those are exported into
-    // `backend.did`.
-    if let Err(err) = model::validate_token_id(&token_id) {
-        ic_cdk::trap(format!("Invalid token: {err}"));
-    }
-
-    if let Err(err) = model::validate_transactions(&token_id, &transactions) {
-        ic_cdk::trap(format!("Invalid transaction: {err}"));
-    }
 
     let principal = msg_caller();
 

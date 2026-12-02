@@ -1,16 +1,13 @@
 use std::{collections::BTreeMap, ops::Range};
 
-use candid::{Nat, Principal};
+use candid::Principal;
 use shared::types::{
     token_id::TokenId,
     user_transaction::{
         EvmTransactionData, GetUserTransactionsResponse, NetworkTransactionData, UserTransaction,
-        UserTransactionError, MAX_EVM_USER_TRANSACTION_ADDRESS_LEN,
-        MAX_EVM_USER_TRANSACTION_ID_LEN, MAX_GET_USER_TRANSACTIONS_RESULTS,
-        MAX_SAVE_USER_TRANSACTIONS_BATCH, MAX_SOL_USER_TRANSACTION_ADDRESS_LEN,
-        MAX_SOL_USER_TRANSACTION_ID_LEN, MAX_STORED_USER_TRANSACTION_DATA_LEN,
-        MAX_USER_TRANSACTIONS_PER_TOKEN, MAX_USER_TRANSACTION_AMOUNT_BITS,
-        MAX_USER_TRANSACTION_DATA_LEN, MAX_USER_TRANSACTION_TOKENS_PER_USER,
+        UserTransactionError, MAX_GET_USER_TRANSACTIONS_RESULTS, MAX_SAVE_USER_TRANSACTIONS_BATCH,
+        MAX_STORED_USER_TRANSACTION_DATA_LEN, MAX_USER_TRANSACTIONS_PER_TOKEN,
+        MAX_USER_TRANSACTION_TOKENS_PER_USER,
     },
 };
 
@@ -65,132 +62,6 @@ pub fn get_transactions(
         oldest_block_index,
         total_stored,
         next_start,
-    }
-}
-
-/// Cap every free-form field of an incoming transaction, and require the data of the token's
-/// chain.
-///
-/// The stored history is trimmed by count (`MAX_USER_TRANSACTIONS_PER_TOKEN`), which bounds how
-/// many transactions a caller keeps but not how many bytes each one carries. These caps are what
-/// make the size of a stored transaction provable: ids and addresses are capped at the formats of
-/// the token's chain, and amounts and EVM input data far above any real chain value, so only
-/// payloads that are not transaction data are rejected.
-///
-/// # Errors
-/// - If a transaction carries the data of another chain, sits at block `u64::MAX`, or has a field
-///   over its cap. The message names the offending field.
-pub fn validate_transactions(
-    token_id: &TokenId,
-    transactions: &[UserTransaction],
-) -> Result<(), String> {
-    for tx in transactions {
-        validate_transaction(token_id, tx)?;
-    }
-    Ok(())
-}
-
-fn validate_transaction(token_id: &TokenId, tx: &UserTransaction) -> Result<(), String> {
-    // No chain is anywhere near this block. Keeping it free is what lets `history_rows` end a
-    // history right after its last row.
-    if tx.block_index == u64::MAX {
-        return Err(format!("block_index {} is not a block", u64::MAX));
-    }
-    require_amount("value", &tx.value)?;
-
-    match (token_id, &tx.network_data) {
-        (TokenId::EvmNative(_) | TokenId::Erc20(..), NetworkTransactionData::Evm(d)) => {
-            require_len("id", &tx.id, MAX_EVM_USER_TRANSACTION_ID_LEN)?;
-            for (field, address) in [("from", Some(tx.from.as_str())), ("to", tx.to.as_deref())] {
-                if let Some(address) = address {
-                    require_len(field, address, MAX_EVM_USER_TRANSACTION_ADDRESS_LEN)?;
-                }
-            }
-            for (field, amount) in [
-                ("gas_price", d.gas_price.as_ref()),
-                ("gas_used", d.gas_used.as_ref()),
-                ("nft_token_id", d.nft_token_id.as_ref()),
-            ] {
-                if let Some(amount) = amount {
-                    require_amount(field, amount)?;
-                }
-            }
-            if let Some(data) = d.data.as_deref() {
-                require_len("data", data, MAX_USER_TRANSACTION_DATA_LEN)?;
-            }
-        }
-        (
-            TokenId::SolNativeMainnet
-            | TokenId::SolNativeDevnet
-            | TokenId::SplMainnet(_)
-            | TokenId::SplDevnet(_),
-            NetworkTransactionData::Sol(d),
-        ) => {
-            require_len("id", &tx.id, MAX_SOL_USER_TRANSACTION_ID_LEN)?;
-            for (field, address) in [
-                ("from", Some(tx.from.as_str())),
-                ("to", tx.to.as_deref()),
-                ("from_owner", d.from_owner.as_deref()),
-                ("to_owner", d.to_owner.as_deref()),
-            ] {
-                if let Some(address) = address {
-                    require_len(field, address, MAX_SOL_USER_TRANSACTION_ADDRESS_LEN)?;
-                }
-            }
-            if let Some(fee) = d.fee.as_ref() {
-                require_amount("fee", fee)?;
-            }
-        }
-        _ => return Err(format!("network_data does not fit {token_id:?}")),
-    }
-
-    Ok(())
-}
-
-/// Every field measured here is an address, a hash or hex calldata, so it is
-/// ASCII in practice. The cap is on bytes regardless, which is what bounds the
-/// stored size.
-fn require_len(field: &str, value: &str, max: usize) -> Result<(), String> {
-    if value.len() > max {
-        return Err(format!("{field} exceeds {max} bytes"));
-    }
-    Ok(())
-}
-
-fn require_amount(field: &str, amount: &Nat) -> Result<(), String> {
-    if amount.0.bits() > MAX_USER_TRANSACTION_AMOUNT_BITS {
-        return Err(format!(
-            "{field} exceeds {MAX_USER_TRANSACTION_AMOUNT_BITS} bits"
-        ));
-    }
-    Ok(())
-}
-
-/// Accept only the tokens the wallet keeps a history for: native EVM tokens, ERC-20,
-/// native SOL and SPL. Their addresses are checked when the request is decoded.
-///
-/// # Errors
-/// - If the token is of another kind.
-pub fn validate_token_id(token_id: &TokenId) -> Result<(), String> {
-    match token_id {
-        TokenId::EvmNative(_)
-        | TokenId::Erc20(..)
-        | TokenId::SolNativeMainnet
-        | TokenId::SolNativeDevnet
-        | TokenId::SplMainnet(_)
-        | TokenId::SplDevnet(_) => Ok(()),
-        TokenId::Erc721(..)
-        | TokenId::Erc1155(..)
-        | TokenId::Erc4626(..)
-        | TokenId::Icrc(_)
-        | TokenId::IcpNative
-        | TokenId::BtcNativeMainnet
-        | TokenId::BtcNativeTestnet
-        | TokenId::ExtV2(_)
-        | TokenId::Dip721(_)
-        | TokenId::IcPunks(_)
-        | TokenId::Icrc7(_)
-        | TokenId::XrpNativeMainnet => Err(format!("no history is stored for {token_id:?}")),
     }
 }
 
@@ -321,9 +192,9 @@ fn row_key(history: &UserTransactionKey, tx: &UserTransaction) -> UserTransactio
     }
 }
 
-/// The keys of every row of `history`, oldest first. No row sits at block `u64::MAX`
-/// (`validate_transactions` refuses it), so the range ends right after the history's last row,
-/// before the next history's first.
+/// The keys of every row of `history`, oldest first. No row sits at block `u64::MAX` (a save
+/// request carrying one is refused while it is decoded), so the range ends right after the
+/// history's last row, before the next history's first.
 fn history_rows(history: &UserTransactionKey) -> Range<UserTransactionRowKey> {
     let at_block = |block_index| UserTransactionRowKey {
         history: history.clone(),
@@ -344,21 +215,18 @@ mod tests {
     };
     use pretty_assertions::assert_eq;
     use shared::types::{
-        custom_token::{ErcTokenId, SplTokenId},
+        custom_token::ErcTokenId,
         token_id::TokenId,
         user_transaction::{
-            EvmTransactionData, GetUserTransactionsResponse, IcrcTransactionData,
-            IcrcTransactionType, NetworkTransactionData, SolTransactionData, UserTransaction,
-            UserTransactionError, MAX_EVM_USER_TRANSACTION_ADDRESS_LEN,
-            MAX_EVM_USER_TRANSACTION_ID_LEN, MAX_GET_USER_TRANSACTIONS_RESULTS,
-            MAX_SAVE_USER_TRANSACTIONS_BATCH, MAX_SOL_USER_TRANSACTION_ADDRESS_LEN,
-            MAX_SOL_USER_TRANSACTION_ID_LEN, MAX_STORED_USER_TRANSACTION_DATA_LEN,
+            EvmTransactionData, GetUserTransactionsResponse, NetworkTransactionData,
+            UserTransaction, UserTransactionError, MAX_GET_USER_TRANSACTIONS_RESULTS,
+            MAX_SAVE_USER_TRANSACTIONS_BATCH, MAX_STORED_USER_TRANSACTION_DATA_LEN,
             MAX_USER_TRANSACTIONS_PER_TOKEN, MAX_USER_TRANSACTION_DATA_LEN,
             MAX_USER_TRANSACTION_TOKENS_PER_USER,
         },
     };
 
-    use super::{count_tokens, history_key, validate_token_id, validate_transactions};
+    use super::{count_tokens, history_key};
     use crate::types::{UserTransactionCountsMap, UserTransactionRowsMap};
 
     const PRINCIPAL_TEXT: &str = "7blps-itamd-lzszp-7lbda-4nngn-fev5u-2jvpn-6y3ap-eunp7-kz57e-fqe";
@@ -437,24 +305,8 @@ mod tests {
         }
     }
 
-    fn sol_tx(id: &str) -> UserTransaction {
-        let mut tx = make_tx(id, 1, 1);
-        tx.from = "9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin".to_string();
-        tx.to = Some("EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v".to_string());
-        tx.network_data = NetworkTransactionData::Sol(SolTransactionData {
-            fee: Some(Nat::from(5_000u64)),
-            from_owner: Some("9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin".to_string()),
-            to_owner: None,
-        });
-        tx
-    }
-
     fn eth_native_token() -> TokenId {
         TokenId::EvmNative(1)
-    }
-
-    fn sol_native_token() -> TokenId {
-        TokenId::SolNativeMainnet
     }
 
     fn insert_transactions(store: &mut Store, txs: &[UserTransaction]) {
@@ -462,163 +314,6 @@ mod tests {
         for batch in txs.chunks(MAX_SAVE_USER_TRANSACTIONS_BATCH) {
             save_transactions(store, principal, &eth_native_token(), batch).unwrap();
         }
-    }
-
-    /// 2^256, one bit wider than any real chain amount.
-    const OVER_WIDTH_AMOUNT: &[u8] =
-        b"115792089237316195423570985008687907853269984665640564039457584007913129639936";
-
-    #[test]
-    fn test_validate_accepts_realistic_transaction() {
-        let mut tx = make_tx(&format!("0x{}", "ab".repeat(32)), 1, 1);
-        tx.from = "0x1234567890123456789012345678901234567890".to_string();
-        tx.to = Some("0x0987654321098765432109876543210987654321".to_string());
-        validate_transactions(&eth_native_token(), &[tx])
-            .expect("realistic transaction should be accepted");
-    }
-
-    #[test]
-    fn test_validate_accepts_sol_transactions_for_sol_tokens() {
-        let signature = "5".repeat(88);
-        for token_id in [
-            TokenId::SolNativeMainnet,
-            TokenId::SolNativeDevnet,
-            TokenId::SplMainnet(SplTokenId(
-                "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v".to_string(),
-            )),
-            TokenId::SplDevnet(SplTokenId(
-                "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU".to_string(),
-            )),
-        ] {
-            validate_transactions(&token_id, &[sol_tx(&signature)])
-                .unwrap_or_else(|err| panic!("{token_id:?} should take its data: {err}"));
-        }
-    }
-
-    #[test]
-    fn test_validate_rejects_data_of_another_chain() {
-        let icrc = {
-            let mut tx = make_tx("tx-1", 1, 1);
-            tx.network_data = NetworkTransactionData::Icrc(IcrcTransactionData {
-                fee: Some(Nat::from(10u64)),
-                memo: Some(vec![0u8; 32]),
-                tx_type: IcrcTransactionType::Transfer,
-            });
-            tx
-        };
-        let erc20 = TokenId::Erc20(
-            ErcTokenId("0x1234567890123456789012345678901234567890".to_string()),
-            1,
-        );
-
-        for (token_id, tx) in [
-            (eth_native_token(), sol_tx("tx-1")),
-            (erc20.clone(), sol_tx("tx-1")),
-            (sol_native_token(), make_tx("tx-1", 1, 1)),
-            (eth_native_token(), icrc.clone()),
-            (sol_native_token(), icrc),
-        ] {
-            let err = validate_transactions(&token_id, &[tx]).unwrap_err();
-            assert!(err.contains("network_data"), "unexpected error: {err}");
-        }
-    }
-
-    #[test]
-    fn test_validate_rejects_oversized_id() {
-        let evm = make_tx(&"a".repeat(MAX_EVM_USER_TRANSACTION_ID_LEN + 1), 1, 1);
-        let err = validate_transactions(&eth_native_token(), &[evm]).unwrap_err();
-        assert!(err.contains("id"), "unexpected error: {err}");
-
-        let sol = sol_tx(&"a".repeat(MAX_SOL_USER_TRANSACTION_ID_LEN + 1));
-        let err = validate_transactions(&sol_native_token(), &[sol]).unwrap_err();
-        assert!(err.contains("id"), "unexpected error: {err}");
-
-        validate_transactions(
-            &sol_native_token(),
-            &[sol_tx(&"a".repeat(MAX_SOL_USER_TRANSACTION_ID_LEN))],
-        )
-        .expect("a Solana id at the cap should be accepted");
-    }
-
-    #[test]
-    fn test_validate_rejects_oversized_address() {
-        let mut evm = make_tx("tx-1", 1, 1);
-        evm.to = Some("a".repeat(MAX_EVM_USER_TRANSACTION_ADDRESS_LEN + 1));
-        let err = validate_transactions(&eth_native_token(), &[evm]).unwrap_err();
-        assert!(err.contains("to"), "unexpected error: {err}");
-
-        let mut sol = sol_tx("tx-1");
-        sol.network_data = NetworkTransactionData::Sol(SolTransactionData {
-            fee: None,
-            from_owner: None,
-            to_owner: Some("a".repeat(MAX_SOL_USER_TRANSACTION_ADDRESS_LEN + 1)),
-        });
-        let err = validate_transactions(&sol_native_token(), &[sol]).unwrap_err();
-        assert!(err.contains("to_owner"), "unexpected error: {err}");
-    }
-
-    #[test]
-    fn test_validate_rejects_the_last_block() {
-        let tx = make_tx("tx-1", u64::MAX, 1);
-        let err = validate_transactions(&eth_native_token(), &[tx]).unwrap_err();
-        assert!(err.contains("block_index"), "unexpected error: {err}");
-
-        validate_transactions(&eth_native_token(), &[make_tx("tx-1", u64::MAX - 1, 1)])
-            .expect("any other block should be accepted");
-    }
-
-    #[test]
-    fn test_validate_rejects_oversized_evm_data() {
-        let mut tx = make_tx("tx-1", 1, 1);
-        tx.network_data = NetworkTransactionData::Evm(EvmTransactionData {
-            gas_price: None,
-            gas_used: None,
-            data: Some("0".repeat(MAX_USER_TRANSACTION_DATA_LEN + 1)),
-            nft_token_id: None,
-        });
-        let err = validate_transactions(&eth_native_token(), &[tx]).unwrap_err();
-        assert!(err.contains("data"), "unexpected error: {err}");
-    }
-
-    #[test]
-    fn test_validate_rejects_oversized_value() {
-        let mut tx = make_tx("tx-1", 1, 1);
-        tx.value = Nat::parse(OVER_WIDTH_AMOUNT).unwrap();
-        let err = validate_transactions(&eth_native_token(), &[tx]).unwrap_err();
-        assert!(err.contains("value"), "unexpected error: {err}");
-    }
-
-    #[test]
-    fn test_validate_rejects_oversized_gas_price() {
-        let mut tx = make_tx("tx-1", 1, 1);
-        tx.network_data = NetworkTransactionData::Evm(EvmTransactionData {
-            gas_price: Some(Nat::parse(&b"9".repeat(10_000)).unwrap()),
-            gas_used: None,
-            data: None,
-            nft_token_id: None,
-        });
-        let err = validate_transactions(&eth_native_token(), &[tx]).unwrap_err();
-        assert!(err.contains("gas_price"), "unexpected error: {err}");
-    }
-
-    #[test]
-    fn test_validate_rejects_oversized_sol_fee() {
-        let mut tx = sol_tx("tx-1");
-        tx.network_data = NetworkTransactionData::Sol(SolTransactionData {
-            fee: Some(Nat::parse(OVER_WIDTH_AMOUNT).unwrap()),
-            from_owner: None,
-            to_owner: None,
-        });
-        let err = validate_transactions(&sol_native_token(), &[tx]).unwrap_err();
-        assert!(err.contains("fee"), "unexpected error: {err}");
-    }
-
-    #[test]
-    fn test_validate_rejects_one_bad_transaction_in_a_batch() {
-        let good = make_tx("tx-1", 1, 1);
-        let mut bad = make_tx("tx-2", 2, 2);
-        bad.value = Nat::parse(OVER_WIDTH_AMOUNT).unwrap();
-        assert!(validate_transactions(&eth_native_token(), &[good, bad]).is_err());
     }
 
     #[test]
@@ -1620,47 +1315,6 @@ mod tests {
     /// An ERC-20 `transfer(address,uint256)` call: the selector and its two arguments.
     fn transfer_data() -> String {
         format!("0xa9059cbb{:0>64}{:0>64}", "11".repeat(20), "3e8")
-    }
-
-    #[test]
-    fn test_validate_token_id_accepts_history_tokens() {
-        for token_id in [
-            TokenId::EvmNative(1),
-            TokenId::Erc20(
-                ErcTokenId("0x1234567890123456789012345678901234567890".to_string()),
-                1,
-            ),
-            TokenId::SolNativeMainnet,
-            TokenId::SolNativeDevnet,
-            TokenId::SplMainnet(SplTokenId(
-                "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v".to_string(),
-            )),
-            TokenId::SplDevnet(SplTokenId(
-                "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU".to_string(),
-            )),
-        ] {
-            validate_token_id(&token_id)
-                .unwrap_or_else(|err| panic!("{token_id:?} should be accepted: {err}"));
-        }
-    }
-
-    #[test]
-    fn test_validate_token_id_rejects_other_tokens() {
-        for token_id in [
-            TokenId::Icrc(Principal::from_slice(&[0])),
-            TokenId::IcpNative,
-            TokenId::BtcNativeMainnet,
-            TokenId::Erc721(
-                ErcTokenId("0x1234567890123456789012345678901234567890".to_string()),
-                1,
-            ),
-            TokenId::XrpNativeMainnet,
-        ] {
-            assert!(
-                validate_token_id(&token_id).is_err(),
-                "{token_id:?} should be rejected"
-            );
-        }
     }
 
     #[test]

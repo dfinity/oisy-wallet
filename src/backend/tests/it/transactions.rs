@@ -209,7 +209,7 @@ fn test_save_user_transactions_stores_only_what_the_wallet_shows() {
     assert!(
         refused
             .as_ref()
-            .is_err_and(|err| err.contains("Invalid token")),
+            .is_err_and(|err| err.contains("no history is stored")),
         "a token the wallet keeps no history for should be refused; got {refused:?}"
     );
 
@@ -263,7 +263,7 @@ fn test_save_user_transactions_refuses_data_of_another_chain() {
     assert!(
         refused
             .as_ref()
-            .is_err_and(|err| err.contains("Invalid transaction")),
+            .is_err_and(|err| err.contains("network_data does not fit")),
         "an EVM token should refuse Solana data; got {refused:?}"
     );
     assert_eq!(

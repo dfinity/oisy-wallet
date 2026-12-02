@@ -1,3 +1,5 @@
+pub mod impls;
+
 use candid::{CandidType, Deserialize, Nat};
 
 use super::{signer::RateLimitError, token_id::TokenId};
@@ -160,6 +162,7 @@ pub struct GetUserTransactionsResponse {
 
 /// Request to save finalized transactions.
 #[derive(CandidType, Deserialize, Clone, Eq, PartialEq, Debug)]
+#[serde(remote = "Self")]
 pub struct SaveUserTransactionsRequest {
     /// Which token these transactions belong to
     pub token_id: TokenId,

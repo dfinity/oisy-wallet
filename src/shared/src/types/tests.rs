@@ -997,3 +997,428 @@ mod get_contact_images_request {
         ]
     );
 }
+
+mod save_user_transactions_request {
+    //! Tests for `SaveUserTransactionsRequest` validation
+    use candid::{Decode, Encode, Nat, Principal};
+
+    use crate::{
+        types::{
+            custom_token::{ErcTokenId, SplTokenId},
+            token_id::TokenId,
+            user_transaction::{
+                BtcTransactionData, EvmTransactionData, IcrcTransactionData, IcrcTransactionType,
+                NetworkTransactionData, SaveUserTransactionsRequest, SolTransactionData,
+                UserTransaction, MAX_EVM_USER_TRANSACTION_ADDRESS_LEN,
+                MAX_EVM_USER_TRANSACTION_ID_LEN, MAX_SAVE_USER_TRANSACTIONS_BATCH,
+                MAX_SOL_USER_TRANSACTION_ADDRESS_LEN, MAX_SOL_USER_TRANSACTION_ID_LEN,
+                MAX_USER_TRANSACTION_DATA_LEN,
+            },
+        },
+        validate::{test_validate_on_deserialize, TestVector, Validate},
+    };
+
+    const EVM_ADDRESS: &str = "0x1234567890123456789012345678901234567890";
+    const SOL_ADDRESS: &str = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+
+    /// 2^256 - 1, the widest amount of any chain OISY supports.
+    fn widest_amount() -> Nat {
+        Nat::parse(
+            b"115792089237316195423570985008687907853269984665640564039457584007913129639935",
+        )
+        .unwrap()
+    }
+
+    /// 2^256, one bit wider than any real chain amount.
+    fn over_width_amount() -> Nat {
+        Nat::parse(
+            b"115792089237316195423570985008687907853269984665640564039457584007913129639936",
+        )
+        .unwrap()
+    }
+
+    fn evm_tx() -> UserTransaction {
+        UserTransaction {
+            id: format!("0x{}", "ab".repeat(32)),
+            block_index: 1,
+            timestamp: 1,
+            from: EVM_ADDRESS.to_string(),
+            to: Some(EVM_ADDRESS.to_string()),
+            value: Nat::from(1_000u64),
+            network_data: NetworkTransactionData::Evm(EvmTransactionData {
+                gas_price: Some(Nat::from(20_000_000_000u64)),
+                gas_used: Some(Nat::from(21_000u64)),
+                data: Some("0x".to_string()),
+                nft_token_id: None,
+            }),
+        }
+    }
+
+    fn sol_tx() -> UserTransaction {
+        UserTransaction {
+            id: "5".repeat(88),
+            block_index: 1,
+            timestamp: 1,
+            from: SOL_ADDRESS.to_string(),
+            to: Some(SOL_ADDRESS.to_string()),
+            value: Nat::from(1_000u64),
+            network_data: NetworkTransactionData::Sol(SolTransactionData {
+                fee: Some(Nat::from(5_000u64)),
+                from_owner: Some(SOL_ADDRESS.to_string()),
+                to_owner: Some(SOL_ADDRESS.to_string()),
+            }),
+        }
+    }
+
+    /// `tx` with `change` applied.
+    fn changed(
+        mut tx: UserTransaction,
+        change: impl FnOnce(&mut UserTransaction),
+    ) -> UserTransaction {
+        change(&mut tx);
+        tx
+    }
+
+    /// [`evm_tx`] with `change` applied to its EVM data.
+    fn evm_tx_with(change: impl FnOnce(&mut EvmTransactionData)) -> UserTransaction {
+        changed(evm_tx(), |tx| {
+            if let NetworkTransactionData::Evm(data) = &mut tx.network_data {
+                change(data);
+            }
+        })
+    }
+
+    /// [`sol_tx`] with `change` applied to its Solana data.
+    fn sol_tx_with(change: impl FnOnce(&mut SolTransactionData)) -> UserTransaction {
+        changed(sol_tx(), |tx| {
+            if let NetworkTransactionData::Sol(data) = &mut tx.network_data {
+                change(data);
+            }
+        })
+    }
+
+    fn erc20() -> TokenId {
+        TokenId::Erc20(ErcTokenId(EVM_ADDRESS.to_string()), 1)
+    }
+
+    fn spl() -> TokenId {
+        TokenId::SplMainnet(SplTokenId(SOL_ADDRESS.to_string()))
+    }
+
+    fn save(token_id: TokenId, transactions: Vec<UserTransaction>) -> SaveUserTransactionsRequest {
+        SaveUserTransactionsRequest {
+            token_id,
+            transactions,
+        }
+    }
+
+    /// Each refused request differs from an accepted one in one thing only, so that it is refused
+    /// for that thing.
+    fn test_vectors() -> Vec<TestVector<SaveUserTransactionsRequest>> {
+        let evm = TokenId::EvmNative(1);
+        let sol = TokenId::SolNativeMainnet;
+        vec![
+            TestVector {
+                description: "EVM data for a native EVM token",
+                input: save(evm.clone(), vec![evm_tx()]),
+                valid: true,
+            },
+            TestVector {
+                description: "EVM data for an ERC-20 token",
+                input: save(erc20(), vec![evm_tx()]),
+                valid: true,
+            },
+            TestVector {
+                description: "Solana data for native SOL",
+                input: save(sol.clone(), vec![sol_tx()]),
+                valid: true,
+            },
+            TestVector {
+                description: "Solana data for native SOL on devnet",
+                input: save(TokenId::SolNativeDevnet, vec![sol_tx()]),
+                valid: true,
+            },
+            TestVector {
+                description: "Solana data for an SPL token",
+                input: save(spl(), vec![sol_tx()]),
+                valid: true,
+            },
+            TestVector {
+                description: "Solana data for an SPL token on devnet",
+                input: save(
+                    TokenId::SplDevnet(SplTokenId(SOL_ADDRESS.to_string())),
+                    vec![sol_tx()],
+                ),
+                valid: true,
+            },
+            TestVector {
+                description: "No transactions",
+                input: save(evm.clone(), vec![]),
+                valid: true,
+            },
+            TestVector {
+                description: "A full batch",
+                input: save(
+                    evm.clone(),
+                    vec![evm_tx(); MAX_SAVE_USER_TRANSACTIONS_BATCH],
+                ),
+                valid: true,
+            },
+            TestVector {
+                description: "A batch over its cap",
+                input: save(
+                    evm.clone(),
+                    vec![evm_tx(); MAX_SAVE_USER_TRANSACTIONS_BATCH + 1],
+                ),
+                valid: false,
+            },
+            TestVector {
+                description: "Every EVM field at its cap",
+                input: save(
+                    evm.clone(),
+                    vec![changed(
+                        evm_tx_with(|data| {
+                            data.gas_price = Some(widest_amount());
+                            data.gas_used = Some(widest_amount());
+                            data.data = Some("0".repeat(MAX_USER_TRANSACTION_DATA_LEN));
+                            data.nft_token_id = Some(widest_amount());
+                        }),
+                        |tx| {
+                            tx.id = "a".repeat(MAX_EVM_USER_TRANSACTION_ID_LEN);
+                            tx.block_index = u64::MAX - 1;
+                            tx.from = "a".repeat(MAX_EVM_USER_TRANSACTION_ADDRESS_LEN);
+                            tx.to = Some("a".repeat(MAX_EVM_USER_TRANSACTION_ADDRESS_LEN));
+                            tx.value = widest_amount();
+                        },
+                    )],
+                ),
+                valid: true,
+            },
+            TestVector {
+                description: "Every Solana field at its cap",
+                input: save(
+                    sol.clone(),
+                    vec![changed(
+                        sol_tx_with(|data| {
+                            data.fee = Some(widest_amount());
+                            data.from_owner =
+                                Some("a".repeat(MAX_SOL_USER_TRANSACTION_ADDRESS_LEN));
+                            data.to_owner = Some("a".repeat(MAX_SOL_USER_TRANSACTION_ADDRESS_LEN));
+                        }),
+                        |tx| {
+                            tx.id = "a".repeat(MAX_SOL_USER_TRANSACTION_ID_LEN);
+                            tx.from = "a".repeat(MAX_SOL_USER_TRANSACTION_ADDRESS_LEN);
+                            tx.to = Some("a".repeat(MAX_SOL_USER_TRANSACTION_ADDRESS_LEN));
+                            tx.value = widest_amount();
+                        },
+                    )],
+                ),
+                valid: true,
+            },
+            TestVector {
+                description: "An ICRC token",
+                input: save(TokenId::Icrc(Principal::from_slice(&[0])), vec![evm_tx()]),
+                valid: false,
+            },
+            TestVector {
+                description: "ICP",
+                input: save(TokenId::IcpNative, vec![evm_tx()]),
+                valid: false,
+            },
+            TestVector {
+                description: "Native BTC",
+                input: save(TokenId::BtcNativeMainnet, vec![evm_tx()]),
+                valid: false,
+            },
+            TestVector {
+                description: "An ERC-721 token",
+                input: save(
+                    TokenId::Erc721(ErcTokenId(EVM_ADDRESS.to_string()), 1),
+                    vec![evm_tx()],
+                ),
+                valid: false,
+            },
+            TestVector {
+                description: "Native XRP",
+                input: save(TokenId::XrpNativeMainnet, vec![evm_tx()]),
+                valid: false,
+            },
+            TestVector {
+                description: "A token without a history, even with no transactions",
+                input: save(TokenId::IcpNative, vec![]),
+                valid: false,
+            },
+            TestVector {
+                description: "Solana data for a native EVM token",
+                input: save(evm.clone(), vec![sol_tx()]),
+                valid: false,
+            },
+            TestVector {
+                description: "Solana data for an ERC-20 token",
+                input: save(erc20(), vec![sol_tx()]),
+                valid: false,
+            },
+            TestVector {
+                description: "EVM data for native SOL",
+                input: save(sol.clone(), vec![evm_tx()]),
+                valid: false,
+            },
+            TestVector {
+                description: "ICRC data for a native EVM token",
+                input: save(
+                    evm.clone(),
+                    vec![changed(evm_tx(), |tx| {
+                        tx.network_data = NetworkTransactionData::Icrc(IcrcTransactionData {
+                            fee: Some(Nat::from(10u64)),
+                            memo: Some(vec![0; 32]),
+                            tx_type: IcrcTransactionType::Transfer,
+                        });
+                    })],
+                ),
+                valid: false,
+            },
+            TestVector {
+                description: "ICRC data for an SPL token",
+                input: save(
+                    spl(),
+                    vec![changed(sol_tx(), |tx| {
+                        tx.network_data = NetworkTransactionData::Icrc(IcrcTransactionData {
+                            fee: None,
+                            memo: None,
+                            tx_type: IcrcTransactionType::Mint,
+                        });
+                    })],
+                ),
+                valid: false,
+            },
+            TestVector {
+                description: "Bitcoin data for a native EVM token",
+                input: save(
+                    evm.clone(),
+                    vec![changed(evm_tx(), |tx| {
+                        tx.network_data =
+                            NetworkTransactionData::Btc(BtcTransactionData { fee: None });
+                    })],
+                ),
+                valid: false,
+            },
+            TestVector {
+                description: "An EVM id over its cap",
+                input: save(
+                    evm.clone(),
+                    vec![changed(evm_tx(), |tx| {
+                        tx.id = "a".repeat(MAX_EVM_USER_TRANSACTION_ID_LEN + 1);
+                    })],
+                ),
+                valid: false,
+            },
+            TestVector {
+                description: "A Solana id over its cap",
+                input: save(
+                    sol.clone(),
+                    vec![changed(sol_tx(), |tx| {
+                        tx.id = "a".repeat(MAX_SOL_USER_TRANSACTION_ID_LEN + 1);
+                    })],
+                ),
+                valid: false,
+            },
+            TestVector {
+                description: "An EVM sender over its cap",
+                input: save(
+                    evm.clone(),
+                    vec![changed(evm_tx(), |tx| {
+                        tx.from = "a".repeat(MAX_EVM_USER_TRANSACTION_ADDRESS_LEN + 1);
+                    })],
+                ),
+                valid: false,
+            },
+            TestVector {
+                description: "An EVM recipient over its cap",
+                input: save(
+                    evm.clone(),
+                    vec![changed(evm_tx(), |tx| {
+                        tx.to = Some("a".repeat(MAX_EVM_USER_TRANSACTION_ADDRESS_LEN + 1));
+                    })],
+                ),
+                valid: false,
+            },
+            TestVector {
+                description: "A Solana recipient owner over its cap",
+                input: save(
+                    sol.clone(),
+                    vec![sol_tx_with(|data| {
+                        data.to_owner = Some("a".repeat(MAX_SOL_USER_TRANSACTION_ADDRESS_LEN + 1));
+                    })],
+                ),
+                valid: false,
+            },
+            TestVector {
+                description: "The last block",
+                input: save(
+                    evm.clone(),
+                    vec![changed(evm_tx(), |tx| tx.block_index = u64::MAX)],
+                ),
+                valid: false,
+            },
+            TestVector {
+                description: "EVM input data over its cap",
+                input: save(
+                    evm.clone(),
+                    vec![evm_tx_with(|data| {
+                        data.data = Some("0".repeat(MAX_USER_TRANSACTION_DATA_LEN + 1));
+                    })],
+                ),
+                valid: false,
+            },
+            TestVector {
+                description: "A value over 256 bits",
+                input: save(
+                    evm.clone(),
+                    vec![changed(evm_tx(), |tx| tx.value = over_width_amount())],
+                ),
+                valid: false,
+            },
+            TestVector {
+                description: "A gas price over 256 bits",
+                input: save(
+                    evm.clone(),
+                    vec![evm_tx_with(|data| {
+                        data.gas_price = Some(over_width_amount())
+                    })],
+                ),
+                valid: false,
+            },
+            TestVector {
+                description: "An NFT token id over 256 bits",
+                input: save(
+                    evm.clone(),
+                    vec![evm_tx_with(|data| {
+                        data.nft_token_id = Some(over_width_amount());
+                    })],
+                ),
+                valid: false,
+            },
+            TestVector {
+                description: "A Solana fee over 256 bits",
+                input: save(
+                    sol,
+                    vec![sol_tx_with(|data| data.fee = Some(over_width_amount()))],
+                ),
+                valid: false,
+            },
+            TestVector {
+                description: "One transaction over a cap in a batch",
+                input: save(
+                    evm,
+                    vec![
+                        evm_tx(),
+                        changed(evm_tx(), |tx| tx.value = over_width_amount()),
+                    ],
+                ),
+                valid: false,
+            },
+        ]
+    }
+
+    test_validate_on_deserialize!(SaveUserTransactionsRequest, test_vectors());
+}
