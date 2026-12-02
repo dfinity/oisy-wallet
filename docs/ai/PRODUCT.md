@@ -1222,7 +1222,7 @@ In the Tokens list, a token the user holds and can enter a top rate of at least 
 
 The Assets carousel shows a Liquidium card with Liquidium's best top rate when it is at least 3%, such as "Earn 6.47% APY on USDT with Liquidium" and "Supply USDT". The carousel takes its cards once, when it shows, so it waits until Liquidium has answered (or failed to) and takes the card as it is then. It waits 3 seconds at most: past that, it shows without the card, and a later answer does not add it. Without a Liquidium top rate of at least 3% there is no card. If a later answer takes the card's pool out of the top rates (for example once Liquidium knows the user's borrows, or when its rate drops below 3%), the card leaves the carousel, without being hidden for good. Tapping it opens the Liquidium page. Closing it hides it for good, like the other cards.
 
-The Liquidium page shows a **Top earn rates** section above its markets, with Liquidium's three best supply rates among the pools the user can supply, whatever the rate. Its rows are the Earn page's, without the provider tag. Tapping one always opens the supply dialog on that rate's own pool, on the network where the user holds the most of its token, or on its first network when they hold none.
+The Liquidium page shows a **Top earn rates** section above its markets, with Liquidium's three best supply rates among the pools the user can supply, whatever the rate. Its rows are the Earn page's, without the provider tag. Tapping one opens the supply dialog on that rate's own pool, on the network where the user holds the most of its token, or on its first network the user enabled when they hold none. When none of its networks is enabled, the dialog opens without a token, on its token picker.
 
 ---
 
