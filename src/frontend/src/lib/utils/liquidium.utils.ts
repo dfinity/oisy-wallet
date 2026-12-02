@@ -15,6 +15,7 @@ import {
 	LIQUIDIUM_INFLOW_SUBACCOUNT_PURPOSES,
 	LIQUIDIUM_NETWORK_ORDER,
 	LIQUIDIUM_POOL_ORDER,
+	LIQUIDIUM_PROVIDER_ID,
 	LIQUIDIUM_SUPPORTED_ASSETS,
 	type LiquidiumHealthLevel
 } from '$lib/constants/liquidium.constants';
@@ -120,6 +121,9 @@ export const liquidiumEnabledRailToken = ({
 	return nonNullish(token) && enabledTokens.some(({ id }) => id === token.id) ? token : undefined;
 };
 
+// The id of a Liquidium pool's top rate in `earningTopRates`.
+export const liquidiumTopRateId = (poolId: string): string => `${LIQUIDIUM_PROVIDER_ID}-${poolId}`;
+
 // The supply market of `asset` on the network where the user holds the most of it, among the tokens
 // they enabled; undefined when they hold none of it on any network.
 export const liquidiumHeldSupplyMarket = ({
@@ -159,6 +163,29 @@ export const liquidiumHeldSupplyMarket = ({
 	);
 
 	return held?.market;
+};
+
+// The supply market a Liquidium top rate opens: in the rate's own pool, on the network where the user
+// holds the most of its asset, or on the pool's first network when they hold none.
+export const liquidiumTopRateSupplyMarket = ({
+	markets,
+	topRateId,
+	asset,
+	enabledTokens,
+	balances
+}: {
+	markets: LiquidiumMarket[];
+	topRateId: string;
+	asset: string;
+	enabledTokens: Token[];
+	balances: CertifiedStoreData<BalancesData>;
+}): LiquidiumMarket | undefined => {
+	const poolMarkets = markets.filter(({ poolId }) => liquidiumTopRateId(poolId) === topRateId);
+
+	return (
+		liquidiumHeldSupplyMarket({ markets: poolMarkets, asset, enabledTokens, balances }) ??
+		poolMarkets[0]
+	);
 };
 
 // Scaled protocol rate → percentage.

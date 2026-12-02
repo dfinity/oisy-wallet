@@ -11,22 +11,23 @@
 	import { modalStore } from '$lib/stores/modal.store';
 	import type { EarningTopRate } from '$lib/types/earning';
 	import type { LiquidiumMarket } from '$lib/types/liquidium';
-	import { liquidiumHeldSupplyMarket } from '$lib/utils/liquidium.utils';
+	import { liquidiumTopRateSupplyMarket } from '$lib/utils/liquidium.utils';
 
 	const supplyModalId = Symbol();
 
 	let supplyMarket = $state<LiquidiumMarket | undefined>();
 
-	// Opens the supply dialog on the pool, on the network where the user holds the most of its asset,
-	// or on its first network when they hold none. A Liquidium top rate's symbol is its pool's asset.
-	const openSupply = (asset: string) => {
-		supplyMarket =
-			liquidiumHeldSupplyMarket({
-				markets: $liquidiumSupplyMarkets,
-				asset,
-				enabledTokens: $enabledFungibleTokens,
-				balances: $balancesStore
-			}) ?? $liquidiumSupplyMarkets.find((market) => market.asset === asset);
+	// Opens the supply dialog on the rate's own pool, on the network where the user holds the most of
+	// its asset, or on its first network when they hold none. A Liquidium top rate's symbol is its
+	// pool's asset.
+	const openSupply = ({ id, symbol }: EarningTopRate) => {
+		supplyMarket = liquidiumTopRateSupplyMarket({
+			markets: $liquidiumSupplyMarkets,
+			topRateId: id,
+			asset: symbol,
+			enabledTokens: $enabledFungibleTokens,
+			balances: $balancesStore
+		});
 
 		modalStore.openLiquidiumSupply(supplyModalId);
 	};
@@ -36,7 +37,7 @@
 		$liquidiumTopEarnRates.map((topRate) => ({
 			...topRate,
 			action: () => {
-				openSupply(topRate.symbol);
+				openSupply(topRate);
 				return Promise.resolve();
 			}
 		}))
