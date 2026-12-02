@@ -43,17 +43,27 @@
 	let showEarning = $derived(uninvestedUsd >= EARNING_TOP_RATE_MIN_UNINVESTED_USD);
 
 	let apyLabel = $derived(`${formatStakeApyNumber(apy)}% ${$i18n.earning.card_fields.apy}`);
+
+	const compactLogo = isMobile();
 </script>
 
 <div class="flex w-full flex-col">
 	<LogoButton onClick={() => topRate.action()}>
 		{#snippet logo()}
-			<span class="flex items-end sm:mr-2">
-				<TokenLogo color="white" data={token} logoSize={isMobile() ? 'sm' : 'lg'} />
+			<!-- One width for every row, so the gap to the text never depends on the number of networks:
+			     the token logo (36 or 52px) plus two networks, the most a Liquidium pool has, sticking out
+			     past it (22px badges overlapping by a third, the first one 18px over the logo). -->
+			<span class={`relative flex sm:mr-2 ${compactLogo ? 'w-[55px]' : 'w-[71px]'}`}>
+				<TokenLogo color="white" data={token} logoSize={compactLogo ? 'sm' : 'lg'} />
 				{#if networkIcons.length > 0}
 					<!-- The networks sit where the single network badge would, as in the Liquidium Supplied
-					     section; role="img" + aria-label names them, since the icon alts are only URLs. -->
-					<span class="-ml-[18px]" aria-label={networkNames.join(', ')} role="img">
+					     section, but out of the flow; role="img" + aria-label names them, since the icon
+					     alts are only URLs. -->
+					<span
+						class={`absolute bottom-0 ${compactLogo ? 'left-[18px]' : 'left-[34px]'}`}
+						aria-label={networkNames.join(', ')}
+						role="img"
+					>
 						<OverlappedLogos icons={networkIcons} invertColor />
 					</span>
 				{/if}
