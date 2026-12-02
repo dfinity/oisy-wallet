@@ -32,8 +32,8 @@
 		showNetwork?: boolean;
 		onClick?: () => void;
 		onToggle?: (t: Token) => void;
-		// A control of its own beside the symbol, such as the top-rate tag.
-		titleAction?: Snippet;
+		// A control of its own on the right, before the balances, such as the top-rate tag.
+		endAction?: Snippet;
 	}
 
 	let {
@@ -45,7 +45,7 @@
 		showNetwork = true,
 		onClick,
 		onToggle,
-		titleAction
+		endAction
 	}: Props = $props();
 
 	let testId = $derived(
@@ -74,12 +74,12 @@
 	<LogoButton
 		condensed={asNetwork}
 		dividers={false}
+		{endAction}
 		{expanded}
 		{hover}
 		{onClick}
 		rounded={false}
 		{testId}
-		{titleAction}
 	>
 		{#snippet logo()}
 			<span class="flex" class:mr-2={!asNetwork}>

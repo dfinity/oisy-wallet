@@ -181,9 +181,9 @@
 						<div class="transition-colors duration-150 ease-out hover:bg-primary">
 							<TokenCard
 								data={token}
+								endAction={nonNullish(topRateApy) ? topRateTag : undefined}
 								onClick={() => goto(transactionsUrl({ token }))}
 								showNetwork={false}
-								titleAction={nonNullish(topRateApy) ? topRateTag : undefined}
 							/>
 						</div>
 					{/if}

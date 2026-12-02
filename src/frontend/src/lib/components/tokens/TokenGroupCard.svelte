@@ -128,10 +128,10 @@
 				tokenCount: filteredTokens.length,
 				networks: sortedFilteredTokens.map((t) => t.network)
 			}}
+			endAction={nonNullish(topRateApy) ? topRateTag : undefined}
 			expanded={isExpanded}
 			onClick={() => toggleIsExpanded(!isExpanded)}
 			testIdPrefix={TOKEN_GROUP}
-			titleAction={nonNullish(topRateApy) ? topRateTag : undefined}
 		/>
 	</div>
 
