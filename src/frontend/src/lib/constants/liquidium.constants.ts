@@ -18,6 +18,10 @@ import type { Token } from '$lib/types/token';
 // Provider id for the earning-provider registry.
 export const LIQUIDIUM_PROVIDER_ID = 'liquidium';
 
+// Partner id the Liquidium SDK attributes OISY's API requests and inflows/outflows to. Liquidium
+// allowlists it on their side, so it must stay exactly this value.
+export const LIQUIDIUM_PARTNER_ID = 'oisy';
+
 // Advertised v1 asset set, for the Earn-card Networks/Assets icon rows only (a static
 // marketing summary, distinct from the live per-market display token which is resolved
 // by (chain, asset) via `liquidiumMarketToken`).
