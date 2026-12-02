@@ -326,23 +326,26 @@ fn make_key(principal: Principal, token_id: &TokenId) -> UserTransactionKey {
 mod tests {
     use std::{borrow::Cow, cell::RefCell};
 
-    use candid::{CandidType, Nat, Principal};
+    use candid::{encode_one, CandidType, Nat, Principal};
     use ic_stable_structures::{
         memory_manager::{MemoryId, MemoryManager},
         DefaultMemoryImpl, Storable,
     };
     use pretty_assertions::assert_eq;
-    use shared::types::{
-        custom_token::{ErcTokenId, SplTokenId},
-        token_id::TokenId,
-        user_transaction::{
-            EvmTransactionData, IcrcTransactionData, IcrcTransactionType, NetworkTransactionData,
-            SolTransactionData, UserTransaction, UserTransactionError,
-            MAX_GET_USER_TRANSACTIONS_RESULTS, MAX_SAVE_USER_TRANSACTIONS_BATCH,
-            MAX_STORED_USER_TRANSACTION_DATA_LEN, MAX_USER_TRANSACTIONS_PER_TOKEN,
-            MAX_USER_TRANSACTION_ADDRESS_LEN, MAX_USER_TRANSACTION_DATA_LEN,
-            MAX_USER_TRANSACTION_ID_LEN, MAX_USER_TRANSACTION_MEMO_LEN,
-            MAX_USER_TRANSACTION_TOKENS_PER_USER,
+    use shared::{
+        ingress::MAX_INGRESS_ARG_BYTES,
+        types::{
+            custom_token::{ErcTokenId, SplTokenId},
+            token_id::TokenId,
+            user_transaction::{
+                EvmTransactionData, IcrcTransactionData, IcrcTransactionType,
+                NetworkTransactionData, SaveUserTransactionsRequest, SolTransactionData,
+                UserTransaction, UserTransactionError, MAX_GET_USER_TRANSACTIONS_RESULTS,
+                MAX_SAVE_USER_TRANSACTIONS_BATCH, MAX_STORED_USER_TRANSACTION_DATA_LEN,
+                MAX_USER_TRANSACTIONS_PER_TOKEN, MAX_USER_TRANSACTION_ADDRESS_LEN,
+                MAX_USER_TRANSACTION_DATA_LEN, MAX_USER_TRANSACTION_ID_LEN,
+                MAX_USER_TRANSACTION_MEMO_LEN, MAX_USER_TRANSACTION_TOKENS_PER_USER,
+            },
         },
     };
 
@@ -496,6 +499,44 @@ mod tests {
         let mut bad = make_tx("tx-2", 2, 2);
         bad.value = Nat::parse(OVER_WIDTH_AMOUNT).unwrap();
         assert!(validate_transactions(&[good, bad]).is_err());
+    }
+
+    /// Message inspection refuses a `save_user_transactions` argument above
+    /// `MAX_INGRESS_ARG_BYTES` before the canister decodes it. The frontend splits a batch until
+    /// each call fits, down to a single transaction, so the largest transaction the validation
+    /// accepts has to fit on its own. The EVM input data makes up almost all of it.
+    #[test]
+    fn test_largest_valid_transaction_fits_the_ingress_cap() {
+        let widest_amount = Nat::parse(OVER_WIDTH_AMOUNT).unwrap() - Nat::from(1u8);
+        let token_id = TokenId::Erc20(ErcTokenId(format!("0x{}", "1".repeat(40))), u64::MAX);
+        let tx = UserTransaction {
+            id: "a".repeat(MAX_USER_TRANSACTION_ID_LEN),
+            block_index: u64::MAX,
+            timestamp: u64::MAX,
+            from: "a".repeat(MAX_USER_TRANSACTION_ADDRESS_LEN),
+            to: Some("a".repeat(MAX_USER_TRANSACTION_ADDRESS_LEN)),
+            value: widest_amount.clone(),
+            network_data: NetworkTransactionData::Evm(EvmTransactionData {
+                gas_price: Some(widest_amount.clone()),
+                gas_used: Some(widest_amount.clone()),
+                data: Some("f".repeat(MAX_USER_TRANSACTION_DATA_LEN)),
+                nft_token_id: Some(widest_amount),
+            }),
+        };
+        validate_token_id(&token_id).expect("the token should be accepted");
+        validate_transactions(std::slice::from_ref(&tx))
+            .expect("the transaction should be accepted");
+
+        let bytes = encode_one(SaveUserTransactionsRequest {
+            token_id,
+            transactions: vec![tx],
+        })
+        .unwrap()
+        .len();
+        assert!(
+            bytes <= MAX_INGRESS_ARG_BYTES,
+            "The largest valid transaction encodes to {bytes} bytes, above the ingress cap of {MAX_INGRESS_ARG_BYTES}."
+        );
     }
 
     #[test]
