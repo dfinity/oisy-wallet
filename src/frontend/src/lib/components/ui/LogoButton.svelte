@@ -27,9 +27,10 @@
 		description?: Snippet;
 		descriptionEnd?: Snippet;
 		action?: Snippet;
-		// A control of its own beside the title, such as a tag that opens another page. With it, the
-		// row's button lies under the content instead of wrapping it, so the two never nest.
-		titleAction?: Snippet;
+		// A control of its own on the right, just before the end values and centred with them, such as a
+		// tag that opens another page. With it, the row's button lies under the content instead of
+		// wrapping it, so the two never nest.
+		endAction?: Snippet;
 		onClick?: MouseEventHandler<HTMLButtonElement>;
 		fullWidth?: boolean;
 		disabled?: boolean;
@@ -52,7 +53,7 @@
 		description,
 		descriptionEnd,
 		action,
-		titleAction,
+		endAction,
 		onClick,
 		fullWidth = false,
 		disabled = false,
@@ -62,7 +63,7 @@
 
 	const contentId = $props.id();
 
-	// With a title action, the row button is named by every part of the row but that action, which
+	// With an end action, the row button is named by every part of the row but that action, which
 	// has a name of its own.
 	let rowLabelledBy = $derived(
 		[
@@ -70,7 +71,8 @@
 			nonNullish(title) ? `${contentId}-title` : undefined,
 			nonNullish(subtitle) ? `${contentId}-subtitle` : undefined,
 			nonNullish(description) ? `${contentId}-description` : undefined,
-			`${contentId}-end`
+			`${contentId}-end`,
+			nonNullish(action) ? `${contentId}-action` : undefined
 		]
 			.filter(nonNullish)
 			.join(' ')
@@ -97,9 +99,7 @@
 				<span id={`${contentId}-logo`} class="mr-2 flex">{@render logo()}</span>
 			{/if}
 			<span class="flex min-w-0 flex-col text-left">
-				<!-- A title action keeps the line from clipping: its tap area and focus ring reach past the
-				     line, so the text spans truncate themselves instead. -->
-				<span class="flex min-w-0 items-center text-nowrap" class:truncate={isNullish(titleAction)}>
+				<span class="flex min-w-0 items-center truncate text-nowrap">
 					{#if nonNullish(title)}
 						<span
 							id={`${contentId}-title`}
@@ -109,11 +109,6 @@
 						>
 							{@render title()}
 						</span>
-					{/if}
-					{#if nonNullish(titleAction)}
-						<span class="pointer-events-auto relative ml-2 flex shrink-0"
-							>{@render titleAction()}</span
-						>
 					{/if}
 					{#if nonNullish(subtitle)}
 						{#if dividers}
@@ -135,8 +130,12 @@
 			</span>
 		</span>
 
-		<span id={`${contentId}-end`} class="flex items-center text-nowrap">
-			<span class="flex flex-col text-right text-nowrap">
+		<span class="flex items-center text-nowrap">
+			{#if nonNullish(endAction)}
+				<span class="pointer-events-auto relative mx-2 flex shrink-0">{@render endAction()}</span>
+			{/if}
+
+			<span id={`${contentId}-end`} class="flex flex-col text-right text-nowrap">
 				{#if nonNullish(titleEnd)}
 					<span class="text-lg font-bold text-nowrap">
 						{@render titleEnd()}
@@ -150,7 +149,9 @@
 			</span>
 
 			{#if nonNullish(action)}
-				<span class="ml-2 flex text-brand-primary" in:fade>{@render action()}</span>
+				<span id={`${contentId}-action`} class="ml-2 flex text-brand-primary" in:fade
+					>{@render action()}</span
+				>
 			{/if}
 		</span>
 	</span>
@@ -162,13 +163,13 @@
 	class:child-pressed:duration-0={nonNullish(onClick) && !disabled}
 	class:hover:bg-brand-subtle-10={hover && !disabled}
 	class:opacity-50={disabled}
-	class:relative={nonNullish(titleAction)}
+	class:relative={nonNullish(endAction)}
 	class:rounded-lg={rounded}
 	class:w-full={dividers || fullWidth}
 >
-	{#if nonNullish(titleAction)}
+	{#if nonNullish(endAction)}
 		<!-- The button covers the row from underneath and takes its name from the rest of the row, which
-		     lets presses through to it everywhere except on the title action. -->
+		     lets presses through to it everywhere except on the end action. -->
 		<button
 			style="--focus-outline-offset: -3px"
 			class="absolute inset-0 rounded-lg border-0"
