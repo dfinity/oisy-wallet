@@ -128,10 +128,10 @@ pub fn post_upgrade(arg: Option<Arg>) {
     // holds none for a token.
     mutate_state(|s| {
         ic_cdk::println!(
-            "clearing {} user_transactions entries",
-            s.user_transactions.len()
+            "clearing {} saved transaction histories",
+            s.user_transaction_store.history_count()
         );
-        s.user_transactions.clear_new();
+        s.user_transaction_store.clear();
     });
 
     // Attach the personal-notes store eagerly so `stats()` (a query, which
