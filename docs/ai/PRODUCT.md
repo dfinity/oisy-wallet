@@ -1237,7 +1237,7 @@ Each top rate shows what the user's balance outside any earning position would e
 
 Tapping a Liquidium top rate opens the Liquidium page, where the user supplies; tapping an Autopilot one opens that vault's page.
 
-A top rate's row shows the token's symbol with its name below. On the right it shows the APY and, below it in blue, what the rate could earn in a year ("up to +$64.70/yr"). That yearly amount shows only while the total not invested is at least $50; below it, the amount would be close to zero, so the row shows only the APY.
+A top rate's row shows the token's symbol with its name below. On the right it shows, in bold blue, what the rate could earn in a year ("up to +$64.70/yr") and, below it, the APY. That yearly amount shows only while the total not invested is at least $50; below it, the amount would be close to zero, so the row shows only the APY.
 
 The Earn page lists the best three in a **Top rates** box above the earning opportunities, and leaves the box out when there are none. A row shows the token with every network it applies to and the provider, with the APY and yearly amount on the right as above.
 

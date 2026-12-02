@@ -88,17 +88,25 @@
 			<span class="text-primary">{getTokenDisplayName(token)}</span>
 		{/snippet}
 
+		<!-- The yearly amount on top, in bold blue, and the APY below it; without the amount, the APY
+		     takes the top. -->
 		{#snippet titleEnd()}
-			<Badge variant="success" width="w-fit">{apyLabel}</Badge>
-		{/snippet}
-
-		{#snippet descriptionEnd()}
 			{#if showEarning && nonNullish(formattedEarningPotential)}
-				<span class="block min-w-12 text-nowrap text-brand-primary-alt">
+				<span
+					class="block min-w-12 text-sm font-bold text-nowrap text-brand-primary-alt sm:text-base"
+				>
 					{replacePlaceholders($i18n.stake.text.potential_earning_per_year_short, {
 						$amount: `+${formattedEarningPotential}`
 					})}
 				</span>
+			{:else}
+				<Badge variant="success" width="w-fit">{apyLabel}</Badge>
+			{/if}
+		{/snippet}
+
+		{#snippet descriptionEnd()}
+			{#if showEarning && nonNullish(formattedEarningPotential)}
+				<Badge variant="success" width="w-fit">{apyLabel}</Badge>
 			{/if}
 		{/snippet}
 	</LogoButton>
