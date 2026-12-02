@@ -2613,6 +2613,7 @@ interface I18nStake {
 		active_earning: string;
 		active_earning_per_year: string;
 		active_earning_per_year_short: string;
+		potential_earning_per_year_short: string;
 		unproductive_assets: string;
 		invested_assets: string;
 		visit_provider: string;

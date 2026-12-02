@@ -3078,6 +3078,7 @@
 			"active_earning": "活跃收益",
 			"active_earning_per_year": "$amount/年",
 			"active_earning_per_year_short": "$amount/年",
+			"potential_earning_per_year_short": "",
 			"unproductive_assets": "可用",
 			"invested_assets": "已分配",
 			"visit_provider": "访问网站",

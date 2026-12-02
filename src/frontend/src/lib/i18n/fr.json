@@ -3078,6 +3078,7 @@
 			"active_earning": "Gain actif",
 			"active_earning_per_year": "$amount/an",
 			"active_earning_per_year_short": "$amount/an",
+			"potential_earning_per_year_short": "",
 			"unproductive_assets": "Disponible",
 			"invested_assets": "Alloué",
 			"visit_provider": "Visiter le site web",
