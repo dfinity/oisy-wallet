@@ -24,7 +24,7 @@
 	import type { SwapMappedResult } from '$lib/types/swap';
 	import { formatTokenBigintToNumber, formatCurrency } from '$lib/utils/format.utils';
 	import { replacePlaceholders, resolveText } from '$lib/utils/i18n.utils';
-	import { findSwapProvider } from '$lib/utils/swap.utils';
+	import { findSwapProvider } from '$lib/utils/swap-provider-details.utils';
 
 	interface Props {
 		slippageValue?: OptionAmount;

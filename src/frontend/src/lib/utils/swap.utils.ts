@@ -4,7 +4,6 @@ import type {
 	SwapAmountsTxReply,
 	TokenReply
 } from '$declarations/kong_backend/kong_backend.did';
-import { dAppDescriptions } from '$env/dapp-descriptions.env';
 import type { ErcFungibleToken } from '$eth/types/erc-fungible';
 import { isTokenErc20 } from '$eth/utils/erc20.utils';
 import { isDefaultEthereumToken } from '$eth/utils/eth.utils';
@@ -19,8 +18,7 @@ import {
 	SWAP_ETH_TOKEN_PLACEHOLDER,
 	SWAP_SLIPPAGE_INVALID_VALUE,
 	SWAP_SLIPPAGE_VELORA_INVALID_VALUE,
-	SWAP_SLIPPAGE_WARNING_VALUE,
-	swapProvidersDetails
+	SWAP_SLIPPAGE_WARNING_VALUE
 } from '$lib/constants/swap.constants';
 import type { Languages } from '$lib/enums/languages';
 import { SwapError } from '$lib/services/swap-errors.services';
@@ -28,7 +26,6 @@ import type { BalancesData } from '$lib/stores/balances.store';
 import type { CertifiedStoreData } from '$lib/stores/certified.store';
 import type { SwapSupportedTokensData } from '$lib/stores/swap-supported-tokens.store';
 import type { AmountString } from '$lib/types/amount';
-import type { OisyDappDescription } from '$lib/types/dapp-description';
 import type { ExchangesData } from '$lib/types/exchange';
 import type {
 	NearIntentsQuoteRequest,
@@ -49,7 +46,6 @@ import {
 	type ProviderFee,
 	type Slippage,
 	type SwapMappedResult,
-	type SwapProvidersConfig,
 	type SwapSlippageStatus
 } from '$lib/types/swap';
 import type { Token, TokenToPin } from '$lib/types/token';
@@ -452,29 +448,6 @@ export const getWithdrawableToken = ({
 	}
 
 	throw new Error(`Unknown token address`);
-};
-
-export const findSwapProvider = (
-	providerId: string
-): OisyDappDescription | SwapProvidersConfig | undefined => {
-	const normalizedId = providerId.toLowerCase();
-	const icDAppProvider = dAppDescriptions.find(({ id }) => id === normalizedId);
-
-	if (icDAppProvider) {
-		return icDAppProvider;
-	}
-
-	const exactMatch = swapProvidersDetails[providerId as SwapProvider];
-
-	if (nonNullish(exactMatch)) {
-		return { id: providerId, ...exactMatch };
-	}
-
-	const normalizedMatch = swapProvidersDetails[normalizedId as SwapProvider];
-
-	if (nonNullish(normalizedMatch)) {
-		return { id: normalizedId, ...normalizedMatch };
-	}
 };
 
 export const calculateValueDifference = ({
