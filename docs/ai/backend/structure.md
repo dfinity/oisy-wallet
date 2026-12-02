@@ -23,7 +23,7 @@ generated bindings under `src/declarations/backend/`.
 
 ```
 src/backend/src/
-├── lib.rs              Top-level wire-up: #[init], #[post_upgrade], export_candid!()
+├── lib.rs              Top-level wire-up: #[init], #[post_upgrade], #[inspect_message], export_candid!()
 │
 ├── api/                Public update/query handlers, one module per area
 │   ├── mod.rs          Re-exports
@@ -124,6 +124,7 @@ src/shared/src/
 ├── validate.rs / validate/   Validation helpers
 ├── http.rs               HttpRequest / HttpResponse used by /metrics + /status
 ├── impls.rs              Trait impls living away from type definitions
+├── ingress.rs            Which ingress messages the backend's inspect_message accepts
 ├── metrics.rs            get_metrics() helper
 ├── std_canister_status.rs Wrapper around the management canister status call
 └── tests.rs              Cross-type tests

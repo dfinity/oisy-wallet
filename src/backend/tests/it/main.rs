@@ -7,6 +7,7 @@ mod config;
 mod contacts;
 mod custom_token;
 mod exchange;
+mod inspect_message;
 mod onramper;
 mod personal_note_shares;
 mod personal_notes;

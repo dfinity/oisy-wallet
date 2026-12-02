@@ -15,7 +15,9 @@ use shared::types::{
 
 use crate::utils::{
     mock::CALLER,
-    pocketic::{controller, setup, BackendBuilder, PicBackend, PicCanisterTrait},
+    pocketic::{
+        controller, setup, BackendBuilder, PicBackend, PicCanisterTrait, REFUSED_BY_INSPECTION,
+    },
 };
 
 // -------------------------------------------------------------------------------------------------
@@ -144,10 +146,8 @@ fn test_create_contact_requires_authenticated_user() {
         "Anonymous user should not be able to create contacts"
     );
     assert!(
-        result
-            .unwrap_err()
-            .contains("Anonymous caller not authorized"),
-        "Error should indicate unauthorized anonymous caller"
+        result.unwrap_err().contains(REFUSED_BY_INSPECTION),
+        "Message inspection should refuse the anonymous caller"
     );
 }
 
@@ -542,10 +542,8 @@ fn test_update_contact_requires_authenticated_user() {
         "Anonymous user should not be able to update contacts"
     );
     assert!(
-        result
-            .unwrap_err()
-            .contains("Anonymous caller not authorized"),
-        "Error should indicate unauthorized anonymous caller"
+        result.unwrap_err().contains(REFUSED_BY_INSPECTION),
+        "Message inspection should refuse the anonymous caller"
     );
 }
 
