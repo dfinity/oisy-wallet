@@ -7,6 +7,7 @@ import {
 	deleteIdbIcToken,
 	deleteIdbSolToken,
 	getIdbAllCustomTokens,
+	getIdbCustomTokenDeletes,
 	setIdbAllCustomTokens,
 	setIdbTokensStore
 } from '$lib/api/idb-tokens.api';
@@ -237,6 +238,24 @@ describe('idb-tokens.api', () => {
 			);
 		});
 
+		it('should count the delete', async () => {
+			const [tokenToDelete] = createMockErc20CustomTokens({ n: 1, networkEnv: 'mainnet' });
+			const userTokenToDelete = toCustomToken({
+				...tokenToDelete.data,
+				networkKey: 'Erc20',
+				chainId: tokenToDelete.data.network.chainId
+			});
+
+			const deletes = getIdbCustomTokenDeletes();
+
+			await deleteIdbEthToken({
+				identity: mockIdentity,
+				token: userTokenToDelete
+			});
+
+			expect(getIdbCustomTokenDeletes()).toBe(deletes + 1);
+		});
+
 		it('should not delete anything if provided ETH token is not in the IDB', async () => {
 			const [tokenToDelete, ...rest] = createMockErc20CustomTokens({ n: 3, networkEnv: 'mainnet' });
 			const restUserTokens = rest.map(({ data }) =>
@@ -395,6 +414,17 @@ describe('idb-tokens.api', () => {
 			);
 		});
 
+		it('should count the delete', async () => {
+			const deletes = getIdbCustomTokenDeletes();
+
+			await deleteIdbIcToken({
+				identity: mockIdentity,
+				token: icMockTokens[0]
+			});
+
+			expect(getIdbCustomTokenDeletes()).toBe(deletes + 1);
+		});
+
 		it('should not delete anything if provided IC token is not in the IDB', async () => {
 			const [tokenToDelete, ...rest] = icMockTokens;
 
@@ -473,6 +503,17 @@ describe('idb-tokens.api', () => {
 				splDevnetMockTokens,
 				mockIdbTokensStore
 			);
+		});
+
+		it('should count the delete', async () => {
+			const deletes = getIdbCustomTokenDeletes();
+
+			await deleteIdbSolToken({
+				identity: mockIdentity,
+				token: splMainnetMockTokens[0]
+			});
+
+			expect(getIdbCustomTokenDeletes()).toBe(deletes + 1);
 		});
 
 		it('should not delete anything if provided SPL token is not in the IDB', async () => {
