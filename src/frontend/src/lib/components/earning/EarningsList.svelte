@@ -13,6 +13,7 @@
 	import { EARNING_TOP_RATES_COUNT } from '$lib/constants/earning.constants';
 	import { AppPath, VAULT_PARAM } from '$lib/constants/routes.constants';
 	import { earningTopRates, earningUninvestedUsd } from '$lib/derived/earning.derived';
+	import { HARVEST_AUTOPILOT_PROVIDER_ID } from '$lib/derived/harvest-autopilot-earning.derived';
 	import { liquidiumPortfolio, liquidiumPortfolioLoading } from '$lib/derived/liquidium.derived';
 	import { pseudoNetworkChainFusion, selectedNetwork } from '$lib/derived/network.derived';
 	import { i18n } from '$lib/stores/i18n.store';
@@ -71,12 +72,20 @@
 	);
 
 	// The best top rates the user has no position in yet, under their positions. The search filters
-	// them by token like the positions, among all of them rather than only the best ones.
+	// them by token like the positions, among all of them rather than only the best ones. An Autopilot
+	// rate follows the selected network like the vault positions; a Liquidium rate, which spans
+	// several networks, shows on any of them like the Liquidium positions.
 	let topRatesToDisplay = $derived(
 		$earningTopRates
 			.filter(
-				({ hasPosition, symbol, token }) =>
+				({ hasPosition, providerId, symbol, token }) =>
 					!hasPosition &&
+					(providerId !== HARVEST_AUTOPILOT_PROVIDER_ID ||
+						showTokenFilteredBySelectedNetwork({
+							token,
+							$selectedNetwork,
+							$pseudoNetworkChainFusion
+						})) &&
 					(filter === '' ||
 						symbol.toLowerCase().includes(filter.toLowerCase()) ||
 						doesTokenMatchFilter({ token, filter }))
