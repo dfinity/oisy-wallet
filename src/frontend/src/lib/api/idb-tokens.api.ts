@@ -117,6 +117,38 @@ export const deleteIdbIcToken = async ({
 	}
 };
 
+export const deleteIdbIcrc7Token = async ({
+	identity,
+	token
+}: DeleteIdbTokenParams): Promise<void> => {
+	if (isNullish(identity)) {
+		return;
+	}
+
+	const { token: tokenToDelete } = token;
+
+	if (!('Icrc7' in tokenToDelete)) {
+		return;
+	}
+
+	const canisterIdToDelete = Principal.from(tokenToDelete.Icrc7.canister_id).toText();
+
+	customTokenDeletes++;
+
+	const currentTokens = await getIdbAllCustomTokens(identity.getPrincipal());
+
+	if (nonNullish(currentTokens)) {
+		await setIdbAllCustomTokens({
+			identity,
+			tokens: currentTokens.filter(({ token: savedToken }) =>
+				'Icrc7' in savedToken
+					? Principal.from(savedToken.Icrc7.canister_id).toText() !== canisterIdToDelete
+					: true
+			)
+		});
+	}
+};
+
 export const deleteIdbSolToken = async ({
 	identity,
 	token

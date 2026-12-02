@@ -1,14 +1,23 @@
 <script lang="ts">
 	import { isNullish, nonNullish } from '@dfinity/utils';
+	import type { Identity } from '@icp-sdk/core/agent';
 	import { untrack } from 'svelte';
 	import { SvelteMap } from 'svelte/reactivity';
-	import { checkIcrcLedgerStatus } from '$icp/services/icrc-ledger-status.services';
+	import {
+		checkIcrc7CollectionStatus,
+		checkIcrcLedgerStatus
+	} from '$icp/services/icrc-canister-status.services';
 	import { icrcCustomTokensStore } from '$icp/stores/icrc-custom-tokens.store';
 	import { icrcUnavailableCustomTokensStore } from '$icp/stores/icrc-unavailable-custom-tokens.store';
-	import type { LedgerCanisterIdText } from '$icp/types/canister';
-	import type { IcrcLedgerStatus, IcrcUnavailableCustomToken } from '$icp/types/icrc-custom-token';
+	import { icrc7CustomTokensStore } from '$icp/stores/icrc7-custom-tokens.store';
+	import type {
+		IcrcCanisterStatus,
+		IcrcUnavailableCustomToken,
+		IcrcUnavailableTokenStandard
+	} from '$icp/types/icrc-custom-token';
+	import { toIcrcUnavailableTokenKey as toKey } from '$icp/utils/icrc-unavailable-tokens.utils';
 	import { removeCustomToken } from '$lib/api/backend.api';
-	import { deleteIdbIcToken } from '$lib/api/idb-tokens.api';
+	import { deleteIdbIcrc7Token, deleteIdbIcToken } from '$lib/api/idb-tokens.api';
 	import SettingsCard from '$lib/components/settings/SettingsCard.svelte';
 	import BottomSheetConfirmationPopup from '$lib/components/ui/BottomSheetConfirmationPopup.svelte';
 	import Button from '$lib/components/ui/Button.svelte';
@@ -27,22 +36,48 @@
 	import { authIdentity } from '$lib/derived/auth.derived';
 	import { i18n } from '$lib/stores/i18n.store';
 	import { toastsError, toastsShow } from '$lib/stores/toasts.store';
+	import type { CanisterIdText } from '$lib/types/canister';
+	import type { DeleteIdbTokenParams } from '$lib/types/idb-tokens';
 	import { escapeHtml } from '$lib/utils/html.utils';
 	import { replaceOisyPlaceholders, replacePlaceholders } from '$lib/utils/i18n.utils';
 
-	let confirmLedgerCanisterId: LedgerCanisterIdText | undefined = $state();
+	// What depends on a token's standard: how to check its canister, and which token list and cache
+	// entry to remove it from.
+	const STANDARDS: Record<
+		IcrcUnavailableTokenStandard,
+		{
+			checkStatus: (params: {
+				identity: Identity;
+				canisterId: CanisterIdText;
+			}) => Promise<IcrcCanisterStatus>;
+			removeFromTokenList: (canisterId: CanisterIdText) => void;
+			deleteIdbToken: (params: DeleteIdbTokenParams) => Promise<void>;
+		}
+	> = {
+		icrc: {
+			checkStatus: ({ identity, canisterId }) =>
+				checkIcrcLedgerStatus({ identity, ledgerCanisterId: canisterId }),
+			removeFromTokenList: (canisterId) => icrcCustomTokensStore.resetByIdentifier(canisterId),
+			deleteIdbToken: deleteIdbIcToken
+		},
+		icrc7: {
+			checkStatus: checkIcrc7CollectionStatus,
+			removeFromTokenList: (canisterId) => icrc7CustomTokensStore.resetByIdentifier(canisterId),
+			deleteIdbToken: deleteIdbIcrc7Token
+		}
+	};
+
+	let confirmKey: string | undefined = $state();
 
 	// Gone once the token is deleted, which closes the confirmation.
 	let confirmToken = $derived(
-		$icrcUnavailableCustomTokensStore.find(
-			({ ledgerCanisterId }) => ledgerCanisterId === confirmLedgerCanisterId
-		)
+		$icrcUnavailableCustomTokensStore.find((token) => toKey(token) === confirmKey)
 	);
 
 	let deleting = $state(false);
 
-	// What each listed ledger canister answered when this card checked it, once per visit.
-	const ledgerStatuses = new SvelteMap<LedgerCanisterIdText, IcrcLedgerStatus | 'checking'>();
+	// What each listed canister answered when this card checked it, once per visit.
+	const statuses = new SvelteMap<string, IcrcCanisterStatus | 'checking'>();
 
 	$effect(() => {
 		const identity = $authIdentity;
@@ -51,28 +86,31 @@
 			return;
 		}
 
-		$icrcUnavailableCustomTokensStore.forEach(({ ledgerCanisterId }) => {
-			if (untrack(() => ledgerStatuses.has(ledgerCanisterId))) {
+		$icrcUnavailableCustomTokensStore.forEach((token) => {
+			const key = toKey(token);
+
+			if (untrack(() => statuses.has(key))) {
 				return;
 			}
 
-			ledgerStatuses.set(ledgerCanisterId, 'checking');
+			statuses.set(key, 'checking');
 
-			checkIcrcLedgerStatus({ identity, ledgerCanisterId })
-				.then((status) => ledgerStatuses.set(ledgerCanisterId, status))
-				.catch(() => ledgerStatuses.set(ledgerCanisterId, { status: 'error' }));
+			STANDARDS[token.standard]
+				.checkStatus({ identity, canisterId: token.canisterId })
+				.then((status) => statuses.set(key, status))
+				.catch(() => statuses.set(key, { status: 'error' }));
 		});
 	});
 
 	// The name the "not responding" warning uses for the token.
-	const tokenName = ({ symbol, ledgerCanisterId }: IcrcUnavailableCustomToken): string =>
-		symbol ?? ledgerCanisterId;
+	const tokenName = ({ symbol, canisterId }: IcrcUnavailableCustomToken): string =>
+		symbol ?? canisterId;
 
 	// The name too when it says more than the symbol. A token OISY never listed has neither.
 	const tokenLabel = ({ symbol, name }: IcrcUnavailableCustomToken): string | undefined =>
 		nonNullish(symbol) && nonNullish(name) && name !== symbol ? `${name} (${symbol})` : symbol;
 
-	const statusText = (status: IcrcLedgerStatus | 'checking'): string => {
+	const statusText = (status: IcrcCanisterStatus | 'checking'): string => {
 		if (status === 'checking') {
 			return $i18n.help.text.unavailable_tokens_checking;
 		}
@@ -80,8 +118,8 @@
 		switch (status.status) {
 			case 'responding':
 				return $i18n.help.text.unavailable_tokens_responding;
-			case 'no_ledger':
-				return $i18n.help.text.unavailable_tokens_no_ledger;
+			case 'missing':
+				return $i18n.help.text.unavailable_tokens_missing;
 			case 'not_responding':
 				return $i18n.help.text.unavailable_tokens_not_responding;
 			case 'error':
@@ -101,13 +139,15 @@
 		try {
 			await removeCustomToken({ identity: $authIdentity, token: token.customToken });
 
+			const { removeFromTokenList, deleteIdbToken } = STANDARDS[token.standard];
+
 			// The backend no longer has the token, so both lists drop it before the cache cleanup, which
 			// can fail. Like the token page, that includes the main token list: a token whose query
 			// answer mapped while its certified answer did not is in it too.
-			icrcCustomTokensStore.resetByIdentifier(token.ledgerCanisterId);
-			icrcUnavailableCustomTokensStore.remove(token.ledgerCanisterId);
+			removeFromTokenList(token.canisterId);
+			icrcUnavailableCustomTokensStore.remove(token);
 
-			await deleteIdbIcToken({ identity: $authIdentity, token: token.customToken });
+			await deleteIdbToken({ identity: $authIdentity, token: token.customToken });
 
 			toastsShow({
 				text: replacePlaceholders(
@@ -127,17 +167,17 @@
 		} finally {
 			deleting = false;
 
-			confirmLedgerCanisterId = undefined;
+			confirmKey = undefined;
 		}
 	};
 </script>
 
-{#snippet ledgerCanisterIdWithCopy(ledgerCanisterId: LedgerCanisterIdText)}
-	{ledgerCanisterId}<Copy
+{#snippet canisterIdWithCopy(canisterId: CanisterIdText)}
+	{canisterId}<Copy
 		inline
-		testId={`${HELP_UNAVAILABLE_TOKENS_COPY_BUTTON}-${ledgerCanisterId}`}
-		text={$i18n.tokens.import.text.ledger_canister_id_copied}
-		value={ledgerCanisterId}
+		testId={`${HELP_UNAVAILABLE_TOKENS_COPY_BUTTON}-${canisterId}`}
+		text={$i18n.transaction.text.canister_copied}
+		value={canisterId}
 	/>
 {/snippet}
 
@@ -153,21 +193,21 @@
 			</p>
 
 			<ul class="flex list-none flex-col">
-				{#each $icrcUnavailableCustomTokensStore as token (token.ledgerCanisterId)}
+				{#each $icrcUnavailableCustomTokensStore as token (toKey(token))}
 					{@const label = tokenLabel(token)}
-					{@const ledgerStatus = ledgerStatuses.get(token.ledgerCanisterId)}
+					{@const status = statuses.get(toKey(token))}
 
 					<li class="mt-3">
 						<div class="flex w-full flex-col">
 							<!-- "Delete token" shares only the first line, so the lines under it get the full
 							     width: on a phone, the ID and its copy button then fit on one line. -->
 							<div class="flex flex-row items-center justify-between gap-3">
-								<!-- break-words, not break-all: a ledger canister ID then wraps at a hyphen. -->
+								<!-- break-words, not break-all: a canister ID then wraps at a hyphen. -->
 								<span class="min-w-0 flex-1 break-words">
 									{#if nonNullish(label)}
 										{label}
 									{:else}
-										{@render ledgerCanisterIdWithCopy(token.ledgerCanisterId)}
+										{@render canisterIdWithCopy(token.canisterId)}
 									{/if}
 								</span>
 
@@ -175,7 +215,7 @@
 								<Button
 									disabled={deleting}
 									link
-									onclick={() => (confirmLedgerCanisterId = token.ledgerCanisterId)}
+									onclick={() => (confirmKey = toKey(token))}
 									styleClass="flex-none"
 									testId={HELP_UNAVAILABLE_TOKENS_DELETE_BUTTON}
 									type="button"
@@ -184,19 +224,19 @@
 								</Button>
 							</div>
 
-							<!-- Under a name and symbol too, so the user can check the exact ledger and copy its ID. -->
+							<!-- Under a name and symbol too, so the user can check the exact canister and copy its ID. -->
 							{#if nonNullish(label)}
 								<span class="text-sm break-words text-tertiary">
-									{@render ledgerCanisterIdWithCopy(token.ledgerCanisterId)}
+									{@render canisterIdWithCopy(token.canisterId)}
 								</span>
 							{/if}
 
-							{#if nonNullish(ledgerStatus)}
+							{#if nonNullish(status)}
 								<span
 									class="text-sm text-tertiary"
-									data-tid={`${HELP_UNAVAILABLE_TOKENS_STATUS}-${token.ledgerCanisterId}`}
+									data-tid={`${HELP_UNAVAILABLE_TOKENS_STATUS}-${token.canisterId}`}
 								>
-									{statusText(ledgerStatus)}
+									{statusText(status)}
 								</span>
 							{/if}
 						</div>
@@ -213,7 +253,7 @@
 
 	<BottomSheetConfirmationPopup
 		disabled={deleting}
-		onCancel={() => (confirmLedgerCanisterId = undefined)}
+		onCancel={() => (confirmKey = undefined)}
 		showCloseButton={false}
 	>
 		{#snippet title()}
@@ -222,7 +262,7 @@
 
 		{#snippet content()}
 			<ContentWithToolbar>
-				<!-- break-words, not break-all: a ledger canister ID then wraps at a hyphen. -->
+				<!-- break-words, not break-all: a canister ID then wraps at a hyphen. -->
 				<p class="my-5 px-5 text-center break-words">
 					<Html
 						text={replacePlaceholders(
@@ -236,10 +276,7 @@
 
 				{#snippet toolbar()}
 					<ButtonGroup>
-						<ButtonCancel
-							disabled={deleting}
-							onclick={() => (confirmLedgerCanisterId = undefined)}
-						/>
+						<ButtonCancel disabled={deleting} onclick={() => (confirmKey = undefined)} />
 
 						<Button
 							colorStyle="error"

@@ -115,7 +115,7 @@ describe('icrc.services', () => {
 
 			icrcCustomTokensStore.resetAll();
 
-			icrcUnavailableCustomTokensStore.set([]);
+			icrcUnavailableCustomTokensStore.set({ standard: 'icrc', tokens: [] });
 		});
 
 		describe('success', () => {
@@ -182,9 +182,12 @@ describe('icrc.services', () => {
 			};
 
 			it('should not list a loaded token as unavailable', async () => {
-				icrcUnavailableCustomTokensStore.set([
-					{ ledgerCanisterId: mockLedgerCanisterId, customToken: mockCustomToken }
-				]);
+				icrcUnavailableCustomTokensStore.set({
+					standard: 'icrc',
+					tokens: [
+						{ standard: 'icrc', canisterId: mockLedgerCanisterId, customToken: mockCustomToken }
+					]
+				});
 
 				backendCanisterMock.listCustomTokens.mockResolvedValue([mockCustomToken]);
 
@@ -570,7 +573,7 @@ describe('icrc.services', () => {
 				await loadCustomTokens({ identity: mockIdentity });
 
 				expect(get(icrcUnavailableCustomTokensStore)).toStrictEqual([
-					{ ledgerCanisterId: mockLedgerCanisterId, customToken: disabledCustomToken }
+					{ standard: 'icrc', canisterId: mockLedgerCanisterId, customToken: disabledCustomToken }
 				]);
 			});
 
@@ -583,7 +586,7 @@ describe('icrc.services', () => {
 				await loadCustomTokens({ identity: mockIdentity });
 
 				expect(get(icrcUnavailableCustomTokensStore)).toStrictEqual([
-					{ ledgerCanisterId: mockLedgerCanisterId, customToken: mockCustomToken }
+					{ standard: 'icrc', canisterId: mockLedgerCanisterId, customToken: mockCustomToken }
 				]);
 			});
 
@@ -682,7 +685,7 @@ describe('icrc.services', () => {
 				await loadCustomTokens({ identity: mockIdentity });
 
 				const unavailableTokens = [
-					{ ledgerCanisterId: mockLedgerCanisterId, customToken: mockCustomToken }
+					{ standard: 'icrc', canisterId: mockLedgerCanisterId, customToken: mockCustomToken }
 				];
 
 				expect(get(icrcUnavailableCustomTokensStore)).toStrictEqual(unavailableTokens);
@@ -750,7 +753,7 @@ describe('icrc.services', () => {
 					get(icrcCustomTokensStore)?.map(({ data: { ledgerCanisterId } }) => ledgerCanisterId)
 				).toStrictEqual([mockIcrcCustomToken.ledgerCanisterId, otherLedgerCanisterId]);
 				expect(get(icrcUnavailableCustomTokensStore)).toStrictEqual([
-					{ ledgerCanisterId: mockLedgerCanisterId, customToken: mockCustomToken }
+					{ standard: 'icrc', canisterId: mockLedgerCanisterId, customToken: mockCustomToken }
 				]);
 			});
 
@@ -779,7 +782,8 @@ describe('icrc.services', () => {
 
 				expect(get(icrcUnavailableCustomTokensStore)).toStrictEqual([
 					{
-						ledgerCanisterId: curatedToken.ledgerCanisterId,
+						standard: 'icrc',
+						canisterId: curatedToken.ledgerCanisterId,
 						symbol: curatedToken.symbol,
 						name: curatedToken.name,
 						customToken: curatedCustomToken
@@ -806,7 +810,8 @@ describe('icrc.services', () => {
 
 					expect(get(icrcUnavailableCustomTokensStore)).toStrictEqual([
 						{
-							ledgerCanisterId: retiredLedgerCanisterId,
+							standard: 'icrc',
+							canisterId: retiredLedgerCanisterId,
 							symbol,
 							name,
 							customToken: retiredCustomToken
@@ -954,7 +959,7 @@ describe('icrc.services', () => {
 			['icrc1:fee', { Nat: 10_000n }]
 		];
 
-		const unavailableTokens = [{ ledgerCanisterId: mockLedgerCanisterId, customToken }];
+		const unavailableTokens = [{ standard: 'icrc', canisterId: mockLedgerCanisterId, customToken }];
 
 		beforeEach(() => {
 			vi.clearAllMocks();
@@ -1233,7 +1238,10 @@ describe('icrc.services', () => {
 
 			// The user deletes the token while the round waits for its ledger.
 			icrcCustomTokensStore.resetByIdentifier(mockLedgerCanisterId);
-			icrcUnavailableCustomTokensStore.remove(mockLedgerCanisterId);
+			icrcUnavailableCustomTokensStore.remove({
+				standard: 'icrc',
+				canisterId: mockLedgerCanisterId
+			});
 
 			queryAnswer.resolve(tokenMetadata);
 
@@ -1258,7 +1266,10 @@ describe('icrc.services', () => {
 
 			// The user deletes the token while the round waits for its ledger.
 			icrcCustomTokensStore.resetByIdentifier(mockLedgerCanisterId);
-			icrcUnavailableCustomTokensStore.remove(mockLedgerCanisterId);
+			icrcUnavailableCustomTokensStore.remove({
+				standard: 'icrc',
+				canisterId: mockLedgerCanisterId
+			});
 
 			certifiedAnswer.reject(new Error('test'));
 

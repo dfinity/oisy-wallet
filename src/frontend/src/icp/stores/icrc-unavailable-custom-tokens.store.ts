@@ -1,45 +1,61 @@
-import type { LedgerCanisterIdText } from '$icp/types/canister';
-import type { IcrcUnavailableCustomToken } from '$icp/types/icrc-custom-token';
+import type {
+	IcrcUnavailableCustomToken,
+	IcrcUnavailableTokenKey,
+	IcrcUnavailableTokenStandard
+} from '$icp/types/icrc-custom-token';
+import { toIcrcUnavailableTokenKey as toKey } from '$icp/utils/icrc-unavailable-tokens.utils';
 import { writable, type Readable } from 'svelte/store';
 
 export interface IcrcUnavailableCustomTokensStore extends Readable<IcrcUnavailableCustomToken[]> {
-	set: (tokens: IcrcUnavailableCustomToken[]) => void;
-	remove: (ledgerCanisterId: LedgerCanisterIdText) => void;
-	isDeleted: (ledgerCanisterId: LedgerCanisterIdText) => boolean;
-	forgetDeleted: (ledgerCanisterId: LedgerCanisterIdText) => void;
+	// Replaces the tokens of one standard: each standard's loader writes only what it loaded.
+	set: (params: {
+		standard: IcrcUnavailableTokenStandard;
+		tokens: IcrcUnavailableCustomToken[];
+	}) => void;
+	remove: (token: IcrcUnavailableTokenKey) => void;
+	isDeleted: (token: IcrcUnavailableTokenKey) => boolean;
+	forgetDeleted: (token: IcrcUnavailableTokenKey) => void;
 	reset: () => void;
 }
+
+// The card lists the tokens in this order, whichever loader writes last.
+const STANDARDS: IcrcUnavailableTokenStandard[] = ['icrc', 'icrc7'];
 
 const initIcrcUnavailableCustomTokensStore = (): IcrcUnavailableCustomTokensStore => {
 	const { subscribe, set, update } = writable<IcrcUnavailableCustomToken[]>([]);
 
-	// The ledgers the user deleted since the page loaded (signing out reloads it). A loading round
+	// The tokens the user deleted since the page loaded (signing out reloads it). A loading round
 	// writes what it computed from the saved tokens it read at its start, so a round that read them
 	// before a delete would otherwise put the deleted token back, here or in the main token list.
 	// Saving the token again clears its mark.
-	const deletedLedgerCanisterIds = new Set<LedgerCanisterIdText>();
+	const deletedKeys = new Set<string>();
 
 	return {
 		subscribe,
 
-		set: (tokens: IcrcUnavailableCustomToken[]) =>
-			set(tokens.filter(({ ledgerCanisterId }) => !deletedLedgerCanisterIds.has(ledgerCanisterId))),
+		set: ({ standard, tokens }) =>
+			update((state) =>
+				STANDARDS.flatMap((listedStandard) =>
+					listedStandard === standard
+						? tokens.filter((token) => !deletedKeys.has(toKey(token)))
+						: state.filter(({ standard: tokenStandard }) => tokenStandard === listedStandard)
+				)
+			),
 
-		remove: (ledgerCanisterId: LedgerCanisterIdText) => {
-			deletedLedgerCanisterIds.add(ledgerCanisterId);
+		remove: (token) => {
+			deletedKeys.add(toKey(token));
 
-			update((tokens) => tokens.filter(({ ledgerCanisterId: id }) => id !== ledgerCanisterId));
+			update((state) => state.filter((listedToken) => toKey(listedToken) !== toKey(token)));
 		},
 
-		isDeleted: (ledgerCanisterId: LedgerCanisterIdText) =>
-			deletedLedgerCanisterIds.has(ledgerCanisterId),
+		isDeleted: (token) => deletedKeys.has(toKey(token)),
 
-		forgetDeleted: (ledgerCanisterId: LedgerCanisterIdText) => {
-			deletedLedgerCanisterIds.delete(ledgerCanisterId);
+		forgetDeleted: (token) => {
+			deletedKeys.delete(toKey(token));
 		},
 
 		reset: () => {
-			deletedLedgerCanisterIds.clear();
+			deletedKeys.clear();
 
 			set([]);
 		}

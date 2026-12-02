@@ -125,7 +125,17 @@ export const saveCustomTokens = async ({
 		// Saved again, so a delete earlier on this page no longer keeps the token out of the lists.
 		tokens.forEach((token) => {
 			if (token.networkKey === 'Icrc') {
-				icrcUnavailableCustomTokensStore.forgetDeleted(token.ledgerCanisterId);
+				icrcUnavailableCustomTokensStore.forgetDeleted({
+					standard: 'icrc',
+					canisterId: token.ledgerCanisterId
+				});
+			}
+
+			if (token.networkKey === 'Icrc7') {
+				icrcUnavailableCustomTokensStore.forgetDeleted({
+					standard: 'icrc7',
+					canisterId: token.canisterId
+				});
 			}
 		});
 

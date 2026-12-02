@@ -348,12 +348,18 @@ describe('custom-token.services', () => {
 		it('should let a token deleted earlier back into the token lists', async () => {
 			backendCanisterMock.setCustomToken.mockResolvedValue(undefined);
 
-			icrcUnavailableCustomTokensStore.remove(mockIcrcCustomToken.ledgerCanisterId);
+			icrcUnavailableCustomTokensStore.remove({
+				standard: 'icrc',
+				canisterId: mockIcrcCustomToken.ledgerCanisterId
+			});
 
 			await setCustomToken({ token: mockIcrcCustomToken, identity: mockIdentity, enabled: true });
 
 			expect(
-				icrcUnavailableCustomTokensStore.isDeleted(mockIcrcCustomToken.ledgerCanisterId)
+				icrcUnavailableCustomTokensStore.isDeleted({
+					standard: 'icrc',
+					canisterId: mockIcrcCustomToken.ledgerCanisterId
+				})
 			).toBeFalsy();
 		});
 	});

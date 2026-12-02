@@ -1,6 +1,11 @@
+import type { Value } from '$declarations/icrc7/icrc7.did';
 import * as canisterStateApi from '$icp/api/canister-state.api';
 import * as icrcLedgerApi from '$icp/api/icrc-ledger.api';
-import { checkIcrcLedgerStatus } from '$icp/services/icrc-ledger-status.services';
+import * as icrc7Api from '$icp/api/icrc7.api';
+import {
+	checkIcrc7CollectionStatus,
+	checkIcrcLedgerStatus
+} from '$icp/services/icrc-canister-status.services';
 import { mockIdentity } from '$tests/mocks/identity.mock';
 import type { IcrcTokenMetadataResponse } from '@icp-sdk/canisters/ledger/icrc';
 import {
@@ -15,7 +20,7 @@ import {
 import { Principal } from '@icp-sdk/core/principal';
 import type { MockInstance } from 'vitest';
 
-describe('icrc-ledger-status.services', () => {
+describe('icrc-canister-status.services', () => {
 	describe('checkIcrcLedgerStatus', () => {
 		const ledgerCanisterId = 'aiw2p-tyaaa-aaaam-aebyq-cai';
 
@@ -85,11 +90,11 @@ describe('icrc-ledger-status.services', () => {
 		);
 
 		it.each(['IC0301', 'IC0537'])(
-			'should report no ledger when the replica rejects with %s',
+			'should report nothing at the canister ID when the replica rejects with %s',
 			async (rejectErrorCode) => {
 				metadataSpy.mockRejectedValue(callReject({ rejectErrorCode }));
 
-				await expect(check()).resolves.toEqual({ status: 'no_ledger' });
+				await expect(check()).resolves.toEqual({ status: 'missing' });
 
 				expect(existenceSpy).not.toHaveBeenCalled();
 			}
@@ -139,14 +144,14 @@ describe('icrc-ledger-status.services', () => {
 			await expect(check()).resolves.toEqual({ status: 'not_responding' });
 		});
 
-		it('should report no ledger when no replica answers and the canister does not exist', async () => {
+		it('should report nothing at the canister ID when no replica answers and the canister does not exist', async () => {
 			// The boundary node turns away a call to a canister that no subnet hosts.
 			metadataSpy.mockRejectedValue(
 				ProtocolError.fromCode(new HttpErrorCode(400, 'Bad Request', []))
 			);
 			existenceSpy.mockResolvedValue('not_found');
 
-			await expect(check()).resolves.toEqual({ status: 'no_ledger' });
+			await expect(check()).resolves.toEqual({ status: 'missing' });
 
 			expect(existenceSpy).toHaveBeenCalledExactlyOnceWith({
 				identity: mockIdentity,
@@ -165,5 +170,88 @@ describe('icrc-ledger-status.services', () => {
 				await expect(check()).resolves.toEqual({ status: 'not_responding' });
 			}
 		);
+	});
+
+	describe('checkIcrc7CollectionStatus', () => {
+		const canisterId = 'aiw2p-tyaaa-aaaam-aebyq-cai';
+
+		const requestId = requestIdOf({ method_name: 'icrc7_collection_metadata' });
+
+		// The metadata a collection needs to load: name and symbol.
+		const metadata: Array<[string, Value]> = [
+			['icrc7:name', { Text: 'Test' }],
+			['icrc7:symbol', { Text: 'TST' }]
+		];
+
+		const check = () => checkIcrc7CollectionStatus({ identity: mockIdentity, canisterId });
+
+		let collectionMetadataSpy: MockInstance<typeof icrc7Api.collectionMetadata>;
+		let existenceSpy: MockInstance<typeof canisterStateApi.getCanisterExistence>;
+
+		beforeEach(() => {
+			vi.clearAllMocks();
+
+			collectionMetadataSpy = vi.spyOn(icrc7Api, 'collectionMetadata');
+			existenceSpy = vi.spyOn(canisterStateApi, 'getCanisterExistence').mockResolvedValue('exists');
+		});
+
+		it('should ask the collection for its metadata with a certified call', async () => {
+			collectionMetadataSpy.mockResolvedValue([]);
+
+			await check();
+
+			expect(collectionMetadataSpy).toHaveBeenCalledExactlyOnceWith({
+				identity: mockIdentity,
+				canisterId,
+				certified: true
+			});
+		});
+
+		it('should report a collection that answers', async () => {
+			collectionMetadataSpy.mockResolvedValue(metadata);
+
+			await expect(check()).resolves.toEqual({ status: 'responding' });
+		});
+
+		it('should report a collection that answers without a symbol as an error', async () => {
+			collectionMetadataSpy.mockResolvedValue([['icrc7:name', { Text: 'Test' }]]);
+
+			await expect(check()).resolves.toEqual({ status: 'error' });
+		});
+
+		it.each([
+			{ rejectErrorCode: 'IC0537', status: 'missing' },
+			{ rejectErrorCode: 'IC0508', status: 'not_responding' }
+		])(
+			'should report $status when the replica rejects with $rejectErrorCode',
+			async ({ rejectErrorCode, status }) => {
+				collectionMetadataSpy.mockRejectedValue(
+					RejectError.fromCode(
+						new CertifiedRejectErrorCode(
+							requestId,
+							ReplicaRejectCode.CanisterError,
+							'test',
+							rejectErrorCode
+						)
+					)
+				);
+
+				await expect(check()).resolves.toEqual({ status });
+			}
+		);
+
+		it('should report nothing at the canister ID when no replica answers and the canister does not exist', async () => {
+			collectionMetadataSpy.mockRejectedValue(
+				ProtocolError.fromCode(new HttpErrorCode(400, 'Bad Request', []))
+			);
+			existenceSpy.mockResolvedValue('not_found');
+
+			await expect(check()).resolves.toEqual({ status: 'missing' });
+
+			expect(existenceSpy).toHaveBeenCalledExactlyOnceWith({
+				identity: mockIdentity,
+				canisterId: Principal.fromText(canisterId)
+			});
+		});
 	});
 });

@@ -2,17 +2,22 @@ import type { Value } from '$declarations/icrc7/icrc7.did';
 import { ICP_NETWORK } from '$env/networks/networks.icp.env';
 import { ICRC7_BUILTIN_TOKENS } from '$env/tokens/tokens-icrc7/tokens.icrc7.env';
 import { collectionMetadata } from '$icp/api/icrc7.api';
+import { nextIcrcCustomTokensRound } from '$icp/services/icrc.services';
 import {
 	loadCustomTokens,
 	loadDefaultIcrc7Tokens,
-	loadIcrc7Tokens
+	loadIcrc7Tokens,
+	processCustomTokens
 } from '$icp/services/icrc7.services';
+import { icrcUnavailableCustomTokensStore } from '$icp/stores/icrc-unavailable-custom-tokens.store';
 import { icrc7CustomTokensStore } from '$icp/stores/icrc7-custom-tokens.store';
 import { icrc7DefaultTokensStore } from '$icp/stores/icrc7-default-tokens.store';
+import type { IcrcUnavailableCustomToken } from '$icp/types/icrc-custom-token';
 import { listCustomTokens } from '$lib/api/backend.api';
 import { TokenCategoryTagValue, TokenTagType } from '$lib/enums/token-tag';
 import * as toastsStore from '$lib/stores/toasts.store';
 import { toastsError } from '$lib/stores/toasts.store';
+import { replacePlaceholders } from '$lib/utils/i18n.utils';
 import { parseTokenId } from '$lib/validation/token.validation';
 import { mockAuthStore } from '$tests/mocks/auth.mock';
 import { mockCustomTokensIcrc7 } from '$tests/mocks/custom-tokens.mock';
@@ -235,6 +240,172 @@ describe('icrc7.services', () => {
 			await loadCustomTokens({ identity: mockIdentity });
 
 			expect(get(icrc7CustomTokensStore)).toEqual([]);
+		});
+	});
+
+	describe('a saved collection that fails to load', () => {
+		const [collectionCustomToken] = mockCustomTokensIcrc7;
+
+		const unavailableCollection: IcrcUnavailableCustomToken = {
+			standard: 'icrc7',
+			canisterId: mockIcrc7CanisterId,
+			customToken: collectionCustomToken
+		};
+
+		const warning = replacePlaceholders(en.init.error.icrc7_collection_loading, {
+			$canisterId: mockIcrc7CanisterId
+		});
+
+		const process = ({
+			certified,
+			tokens = [collectionCustomToken],
+			icrcRound = nextIcrcCustomTokensRound()
+		}: {
+			certified: boolean;
+			tokens?: typeof mockCustomTokensIcrc7;
+			icrcRound?: number;
+		}) => processCustomTokens({ identity: mockIdentity, certified, tokens, icrcRound });
+
+		beforeEach(() => {
+			vi.clearAllMocks();
+
+			mockAuthStore();
+
+			icrc7CustomTokensStore.resetAll();
+			icrcUnavailableCustomTokensStore.reset();
+
+			vi.mocked(collectionMetadata).mockRejectedValue(new Error('test'));
+		});
+
+		it('should list it as unavailable after a certified answer only', async () => {
+			await process({ certified: false });
+
+			expect(get(icrcUnavailableCustomTokensStore)).toStrictEqual([]);
+
+			await process({ certified: true });
+
+			expect(get(icrcUnavailableCustomTokensStore)).toStrictEqual([unavailableCollection]);
+		});
+
+		it('should warn after the certified answer that it can be deleted on the Help page, without an error toast', async () => {
+			const spyToastsShow = vi.spyOn(toastsStore, 'toastsShow');
+			const spyToastsError = vi.spyOn(toastsStore, 'toastsError');
+
+			await process({ certified: false });
+
+			expect(spyToastsShow).not.toHaveBeenCalled();
+
+			await process({ certified: true });
+
+			expect(spyToastsShow).toHaveBeenCalledExactlyOnceWith({ text: warning, level: 'warn' });
+			expect(spyToastsError).not.toHaveBeenCalled();
+		});
+
+		it('should list a collection that is turned off without a warning', async () => {
+			const spyToastsShow = vi.spyOn(toastsStore, 'toastsShow');
+
+			const disabledCustomToken = { ...collectionCustomToken, enabled: false };
+
+			await process({ certified: true, tokens: [disabledCustomToken] });
+
+			expect(spyToastsShow).not.toHaveBeenCalled();
+			expect(get(icrcUnavailableCustomTokensStore)).toStrictEqual([
+				{ ...unavailableCollection, customToken: disabledCustomToken }
+			]);
+		});
+
+		it('should list a collection whose metadata lacks a symbol, without a warning', async () => {
+			vi.mocked(collectionMetadata).mockResolvedValue([
+				['icrc7:name', { Text: 'Only name, no symbol' }]
+			]);
+
+			const spyToastsShow = vi.spyOn(toastsStore, 'toastsShow');
+
+			await process({ certified: true });
+
+			expect(get(icrcUnavailableCustomTokensStore)).toStrictEqual([unavailableCollection]);
+			expect(spyToastsShow).not.toHaveBeenCalled();
+		});
+
+		it('should take it out of the collection list when its query answer loaded it', async () => {
+			vi.mocked(collectionMetadata).mockResolvedValueOnce(mockMetadataEntries);
+
+			await process({ certified: false });
+
+			expect(get(icrc7CustomTokensStore)).toHaveLength(1);
+
+			await process({ certified: true });
+
+			expect(get(icrc7CustomTokensStore)).toStrictEqual([]);
+		});
+
+		it('should keep what a newer certified round found when an older one finishes after it', async () => {
+			const olderRound = nextIcrcCustomTokensRound();
+			const newerRound = nextIcrcCustomTokensRound();
+
+			await process({ certified: true, icrcRound: newerRound });
+
+			vi.mocked(collectionMetadata).mockResolvedValue(mockMetadataEntries);
+
+			await process({ certified: true, icrcRound: olderRound });
+
+			expect(get(icrcUnavailableCustomTokensStore)).toStrictEqual([unavailableCollection]);
+			expect(get(icrc7CustomTokensStore)).toStrictEqual([]);
+		});
+
+		it('should neither list nor warn about a collection deleted while its round runs', async () => {
+			const answer = Promise.withResolvers<Array<[string, Value]>>();
+
+			vi.mocked(collectionMetadata).mockReturnValue(answer.promise);
+
+			const spyToastsShow = vi.spyOn(toastsStore, 'toastsShow');
+
+			const round = process({ certified: true });
+
+			icrcUnavailableCustomTokensStore.remove(unavailableCollection);
+
+			answer.reject(new Error('test'));
+
+			await round;
+
+			expect(get(icrcUnavailableCustomTokensStore)).toStrictEqual([]);
+			expect(spyToastsShow).not.toHaveBeenCalled();
+		});
+
+		it('should not put a collection deleted while its round runs back into the collection list', async () => {
+			const answer = Promise.withResolvers<Array<[string, Value]>>();
+
+			vi.mocked(collectionMetadata).mockReturnValue(answer.promise);
+
+			const round = process({ certified: false });
+
+			icrcUnavailableCustomTokensStore.remove(unavailableCollection);
+
+			answer.resolve(mockMetadataEntries);
+
+			await round;
+
+			expect(get(icrc7CustomTokensStore) ?? []).toStrictEqual([]);
+		});
+
+		it('should keep the collections of a newer load when an older load fails to fetch the saved tokens', async () => {
+			vi.mocked(collectionMetadata).mockResolvedValue(mockMetadataEntries);
+
+			const olderRound = nextIcrcCustomTokensRound();
+			const newerRound = nextIcrcCustomTokensRound();
+
+			await process({ certified: true, icrcRound: newerRound });
+
+			expect(get(icrc7CustomTokensStore)).toHaveLength(1);
+
+			vi.mocked(listCustomTokens).mockRejectedValue(new Error('test'));
+
+			const spyToastsError = vi.spyOn(toastsStore, 'toastsError');
+
+			await processCustomTokens({ identity: mockIdentity, certified: true, icrcRound: olderRound });
+
+			expect(get(icrc7CustomTokensStore)).toHaveLength(1);
+			expect(spyToastsError).not.toHaveBeenCalled();
 		});
 	});
 });

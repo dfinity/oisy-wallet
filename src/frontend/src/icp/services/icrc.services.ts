@@ -150,8 +150,9 @@ let customTokensRound = 0;
 let unavailableTokensCertifiedRound = 0;
 
 /**
- * Numbers a loading round of the saved ICRC tokens. Take it before fetching the saved tokens: the
- * number then tells which round read the newer list, whatever order the rounds finish in.
+ * Numbers a loading round of the saved ICRC tokens, ICRC-7 collections included. Take it before
+ * fetching the saved tokens: the number then tells which round read the newer list, whatever order
+ * the rounds finish in.
  */
 export const nextIcrcCustomTokensRound = (): number => ++customTokensRound;
 
@@ -299,7 +300,8 @@ const loadCustomIcrcTokensData = async ({
 			return [
 				...acc,
 				{
-					ledgerCanisterId,
+					standard: 'icrc',
+					canisterId: ledgerCanisterId,
 					...(nonNullish(knownToken) && { symbol: knownToken.symbol, name: knownToken.name }),
 					customToken
 				}
@@ -313,7 +315,7 @@ const loadCustomIcrcTokensData = async ({
 	if (certified && round > unavailableTokensCertifiedRound) {
 		unavailableTokensCertifiedRound = round;
 
-		icrcUnavailableCustomTokensStore.set(unavailableTokens);
+		icrcUnavailableCustomTokensStore.set({ standard: 'icrc', tokens: unavailableTokens });
 	}
 
 	// A certified round that started later already wrote what it found: an older round, query or
@@ -349,7 +351,14 @@ const loadCustomIcrcTokensData = async ({
 
 				// To avoid polluting the screen, we show the toast error only after the update call, and not
 				// for a token the user deleted while this round was running.
-				if (enabled && certified && !icrcUnavailableCustomTokensStore.isDeleted(ledgerCanisterId)) {
+				if (
+					enabled &&
+					certified &&
+					!icrcUnavailableCustomTokensStore.isDeleted({
+						standard: 'icrc',
+						canisterId: ledgerCanisterId
+					})
+				) {
 					const curatedToken = indexedIcrcCustomTokens[ledgerCanisterId];
 
 					// The Help card doesn't list a default token, so its warning doesn't point there.
@@ -410,7 +419,11 @@ const loadIcrcCustomData = ({
 	icrcCustomTokensStore.setAll(
 		tokens
 			.filter(
-				({ ledgerCanisterId }) => !icrcUnavailableCustomTokensStore.isDeleted(ledgerCanisterId)
+				({ ledgerCanisterId }) =>
+					!icrcUnavailableCustomTokensStore.isDeleted({
+						standard: 'icrc',
+						canisterId: ledgerCanisterId
+					})
 			)
 			.map((token) => ({ data: token, certified }))
 	);

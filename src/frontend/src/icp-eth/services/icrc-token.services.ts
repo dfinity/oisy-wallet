@@ -75,5 +75,8 @@ export const setCustomToken = async ({
 	});
 
 	// Saved again, so a delete earlier on this page no longer keeps the token out of the lists.
-	icrcUnavailableCustomTokensStore.forgetDeleted(token.ledgerCanisterId);
+	icrcUnavailableCustomTokensStore.forgetDeleted({
+		standard: 'icrc',
+		canisterId: token.ledgerCanisterId
+	});
 };

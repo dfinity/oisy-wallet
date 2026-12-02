@@ -155,12 +155,16 @@ describe('TokenModal', () => {
 
 		// Its query answer mapped while its certified answer did not, so the Help card lists it too.
 		icrcUnavailableCustomTokensStore.reset();
-		icrcUnavailableCustomTokensStore.set([
-			{
-				ledgerCanisterId: token.ledgerCanisterId,
-				customToken: toCustomToken({ ...token, networkKey: 'Icrc' })
-			}
-		]);
+		icrcUnavailableCustomTokensStore.set({
+			standard: 'icrc',
+			tokens: [
+				{
+					standard: 'icrc',
+					canisterId: token.ledgerCanisterId,
+					customToken: toCustomToken({ ...token, networkKey: 'Icrc' })
+				}
+			]
+		});
 
 		const { getByTestId } = render(TokenModal, {
 			props: {

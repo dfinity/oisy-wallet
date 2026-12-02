@@ -551,7 +551,7 @@ describe('TipClaimModal', () => {
 
 			const deleted = Principal.fromText('2ouva-viaaa-aaaaq-aaamq-cai');
 
-			icrcUnavailableCustomTokensStore.remove(deleted.toText());
+			icrcUnavailableCustomTokensStore.remove({ standard: 'icrc', canisterId: deleted.toText() });
 
 			mockDetailsFor(deleted);
 			mockClaimFor(deleted);
@@ -564,7 +564,12 @@ describe('TipClaimModal', () => {
 
 			await waitFor(() => expect(vi.mocked(loadCustomTokens)).toHaveBeenCalled());
 
-			expect(icrcUnavailableCustomTokensStore.isDeleted(deleted.toText())).toBeFalsy();
+			expect(
+				icrcUnavailableCustomTokensStore.isDeleted({
+					standard: 'icrc',
+					canisterId: deleted.toText()
+				})
+			).toBeFalsy();
 		});
 
 		it('carries the existing version for a row the rendered list is hiding', async () => {

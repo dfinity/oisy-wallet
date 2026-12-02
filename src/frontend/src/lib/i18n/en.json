@@ -859,6 +859,7 @@
 			"ext_custom_tokens": "Error while loading the EXT custom tokens.",
 			"icpunks_custom_tokens": "Error while loading the ICPunks custom tokens.",
 			"icrc7_custom_tokens": "Error while loading the ICRC-7 custom tokens.",
+			"icrc7_collection_loading": "The collection with canister $canisterId is not responding and can't be loaded right now. Try again later. If it keeps failing, you can delete it on the “Help” page.",
 			"custom_tokens": "Error while loading the custom tokens.",
 			"loading_wallet_timeout": "Your wallet requires some initial data which has not been loaded yet. Please try again.",
 			"allow_signing": "An issue occurred while setting up your wallet for signing. You've been signed out. If the issue persists, contact support.",
@@ -918,11 +919,11 @@
 			"withdraw": "Withdraw",
 			"unavailable_tokens_title": "Unavailable tokens",
 			"unavailable_tokens_description": "These tokens are in your token list, but $oisy_short can't load them.",
-			"unavailable_tokens_checking": "Checking the ledger canister…",
-			"unavailable_tokens_responding": "Ledger canister responds now",
-			"unavailable_tokens_no_ledger": "No ledger at this canister ID",
-			"unavailable_tokens_not_responding": "Ledger canister not responding",
-			"unavailable_tokens_error": "Ledger canister responds with an error"
+			"unavailable_tokens_checking": "Checking the canister…",
+			"unavailable_tokens_responding": "Canister responds now",
+			"unavailable_tokens_missing": "Nothing at this canister ID",
+			"unavailable_tokens_not_responding": "Canister not responding",
+			"unavailable_tokens_error": "Canister responds with an error"
 		},
 		"alt": {
 			"network_explorer_link": "Open the $network blockchain explorer for your address",

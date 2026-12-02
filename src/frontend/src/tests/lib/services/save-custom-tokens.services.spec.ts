@@ -45,6 +45,7 @@ import { mockExtV2TokenCanisterId } from '$tests/mocks/ext-v2-token.mock';
 import en from '$tests/mocks/i18n.mock';
 import { mockIndexCanisterId, mockLedgerCanisterId } from '$tests/mocks/ic-tokens.mock';
 import { mockIcPunksCanisterId } from '$tests/mocks/icpunks-tokens.mock';
+import { mockIcrc7CanisterId } from '$tests/mocks/icrc7-tokens.mock';
 import { mockIdentity } from '$tests/mocks/identity.mock';
 import { mockSplAddress } from '$tests/mocks/sol.mock';
 
@@ -236,11 +237,26 @@ describe('save-custom-tokens.services', () => {
 		});
 
 		it('should let an ICRC token deleted earlier back into the token lists', async () => {
-			icrcUnavailableCustomTokensStore.remove(mockLedgerCanisterId);
+			const deletedToken = { standard: 'icrc', canisterId: mockLedgerCanisterId } as const;
+
+			icrcUnavailableCustomTokensStore.remove(deletedToken);
 
 			await saveCustomTokens(mockParams);
 
-			expect(icrcUnavailableCustomTokensStore.isDeleted(mockLedgerCanisterId)).toBeFalsy();
+			expect(icrcUnavailableCustomTokensStore.isDeleted(deletedToken)).toBeFalsy();
+		});
+
+		it('should let an ICRC-7 collection deleted earlier back into the token lists', async () => {
+			const deletedCollection = { standard: 'icrc7', canisterId: mockIcrc7CanisterId } as const;
+
+			icrcUnavailableCustomTokensStore.remove(deletedCollection);
+
+			await saveCustomTokens({
+				...mockParams,
+				tokens: [{ canisterId: mockIcrc7CanisterId, networkKey: 'Icrc7', enabled: true }]
+			});
+
+			expect(icrcUnavailableCustomTokensStore.isDeleted(deletedCollection)).toBeFalsy();
 		});
 
 		it('should reload custom tokens on success', async () => {

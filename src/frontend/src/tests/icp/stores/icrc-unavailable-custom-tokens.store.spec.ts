@@ -6,16 +6,25 @@ import { mockLedgerCanisterId } from '$tests/mocks/ic-tokens.mock';
 import { get } from 'svelte/store';
 
 describe('icrc-unavailable-custom-tokens.store', () => {
-	const [firstCustomToken, secondCustomToken] = mockCustomTokens;
+	const [firstCustomToken, secondCustomToken, thirdCustomToken] = mockCustomTokens;
 
 	const firstToken: IcrcUnavailableCustomToken = {
-		ledgerCanisterId: mockLedgerCanisterId,
+		standard: 'icrc',
+		canisterId: mockLedgerCanisterId,
 		customToken: firstCustomToken
 	};
 
 	const secondToken: IcrcUnavailableCustomToken = {
-		ledgerCanisterId: IC_CKETH_LEDGER_CANISTER_ID,
+		standard: 'icrc',
+		canisterId: IC_CKETH_LEDGER_CANISTER_ID,
 		customToken: secondCustomToken
+	};
+
+	// An ICRC-7 collection at the same canister ID as the first token.
+	const collection: IcrcUnavailableCustomToken = {
+		standard: 'icrc7',
+		canisterId: mockLedgerCanisterId,
+		customToken: thirdCustomToken
 	};
 
 	beforeEach(() => {
@@ -23,59 +32,89 @@ describe('icrc-unavailable-custom-tokens.store', () => {
 	});
 
 	it('should hold the tokens it is given', () => {
-		icrcUnavailableCustomTokensStore.set([firstToken, secondToken]);
+		icrcUnavailableCustomTokensStore.set({ standard: 'icrc', tokens: [firstToken, secondToken] });
 
 		expect(get(icrcUnavailableCustomTokensStore)).toEqual([firstToken, secondToken]);
 	});
 
-	it('should remove a deleted token', () => {
-		icrcUnavailableCustomTokensStore.set([firstToken, secondToken]);
+	it('should replace only the tokens of the standard it is given', () => {
+		icrcUnavailableCustomTokensStore.set({ standard: 'icrc', tokens: [firstToken, secondToken] });
+		icrcUnavailableCustomTokensStore.set({ standard: 'icrc7', tokens: [collection] });
 
-		icrcUnavailableCustomTokensStore.remove(firstToken.ledgerCanisterId);
+		icrcUnavailableCustomTokensStore.set({ standard: 'icrc', tokens: [secondToken] });
+
+		expect(get(icrcUnavailableCustomTokensStore)).toEqual([secondToken, collection]);
+
+		icrcUnavailableCustomTokensStore.set({ standard: 'icrc7', tokens: [] });
+
+		expect(get(icrcUnavailableCustomTokensStore)).toEqual([secondToken]);
+	});
+
+	it('should list the ICRC tokens before the ICRC-7 collections, whichever is written last', () => {
+		icrcUnavailableCustomTokensStore.set({ standard: 'icrc7', tokens: [collection] });
+		icrcUnavailableCustomTokensStore.set({ standard: 'icrc', tokens: [firstToken] });
+
+		expect(get(icrcUnavailableCustomTokensStore)).toEqual([firstToken, collection]);
+	});
+
+	it('should remove a deleted token', () => {
+		icrcUnavailableCustomTokensStore.set({ standard: 'icrc', tokens: [firstToken, secondToken] });
+
+		icrcUnavailableCustomTokensStore.remove(firstToken);
 
 		expect(get(icrcUnavailableCustomTokensStore)).toEqual([secondToken]);
 	});
 
 	it('should keep a deleted token out of every later write', () => {
-		icrcUnavailableCustomTokensStore.set([firstToken, secondToken]);
+		icrcUnavailableCustomTokensStore.set({ standard: 'icrc', tokens: [firstToken, secondToken] });
 
-		icrcUnavailableCustomTokensStore.remove(firstToken.ledgerCanisterId);
+		icrcUnavailableCustomTokensStore.remove(firstToken);
 
 		// A loading round that read the saved tokens before the delete.
-		icrcUnavailableCustomTokensStore.set([firstToken, secondToken]);
+		icrcUnavailableCustomTokensStore.set({ standard: 'icrc', tokens: [firstToken, secondToken] });
 
 		expect(get(icrcUnavailableCustomTokensStore)).toEqual([secondToken]);
 	});
 
 	it('should tell which tokens were deleted', () => {
-		icrcUnavailableCustomTokensStore.remove(firstToken.ledgerCanisterId);
+		icrcUnavailableCustomTokensStore.remove(firstToken);
 
-		expect(icrcUnavailableCustomTokensStore.isDeleted(firstToken.ledgerCanisterId)).toBeTruthy();
-		expect(icrcUnavailableCustomTokensStore.isDeleted(secondToken.ledgerCanisterId)).toBeFalsy();
+		expect(icrcUnavailableCustomTokensStore.isDeleted(firstToken)).toBeTruthy();
+		expect(icrcUnavailableCustomTokensStore.isDeleted(secondToken)).toBeFalsy();
+	});
+
+	it('should tell a deleted token from a collection at the same canister ID', () => {
+		icrcUnavailableCustomTokensStore.set({ standard: 'icrc', tokens: [firstToken] });
+		icrcUnavailableCustomTokensStore.set({ standard: 'icrc7', tokens: [collection] });
+
+		icrcUnavailableCustomTokensStore.remove(firstToken);
+
+		expect(icrcUnavailableCustomTokensStore.isDeleted(collection)).toBeFalsy();
+		expect(get(icrcUnavailableCustomTokensStore)).toEqual([collection]);
 	});
 
 	it('should let a token saved again after a delete back in', () => {
-		icrcUnavailableCustomTokensStore.remove(firstToken.ledgerCanisterId);
+		icrcUnavailableCustomTokensStore.remove(firstToken);
 
-		icrcUnavailableCustomTokensStore.forgetDeleted(firstToken.ledgerCanisterId);
+		icrcUnavailableCustomTokensStore.forgetDeleted(firstToken);
 
-		expect(icrcUnavailableCustomTokensStore.isDeleted(firstToken.ledgerCanisterId)).toBeFalsy();
+		expect(icrcUnavailableCustomTokensStore.isDeleted(firstToken)).toBeFalsy();
 
-		icrcUnavailableCustomTokensStore.set([firstToken, secondToken]);
+		icrcUnavailableCustomTokensStore.set({ standard: 'icrc', tokens: [firstToken, secondToken] });
 
 		expect(get(icrcUnavailableCustomTokensStore)).toEqual([firstToken, secondToken]);
 	});
 
 	it('should forget the deleted tokens on reset', () => {
-		icrcUnavailableCustomTokensStore.set([firstToken]);
+		icrcUnavailableCustomTokensStore.set({ standard: 'icrc', tokens: [firstToken] });
 
-		icrcUnavailableCustomTokensStore.remove(firstToken.ledgerCanisterId);
+		icrcUnavailableCustomTokensStore.remove(firstToken);
 
 		icrcUnavailableCustomTokensStore.reset();
 
 		expect(get(icrcUnavailableCustomTokensStore)).toEqual([]);
 
-		icrcUnavailableCustomTokensStore.set([firstToken]);
+		icrcUnavailableCustomTokensStore.set({ standard: 'icrc', tokens: [firstToken] });
 
 		expect(get(icrcUnavailableCustomTokensStore)).toEqual([firstToken]);
 	});

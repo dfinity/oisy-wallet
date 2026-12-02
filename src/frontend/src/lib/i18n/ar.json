@@ -859,6 +859,7 @@
 			"ext_custom_tokens": "",
 			"icpunks_custom_tokens": "",
 			"icrc7_custom_tokens": "",
+			"icrc7_collection_loading": "",
 			"custom_tokens": "",
 			"loading_wallet_timeout": "تتطلب محفظتك بعض البيانات الأولية التي لم يتم تحميلها بعد. يرجى المحاولة مرة أخرى.",
 			"allow_signing": "حدثت مشكلة أثناء إعداد محفظتك للتوقيع. تم تسجيل خروجك. إذا استمرت المشكلة، يرجى الاتصال بالدعم.",
@@ -920,7 +921,7 @@
 			"unavailable_tokens_description": "",
 			"unavailable_tokens_checking": "",
 			"unavailable_tokens_responding": "",
-			"unavailable_tokens_no_ledger": "",
+			"unavailable_tokens_missing": "",
 			"unavailable_tokens_not_responding": "",
 			"unavailable_tokens_error": ""
 		},

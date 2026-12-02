@@ -284,7 +284,10 @@
 
 				icrcCustomTokensStore.resetByIdentifier(tokenToDelete.ledgerCanisterId);
 				// A token whose query answer mapped while its certified answer did not is on the Help card too.
-				icrcUnavailableCustomTokensStore.remove(tokenToDelete.ledgerCanisterId);
+				icrcUnavailableCustomTokensStore.remove({
+					standard: 'icrc',
+					canisterId: tokenToDelete.ledgerCanisterId
+				});
 				await deleteIdbIcToken({ identity: $authIdentity, token: customToken });
 
 				await onTokenDeleteSuccess(tokenToDelete);

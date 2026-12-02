@@ -32,7 +32,7 @@ describe('Help', () => {
 		vi.clearAllMocks();
 
 		ethAddressStore.reset();
-		icrcUnavailableCustomTokensStore.set([]);
+		icrcUnavailableCustomTokensStore.set({ standard: 'icrc', tokens: [] });
 		mockAuthStore();
 	});
 
@@ -42,21 +42,25 @@ describe('Help', () => {
 		// The providers card hides itself while every address is still nullish.
 		ethAddressStore.set({ data: mockEthAddress, certified: false });
 
-		icrcUnavailableCustomTokensStore.set([
-			{
-				ledgerCanisterId,
-				customToken: {
-					token: {
-						Icrc: { ledger_id: Principal.fromText(ledgerCanisterId), index_id: toNullable() }
-					},
-					version: toNullable(1n),
-					enabled: true,
-					section: toNullable(),
-					allow_external_content_source: toNullable(),
-					allowed_external_content_source_urls: toNullable()
+		icrcUnavailableCustomTokensStore.set({
+			standard: 'icrc',
+			tokens: [
+				{
+					standard: 'icrc',
+					canisterId: ledgerCanisterId,
+					customToken: {
+						token: {
+							Icrc: { ledger_id: Principal.fromText(ledgerCanisterId), index_id: toNullable() }
+						},
+						version: toNullable(1n),
+						enabled: true,
+						section: toNullable(),
+						allow_external_content_source: toNullable(),
+						allowed_external_content_source_urls: toNullable()
+					}
 				}
-			}
-		]);
+			]
+		});
 
 		const { getByTestId } = render(Help);
 

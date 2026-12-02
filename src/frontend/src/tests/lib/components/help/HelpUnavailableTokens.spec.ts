@@ -1,7 +1,11 @@
-import { checkIcrcLedgerStatus } from '$icp/services/icrc-ledger-status.services';
+import {
+	checkIcrc7CollectionStatus,
+	checkIcrcLedgerStatus
+} from '$icp/services/icrc-canister-status.services';
 import { icrcCustomTokensStore } from '$icp/stores/icrc-custom-tokens.store';
 import { icrcUnavailableCustomTokensStore } from '$icp/stores/icrc-unavailable-custom-tokens.store';
-import type { IcrcLedgerStatus, IcrcUnavailableCustomToken } from '$icp/types/icrc-custom-token';
+import { icrc7CustomTokensStore } from '$icp/stores/icrc7-custom-tokens.store';
+import type { IcrcCanisterStatus, IcrcUnavailableCustomToken } from '$icp/types/icrc-custom-token';
 import * as backendApi from '$lib/api/backend.api';
 import HelpUnavailableTokens from '$lib/components/help/HelpUnavailableTokens.svelte';
 import {
@@ -17,8 +21,10 @@ import * as toastsStore from '$lib/stores/toasts.store';
 import * as clipboardUtils from '$lib/utils/clipboard.utils';
 import { replaceOisyPlaceholders, replacePlaceholders } from '$lib/utils/i18n.utils';
 import { mockAuthStore } from '$tests/mocks/auth.mock';
+import { mockCustomTokensIcrc7 } from '$tests/mocks/custom-tokens.mock';
 import en from '$tests/mocks/i18n.mock';
 import { mockIcrcCustomToken } from '$tests/mocks/icrc-custom-tokens.mock';
+import { mockIcrc7CanisterId, mockValidIcrc7Token } from '$tests/mocks/icrc7-tokens.mock';
 import { mockIdentity } from '$tests/mocks/identity.mock';
 import { toNullable } from '@dfinity/utils';
 import { Principal } from '@icp-sdk/core/principal';
@@ -27,13 +33,15 @@ import * as idbKeyval from 'idb-keyval';
 import { tick } from 'svelte';
 import { get } from 'svelte/store';
 
-vi.mock('$icp/services/icrc-ledger-status.services', () => ({
-	checkIcrcLedgerStatus: vi.fn()
+vi.mock('$icp/services/icrc-canister-status.services', () => ({
+	checkIcrcLedgerStatus: vi.fn(),
+	checkIcrc7CollectionStatus: vi.fn()
 }));
 
 describe('HelpUnavailableTokens', () => {
 	const mockUnavailableToken = (ledgerCanisterId: string): IcrcUnavailableCustomToken => ({
-		ledgerCanisterId,
+		standard: 'icrc',
+		canisterId: ledgerCanisterId,
 		customToken: {
 			token: {
 				Icrc: {
@@ -60,6 +68,7 @@ describe('HelpUnavailableTokens', () => {
 		vi.clearAllMocks();
 
 		icrcCustomTokensStore.resetAll();
+		icrc7CustomTokensStore.resetAll();
 		icrcUnavailableCustomTokensStore.reset();
 
 		// A phone, where the confirmation is a bottom sheet.
@@ -67,11 +76,12 @@ describe('HelpUnavailableTokens', () => {
 
 		mockAuthStore();
 
-		vi.mocked(checkIcrcLedgerStatus).mockResolvedValue({ status: 'no_ledger' });
+		vi.mocked(checkIcrcLedgerStatus).mockResolvedValue({ status: 'missing' });
+		vi.mocked(checkIcrc7CollectionStatus).mockResolvedValue({ status: 'missing' });
 	});
 
-	const statusOf = ({ ledgerCanisterId }: IcrcUnavailableCustomToken): string =>
-		`${HELP_UNAVAILABLE_TOKENS_STATUS}-${ledgerCanisterId}`;
+	const statusOf = ({ canisterId }: IcrcUnavailableCustomToken): string =>
+		`${HELP_UNAVAILABLE_TOKENS_STATUS}-${canisterId}`;
 
 	it('should render nothing when every saved token loads', () => {
 		const { queryByTestId } = render(HelpUnavailableTokens);
@@ -79,8 +89,11 @@ describe('HelpUnavailableTokens', () => {
 		expect(queryByTestId(HELP_UNAVAILABLE_TOKENS_CARD)).not.toBeInTheDocument();
 	});
 
-	it('should list each unavailable token by its ledger canister ID, under its symbol when OISY knows it', () => {
-		icrcUnavailableCustomTokensStore.set([importedToken, curatedToken]);
+	it('should list each unavailable token by its canister ID, under its symbol when OISY knows it', () => {
+		icrcUnavailableCustomTokensStore.set({
+			standard: 'icrc',
+			tokens: [importedToken, curatedToken]
+		});
 
 		const { getByTestId, getAllByTestId } = render(HelpUnavailableTokens);
 
@@ -91,34 +104,40 @@ describe('HelpUnavailableTokens', () => {
 			replaceOisyPlaceholders(en.help.text.unavailable_tokens_description)
 		);
 		expect(card).toHaveTextContent('TST');
-		expect(card).toHaveTextContent(curatedToken.ledgerCanisterId);
+		expect(card).toHaveTextContent(curatedToken.canisterId);
 
 		// An imported token has no symbol, so its ID is its only label and shows once.
-		expect(card.textContent?.split(importedToken.ledgerCanisterId)).toHaveLength(2);
+		expect(card.textContent?.split(importedToken.canisterId)).toHaveLength(2);
 
 		expect(getAllByTestId(HELP_UNAVAILABLE_TOKENS_DELETE_BUTTON)).toHaveLength(2);
 	});
 
-	it('should copy the ledger canister ID of a token', async () => {
+	it('should copy the canister ID of a token', async () => {
 		const spyCopy = vi.spyOn(clipboardUtils, 'copyToClipboard').mockResolvedValue(true);
 
-		icrcUnavailableCustomTokensStore.set([importedToken, curatedToken]);
+		icrcUnavailableCustomTokensStore.set({
+			standard: 'icrc',
+			tokens: [importedToken, curatedToken]
+		});
 
 		const { getByTestId } = render(HelpUnavailableTokens);
 
 		await fireEvent.click(
-			getByTestId(`${HELP_UNAVAILABLE_TOKENS_COPY_BUTTON}-${curatedToken.ledgerCanisterId}`)
+			getByTestId(`${HELP_UNAVAILABLE_TOKENS_COPY_BUTTON}-${curatedToken.canisterId}`)
 		);
 
 		expect(spyCopy).toHaveBeenCalledExactlyOnceWith({
-			value: curatedToken.ledgerCanisterId,
-			text: en.tokens.import.text.ledger_canister_id_copied,
+			value: curatedToken.canisterId,
+			text: en.transaction.text.canister_copied,
 			withToast: false
 		});
 	});
 
 	it('should show the name too when it says more than the symbol', () => {
-		icrcUnavailableCustomTokensStore.set([{ ...curatedToken, name: 'Test Token' }]);
+		icrcUnavailableCustomTokensStore.set({
+			standard: 'icrc',
+			tokens: [{ ...curatedToken, name: 'Test Token' }]
+		});
 
 		const { getByTestId } = render(HelpUnavailableTokens);
 
@@ -126,7 +145,10 @@ describe('HelpUnavailableTokens', () => {
 	});
 
 	it('should show the symbol once when the name repeats it', () => {
-		icrcUnavailableCustomTokensStore.set([{ ...curatedToken, name: 'TST' }]);
+		icrcUnavailableCustomTokensStore.set({
+			standard: 'icrc',
+			tokens: [{ ...curatedToken, name: 'TST' }]
+		});
 
 		const { getByTestId } = render(HelpUnavailableTokens);
 
@@ -136,13 +158,16 @@ describe('HelpUnavailableTokens', () => {
 	it('should check each listed ledger and show what it answered', async () => {
 		vi.mocked(checkIcrcLedgerStatus).mockImplementation(({ ledgerCanisterId }) =>
 			Promise.resolve(
-				ledgerCanisterId === importedToken.ledgerCanisterId
+				ledgerCanisterId === importedToken.canisterId
 					? { status: 'error', errorCode: 'IC0536' }
-					: { status: 'no_ledger' }
+					: { status: 'missing' }
 			)
 		);
 
-		icrcUnavailableCustomTokensStore.set([importedToken, curatedToken]);
+		icrcUnavailableCustomTokensStore.set({
+			standard: 'icrc',
+			tokens: [importedToken, curatedToken]
+		});
 
 		const { getByTestId } = render(HelpUnavailableTokens);
 
@@ -153,36 +178,39 @@ describe('HelpUnavailableTokens', () => {
 		});
 
 		expect(getByTestId(statusOf(curatedToken))).toHaveTextContent(
-			en.help.text.unavailable_tokens_no_ledger
+			en.help.text.unavailable_tokens_missing
 		);
 
 		expect(checkIcrcLedgerStatus).toHaveBeenCalledTimes(2);
 		expect(checkIcrcLedgerStatus).toHaveBeenCalledWith({
 			identity: mockIdentity,
-			ledgerCanisterId: importedToken.ledgerCanisterId
+			ledgerCanisterId: importedToken.canisterId
 		});
 		expect(checkIcrcLedgerStatus).toHaveBeenCalledWith({
 			identity: mockIdentity,
-			ledgerCanisterId: curatedToken.ledgerCanisterId
+			ledgerCanisterId: curatedToken.canisterId
 		});
 	});
 
 	it('should not check a ledger again when the list changes', async () => {
-		icrcUnavailableCustomTokensStore.set([importedToken, curatedToken]);
+		icrcUnavailableCustomTokensStore.set({
+			standard: 'icrc',
+			tokens: [importedToken, curatedToken]
+		});
 
 		const { getByTestId } = render(HelpUnavailableTokens);
 
 		await waitFor(() => {
 			expect(getByTestId(statusOf(curatedToken))).toHaveTextContent(
-				en.help.text.unavailable_tokens_no_ledger
+				en.help.text.unavailable_tokens_missing
 			);
 		});
 
-		icrcUnavailableCustomTokensStore.set([curatedToken]);
+		icrcUnavailableCustomTokensStore.set({ standard: 'icrc', tokens: [curatedToken] });
 
 		await waitFor(() => {
 			expect(getByTestId(HELP_UNAVAILABLE_TOKENS_CARD)).not.toHaveTextContent(
-				importedToken.ledgerCanisterId
+				importedToken.canisterId
 			);
 		});
 
@@ -192,7 +220,7 @@ describe('HelpUnavailableTokens', () => {
 	it('should show that a ledger is being checked', async () => {
 		vi.mocked(checkIcrcLedgerStatus).mockReturnValue(new Promise(() => {}));
 
-		icrcUnavailableCustomTokensStore.set([importedToken]);
+		icrcUnavailableCustomTokensStore.set({ standard: 'icrc', tokens: [importedToken] });
 
 		const { getByTestId } = render(HelpUnavailableTokens);
 
@@ -203,17 +231,17 @@ describe('HelpUnavailableTokens', () => {
 		});
 	});
 
-	it.each<{ ledgerStatus: IcrcLedgerStatus; text: string }>([
-		{ ledgerStatus: { status: 'responding' }, text: en.help.text.unavailable_tokens_responding },
+	it.each<{ canisterStatus: IcrcCanisterStatus; text: string }>([
+		{ canisterStatus: { status: 'responding' }, text: en.help.text.unavailable_tokens_responding },
 		{
-			ledgerStatus: { status: 'not_responding' },
+			canisterStatus: { status: 'not_responding' },
 			text: en.help.text.unavailable_tokens_not_responding
 		},
-		{ ledgerStatus: { status: 'error' }, text: en.help.text.unavailable_tokens_error }
-	])('should show the status $ledgerStatus.status', async ({ ledgerStatus, text }) => {
-		vi.mocked(checkIcrcLedgerStatus).mockResolvedValue(ledgerStatus);
+		{ canisterStatus: { status: 'error' }, text: en.help.text.unavailable_tokens_error }
+	])('should show the status $canisterStatus.status', async ({ canisterStatus, text }) => {
+		vi.mocked(checkIcrcLedgerStatus).mockResolvedValue(canisterStatus);
 
-		icrcUnavailableCustomTokensStore.set([importedToken]);
+		icrcUnavailableCustomTokensStore.set({ standard: 'icrc', tokens: [importedToken] });
 
 		const { getByTestId } = render(HelpUnavailableTokens);
 
@@ -225,7 +253,7 @@ describe('HelpUnavailableTokens', () => {
 	it('should show an error when the check itself fails', async () => {
 		vi.mocked(checkIcrcLedgerStatus).mockRejectedValue(new Error('test'));
 
-		icrcUnavailableCustomTokensStore.set([importedToken]);
+		icrcUnavailableCustomTokensStore.set({ standard: 'icrc', tokens: [importedToken] });
 
 		const { getByTestId } = render(HelpUnavailableTokens);
 
@@ -239,7 +267,7 @@ describe('HelpUnavailableTokens', () => {
 	it('should not check a ledger without a signed-in identity', () => {
 		mockAuthStore(null);
 
-		icrcUnavailableCustomTokensStore.set([importedToken]);
+		icrcUnavailableCustomTokensStore.set({ standard: 'icrc', tokens: [importedToken] });
 
 		const { queryByTestId } = render(HelpUnavailableTokens);
 
@@ -250,7 +278,7 @@ describe('HelpUnavailableTokens', () => {
 	it('should ask for confirmation in a popup and delete nothing when cancelled', async () => {
 		const removeCustomTokenMock = vi.spyOn(backendApi, 'removeCustomToken');
 
-		icrcUnavailableCustomTokensStore.set([importedToken]);
+		icrcUnavailableCustomTokensStore.set({ standard: 'icrc', tokens: [importedToken] });
 
 		const { getByTestId, getByRole, queryByTestId } = render(HelpUnavailableTokens);
 
@@ -279,7 +307,7 @@ describe('HelpUnavailableTokens', () => {
 	it('should ask for confirmation in a dialog on desktop', async () => {
 		screensStore.set('md');
 
-		icrcUnavailableCustomTokensStore.set([importedToken]);
+		icrcUnavailableCustomTokensStore.set({ standard: 'icrc', tokens: [importedToken] });
 
 		const { getByTestId } = render(HelpUnavailableTokens);
 
@@ -296,7 +324,7 @@ describe('HelpUnavailableTokens', () => {
 		vi.spyOn(backendApi, 'removeCustomToken').mockReturnValue(backendDelete.promise);
 		vi.spyOn(toastsStore, 'toastsShow').mockImplementation(vi.fn());
 
-		icrcUnavailableCustomTokensStore.set([importedToken]);
+		icrcUnavailableCustomTokensStore.set({ standard: 'icrc', tokens: [importedToken] });
 
 		const { getByTestId, getByRole, queryByTestId } = render(HelpUnavailableTokens);
 
@@ -327,7 +355,10 @@ describe('HelpUnavailableTokens', () => {
 			curatedToken.customToken
 		]);
 
-		icrcUnavailableCustomTokensStore.set([importedToken, curatedToken]);
+		icrcUnavailableCustomTokensStore.set({
+			standard: 'icrc',
+			tokens: [importedToken, curatedToken]
+		});
 
 		const { getAllByTestId, getByTestId } = render(HelpUnavailableTokens);
 
@@ -354,7 +385,7 @@ describe('HelpUnavailableTokens', () => {
 
 		expect(toastsShowMock).toHaveBeenCalledExactlyOnceWith({
 			text: replacePlaceholders(replaceOisyPlaceholders(en.tokens.details.deletion_confirmation), {
-				$token: importedToken.ledgerCanisterId
+				$token: importedToken.canisterId
 			}),
 			level: 'success',
 			duration: 2000
@@ -368,12 +399,12 @@ describe('HelpUnavailableTokens', () => {
 		// A token whose query answer mapped while its certified answer did not is in both lists.
 		icrcCustomTokensStore.setAll([
 			{
-				data: { ...mockIcrcCustomToken, ledgerCanisterId: importedToken.ledgerCanisterId },
+				data: { ...mockIcrcCustomToken, ledgerCanisterId: importedToken.canisterId },
 				certified: true
 			}
 		]);
 
-		icrcUnavailableCustomTokensStore.set([importedToken]);
+		icrcUnavailableCustomTokensStore.set({ standard: 'icrc', tokens: [importedToken] });
 
 		const { getByTestId } = render(HelpUnavailableTokens);
 
@@ -392,7 +423,10 @@ describe('HelpUnavailableTokens', () => {
 		vi.spyOn(backendApi, 'removeCustomToken').mockResolvedValue(undefined);
 		vi.spyOn(toastsStore, 'toastsShow').mockImplementation(vi.fn());
 
-		icrcUnavailableCustomTokensStore.set([importedToken, curatedToken]);
+		icrcUnavailableCustomTokensStore.set({
+			standard: 'icrc',
+			tokens: [importedToken, curatedToken]
+		});
 
 		const { getAllByTestId, getByTestId } = render(HelpUnavailableTokens);
 
@@ -407,7 +441,10 @@ describe('HelpUnavailableTokens', () => {
 		});
 
 		// The certified round of a load that read the saved tokens before the delete.
-		icrcUnavailableCustomTokensStore.set([importedToken, curatedToken]);
+		icrcUnavailableCustomTokensStore.set({
+			standard: 'icrc',
+			tokens: [importedToken, curatedToken]
+		});
 
 		await tick();
 
@@ -423,7 +460,10 @@ describe('HelpUnavailableTokens', () => {
 
 		vi.mocked(idbKeyval.get).mockRejectedValueOnce(err);
 
-		icrcUnavailableCustomTokensStore.set([importedToken, curatedToken]);
+		icrcUnavailableCustomTokensStore.set({
+			standard: 'icrc',
+			tokens: [importedToken, curatedToken]
+		});
 
 		const { getAllByTestId, getByTestId } = render(HelpUnavailableTokens);
 
@@ -443,7 +483,10 @@ describe('HelpUnavailableTokens', () => {
 		expect(get(icrcUnavailableCustomTokensStore)).toEqual([curatedToken]);
 
 		// The backend no longer has the token, so a load that read it before stays without it too.
-		icrcUnavailableCustomTokensStore.set([importedToken, curatedToken]);
+		icrcUnavailableCustomTokensStore.set({
+			standard: 'icrc',
+			tokens: [importedToken, curatedToken]
+		});
 
 		expect(get(icrcUnavailableCustomTokensStore)).toEqual([curatedToken]);
 	});
@@ -454,7 +497,7 @@ describe('HelpUnavailableTokens', () => {
 		vi.spyOn(backendApi, 'removeCustomToken').mockRejectedValue(err);
 		const toastsErrorMock = vi.spyOn(toastsStore, 'toastsError').mockImplementation(vi.fn());
 
-		icrcUnavailableCustomTokensStore.set([importedToken]);
+		icrcUnavailableCustomTokensStore.set({ standard: 'icrc', tokens: [importedToken] });
 
 		const { getByTestId } = render(HelpUnavailableTokens);
 
@@ -478,7 +521,7 @@ describe('HelpUnavailableTokens', () => {
 
 		const removeCustomTokenMock = vi.spyOn(backendApi, 'removeCustomToken');
 
-		icrcUnavailableCustomTokensStore.set([importedToken]);
+		icrcUnavailableCustomTokensStore.set({ standard: 'icrc', tokens: [importedToken] });
 
 		const { getByTestId } = render(HelpUnavailableTokens);
 
@@ -488,5 +531,96 @@ describe('HelpUnavailableTokens', () => {
 
 		expect(removeCustomTokenMock).not.toHaveBeenCalled();
 		expect(get(icrcUnavailableCustomTokensStore)).toEqual([importedToken]);
+	});
+
+	describe('with an ICRC-7 collection', () => {
+		const [collectionCustomToken] = mockCustomTokensIcrc7;
+
+		const collection: IcrcUnavailableCustomToken = {
+			standard: 'icrc7',
+			canisterId: mockIcrc7CanisterId,
+			customToken: collectionCustomToken
+		};
+
+		beforeEach(() => {
+			icrcUnavailableCustomTokensStore.set({ standard: 'icrc', tokens: [importedToken] });
+			icrcUnavailableCustomTokensStore.set({ standard: 'icrc7', tokens: [collection] });
+		});
+
+		it('should list the collection by its canister ID, after the tokens', () => {
+			const { getAllByTestId, getByTestId } = render(HelpUnavailableTokens);
+
+			const text = getByTestId(HELP_UNAVAILABLE_TOKENS_CARD).textContent ?? '';
+
+			expect(text.indexOf(importedToken.canisterId)).toBeGreaterThanOrEqual(0);
+			expect(text.indexOf(collection.canisterId)).toBeGreaterThan(
+				text.indexOf(importedToken.canisterId)
+			);
+
+			expect(getAllByTestId(HELP_UNAVAILABLE_TOKENS_DELETE_BUTTON)).toHaveLength(2);
+		});
+
+		it('should check the collection with the collection check and the token with the ledger check', async () => {
+			vi.mocked(checkIcrc7CollectionStatus).mockResolvedValue({ status: 'not_responding' });
+
+			const { getByTestId } = render(HelpUnavailableTokens);
+
+			await waitFor(() => {
+				expect(getByTestId(statusOf(collection))).toHaveTextContent(
+					en.help.text.unavailable_tokens_not_responding
+				);
+			});
+
+			expect(checkIcrc7CollectionStatus).toHaveBeenCalledExactlyOnceWith({
+				identity: mockIdentity,
+				canisterId: collection.canisterId
+			});
+			expect(checkIcrcLedgerStatus).toHaveBeenCalledExactlyOnceWith({
+				identity: mockIdentity,
+				ledgerCanisterId: importedToken.canisterId
+			});
+		});
+
+		it('should delete the saved collection, its cached copy, its row and its place in the collection list', async () => {
+			const removeCustomTokenMock = vi
+				.spyOn(backendApi, 'removeCustomToken')
+				.mockResolvedValue(undefined);
+			vi.spyOn(toastsStore, 'toastsShow').mockImplementation(vi.fn());
+
+			vi.mocked(idbKeyval.get).mockResolvedValue([
+				importedToken.customToken,
+				collection.customToken
+			]);
+
+			// A collection whose query answer mapped while its certified answer did not is in both lists.
+			icrc7CustomTokensStore.setAll([
+				{ data: { ...mockValidIcrc7Token, enabled: true }, certified: true }
+			]);
+
+			const { getAllByTestId, getByTestId } = render(HelpUnavailableTokens);
+
+			const [, deleteCollection] = getAllByTestId(HELP_UNAVAILABLE_TOKENS_DELETE_BUTTON);
+
+			await fireEvent.click(deleteCollection);
+
+			await fireEvent.click(getByTestId(HELP_UNAVAILABLE_TOKENS_CONFIRM_DELETE_BUTTON));
+
+			await waitFor(() => {
+				expect(get(icrcUnavailableCustomTokensStore)).toEqual([importedToken]);
+			});
+
+			expect(removeCustomTokenMock).toHaveBeenCalledExactlyOnceWith({
+				identity: mockIdentity,
+				token: collection.customToken
+			});
+
+			expect(idbKeyval.set).toHaveBeenCalledExactlyOnceWith(
+				mockIdentity.getPrincipal().toText(),
+				[importedToken.customToken],
+				expect.anything()
+			);
+
+			expect(get(icrc7CustomTokensStore)).toEqual([]);
+		});
 	});
 });

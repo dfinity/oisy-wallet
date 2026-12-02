@@ -121,7 +121,7 @@
 
 		await queryAndUpdate<{ tokens: CustomToken[]; icrcRound: number }>({
 			request: async ({ certified }) => {
-				// Before the fetch, so a later reload of the ICRC tokens counts as newer.
+				// Before the fetch, so a later reload of the ICRC tokens or ICRC-7 collections counts as newer.
 				const icrcRound = nextIcrcCustomTokensRound();
 
 				const tokens = await loadNetworkCustomTokens({ certified, identity, useCache: true });

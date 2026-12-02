@@ -5,6 +5,7 @@ import {
 	clearIdbAllCustomTokens,
 	deleteIdbEthToken,
 	deleteIdbIcToken,
+	deleteIdbIcrc7Token,
 	deleteIdbSolToken,
 	getIdbAllCustomTokens,
 	getIdbCustomTokenDeletes,
@@ -12,6 +13,7 @@ import {
 	setIdbTokensStore
 } from '$lib/api/idb-tokens.api';
 import { toCustomToken } from '$lib/utils/custom-token.utils';
+import { mockCustomTokensIcrc7 } from '$tests/mocks/custom-tokens.mock';
 import { createMockErc20CustomTokens } from '$tests/mocks/erc20-tokens.mock';
 import { createMockErc4626CustomTokens } from '$tests/mocks/erc4626-tokens.mock';
 import { mockIndexCanisterId, mockLedgerCanisterId } from '$tests/mocks/ic-tokens.mock';
@@ -442,6 +444,56 @@ describe('idb-tokens.api', () => {
 				rest,
 				mockIdbTokensStore
 			);
+		});
+	});
+
+	describe('deleteIdbIcrc7Token', () => {
+		const [collectionToDelete] = mockCustomTokensIcrc7;
+
+		it('should return early with nullish identity', async () => {
+			await deleteIdbIcrc7Token({
+				identity: null,
+				token: collectionToDelete
+			});
+
+			expect(idbKeyval.get).not.toHaveBeenCalled();
+			expect(idbKeyval.set).not.toHaveBeenCalled();
+		});
+
+		it('should return early with non-Icrc7 token', async () => {
+			await deleteIdbIcrc7Token({
+				identity: mockIdentity,
+				token: icMockTokens[0]
+			});
+
+			expect(idbKeyval.get).not.toHaveBeenCalled();
+			expect(idbKeyval.set).not.toHaveBeenCalled();
+		});
+
+		it('should delete provided ICRC-7 collection and keep the other tokens', async () => {
+			vi.mocked(idbKeyval.get).mockResolvedValue([collectionToDelete, ...icMockTokens]);
+
+			await deleteIdbIcrc7Token({
+				identity: mockIdentity,
+				token: collectionToDelete
+			});
+
+			expect(idbKeyval.set).toHaveBeenCalledExactlyOnceWith(
+				mockIdentity.getPrincipal().toText(),
+				icMockTokens,
+				mockIdbTokensStore
+			);
+		});
+
+		it('should count the delete', async () => {
+			const deletes = getIdbCustomTokenDeletes();
+
+			await deleteIdbIcrc7Token({
+				identity: mockIdentity,
+				token: collectionToDelete
+			});
+
+			expect(getIdbCustomTokenDeletes()).toBe(deletes + 1);
 		});
 	});
 

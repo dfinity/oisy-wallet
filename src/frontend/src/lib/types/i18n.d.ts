@@ -600,6 +600,7 @@ interface I18nInit {
 		ext_custom_tokens: string;
 		icpunks_custom_tokens: string;
 		icrc7_custom_tokens: string;
+		icrc7_collection_loading: string;
 		custom_tokens: string;
 		loading_wallet_timeout: string;
 		allow_signing: string;
@@ -661,7 +662,7 @@ interface I18nHelp {
 		unavailable_tokens_description: string;
 		unavailable_tokens_checking: string;
 		unavailable_tokens_responding: string;
-		unavailable_tokens_no_ledger: string;
+		unavailable_tokens_missing: string;
 		unavailable_tokens_not_responding: string;
 		unavailable_tokens_error: string;
 	};
