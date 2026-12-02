@@ -65,6 +65,26 @@ describe('EarningTopRateCard', () => {
 		expect(getByRole('img', { name: 'Ethereum, Internet Computer' })).toBeInTheDocument();
 	});
 
+	it('keeps the logo column as wide for one network as for two', () => {
+		const { getByRole: getByRoleTwo } = render(EarningTopRateCard, {
+			props: { topRate: topRate(), uninvestedUsd: 1_000 }
+		});
+		const { getByRole: getByRoleOne } = render(EarningTopRateCard, {
+			props: {
+				topRate: topRate({ networkIcons: ['eth-icon'], networkNames: ['Ethereum'] }),
+				uninvestedUsd: 1_000
+			}
+		});
+
+		const two = getByRoleTwo('img', { name: 'Ethereum, Internet Computer' });
+		const one = getByRoleOne('img', { name: 'Ethereum' });
+
+		expect(two).toHaveClass('absolute');
+		expect(one).toHaveClass('absolute');
+		expect(two.parentElement?.className).toBe(one.parentElement?.className);
+		expect(two.parentElement).toHaveClass('w-[71px]');
+	});
+
 	it('names the token under its symbol', () => {
 		const { getByText } = render(EarningTopRateCard, {
 			props: { topRate: topRate(), uninvestedUsd: 1_000 }
