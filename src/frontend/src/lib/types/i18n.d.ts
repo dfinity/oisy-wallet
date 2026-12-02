@@ -2441,7 +2441,6 @@ interface I18nEarning {
 		earning_opportunities: string;
 		top_rates: string;
 		top_rate_tag: string;
-		top_rate_tag_title: string;
 		header_title: string;
 		header_description: string;
 		go_to_earn: string;
