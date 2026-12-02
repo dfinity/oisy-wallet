@@ -24,7 +24,7 @@ use crate::{
     types::storable::{
         ActiveUserTransactionKey, Candid, ContactImageKey, PersonalNoteShareCreatorKey,
         PersonalNoteShareToken, StoredPrincipal, StoredTokenId, TipId, TipSenderKey,
-        UserTransactionKey,
+        UserTransactionHistory, UserTransactionKey, UserTransactionRowKey, UserTransactionSaveKey,
     },
 };
 
@@ -61,10 +61,23 @@ pub type TokenActivityMap = StableBTreeMap<StoredTokenId, Timestamp, VMem>;
 
 pub type ExchangeRateMap = StableBTreeMap<StoredTokenId, Candid<ExchangeRate>, VMem>;
 
-/// Per-user, per-token storage of finalized transactions.
-/// Key: (user principal, token identifier), Value: sorted Vec of finalized transactions.
-pub type UserTransactionsMap =
-    StableBTreeMap<UserTransactionKey, Candid<Vec<UserTransaction>>, VMem>;
+/// Saved finalized transactions, one row each. Rows of one (user, token) history sit together,
+/// oldest first, so that a save reads and writes only the rows it adds or drops, and a page decodes
+/// only its own rows, never the whole history.
+pub type UserTransactionRowsMap =
+    StableBTreeMap<UserTransactionRowKey, Candid<UserTransaction>, VMem>;
+
+/// What is kept about each history of [`UserTransactionRowsMap`]: the number of its rows, which
+/// caps a history and the histories of a user without counting their rows, and its last save.
+pub type UserTransactionHistoriesMap =
+    StableBTreeMap<UserTransactionKey, UserTransactionHistory, VMem>;
+
+/// The histories of [`UserTransactionHistoriesMap`] by their last save, least recent first, so
+/// that eviction finds the least recently saved without reading the others.
+pub type UserTransactionSavesMap = StableBTreeMap<UserTransactionSaveKey, (), VMem>;
+
+/// The number of rows in [`UserTransactionRowsMap`], over all histories.
+pub type UserTransactionTotalCell = StableCell<u64, VMem>;
 
 /// Per-user audit trail of agreement consent/rejection events.
 pub type AgreementHistoryMap =
