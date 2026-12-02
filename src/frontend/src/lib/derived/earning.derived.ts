@@ -224,23 +224,17 @@ export const earningTopRates: Readable<EarningTopRate[]> = derived(
 );
 
 // The best top rate for each token it can be entered with, for the tag beside a token in the Tokens
-// list, which opens it. Only rates from EARNING_TOP_RATE_HIGHLIGHT_MIN_APY on get a tag. Empty while
-// Earn is turned off, as the top rates belong to it.
-export const earningTopRateByTokenId: Readable<Map<TokenId, EarningTopRate>> = derived(
+// list. Only rates from EARNING_TOP_RATE_HIGHLIGHT_MIN_APY on get a tag. Empty while the Earn page
+// it opens is turned off.
+export const earningTopRateApyByTokenId: Readable<Map<TokenId, number>> = derived(
 	[earningTopRates],
 	([$earningTopRates]) =>
 		EARNING_ENABLED
 			? $earningTopRates
 					.filter(({ apy }) => apy >= EARNING_TOP_RATE_HIGHLIGHT_MIN_APY)
-					.reduce((acc, topRate) => {
-						topRate.tokenIds.forEach((tokenId) => {
-							const best = acc.get(tokenId);
-
-							if (isNullish(best) || topRate.apy > best.apy) {
-								acc.set(tokenId, topRate);
-							}
-						});
+					.reduce((acc, { tokenIds, apy }) => {
+						tokenIds.forEach((tokenId) => acc.set(tokenId, Math.max(apy, acc.get(tokenId) ?? 0)));
 						return acc;
-					}, new Map<TokenId, EarningTopRate>())
+					}, new Map<TokenId, number>())
 			: new Map()
 );
