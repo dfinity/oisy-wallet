@@ -1,11 +1,14 @@
+import type { UserTransaction } from '$declarations/backend/backend.did';
 import * as backendApi from '$lib/api/backend.api';
 import { WALLET_PAGINATION } from '$lib/constants/app.constants';
+import { MAX_BACKEND_INGRESS_ARG_BYTES } from '$lib/constants/backend.constants';
 import { MAX_SAVE_USER_TRANSACTIONS_BATCH } from '$lib/constants/user-transactions.constants';
 import {
 	loadUserTransactions,
 	saveFinalizedTransactions
 } from '$lib/services/user-transactions.services';
 import type { Transaction } from '$lib/types/transaction';
+import { backendArgBytes } from '$lib/utils/backend-arg-size.utils';
 import { consoleError } from '$lib/utils/console.utils';
 import { mockIdentity, mockPrincipal } from '$tests/mocks/identity.mock';
 import {
@@ -16,6 +19,7 @@ import {
 	mockUserTransaction,
 	mockUserTransactionTokenId
 } from '$tests/mocks/user-transactions.mock';
+import { toNullable } from '@dfinity/utils';
 
 vi.mock('$lib/api/backend.api', () => ({
 	getUserTransactions: vi.fn(),
@@ -197,6 +201,45 @@ describe('user-transactions.services', () => {
 				.mock.calls.flatMap(([{ transactions: batch }]) => batch.map(({ id }) => id));
 
 			expect(sent).toEqual(transactions.map(({ hash }) => `${hash}`));
+		});
+
+		it('should split a full batch whose argument is too large for one call, in order', async () => {
+			const transactions = makeTransactions(MAX_SAVE_USER_TRANSACTIONS_BATCH);
+			const idOf = ({ hash }: Transaction): string => `${hash}`.padEnd(128, '0');
+
+			// Fields as long as the canister allows make a full batch larger than one call may carry.
+			const result = await saveFinalizedTransactions({
+				identity: mockIdentity,
+				tokenId: mockUserTransactionTokenId,
+				transactions,
+				isFinalizedFn: () => true,
+				canSave: () => true,
+				mapToBackend: (transaction: Transaction): UserTransaction => ({
+					...mockUserTransaction,
+					id: idOf(transaction),
+					from: '0x'.padEnd(160, 'a'),
+					to: toNullable('0x'.padEnd(160, 'b'))
+				})
+			});
+
+			expect(result).toEqual({ success: true });
+
+			const { calls } = vi.mocked(backendApi.saveUserTransactions).mock;
+
+			expect(calls.length).toBeGreaterThan(1);
+
+			calls.forEach(([{ tokenId, transactions: batch }]) => {
+				expect(
+					backendArgBytes({
+						method: 'save_user_transactions',
+						args: [{ token_id: tokenId, transactions: batch }]
+					})
+				).toBeLessThanOrEqual(MAX_BACKEND_INGRESS_ARG_BYTES);
+			});
+
+			expect(calls.flatMap(([{ transactions: batch }]) => batch.map(({ id }) => id))).toEqual(
+				transactions.map(idOf)
+			);
 		});
 
 		it('should report failure rather than throwing when the mapper rejects a transaction', async () => {
