@@ -341,7 +341,12 @@ fn test_canister_upgrade_empties_user_transactions_until_they_are_saved_again() 
 
     // The frontend saves a user's transactions again when the backend holds none for a token.
     for token_id in [&eth_native_token(), &erc20] {
-        save_transactions(&pic_setup, caller, token_id);
+        save_transactions(
+            &pic_setup,
+            caller,
+            token_id,
+            vec![evm_transaction("0xa", 1), evm_transaction("0xb", 2)],
+        );
 
         assert_eq!(
             stored_transaction_ids(&pic_setup, caller, token_id),
