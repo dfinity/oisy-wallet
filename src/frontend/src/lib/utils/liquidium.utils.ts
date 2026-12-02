@@ -166,7 +166,9 @@ export const liquidiumHeldSupplyMarket = ({
 };
 
 // The supply market a Liquidium top rate opens: in the rate's own pool, on the network where the user
-// holds the most of its asset, or on the pool's first network when they hold none.
+// holds the most of its asset, or on the pool's first network the user enabled when they hold none.
+// Undefined when they enabled none, so the supply dialog opens on its token picker: a rail whose
+// network is off can't be supplied from.
 export const liquidiumTopRateSupplyMarket = ({
 	markets,
 	topRateId,
@@ -184,7 +186,9 @@ export const liquidiumTopRateSupplyMarket = ({
 
 	return (
 		liquidiumHeldSupplyMarket({ markets: poolMarkets, asset, enabledTokens, balances }) ??
-		poolMarkets[0]
+		poolMarkets.find(({ chain }) =>
+			nonNullish(liquidiumEnabledRailToken({ chain, asset, enabledTokens }))
+		)
 	);
 };
 

@@ -1364,16 +1364,37 @@ describe('liquidium.utils', () => {
 			).toEqual(pool({ poolId: 'pool-b', chain: 'ETH' }));
 		});
 
-		it("opens the pool's first network when the user holds none of its asset", () => {
+		it("opens the pool's first enabled network when the user holds none of its asset", () => {
+			const ckUsdtToken = {
+				...mockValidIcCkToken,
+				id: parseTokenId('ckUSDT'),
+				symbol: 'ckUSDT',
+				decimals: 6,
+				network: ICP_TOKEN.network
+			} as Token;
+
+			// Ethereum is off: the pool's first network can't be supplied from, its ICP one can.
 			expect(
 				liquidiumTopRateSupplyMarket({
-					markets: [...markets].reverse(),
+					markets,
 					topRateId: liquidiumTopRateId('pool-b'),
 					asset: 'USDT',
-					enabledTokens: [USDT_TOKEN],
+					enabledTokens: [ckUsdtToken],
 					balances: undefined
 				})
 			).toEqual(pool({ poolId: 'pool-b', chain: 'ICP' }));
+		});
+
+		it("opens no network when none of the pool's networks is enabled", () => {
+			expect(
+				liquidiumTopRateSupplyMarket({
+					markets,
+					topRateId: liquidiumTopRateId('pool-b'),
+					asset: 'USDT',
+					enabledTokens: [],
+					balances: undefined
+				})
+			).toBeUndefined();
 		});
 
 		it('opens nothing for a pool without supply markets', () => {
