@@ -19,6 +19,7 @@ import {
 	TRACK_SIGN_OUT_WITH_WARNING
 } from '$lib/constants/analytics.constants';
 import { PARAM_DELETE_IDB_CACHE, PARAM_LEVEL, PARAM_MSG } from '$lib/constants/routes.constants';
+import { WALLET_CONNECT_SESSIONS_OWNER_KEY } from '$lib/constants/wallet-connect.constants';
 import { trackEvent } from '$lib/services/analytics.services';
 import {
 	authLoggedInAnotherTabStore,
@@ -36,7 +37,7 @@ import { consoleError, consoleWarn } from '$lib/utils/console.utils';
 import { emit } from '$lib/utils/events.utils';
 import { gotoReplaceRoot } from '$lib/utils/nav.utils';
 import { replaceHistory } from '$lib/utils/route.utils';
-import { delByPrefix, get as getStorage } from '$lib/utils/storage.utils';
+import { delByPrefix, del as delStorage, get as getStorage } from '$lib/utils/storage.utils';
 import { forgetSwapSlippage } from '$lib/utils/swap-slippage-storage.utils';
 import { randomWait } from '$lib/utils/time.utils';
 import { clearIdbSolTransactionDetails } from '$sol/api/idb-sol-transaction-details.api';
@@ -290,6 +291,11 @@ const logout = async ({
 		// Delete all possible OISY-related indexedDB
 		// We should clear them first, since the deletion may not be supported in the current browser
 		await clearIdbStore(deleteIdbAllOisyRelated);
+
+		// Signing out also ends the dApp connections saved in this browser, even when the dApps could not
+		// be told. Without a recorded owner, the next WalletConnect start deletes them before loading them.
+		// Locking and an expired session keep them for the same identity.
+		delStorage({ key: WALLET_CONNECT_SESSIONS_OWNER_KEY });
 	}
 
 	try {

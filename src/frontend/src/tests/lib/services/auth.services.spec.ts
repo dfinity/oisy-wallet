@@ -6,6 +6,7 @@ import {
 	TRACK_SIGN_OUT_WITH_WARNING
 } from '$lib/constants/analytics.constants';
 import { PARAM_DELETE_IDB_CACHE } from '$lib/constants/routes.constants';
+import { WALLET_CONNECT_SESSIONS_OWNER_KEY } from '$lib/constants/wallet-connect.constants';
 import { trackEvent } from '$lib/services/analytics.services';
 import {
 	errorSignOut,
@@ -158,6 +159,17 @@ describe('auth.services', () => {
 			await signOut({});
 
 			expectOnlySignerPermissionsRemoved();
+		});
+
+		it('should forget the owner of the saved dApp connections', async () => {
+			localStorage.setItem(
+				WALLET_CONNECT_SESSIONS_OWNER_KEY,
+				JSON.stringify(mockPrincipal.toText())
+			);
+
+			await signOut({});
+
+			expect(localStorage.getItem(WALLET_CONNECT_SESSIONS_OWNER_KEY)).toBeNull();
 		});
 
 		it('should clean the IDB storage for all principals', async () => {
@@ -1005,6 +1017,16 @@ describe('auth.services', () => {
 			await lockSession({});
 
 			expectOnlySignerPermissionsRemoved();
+		});
+
+		it('should keep the owner of the saved dApp connections', async () => {
+			const owner = JSON.stringify(mockPrincipal.toText());
+
+			localStorage.setItem(WALLET_CONNECT_SESSIONS_OWNER_KEY, owner);
+
+			await lockSession({});
+
+			expect(localStorage.getItem(WALLET_CONNECT_SESSIONS_OWNER_KEY)).toBe(owner);
 		});
 
 		it('should not clean the IDB storage for all principals', async () => {
