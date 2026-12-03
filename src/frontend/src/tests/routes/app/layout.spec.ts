@@ -60,10 +60,16 @@ describe('App Layout', () => {
 			// Worker, so the exchange worker the loaders start never resolves here.
 			userProfileStore.set({ certified: false, profile: mockUserProfile });
 			vi.spyOn(ExchangeWorker, 'init').mockReturnValue(new Promise(() => {}));
+
+			// The loaders debounce their work by up to a second. With fake timers, those callbacks are
+			// dropped at the end of the test instead of reading state of unmounted components later.
+			vi.useFakeTimers();
 		});
 
 		afterEach(() => {
 			userProfileStore.reset();
+
+			vi.useRealTimers();
 		});
 
 		it('fades in the hero, then the page one step later', () => {
