@@ -7,7 +7,7 @@ import {
 	scaledUiAmountMultiplier,
 	toScaledUiAmount
 } from '$sol/utils/spl-scaled-ui-amount.utils';
-import { address, lamports } from '@solana/kit';
+import { address, lamports, type Base64EncodedBytes } from '@solana/kit';
 
 describe('spl-scaled-ui-amount.utils', () => {
 	const mintAccount = ({
@@ -15,7 +15,7 @@ describe('spl-scaled-ui-amount.utils', () => {
 		extensions
 	}: {
 		type?: string;
-		extensions?: { extension: string; state: Record<string, unknown> }[];
+		extensions?: { extension: string; state?: Record<string, unknown> }[];
 	}): NonNullable<SolanaParsedAccountInfo> => ({
 		executable: false,
 		lamports: lamports(1_461_600n),
@@ -79,6 +79,23 @@ describe('spl-scaled-ui-amount.utils', () => {
 					})
 				)
 			).toBeUndefined();
+		});
+
+		it('should throw for an account the RPC did not parse', () => {
+			expect(() =>
+				parseScaledUiAmountConfig({
+					...mintAccount({}),
+					data: ['' as Base64EncodedBytes, 'base64']
+				})
+			).toThrow('Unreadable scaled UI amount configuration.');
+		});
+
+		it('should throw for the extension without its state', () => {
+			expect(() =>
+				parseScaledUiAmountConfig(
+					mintAccount({ extensions: [{ extension: 'scaledUiAmountConfig' }] })
+				)
+			).toThrow('Unreadable scaled UI amount configuration.');
 		});
 
 		it.each([

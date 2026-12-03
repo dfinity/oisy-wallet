@@ -10,15 +10,19 @@ const isMultiplier = (value: number): boolean => Number.isFinite(value) && value
  * The scaled UI amount of a mint, read from its `jsonParsed` account. `undefined` when the account
  * is not a mint or carries no such extension: its amounts are what the chain holds.
  *
- * A configuration it cannot read throws rather than reading as none, which would show and send the
- * raw amount as if it were the scaled one.
+ * An account the RPC did not parse, or a configuration it cannot read, throws rather than reading
+ * as none, which would show and send the raw amount as if it were the scaled one.
  */
 export const parseScaledUiAmountConfig = (
 	account: NonNullable<SolanaParsedAccountInfo>
 ): SplScaledUiAmountConfig | undefined => {
 	const { data } = account;
 
-	if (!('parsed' in data) || data.parsed.type !== 'mint') {
+	if (!('parsed' in data)) {
+		throw new Error('Unreadable scaled UI amount configuration.');
+	}
+
+	if (data.parsed.type !== 'mint') {
 		return;
 	}
 
@@ -26,11 +30,13 @@ export const parseScaledUiAmountConfig = (
 		extensions?: { extension: string; state?: Record<string, unknown> }[];
 	};
 
-	const state = extensions?.find(({ extension }) => extension === 'scaledUiAmountConfig')?.state;
+	const extension = extensions?.find(({ extension }) => extension === 'scaledUiAmountConfig');
 
-	if (isNullish(state)) {
+	if (isNullish(extension)) {
 		return;
 	}
+
+	const state = extension.state ?? {};
 
 	const config: SplScaledUiAmountConfig = {
 		multiplier: Number(state.multiplier),

@@ -126,6 +126,20 @@ describe('spl-scaled-ui-amount.services', () => {
 			expect(get(splScaledUiAmountStore)[network]?.[returned]).toBeNull();
 		});
 
+		it('should reject for a mint the RPC did not parse, keeping no entry for it', async () => {
+			const unparsed = newMint();
+
+			accounts.set(unparsed, {
+				data: ['', 'base64']
+			} as unknown as NonNullable<SolanaParsedAccountInfo>);
+
+			await expect(loadSplScaledUiAmounts({ tokenAddresses: [unparsed], network })).rejects.toThrow(
+				'Unreadable scaled UI amount configuration.'
+			);
+
+			expect(get(splScaledUiAmountStore)[network]?.[unparsed]).toBeUndefined();
+		});
+
 		it('should read more than 100 mints in chunks', async () => {
 			const mints = Array.from({ length: SOLANA_MAX_MULTIPLE_ACCOUNTS + 1 }, newMint);
 
