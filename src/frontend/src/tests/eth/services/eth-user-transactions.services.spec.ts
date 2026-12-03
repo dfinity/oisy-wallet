@@ -17,9 +17,11 @@ import {
 	getEthBackendPaginationCursor,
 	getEtherscanHistoryCursor,
 	isEthBackendAtCapacity,
+	isEtherscanHistoryCursorSet,
 	loadEthUserTransactions,
 	loadNextEthUserTransactions,
 	requestOlderEtherscanPage,
+	resetEtherscanHistoryCursor,
 	resetEtherscanOlderPageBackOff,
 	saveEthFinalizedTransactions,
 	setEthBackendAtCapacity,
@@ -126,7 +128,7 @@ describe('eth-user-transactions.services', () => {
 
 		resetEtherscanOlderPageBackOff();
 
-		setEtherscanHistoryCursor({ tokenId: mockTokenId, cursor: undefined });
+		resetEtherscanHistoryCursor(mockTokenId);
 
 		const backendApi = await import('$lib/api/backend.api');
 		mockGetUserTransactions = vi.mocked(backendApi.getUserTransactions);
@@ -993,14 +995,12 @@ describe('eth-user-transactions.services', () => {
 				expect(signalEnd).toHaveBeenCalledOnce();
 			});
 
-			// A list the cache restored empty is written before the load, which then reads only the newest
-			// page. The Activity list tells whether a round moved on by the rows it added, so one page has
-			// to read on past the pages of rows that all failed to the first that holds a row.
-			it('should load a row with one Activity page past pages of only failed rows', async () => {
+			// The cache writes the list before the first load, empty when it was empty the last time.
+			it('should load older rows over a list the cache restored empty', async () => {
 				serveLists({
 					normal: [],
 					internal: [
-						...[100, 99, 98, 97, 96, 95].map((block) => internalRow({ block, failed: true })),
+						...[100, 99, 98].map((block) => internalRow({ block, failed: true })),
 						internalRow({ block: 50 })
 					]
 				});
@@ -1017,7 +1017,32 @@ describe('eth-user-transactions.services', () => {
 					standard: ETHEREUM_TOKEN.standard
 				});
 
-				expect(loadedHashes(ETHEREUM_TOKEN_ID)).toEqual([]);
+				expect(loadedHashes(ETHEREUM_TOKEN_ID)).toEqual(['0xinternal-50']);
+			});
+
+			// The Activity list tells whether a round moved on by the rows it added, so one page has to read
+			// on past the pages of rows that all failed to the first that holds a row.
+			it('should load a row with one Activity page past pages of only failed rows', async () => {
+				serveLists({
+					normal: [],
+					internal: [
+						internalRow({ block: 100 }),
+						...[99, 98, 97, 96, 95].map((block) => internalRow({ block, failed: true })),
+						internalRow({ block: 50 })
+					]
+				});
+
+				ethAddressStore.set({ data: mockEthAddress, certified: false });
+
+				await loadEthereumTransactions({
+					identity: mockIdentity,
+					networkId: ETHEREUM_NETWORK_ID,
+					tokenId: ETHEREUM_TOKEN_ID,
+					chainId: ETHEREUM_NETWORK.chainId,
+					standard: ETHEREUM_TOKEN.standard
+				});
+
+				expect(loadedHashes(ETHEREUM_TOKEN_ID)).toEqual(['0xinternal-100']);
 
 				const { success } = await loadNextEthTransactionsByOldest({
 					token: ETHEREUM_TOKEN,
@@ -1026,7 +1051,7 @@ describe('eth-user-transactions.services', () => {
 				});
 
 				expect(success).toBeTruthy();
-				expect(loadedHashes(ETHEREUM_TOKEN_ID)).toEqual(['0xinternal-50']);
+				expect(loadedHashes(ETHEREUM_TOKEN_ID)).toEqual(['0xinternal-100', '0xinternal-50']);
 			});
 		});
 	});
@@ -1162,6 +1187,22 @@ describe('eth-user-transactions.services', () => {
 			await requestOlderEtherscanPage({ address: mockEthAddress2, tokenId: mockTokenId, request });
 
 			expect(request).toHaveBeenCalledTimes(2);
+		});
+	});
+
+	describe('Etherscan history cursor', () => {
+		// The cache can write the list before the network has read the history, so the list does not tell.
+		it('should keep a token whose history has been read, also without a cursor', () => {
+			expect(isEtherscanHistoryCursorSet(mockTokenId)).toBeFalsy();
+
+			setEtherscanHistoryCursor({ tokenId: mockTokenId, cursor: undefined });
+
+			expect(isEtherscanHistoryCursorSet(mockTokenId)).toBeTruthy();
+			expect(getEtherscanHistoryCursor(mockTokenId)).toBeUndefined();
+
+			resetEtherscanHistoryCursor(mockTokenId);
+
+			expect(isEtherscanHistoryCursorSet(mockTokenId)).toBeFalsy();
 		});
 	});
 

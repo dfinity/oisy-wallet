@@ -16,8 +16,10 @@ import {
 } from '$eth/services/erc20-user-transactions.services';
 import {
 	getEthBackendPaginationCursor,
+	isEtherscanHistoryCursorSet,
 	loadEthUserTransactions,
 	loadNextEthUserTransactions,
+	resetEtherscanHistoryCursor,
 	saveEthFinalizedTransactions,
 	setEthBackendAtCapacity,
 	setEthBackendPaginationCursor,
@@ -369,19 +371,24 @@ const loadEthTransactions = async ({
 				networkId,
 				address,
 				startBlock,
-				// Only until the list is written: a later load over a list that stays empty, because
-				// nothing in the history succeeded, would read through all of it every 30 seconds.
-				firstLoad: isNullish(get(ethTransactionsStore)?.[tokenId])
+				// Only until the history has been read from the network, not until the list is written,
+				// which the cache can do first: a later load over a list that stays empty, because nothing
+				// in the history succeeded, would read through all of it every 30 seconds.
+				firstLoad: !isEtherscanHistoryCursorSet(tokenId)
 			});
 
-		// The Etherscan cursor is set only by the load that writes the list first. Read from block 0, the
-		// page leaves one even when none of its rows succeeded, so older ones still load; an incremental
-		// load leaves none, and older pages then start below the rows the backend and the store already
+		// The Etherscan cursor is set only by the first load that reads the history from the network.
+		// Read from block 0, the page leaves one even when none of its rows succeeded, so older ones still
+		// load; an incremental load leaves none, nor does a list the cache wrote rows into meanwhile, as
+		// they can reach further back: older pages then start below the rows the backend and the store
 		// hold. Later loads leave it alone, also while the list is empty: older pages move it on, and the
-		// 30-second refresh would send them back to the newest page. Checked after the fetch, since
-		// older pages run only once the list is written.
-		if (isNullish(get(ethTransactionsStore)?.[tokenId])) {
-			setEtherscanHistoryCursor({ tokenId, cursor });
+		// 30-second refresh would send them back to the newest page. Checked after the fetch: once the
+		// cache wrote the list, older pages can run before this load ends, and they set it themselves.
+		if (!isEtherscanHistoryCursorSet(tokenId)) {
+			setEtherscanHistoryCursor({
+				tokenId,
+				cursor: hasStoredEthTransactions(tokenId) ? undefined : cursor
+			});
 		}
 
 		// Combine newest-first: new transactions (desc) then stored (desc from backend)
@@ -423,6 +430,9 @@ const loadEthTransactions = async ({
 		}
 	} catch (err: unknown) {
 		ethTransactionsStore.nullify(tokenId);
+
+		// The list is gone, so the next load reads the history again from the newest page.
+		resetEtherscanHistoryCursor(tokenId);
 
 		if (!silent) {
 			const {

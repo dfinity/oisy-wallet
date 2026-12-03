@@ -64,8 +64,11 @@ export const getEthBackendPaginationCursor = (tokenId: TokenId): bigint | undefi
  * starting both below the oldest row on screen would pass over rows the shorter one did not return.
  * A token without one starts below the oldest row on screen, or at the newest block when there is
  * none.
+ *
+ * A token stays in the map once its history has been read from the network, also without a cursor:
+ * the cache can write a list before that, so a written list does not tell.
  */
-const etherscanHistoryCursors = new Map<TokenId, EtherscanHistoryCursor>();
+const etherscanHistoryCursors = new Map<TokenId, EtherscanHistoryCursor | undefined>();
 
 export const setEtherscanHistoryCursor = ({
 	tokenId,
@@ -74,17 +77,18 @@ export const setEtherscanHistoryCursor = ({
 	tokenId: TokenId;
 	cursor: EtherscanHistoryCursor | undefined;
 }) => {
-	if (nonNullish(cursor)) {
-		etherscanHistoryCursors.set(tokenId, cursor);
-
-		return;
-	}
-
-	etherscanHistoryCursors.delete(tokenId);
+	etherscanHistoryCursors.set(tokenId, cursor);
 };
 
 export const getEtherscanHistoryCursor = (tokenId: TokenId): EtherscanHistoryCursor | undefined =>
 	etherscanHistoryCursors.get(tokenId);
+
+export const isEtherscanHistoryCursorSet = (tokenId: TokenId): boolean =>
+	etherscanHistoryCursors.has(tokenId);
+
+export const resetEtherscanHistoryCursor = (tokenId: TokenId) => {
+	etherscanHistoryCursors.delete(tokenId);
+};
 
 /**
  * Tokens whose stored history has reached the per-token cap, from the `totalStored` of the last

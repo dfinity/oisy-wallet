@@ -18,8 +18,10 @@ import {
 	reloadEthereumTransactions
 } from '$eth/services/eth-transactions.services';
 import {
+	isEtherscanHistoryCursorSet,
 	loadEthUserTransactions,
 	loadNextEthUserTransactions,
+	resetEtherscanHistoryCursor,
 	saveEthFinalizedTransactions,
 	setEthBackendAtCapacity,
 	setEthBackendPaginationCursor,
@@ -60,8 +62,10 @@ vi.mock('$lib/services/analytics.services', () => ({
 vi.mock('$eth/services/eth-user-transactions.services', () => ({
 	getEthBackendPaginationCursor: vi.fn(),
 	isEthBackendAtCapacity: vi.fn(),
+	isEtherscanHistoryCursorSet: vi.fn(),
 	loadEthUserTransactions: vi.fn(),
 	loadNextEthUserTransactions: vi.fn(),
+	resetEtherscanHistoryCursor: vi.fn(),
 	saveEthFinalizedTransactions: vi.fn(),
 	setEthBackendAtCapacity: vi.fn(),
 	setEthBackendPaginationCursor: vi.fn(),
@@ -109,6 +113,7 @@ describe('eth-transactions.services', () => {
 
 		vi.mocked(loadErc20UserTransactions).mockResolvedValue(undefined);
 		vi.mocked(saveErc20FinalizedTransactions).mockResolvedValue({ success: true });
+		vi.mocked(isEtherscanHistoryCursorSet).mockReturnValue(false);
 	});
 
 	describe('loadEthereumTransactions', () => {
@@ -692,7 +697,9 @@ describe('eth-transactions.services', () => {
 				});
 			});
 
-			it('should leave the Etherscan cursor alone once the list has been built', async () => {
+			it('should leave the Etherscan cursor alone once the history has been read', async () => {
+				vi.mocked(isEtherscanHistoryCursorSet).mockReturnValue(true);
+
 				ethTransactionsStore.set({
 					tokenId: mockTokenId,
 					transactions: createMockEthTransactions(3).map((data) => ({ data, certified: false }))
@@ -709,10 +716,100 @@ describe('eth-transactions.services', () => {
 				expect(setEtherscanHistoryCursor).not.toHaveBeenCalled();
 			});
 
-			// A list written empty, as one the cache restores empty is. Older pages move the cursor on,
-			// and the 30-second refresh must neither take it back to the newest page nor read through the
-			// whole history.
-			it('should read one page and leave the Etherscan cursor alone over a list written empty', async () => {
+			// Rows the cache wrote can reach further back than the newest page, so older pages start
+			// below them.
+			it('should set no Etherscan cursor over rows the cache wrote while the first page was read', async () => {
+				mockEthTransactionsPage.mockImplementationOnce(() => {
+					ethTransactionsStore.set({
+						tokenId: mockTokenId,
+						transactions: createMockEthTransactions(2).map((data) => ({ data, certified: false }))
+					});
+
+					return Promise.resolve({
+						transactions: createMockEthTransactions(3),
+						cursor: mockHistoryCursor
+					});
+				});
+
+				await loadEthereumTransactions({
+					identity: mockIdentity,
+					networkId: mockNetworkId,
+					tokenId: mockTokenId,
+					chainId: mockChainId,
+					standard: mockStandard
+				});
+
+				expect(setEtherscanHistoryCursor).toHaveBeenCalledExactlyOnceWith({
+					tokenId: mockTokenId,
+					cursor: undefined
+				});
+			});
+
+			// Once the cache wrote the list, older pages can run while the first load reads the history.
+			it('should leave the Etherscan cursor to older pages that set it while the first page was read', async () => {
+				ethTransactionsStore.set({ tokenId: mockTokenId, transactions: [] });
+
+				mockEthTransactionsPage.mockImplementationOnce(() => {
+					vi.mocked(isEtherscanHistoryCursorSet).mockReturnValue(true);
+
+					return Promise.resolve({
+						transactions: createMockEthTransactions(3),
+						cursor: mockHistoryCursor
+					});
+				});
+
+				await loadEthereumTransactions({
+					identity: mockIdentity,
+					networkId: mockNetworkId,
+					tokenId: mockTokenId,
+					chainId: mockChainId,
+					standard: mockStandard
+				});
+
+				expect(setEtherscanHistoryCursor).not.toHaveBeenCalled();
+			});
+
+			// The cache writes the list before the first load, empty when it was empty the last time.
+			it('should read on past pages with no row over a list the cache wrote empty', async () => {
+				ethTransactionsStore.set({ tokenId: mockTokenId, transactions: [] });
+
+				const firstCursor: EtherscanHistoryCursor = {
+					endBlocks: { txlist: 98, txlistinternal: 98 },
+					pending: []
+				};
+
+				const rows = createMockEthTransactions(2);
+
+				mockEthTransactionsPage
+					.mockResolvedValueOnce({ transactions: [], cursor: firstCursor })
+					.mockResolvedValueOnce({ transactions: rows, cursor: mockHistoryCursor });
+
+				await loadEthereumTransactions({
+					identity: mockIdentity,
+					networkId: mockNetworkId,
+					tokenId: mockTokenId,
+					chainId: mockChainId,
+					standard: mockStandard
+				});
+
+				expect(mockEthTransactionsPage).toHaveBeenCalledTimes(2);
+
+				expect(get(ethTransactionsStore)?.[mockTokenId]?.map(({ data: { hash } }) => hash)).toEqual(
+					rows.map(({ hash }) => hash)
+				);
+
+				expect(setEtherscanHistoryCursor).toHaveBeenCalledExactlyOnceWith({
+					tokenId: mockTokenId,
+					cursor: mockHistoryCursor
+				});
+			});
+
+			// A list still empty once the history has been read. Older pages move the cursor on, and the
+			// 30-second refresh must neither take it back to the newest page nor read through the whole
+			// history.
+			it('should read one page and leave the Etherscan cursor alone over a list read empty', async () => {
+				vi.mocked(isEtherscanHistoryCursorSet).mockReturnValue(true);
+
 				ethTransactionsStore.set({ tokenId: mockTokenId, transactions: [] });
 
 				mockEthTransactionsPage.mockResolvedValueOnce({
@@ -1151,6 +1248,9 @@ describe('eth-transactions.services', () => {
 				assertNonNullish(transactionStore);
 
 				expect(transactionStore[mockTokenId]).toEqual(null);
+
+				// The list is gone, so the next load reads the history again from the newest page.
+				expect(resetEtherscanHistoryCursor).toHaveBeenCalledExactlyOnceWith(mockTokenId);
 
 				expect(trackEvent).toHaveBeenCalledWith({
 					name: TRACK_COUNT_ETH_LOADING_TRANSACTIONS_ERROR,
