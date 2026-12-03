@@ -175,6 +175,22 @@ describe('liquidium.utils', () => {
 			});
 		});
 
+		it('shows the APYs, not the APRs', () => {
+			// 4.81% APR compounds to about 4.93% APY.
+			const market = mapLiquidiumMarket(
+				buildPool({
+					rateDecimals: 4n,
+					lendingRate: 481n,
+					estimatedLendingApy: 493n,
+					borrowingRate: 800n,
+					estimatedBorrowingApy: 833n
+				})
+			);
+
+			expect(market.supplyApy).toBeCloseTo(4.93);
+			expect(market.borrowApy).toBeCloseTo(8.33);
+		});
+
 		it('maps maxLtv from basis points to a 0–1 ratio', () => {
 			// maxLtv is basis points: 7000 / 10_000 = 0.7.
 			expect(mapLiquidiumMarket(buildPool({ maxLtv: 7000n })).maxLtv).toBeCloseTo(0.7);
@@ -455,9 +471,9 @@ describe('liquidium.utils', () => {
 	describe('liquidiumMaxSupplyApy', () => {
 		it('returns the best APY across available pools, ignoring unavailable ones', () => {
 			const markets = [
-				mapLiquidiumMarket(buildPool({ id: 'a', lendingRate: 3n })),
-				mapLiquidiumMarket(buildPool({ id: 'b', lendingRate: 7n })),
-				mapLiquidiumMarket(buildPool({ id: 'c', lendingRate: 9n, frozen: true }))
+				mapLiquidiumMarket(buildPool({ id: 'a', estimatedLendingApy: 3n })),
+				mapLiquidiumMarket(buildPool({ id: 'b', estimatedLendingApy: 7n })),
+				mapLiquidiumMarket(buildPool({ id: 'c', estimatedLendingApy: 9n, frozen: true }))
 			];
 
 			expect(liquidiumMaxSupplyApy(markets)).toBeCloseTo(7);
@@ -471,9 +487,9 @@ describe('liquidium.utils', () => {
 	describe('liquidiumMinBorrowApy', () => {
 		it('returns the lowest borrow APY across available pools, ignoring unavailable ones', () => {
 			const markets = [
-				mapLiquidiumMarket(buildPool({ id: 'a', borrowingRate: 9n })),
-				mapLiquidiumMarket(buildPool({ id: 'b', borrowingRate: 4n })),
-				mapLiquidiumMarket(buildPool({ id: 'c', borrowingRate: 1n, frozen: true }))
+				mapLiquidiumMarket(buildPool({ id: 'a', estimatedBorrowingApy: 9n })),
+				mapLiquidiumMarket(buildPool({ id: 'b', estimatedBorrowingApy: 4n })),
+				mapLiquidiumMarket(buildPool({ id: 'c', estimatedBorrowingApy: 1n, frozen: true }))
 			];
 
 			expect(liquidiumMinBorrowApy(markets)).toBeCloseTo(4);
@@ -890,6 +906,28 @@ describe('liquidium.utils', () => {
 				suppliedUsd: 60_000,
 				borrowedUsd: expect.closeTo(300)
 			});
+		});
+
+		it('shows the APYs, not the APRs', () => {
+			const reserve: UserReserve = {
+				position: buildPosition(),
+				pool: buildPool({
+					rateDecimals: 4n,
+					lendingRate: 481n,
+					estimatedLendingApy: 493n,
+					borrowingRate: 800n,
+					estimatedBorrowingApy: 833n
+				}),
+				priceUsd: 60_000,
+				suppliedUsd: ZERO,
+				borrowedUsd: ZERO,
+				usdDecimals: 2n
+			};
+
+			const { supplyApy, borrowApy } = mapLiquidiumReserve(reserve);
+
+			expect(supplyApy).toBeCloseTo(4.93);
+			expect(borrowApy).toBeCloseTo(8.33);
 		});
 
 		it("takes the debt's USD value from the SDK as reported, without adding the interest", () => {
