@@ -1178,11 +1178,16 @@ describe('export-data.utils', () => {
 				delta: 75_000_000n
 			};
 
-			// Shaped as the service shapes a swap: typed by its outgoing half, valued by the SOL spent.
+			// Shaped as the service shapes a swap: typed by its outgoing half, valued by the SOL spent,
+			// and with no counterparty, so the wallet on both sides and no owners.
 			const swap: SolTransactionUi = {
 				...solTx,
 				type: 'send',
 				value: 500_000_000n,
+				from: userAddresses.sol,
+				to: userAddresses.sol,
+				fromOwner: undefined,
+				toOwner: undefined,
 				summary: { kind: 'swap', spent: spentSol, received: receivedUsdc },
 				netChanges: [spentSol, receivedUsdc]
 			};
@@ -1241,6 +1246,34 @@ describe('export-data.utils', () => {
 				]);
 
 				expect(row).toMatchObject({ amount: '2.0', direction: 'out', credit: '' });
+			});
+
+			it('should read a transfer to self from its summary, whatever addresses it carries', () => {
+				const moved = { delta: -2_000_000_000n };
+
+				const [row] = rowsOf([
+					{
+						component: 'solana',
+						transaction: {
+							...solTx,
+							from: userAddresses.sol,
+							to: 'UserOtherAccount',
+							fromOwner: undefined,
+							toOwner: undefined,
+							summary: { kind: 'self', spent: moved, counterparty: 'UserOtherAccount' },
+							netChanges: []
+						},
+						token: solToken
+					}
+				]);
+
+				// Only the fee leaves the wallet: the amount stays the user's.
+				expect(row).toMatchObject({
+					amount: '2.0',
+					credit: '',
+					debit: '-0.000005',
+					effective_token: '-0.000005'
+				});
 			});
 
 			it('should state a self-transfer from its summary, which carries the scaled amount', () => {
