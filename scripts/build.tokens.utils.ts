@@ -247,7 +247,10 @@ const findActiveSvgContent = (buffer: Buffer): string | undefined => {
 			return 'a stylesheet or image loaded from outside the file';
 		}
 
-		for (const [, url] of css.matchAll(/url\(\s*["']?\s*([^"')\s]*)/gi)) {
+		// Each `url(` is checked on its own, its address read in a lookahead: a consumed address
+		// could run on into the next `url(` and hide it, as after `/*url(#a*/`. Ending the address
+		// at `(`, which an unquoted one cannot hold, keeps the scan linear.
+		for (const [, url] of css.matchAll(/url\((?=\s*["']?\s*([^"'()\s]*))/gi)) {
 			if (!isLocalOrEmbedded(url)) {
 				return 'a reference outside the file';
 			}
