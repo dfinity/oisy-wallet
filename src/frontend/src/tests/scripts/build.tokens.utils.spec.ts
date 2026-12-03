@@ -111,6 +111,20 @@ ${svg({
 					})
 				},
 				{
+					description: 'a script with a prefix that ends with U+FEFF',
+					content: svg({
+						inner:
+							'<s\uFEFF:script xmlns:s\uFEFF="http://www.w3.org/2000/svg">alert(1)</s\uFEFF:script>'
+					})
+				},
+				{
+					description: 'a script with a prefix that ends with U+1680',
+					content: svg({
+						inner:
+							'<s\u1680:script xmlns:s\u1680="http://www.w3.org/2000/svg">alert(1)</s\u1680:script>'
+					})
+				},
+				{
 					description: 'an XHTML script',
 					content: svg({
 						inner: '<h:script xmlns:h="http://www.w3.org/1999/xhtml">alert(1)</h:script>'
