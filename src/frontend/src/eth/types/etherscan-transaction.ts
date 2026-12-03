@@ -1,3 +1,5 @@
+import type { Transaction } from '$lib/types/transaction';
+
 // https://docs.etherscan.io/etherscan-v2/api-endpoints/accounts#get-a-list-of-normal-transactions-by-address
 export interface EtherscanProviderTransaction {
 	blockNumber: string;
@@ -107,4 +109,27 @@ export interface EtherscanProviderErc1155TokenTransferTransaction {
 	cumulativeGasUsed: string;
 	input: string;
 	confirmations: string;
+}
+
+// The two lists Etherscan keeps of an address's native history, named by the action that reads each:
+// the transactions the address sent or received, and the transfers contracts made to or from it.
+export type EtherscanHistoryAction = 'txlist' | 'txlistinternal';
+
+/**
+ * Where the native history read from Etherscan resumes. It is owned by the pager: pass back the
+ * cursor of a page to get the next one, never one rebuilt from what a store holds.
+ */
+export interface EtherscanHistoryCursor {
+	// For each list still being read, the highest block its next request asks for. Every row the list
+	// holds above that block has been read. A list that came back with no rows is left out.
+	endBlocks: Partial<Record<EtherscanHistoryAction, number>>;
+	// Rows already read but not returned yet, because they are not above the cut.
+	pending: Transaction[];
+}
+
+export interface EtherscanHistoryPage {
+	// Newest first.
+	transactions: Transaction[];
+	// Absent once both lists have been read to their end: there is no next page.
+	cursor?: EtherscanHistoryCursor;
 }
