@@ -368,11 +368,14 @@ const loadLifiSwapQuote = async ({
 	const signal = AbortSignal.timeout(LIFI_QUOTE_TIMEOUT_MS);
 
 	try {
-		const offer = await toScaledLifiOffer({
-			offer: mapLifiSwapResult(
-				await fetchExecutableLifiQuote({ request, sourceNetworkId, signal })
-			),
-			destinationToken
+		const executable = await fetchExecutableLifiQuote({ request, sourceNetworkId, signal });
+
+		// The mint read behind a scaled destination cannot be handed the signal either, so it is
+		// bounded from here as the ceiling is: the cache shares a request still in flight, however
+		// long it takes.
+		const offer = await untilAborted({
+			operation: toScaledLifiOffer({ offer: mapLifiSwapResult(executable), destinationToken }),
+			signal
 		});
 
 		const destinationUsdValue = get(exchanges)?.[destinationToken.id]?.usd;

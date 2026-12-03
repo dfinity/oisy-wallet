@@ -32,6 +32,7 @@ import type { LifiTokenRef } from '$lib/types/lifi';
 import { SwapProvider } from '$lib/types/swap';
 import type { Token } from '$lib/types/token';
 import { parseTokenId } from '$lib/validation/token.validation';
+import * as solanaApi from '$sol/api/solana.api';
 import { TOKEN_2022_PROGRAM_ADDRESS } from '$sol/constants/sol.constants';
 import { splScaledUiAmountStore } from '$sol/stores/spl-scaled-ui-amount.store';
 import { SolanaNetworks } from '$sol/types/network';
@@ -62,6 +63,7 @@ import {
 	type SwapStep
 } from '@lifi/sdk';
 import type { Writable } from 'svelte/store';
+import type { MockInstance } from 'vitest';
 
 vi.mock('$env/rest/lifi.env', async (importOriginal) => {
 	const original = await importOriginal<typeof lifiEnv>();
@@ -303,6 +305,82 @@ describe('lifi-swap.services', () => {
 						swapDetails: solQuote,
 						request: expect.objectContaining({ fromAmount: fixtureRequest.fromAmount }),
 						solFeeCeiling: 380_000n
+					});
+				});
+
+				describe('a destination whose mint read outlasts the deadline', () => {
+					const destinationToken: SplToken = {
+						...solParams.destinationToken,
+						owner: TOKEN_2022_PROGRAM_ADDRESS
+					};
+
+					let deadline: AbortController;
+					let readStarted: Promise<void>;
+					let spyGetMultipleAccountsInfo: MockInstance<typeof solanaApi.getMultipleAccountsInfo>;
+
+					// The deadline passes once the quote and its ceiling are in, while the mint is read.
+					const timedOutWhileReading = async () => {
+						await readStarted;
+
+						deadline.abort(new DOMException('The operation timed out.', 'TimeoutError'));
+					};
+
+					beforeEach(() => {
+						splScaledUiAmountStore.reset();
+
+						deadline = new AbortController();
+						vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(deadline.signal);
+
+						readStarted = new Promise((resolve) => {
+							spyGetMultipleAccountsInfo = vi
+								.spyOn(solanaApi, 'getMultipleAccountsInfo')
+								.mockImplementation(() => {
+									resolve();
+
+									return new Promise(() => undefined);
+								});
+						});
+					});
+
+					afterEach(() => {
+						vi.mocked(AbortSignal.timeout).mockRestore();
+						spyGetMultipleAccountsInfo.mockRestore();
+					});
+
+					it('should settle without an offer at the deadline, tracked as a timeout', async () => {
+						const quote = fetchLifiSwapQuote({ ...solParams, destinationToken });
+
+						await timedOutWhileReading();
+
+						await expect(quote).resolves.toBeUndefined();
+
+						expect(trackEvent).toHaveBeenCalledWith(
+							expect.objectContaining({
+								metadata: expect.objectContaining({
+									result_error_type: PLAUSIBLE_EVENT_SWAP_OFFER_ERROR_TYPES.TIMEOUT
+								})
+							})
+						);
+					});
+
+					it('should not hold a later request for the same inputs', async () => {
+						const first = fetchLifiSwapQuote({ ...solParams, destinationToken });
+
+						await timedOutWhileReading();
+						await first;
+
+						vi.setSystemTime(now + LIFI_QUOTE_REFRESH_INTERVAL_MS);
+
+						splScaledUiAmountStore.set({
+							network: SolanaNetworks.mainnet,
+							configs: { [destinationToken.address]: tenfold }
+						});
+
+						await expect(
+							fetchLifiSwapQuote({ ...solParams, destinationToken })
+						).resolves.toMatchObject({
+							receiveAmount: BigInt(fixtureQuote.estimate.toAmount) * 10n
+						});
 					});
 				});
 			});
