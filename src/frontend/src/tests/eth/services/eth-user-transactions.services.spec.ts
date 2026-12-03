@@ -798,6 +798,43 @@ describe('eth-user-transactions.services', () => {
 				expect(getEtherscanHistoryCursor(mockTokenId)).toEqual(nextCursor);
 			});
 
+			// The cache can write rows right after the first load kept its cursor, below that cursor.
+			it('should read on past a page whose rows the list already holds', async () => {
+				ethTransactionsStore.set({
+					tokenId: mockTokenId,
+					transactions: [{ data: makeTx({ hash: '0xheld', blockNumber: 30 }), certified: false }]
+				});
+
+				const nextCursor: EtherscanHistoryCursor = {
+					endBlocks: { txlist: 5, txlistinternal: 8 },
+					pending: []
+				};
+
+				mockTransactionsPage
+					.mockResolvedValueOnce({
+						transactions: [makeTx({ hash: '0xheld', blockNumber: 30 })],
+						cursor: mockHistoryCursor
+					})
+					.mockResolvedValueOnce({
+						transactions: [makeTx({ hash: '0xolder', blockNumber: 7 })],
+						cursor: nextCursor
+					});
+
+				const { hasMore } = await loadNextEthUserTransactions(params);
+
+				expect(hasMore).toBeTruthy();
+
+				expect(mockTransactionsPage).toHaveBeenCalledTimes(2);
+				expect(mockTransactionsPage).toHaveBeenNthCalledWith(2, {
+					address: mockEthAddress,
+					cursor: mockHistoryCursor
+				});
+
+				expect(get(ethTransactionsStore)?.[mockTokenId]?.map(({ data: { hash } }) => hash)).toEqual(
+					['0xheld', '0xolder']
+				);
+			});
+
 			it('should end the history with the rows of the page that ran the cursor out', async () => {
 				setEtherscanHistoryCursor({ tokenId: mockTokenId, cursor: mockHistoryCursor });
 
@@ -1219,6 +1256,42 @@ describe('eth-user-transactions.services', () => {
 
 				expect(success).toBeTruthy();
 				expect(loadedHashes(ETHEREUM_TOKEN_ID)).toEqual(['0xinternal-100', '0xinternal-50']);
+			});
+
+			// The cache checks that the list is unset before it reads IndexedDB, so its rows can land right
+			// after the first load wrote the list and kept the cursor of the newest page.
+			it('should load a row with one Activity page past rows the cache wrote after the first load', async () => {
+				serveLists({
+					normal: [100, 99, 98, 97, 96, 50].map((block) => normalRow({ block })),
+					internal: []
+				});
+
+				ethAddressStore.set({ data: mockEthAddress, certified: false });
+
+				await loadEthereumTransactions({
+					identity: mockIdentity,
+					networkId: ETHEREUM_NETWORK_ID,
+					tokenId: ETHEREUM_TOKEN_ID,
+					chainId: ETHEREUM_NETWORK.chainId,
+					standard: ETHEREUM_TOKEN.standard
+				});
+
+				ethTransactionsStore.append({
+					tokenId: ETHEREUM_TOKEN_ID,
+					transactions: [98, 97, 96].map((block) => ({
+						data: makeTx({ hash: `0xnormal-${block}`, blockNumber: block }),
+						certified: false
+					}))
+				});
+
+				const { success } = await loadNextEthTransactionsByOldest({
+					token: ETHEREUM_TOKEN,
+					identity: mockIdentity,
+					signalEnd: vi.fn()
+				});
+
+				expect(success).toBeTruthy();
+				expect(loadedHashes(ETHEREUM_TOKEN_ID)).toContain('0xnormal-50');
 			});
 		});
 	});

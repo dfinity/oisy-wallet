@@ -367,8 +367,8 @@ export const loadNextEthUserTransactions = async ({
 
 /**
  * Fetches transactions older than what the UI currently has from Etherscan,
- * persists finalized ones in the backend, and appends them to the store. Pages that hold no row
- * the list shows are read on past, so a call brings rows unless the history ended or a page failed.
+ * persists finalized ones in the backend, and appends them to the store. Pages that add no row to
+ * the list are read on past, so a call adds rows unless the history ended or a page failed.
  * A history already read to its end is not asked again.
  *
  * @param identity - The caller's identity, used when persisting finalized transactions.
@@ -448,10 +448,15 @@ const loadOlderFromEtherscan = async ({
 	// while the lists go on, for instance past rows that all failed.
 	const hasMore = nonNullish(nextCursor);
 
-	// Such a page is read on past in the same call, until one holds a row, the history ends or a page
-	// fails: the Activity list tells whether a round moved on by the rows it added. Every page moves
-	// the cursor on, so this ends.
-	if (olderTransactions.length === 0) {
+	const held = new Set(
+		(get(ethTransactionsStore)?.[tokenId] ?? []).map(({ data: { hash } }) => hash)
+	);
+
+	// Such a page is read on past in the same call, until one adds a row, the history ends or a page
+	// fails: the Activity list tells whether a round moved on by the rows it added. A page of rows the
+	// list already holds adds none either, for instance below rows the cache wrote right after the
+	// first load kept its cursor. Every page moves the cursor on, so this ends.
+	if (olderTransactions.every(({ hash }) => held.has(hash))) {
 		return hasMore
 			? await loadOlderFromEtherscan({
 					identity,
