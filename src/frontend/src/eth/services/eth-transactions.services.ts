@@ -20,7 +20,8 @@ import {
 	loadNextEthUserTransactions,
 	saveEthFinalizedTransactions,
 	setEthBackendAtCapacity,
-	setEthBackendPaginationCursor
+	setEthBackendPaginationCursor,
+	setEtherscanHistoryCursor
 } from '$eth/services/eth-user-transactions.services';
 import { ethTransactionsStore } from '$eth/stores/eth-transactions.store';
 import type { EthAddress } from '$eth/types/address';
@@ -28,6 +29,7 @@ import type { Erc1155CustomToken } from '$eth/types/erc1155-custom-token';
 import type { Erc20Token } from '$eth/types/erc20';
 import type { Erc4626CustomToken } from '$eth/types/erc4626-custom-token';
 import type { Erc721CustomToken } from '$eth/types/erc721-custom-token';
+import type { EtherscanHistoryCursor } from '$eth/types/etherscan-transaction';
 import type { EthereumChainId } from '$eth/types/network';
 import { isTokenErc1155 } from '$eth/utils/erc1155.utils';
 import { isTokenErc20 } from '$eth/utils/erc20.utils';
@@ -157,6 +159,9 @@ const readChainTip = async ({
 /**
  * Fetches native ETH history from Etherscan after `startBlock` (exclusive lower bound in API terms).
  * For incremental loads, skips the request when Infura reports the chain tip is still below `startBlock`.
+ *
+ * From block 0 it reads the newest page of the whole history, through the pager older pages use, and
+ * returns its cursor: where each of Etherscan's lists carries on. An incremental load returns none.
  */
 const loadNewEthNativeTransactionsAfterStartBlock = async ({
 	networkId,
@@ -166,21 +171,21 @@ const loadNewEthNativeTransactionsAfterStartBlock = async ({
 	networkId: NetworkId;
 	address: Address;
 	startBlock: number;
-}): Promise<Transaction[]> => {
-	const { transactions: transactionsProvider } = etherscanProviders(networkId);
+}): Promise<{ transactions: Transaction[]; cursor?: EtherscanHistoryCursor }> => {
+	const { transactions: transactionsProvider, transactionsPage } = etherscanProviders(networkId);
 
 	if (startBlock === 0) {
-		return transactionsProvider({ address, startBlock: 0, sort: 'desc' });
+		return transactionsPage({ address });
 	}
 
 	const chainTip = await readChainTip({ networkId });
 
 	// If we cannot read the tip, still query Etherscan rather than leave the UI stale.
 	if (nonNullish(chainTip) && chainTip < startBlock) {
-		return [];
+		return { transactions: [] };
 	}
 
-	return transactionsProvider({ address, startBlock, sort: 'desc' });
+	return { transactions: await transactionsProvider({ address, startBlock, sort: 'desc' }) };
 };
 
 /**
@@ -319,7 +324,9 @@ const loadEthTransactions = async ({
 		// Only while the list is being built from scratch. The periodic refresh comes through here too,
 		// so resetting the cursor unconditionally would send the next scroll back over pages the user
 		// already has.
-		if (!hasStoredEthTransactions(tokenId)) {
+		const fromScratch = !hasStoredEthTransactions(tokenId);
+
+		if (fromScratch) {
 			setEthBackendPaginationCursor({ tokenId, nextStart: stored?.nextStart });
 		}
 
@@ -332,11 +339,19 @@ const loadEthTransactions = async ({
 				: maxEthBlockNumberInStore(tokenId)
 		});
 
-		const newTransactions = await loadNewEthNativeTransactionsAfterStartBlock({
-			networkId,
-			address,
-			startBlock
-		});
+		const { transactions: newTransactions, cursor } =
+			await loadNewEthNativeTransactionsAfterStartBlock({
+				networkId,
+				address,
+				startBlock
+			});
+
+		// The Etherscan cursor follows the same rule. Read from block 0, the page leaves one even when
+		// none of its rows succeeded, so older ones still load; an incremental load leaves none, and
+		// older pages then start below the rows the backend and the store already hold.
+		if (fromScratch) {
+			setEtherscanHistoryCursor({ tokenId, cursor });
+		}
 
 		// Combine newest-first: new transactions (desc) then stored (desc from backend)
 		const allTransactions = [...newTransactions, ...(stored?.transactions ?? [])];
@@ -585,10 +600,16 @@ export const loadNextEthTransactionsByOldest: LoadOlderTransactions = async ({
 	minTimestamp,
 	signalEnd
 }) => {
-	const transactions = get(ethTransactionsStore)?.[token.id] ?? [];
+	// Native ETH reads Etherscan with a cursor of its own, which moves on with every page, also one
+	// that brings no row to the list: the newest rows can all be transactions that failed. The ERC-20
+	// loader pages from the oldest row on screen.
+	const nativeEthereum = isTokenEthereumNative(token) && isNetworkEthereum(token.network);
 
-	// If there are no transactions, we let the loader fetch the first ones
-	if (transactions.length === 0) {
+	const transactions = get(ethTransactionsStore)?.[token.id];
+
+	// Until the first load has written the token's list, we let it fetch the first rows. A native list
+	// it wrote empty can still reach older ones.
+	if (isNullish(transactions) || (transactions.length === 0 && !nativeEthereum)) {
 		return { success: false };
 	}
 
@@ -605,7 +626,7 @@ export const loadNextEthTransactionsByOldest: LoadOlderTransactions = async ({
 
 	const oldestLoadedBlockNumber = oldest?.blockNumber;
 
-	if (isNullish(oldestLoadedBlockNumber)) {
+	if (isNullish(oldestLoadedBlockNumber) && !nativeEthereum) {
 		return { success: false };
 	}
 
@@ -645,12 +666,23 @@ export const loadNextEthTransactionsByOldest: LoadOlderTransactions = async ({
 		return { success: false };
 	}
 
-	// Unlike the ICP and Solana loaders these page by block and have no floor of their own, so the
-	// only reliable stop is the store itself: a page that did not reach further back is the end,
+	// The native cursor moves on with every page, so `hasMore` is the whole answer there. A stop on the
+	// store would end the history at a page that brought no row, as one does whose rows all failed or
+	// still wait for the other list to reach them.
+	if (nativeEthereum) {
+		return { success: true };
+	}
+
+	// Unlike the ICP and Solana loaders the ERC-20 one pages by block and has no floor of its own, so
+	// the only reliable stop is the store itself: a page that did not reach further back is the end,
 	// whatever `hasMore` claims. Without this a repeated page would loop forever.
 	const oldestAfter = last(get(ethTransactionsStore)?.[token.id] ?? [])?.data.blockNumber;
 
-	if (isNullish(oldestAfter) || oldestAfter >= oldestLoadedBlockNumber) {
+	if (
+		isNullish(oldestAfter) ||
+		isNullish(oldestLoadedBlockNumber) ||
+		oldestAfter >= oldestLoadedBlockNumber
+	) {
 		signalEnd();
 
 		return { success: false };
