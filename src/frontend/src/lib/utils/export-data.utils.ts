@@ -1060,6 +1060,10 @@ export const buildTransactionRows = ({
 					userPaidFeeOverride =
 						solFeeRows.get(solTransactionKey(entry.transaction)) === entry &&
 						(entry.transaction.fee ?? ZERO) > ZERO;
+
+					if (!userPaidFeeOverride) {
+						row.fee_raw = undefined;
+					}
 				}
 				break;
 			case 'xrp':

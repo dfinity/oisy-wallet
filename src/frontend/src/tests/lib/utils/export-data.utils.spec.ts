@@ -1382,7 +1382,12 @@ describe('export-data.utils', () => {
 					direction: 'out',
 					debit: '-75.0',
 					fee: '',
-					fee_token_debit: ''
+					fee_token_debit: '',
+					fee_raw: undefined,
+					fee_token: '',
+					credit_raw: undefined,
+					debit_raw: -75_000_000n,
+					fee_token_debit_raw: undefined
 				});
 
 				expect(solRow).toMatchObject({
@@ -1390,7 +1395,12 @@ describe('export-data.utils', () => {
 					credit: '0.5',
 					fee: '0.000005',
 					debit: '-0.000005',
-					effective_token: '0.499995'
+					effective_token: '0.499995',
+					fee_raw: 5_000n,
+					fee_token: 'SOL',
+					credit_raw: 500_000_000n,
+					debit_raw: -5_000n,
+					fee_token_debit_raw: undefined
 				});
 			});
 		});
