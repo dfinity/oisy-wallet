@@ -172,6 +172,12 @@ describe('spl-scaled-ui-amount.utils', () => {
 	});
 
 	describe('toScaledUiAmount', () => {
+		it.each([Number.NaN, -1, 2.5, 256])('should refuse %s decimals', (mintDecimals) => {
+			expect(() =>
+				toScaledUiAmount({ amount: 7n, multiplier: 10, decimals: mintDecimals })
+			).toThrow(RangeError);
+		});
+
 		it('should state a raw amount in the scaled terms, in base units', () => {
 			expect(toScaledUiAmount({ amount: 1_754_702_433n, multiplier: 10, decimals })).toBe(
 				17_547_024_330n

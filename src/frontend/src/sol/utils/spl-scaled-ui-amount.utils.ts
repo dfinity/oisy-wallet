@@ -77,6 +77,11 @@ export const scaledUiAmountMultiplier = ({
 // Ten to the `decimals` in floating point, computed in the order of the `num_traits::pow` the token
 // program calls, so that it rounds the same where the power cannot be exact.
 const powTen = (decimals: number): number => {
+	// Anything but a mint's decimals would never leave the loop below.
+	if (!isDecimals(decimals)) {
+		throw new RangeError(`No scaled amount at ${decimals} decimals.`);
+	}
+
 	let base = 10;
 	let exponent = decimals;
 
