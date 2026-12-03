@@ -1023,10 +1023,15 @@ export const buildTransactionRows = ({
 					userAddress: userAddresses.sol,
 					exportedAt: exportedAtIso
 				});
-				isSelfTransfer = addressesEqual({
-					a: entry.transaction.fromOwner ?? entry.transaction.from,
-					b: entry.transaction.toOwner ?? entry.transaction.to
-				});
+				// The summary says what the transaction was. A swap names no counterparty, so the record
+				// carries the wallet on both sides, which the addresses alone would read as a transfer
+				// to self. Only a record from before the summary is judged by its addresses.
+				isSelfTransfer = nonNullish(entry.transaction.summary)
+					? entry.transaction.summary.kind === 'self'
+					: addressesEqual({
+							a: entry.transaction.fromOwner ?? entry.transaction.from,
+							b: entry.transaction.toOwner ?? entry.transaction.to
+						});
 				isStandaloneRoundTrip = isSelfTransfer;
 				break;
 			case 'xrp':
