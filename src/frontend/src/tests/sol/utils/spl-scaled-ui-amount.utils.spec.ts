@@ -10,12 +10,18 @@ import {
 import { address, lamports, type Base64EncodedBytes } from '@solana/kit';
 
 describe('spl-scaled-ui-amount.utils', () => {
+	// The tokenized stocks' decimals.
+	const decimals = 8;
+
 	const mintAccount = ({
 		type = 'mint',
-		extensions
+		extensions,
+		mintDecimals = decimals
 	}: {
 		type?: string;
 		extensions?: { extension: string; state?: Record<string, unknown> }[];
+		// `null` leaves them out.
+		mintDecimals?: number | null;
 	}): NonNullable<SolanaParsedAccountInfo> => ({
 		executable: false,
 		lamports: lamports(1_461_600n),
@@ -24,7 +30,13 @@ describe('spl-scaled-ui-amount.utils', () => {
 		data: {
 			program: 'spl-token-2022',
 			space: 82n,
-			parsed: { type, info: { decimals: 8, ...(extensions !== undefined && { extensions }) } }
+			parsed: {
+				type,
+				info: {
+					...(mintDecimals !== null && { decimals: mintDecimals }),
+					...(extensions !== undefined && { extensions })
+				}
+			}
 		}
 	});
 
@@ -52,7 +64,8 @@ describe('spl-scaled-ui-amount.utils', () => {
 			).toStrictEqual({
 				multiplier: 1,
 				newMultiplier: 10,
-				newMultiplierEffectiveTimestamp: 1_763_337_300
+				newMultiplierEffectiveTimestamp: 1_763_337_300,
+				decimals: 8
 			});
 		});
 
@@ -107,10 +120,38 @@ describe('spl-scaled-ui-amount.utils', () => {
 		])('should throw for a configuration it cannot read: %o', (state) => {
 			expect(() => parseScaledUiAmountConfig(scaledUiAmountConfig(state))).toThrow();
 		});
+
+		it.each([null, -1, 2.5, 256])(
+			'should throw for a mint whose decimals it cannot read: %s',
+			(mintDecimals) => {
+				expect(() =>
+					parseScaledUiAmountConfig(
+						mintAccount({
+							mintDecimals,
+							extensions: [
+								{
+									extension: 'scaledUiAmountConfig',
+									state: {
+										multiplier: '1',
+										newMultiplier: '10',
+										newMultiplierEffectiveTimestamp: 0
+									}
+								}
+							]
+						})
+					)
+				).toThrow('Unreadable scaled UI amount configuration.');
+			}
+		);
 	});
 
 	describe('scaledUiAmountMultiplier', () => {
-		const config = { multiplier: 1, newMultiplier: 10, newMultiplierEffectiveTimestamp: 1_000 };
+		const config = {
+			multiplier: 1,
+			newMultiplier: 10,
+			newMultiplierEffectiveTimestamp: 1_000,
+			decimals
+		};
 
 		it('should keep the multiplier before the new one takes effect', () => {
 			expect(scaledUiAmountMultiplier({ config, nowSeconds: 999.5 })).toBe(1);
@@ -132,34 +173,69 @@ describe('spl-scaled-ui-amount.utils', () => {
 
 	describe('toScaledUiAmount', () => {
 		it('should state a raw amount in the scaled terms, in base units', () => {
-			expect(toScaledUiAmount({ amount: 1_754_702_433n, multiplier: 10 })).toBe(17_547_024_330n);
-			expect(toScaledUiAmount({ amount: 100_000_000n, multiplier: 2.01169059 })).toBe(201_169_059n);
+			expect(toScaledUiAmount({ amount: 1_754_702_433n, multiplier: 10, decimals })).toBe(
+				17_547_024_330n
+			);
+			expect(toScaledUiAmount({ amount: 100_000_000n, multiplier: 2.01169059, decimals })).toBe(
+				201_169_059n
+			);
 		});
 
 		it('should round down', () => {
-			expect(toScaledUiAmount({ amount: 3n, multiplier: 0.5111362527152737 })).toBe(1n);
+			expect(toScaledUiAmount({ amount: 3n, multiplier: 0.5111362527152737, decimals })).toBe(1n);
 		});
 
 		it('should scale a negative amount like its size', () => {
-			expect(toScaledUiAmount({ amount: -3n, multiplier: 0.5111362527152737 })).toBe(-1n);
-			expect(toScaledUiAmount({ amount: -7n, multiplier: 10 })).toBe(-70n);
+			expect(toScaledUiAmount({ amount: -3n, multiplier: 0.5111362527152737, decimals })).toBe(-1n);
+			expect(toScaledUiAmount({ amount: -7n, multiplier: 10, decimals })).toBe(-70n);
 		});
 
 		it('should keep zero', () => {
-			expect(toScaledUiAmount({ amount: ZERO, multiplier: 4 })).toBe(ZERO);
+			expect(toScaledUiAmount({ amount: ZERO, multiplier: 4, decimals })).toBe(ZERO);
 		});
+
+		it('should state an amount as the token program prints it past 2^52 base units', () => {
+			// The product is 9,007,199,254,756,830 base units, and the program prints 90071992.54756831.
+			expect(
+				toScaledUiAmount({ amount: 8_193_577_053_358_346n, multiplier: 1.0993, decimals: 8 })
+			).toBe(9_007_199_254_756_831n);
+		});
+
+		it.each([0, 6, 8, 9, 18])(
+			'should state the product itself below 2^52 base units, at %s decimals',
+			(mintDecimals) => {
+				[10, 4, 2.0116905912345, 1.0993, 1.0012, 0.5111362527152737].forEach((multiplier) =>
+					// Up to just below 2^52 base units of scaled amount.
+					Array.from({ length: 200 }, (_, index) =>
+						BigInt(Math.floor(((2 ** 52 - 1) / multiplier) * ((index + 1) / 200)))
+					).forEach((raw) => {
+						const product = BigInt(Math.trunc(Number(raw) * multiplier));
+
+						expect(toScaledUiAmount({ amount: raw, multiplier, decimals: mintDecimals })).toBe(
+							product
+						);
+					})
+				);
+			}
+		);
 	});
 
 	describe('fromScaledUiAmount', () => {
 		it('should move exactly an amount the multiplier states exactly', () => {
 			// The token program's own conversion divides in floating point and comes out a unit short.
-			expect(fromScaledUiAmount({ amount: 100_000_000n, multiplier: 10 })).toBe(10_000_000n);
-			expect(fromScaledUiAmount({ amount: 1_000_000n, multiplier: 10 })).toBe(100_000n);
-			expect(fromScaledUiAmount({ amount: 400_000_000n, multiplier: 4 })).toBe(100_000_000n);
+			expect(fromScaledUiAmount({ amount: 100_000_000n, multiplier: 10, decimals })).toBe(
+				10_000_000n
+			);
+			expect(fromScaledUiAmount({ amount: 1_000_000n, multiplier: 10, decimals })).toBe(100_000n);
+			expect(fromScaledUiAmount({ amount: 400_000_000n, multiplier: 4, decimals })).toBe(
+				100_000_000n
+			);
 		});
 
 		it('should keep zero', () => {
-			expect(fromScaledUiAmount({ amount: ZERO, multiplier: 0.5111362527152737 })).toBe(ZERO);
+			expect(fromScaledUiAmount({ amount: ZERO, multiplier: 0.5111362527152737, decimals })).toBe(
+				ZERO
+			);
 		});
 
 		it.each([10, 4, 2.0116905912345, 1.0993, 1.0012, 1.0039051234])(
@@ -168,8 +244,9 @@ describe('spl-scaled-ui-amount.utils', () => {
 				amounts(300).forEach((raw) =>
 					expect(
 						fromScaledUiAmount({
-							amount: toScaledUiAmount({ amount: raw, multiplier }),
-							multiplier
+							amount: toScaledUiAmount({ amount: raw, multiplier, decimals }),
+							multiplier,
+							decimals
 						})
 					).toBe(raw)
 				);
@@ -180,11 +257,11 @@ describe('spl-scaled-ui-amount.utils', () => {
 			const multiplier = 0.5111362527152737;
 
 			amounts(300).forEach((raw) => {
-				const stated = toScaledUiAmount({ amount: raw, multiplier });
-				const back = fromScaledUiAmount({ amount: stated, multiplier });
+				const stated = toScaledUiAmount({ amount: raw, multiplier, decimals });
+				const back = fromScaledUiAmount({ amount: stated, multiplier, decimals });
 
 				expect(back).toBeLessThanOrEqual(raw);
-				expect(toScaledUiAmount({ amount: back, multiplier })).toBe(stated);
+				expect(toScaledUiAmount({ amount: back, multiplier, decimals })).toBe(stated);
 			});
 		});
 
@@ -194,33 +271,54 @@ describe('spl-scaled-ui-amount.utils', () => {
 				amounts(300).forEach((typed) =>
 					expect(
 						toScaledUiAmount({
-							amount: fromScaledUiAmount({ amount: typed, multiplier }),
-							multiplier
+							amount: fromScaledUiAmount({ amount: typed, multiplier, decimals }),
+							multiplier,
+							decimals
 						})
 					).toBeLessThanOrEqual(typed)
 				);
 			}
 		);
 
+		it('should never state more than typed as the token program prints it past 2^52 base units', () => {
+			// One raw unit more states 9,007,199,254,756,831, which the program prints as 90071992.54756831.
+			const back = fromScaledUiAmount({
+				amount: 9_007_199_254_756_830n,
+				multiplier: 1.0993,
+				decimals: 8
+			});
+
+			expect(back).toBe(8_193_577_053_358_344n);
+			expect(toScaledUiAmount({ amount: back, multiplier: 1.0993, decimals: 8 })).toBe(
+				9_007_199_254_756_828n
+			);
+		});
+
 		it('should state at most the amount typed where floating point counts in steps wider than one unit', () => {
 			const multiplier = 1.0993;
 
-			const back = fromScaledUiAmount({ amount: 17_000_000_000_000_001_025n, multiplier });
+			const back = fromScaledUiAmount({
+				amount: 17_000_000_000_000_001_025n,
+				multiplier,
+				decimals
+			});
 
 			// Scaled amounts this large come in steps of 2,048: this is the most one states within it.
-			expect(toScaledUiAmount({ amount: back, multiplier })).toBe(17_000_000_000_000_000_000n);
+			expect(toScaledUiAmount({ amount: back, multiplier, decimals })).toBe(
+				17_000_000_000_000_000_000n
+			);
 		});
 
 		it.each([10, 1.0993, 0.5111362527152737])(
 			'should stay within what a token account holds at a multiplier of %s',
 			(multiplier) => {
-				const whole = toScaledUiAmount({ amount: SPL_TOKEN_MAX_AMOUNT, multiplier });
+				const whole = toScaledUiAmount({ amount: SPL_TOKEN_MAX_AMOUNT, multiplier, decimals });
 
 				[whole, whole * 2n].forEach((typed) => {
-					const back = fromScaledUiAmount({ amount: typed, multiplier });
+					const back = fromScaledUiAmount({ amount: typed, multiplier, decimals });
 
 					expect(back).toBeLessThanOrEqual(SPL_TOKEN_MAX_AMOUNT);
-					expect(toScaledUiAmount({ amount: back, multiplier })).toBe(whole);
+					expect(toScaledUiAmount({ amount: back, multiplier, decimals })).toBe(whole);
 				});
 			}
 		);
@@ -235,14 +333,14 @@ describe('spl-scaled-ui-amount.utils', () => {
 				);
 
 				typedAmounts.forEach((typed) => {
-					const back = fromScaledUiAmount({ amount: typed, multiplier });
-					const stated = toScaledUiAmount({ amount: back, multiplier });
+					const back = fromScaledUiAmount({ amount: typed, multiplier, decimals });
+					const stated = toScaledUiAmount({ amount: back, multiplier, decimals });
 
 					expect(back).toBeLessThanOrEqual(SPL_TOKEN_MAX_AMOUNT);
 					expect(stated).toBeLessThanOrEqual(typed);
 					// The first raw amount that states it.
 					expect(
-						back === ZERO || toScaledUiAmount({ amount: back - 1n, multiplier }) < stated
+						back === ZERO || toScaledUiAmount({ amount: back - 1n, multiplier, decimals }) < stated
 					).toBeTruthy();
 				});
 			}

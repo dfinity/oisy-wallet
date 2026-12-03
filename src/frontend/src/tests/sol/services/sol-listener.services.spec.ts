@@ -130,7 +130,12 @@ describe('sol-listener.services', () => {
 		});
 
 		it('should keep the scaled UI amounts the balances were read with, per network', () => {
-			const config = { multiplier: 1, newMultiplier: 10, newMultiplierEffectiveTimestamp: 0 };
+			const config = {
+				multiplier: 1,
+				newMultiplier: 10,
+				newMultiplierEffectiveTimestamp: 0,
+				decimals: 8
+			};
 
 			syncWallet({
 				data: mockPostMessage({
@@ -144,8 +149,18 @@ describe('sol-listener.services', () => {
 		});
 
 		it('should keep the scaled UI amounts the worker read for its records, under those of the balances', () => {
-			const read = { multiplier: 1, newMultiplier: 1, newMultiplierEffectiveTimestamp: 0 };
-			const latest = { multiplier: 1, newMultiplier: 10, newMultiplierEffectiveTimestamp: 0 };
+			const read = {
+				multiplier: 1,
+				newMultiplier: 1,
+				newMultiplierEffectiveTimestamp: 0,
+				decimals: 8
+			};
+			const latest = {
+				multiplier: 1,
+				newMultiplier: 10,
+				newMultiplierEffectiveTimestamp: 0,
+				decimals: 8
+			};
 
 			const { wallet } = mockPostMessage({
 				balances: { ...mockBalances, scaledUiAmounts: { [mint]: latest } }

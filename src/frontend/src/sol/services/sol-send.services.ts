@@ -173,6 +173,7 @@ const toTransferAmount = async ({
 	}
 
 	const multiplier = scaledUiAmountMultiplier({ config });
+	const { decimals } = config;
 
 	const sourceTokenAccount = isNullish(sourceAccount)
 		? undefined
@@ -181,12 +182,12 @@ const toTransferAmount = async ({
 	if (
 		nonNullish(sourceTokenAccount) &&
 		sourceTokenAccount.tokenAddress === tokenAddress &&
-		amount === toScaledUiAmount({ amount: sourceTokenAccount.amount, multiplier })
+		amount === toScaledUiAmount({ amount: sourceTokenAccount.amount, multiplier, decimals })
 	) {
 		return sourceTokenAccount.amount;
 	}
 
-	const transferAmount = fromScaledUiAmount({ amount, multiplier });
+	const transferAmount = fromScaledUiAmount({ amount, multiplier, decimals });
 
 	if (transferAmount === ZERO && amount > ZERO) {
 		throw new Error(`The amount ${amount} is below one raw unit of ${tokenAddress}.`);

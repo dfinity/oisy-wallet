@@ -27,4 +27,6 @@ export interface SplScaledUiAmountConfig {
 	newMultiplier: number;
 	// In seconds, as the chain's clock counts them.
 	newMultiplierEffectiveTimestamp: number;
+	// The mint's own, which the token program states a scaled amount in.
+	decimals: number;
 }

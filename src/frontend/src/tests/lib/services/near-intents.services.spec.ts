@@ -530,7 +530,8 @@ describe('near-intents.services', () => {
 						[solSourceToken.address]: {
 							multiplier: 1,
 							newMultiplier: 10,
-							newMultiplierEffectiveTimestamp: 0
+							newMultiplierEffectiveTimestamp: 0,
+							decimals: solSourceToken.decimals
 						}
 					}
 				});

@@ -12,7 +12,8 @@ describe('spl-scaled-ui-amount.store', () => {
 	const scheduled = (delayMillis: number) => ({
 		multiplier: 1,
 		newMultiplier: 10,
-		newMultiplierEffectiveTimestamp: (now + delayMillis) / 1000
+		newMultiplierEffectiveTimestamp: (now + delayMillis) / 1000,
+		decimals: 8
 	});
 
 	let notifications: number;
@@ -80,7 +81,12 @@ describe('spl-scaled-ui-amount.store', () => {
 			splScaledUiAmountStore.set({
 				network,
 				configs: {
-					[mint]: { multiplier: 10, newMultiplier: 10, newMultiplierEffectiveTimestamp: 0 }
+					[mint]: {
+						multiplier: 10,
+						newMultiplier: 10,
+						newMultiplierEffectiveTimestamp: 0,
+						decimals: 8
+					}
 				}
 			});
 

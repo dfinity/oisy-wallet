@@ -6,6 +6,10 @@ import { isNullish } from '@dfinity/utils';
 
 const isMultiplier = (value: number): boolean => Number.isFinite(value) && value > 0;
 
+// A mint's decimals are a `u8`.
+const isDecimals = (value: number): boolean =>
+	Number.isInteger(value) && value >= 0 && value <= 255;
+
 /**
  * The scaled UI amount of a mint, read from its `jsonParsed` account. `undefined` when the account
  * is not a mint or carries no such extension: its amounts are what the chain holds.
@@ -26,7 +30,8 @@ export const parseScaledUiAmountConfig = (
 		return;
 	}
 
-	const { extensions } = (data.parsed.info ?? {}) as {
+	const { decimals, extensions } = (data.parsed.info ?? {}) as {
+		decimals?: unknown;
 		extensions?: { extension: string; state?: Record<string, unknown> }[];
 	};
 
@@ -41,13 +46,15 @@ export const parseScaledUiAmountConfig = (
 	const config: SplScaledUiAmountConfig = {
 		multiplier: Number(state.multiplier),
 		newMultiplier: Number(state.newMultiplier),
-		newMultiplierEffectiveTimestamp: Number(state.newMultiplierEffectiveTimestamp)
+		newMultiplierEffectiveTimestamp: Number(state.newMultiplierEffectiveTimestamp),
+		decimals: Number(decimals)
 	};
 
 	if (
 		!isMultiplier(config.multiplier) ||
 		!isMultiplier(config.newMultiplier) ||
-		!Number.isFinite(config.newMultiplierEffectiveTimestamp)
+		!Number.isFinite(config.newMultiplierEffectiveTimestamp) ||
+		!isDecimals(config.decimals)
 	) {
 		throw new Error('Unreadable scaled UI amount configuration.');
 	}
@@ -67,24 +74,96 @@ export const scaledUiAmountMultiplier = ({
 	nowSeconds?: number;
 }): number => (nowSeconds >= newMultiplierEffectiveTimestamp ? newMultiplier : multiplier);
 
+// Ten to the `decimals` in floating point, computed in the order of the `num_traits::pow` the token
+// program calls, so that it rounds the same where the power cannot be exact.
+const powTen = (decimals: number): number => {
+	let base = 10;
+	let exponent = decimals;
+
+	if (exponent === 0) {
+		return 1;
+	}
+
+	while ((exponent & 1) === 0) {
+		base = base * base;
+		exponent >>= 1;
+	}
+
+	if (exponent === 1) {
+		return base;
+	}
+
+	let power = base;
+
+	while (exponent > 1) {
+		exponent >>= 1;
+		base = base * base;
+
+		if ((exponent & 1) === 1) {
+			power = power * base;
+		}
+	}
+
+	return power;
+};
+
+// A finite, non-negative double times ten to the `decimals`, rounded half to even from its exact
+// value: what printing it with that many places, as Rust does, states in base units.
+const toPrintedBaseUnits = ({ value, decimals }: { value: number; decimals: number }): bigint => {
+	const view = new DataView(new ArrayBuffer(8));
+	view.setFloat64(0, value);
+
+	const bits = view.getBigUint64(0);
+	const biasedExponent = Number((bits >> 52n) & 0x7ffn);
+	const fraction = bits & ((1n << 52n) - 1n);
+
+	// The double is exactly `mantissa` times two to the `exponent`.
+	const mantissa = biasedExponent === 0 ? fraction : fraction | (1n << 52n);
+	const exponent = (biasedExponent === 0 ? 1 : biasedExponent) - 1075;
+
+	const scaled = mantissa * 10n ** BigInt(decimals);
+
+	if (exponent >= 0) {
+		return scaled << BigInt(exponent);
+	}
+
+	const divisor = 1n << BigInt(-exponent);
+	const quotient = scaled / divisor;
+	const twiceRemainder = 2n * (scaled % divisor);
+
+	return twiceRemainder > divisor || (twiceRemainder === divisor && quotient % 2n === 1n)
+		? quotient + 1n
+		: quotient;
+};
+
 /**
  * A raw amount in the token's scaled terms, in base units of its decimals: the amount a holder has,
- * as the token program's `AmountToUiAmount` states it, the raw amount times the multiplier in
- * floating point, rounded down. In base units, it does not depend on the decimals. A negative
- * amount, a change in a balance, scales like its size.
+ * as the token program's `AmountToUiAmount` states it. The program truncates the raw amount times
+ * the multiplier in floating point, divides that by ten to the decimals, again in floating point,
+ * and prints the quotient with as many places. Below 2^52 base units the quotient stays within half
+ * a unit of the product, which it then states; above, the last digit can move. A negative amount, a
+ * change in a balance, scales like its size.
  */
 export const toScaledUiAmount = ({
 	amount,
-	multiplier
+	multiplier,
+	decimals
 }: {
 	amount: bigint;
 	multiplier: number;
+	decimals: number;
 }): bigint => {
 	if (amount < ZERO) {
-		return -toScaledUiAmount({ amount: -amount, multiplier });
+		return -toScaledUiAmount({ amount: -amount, multiplier, decimals });
 	}
 
-	return BigInt(Math.trunc(Number(amount) * multiplier));
+	const quotient = Math.trunc(Number(amount) * multiplier) / powTen(decimals);
+
+	if (!Number.isFinite(quotient)) {
+		throw new RangeError(`The amount ${amount} does not scale to a finite amount.`);
+	}
+
+	return toPrintedBaseUnits({ value: quotient, decimals });
 };
 
 /**
@@ -101,12 +180,14 @@ export const toScaledUiAmount = ({
  */
 export const fromScaledUiAmount = ({
 	amount,
-	multiplier
+	multiplier,
+	decimals
 }: {
 	amount: bigint;
 	multiplier: number;
+	decimals: number;
 }): bigint => {
-	const scaled = (raw: bigint): bigint => toScaledUiAmount({ amount: raw, multiplier });
+	const scaled = (raw: bigint): bigint => toScaledUiAmount({ amount: raw, multiplier, decimals });
 
 	// The largest raw amount that states at most `target`, which is not below zero.
 	const largestStatingAtMost = (target: bigint): bigint => {

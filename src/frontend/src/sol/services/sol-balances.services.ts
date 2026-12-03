@@ -144,7 +144,8 @@ export const loadSolNetworkBalances = async ({
 				? tokenAccount.amount
 				: toScaledUiAmount({
 						amount: tokenAccount.amount,
-						multiplier: scaledUiAmountMultiplier({ config })
+						multiplier: scaledUiAmountMultiplier({ config }),
+						decimals: config.decimals
 					});
 
 			return acc;

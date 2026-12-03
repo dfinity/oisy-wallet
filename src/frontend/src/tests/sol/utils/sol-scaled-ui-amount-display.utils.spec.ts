@@ -17,12 +17,13 @@ describe('sol-scaled-ui-amount-display.utils', () => {
 	const plain = mockSolAddress2;
 
 	const scaledUiAmounts: SplScaledUiAmounts = {
-		[scaled]: { multiplier: 1, newMultiplier: 10, newMultiplierEffectiveTimestamp: 0 },
+		[scaled]: { multiplier: 1, newMultiplier: 10, newMultiplierEffectiveTimestamp: 0, decimals: 8 },
 		[plain]: null
 	};
 
-	// The largest amount a token account can hold, at the multiplier of 10, as the balances state it.
-	const largestScaled = 184_467_440_737_095_516_160n;
+	// The largest amount a token account can hold, at the multiplier of 10 and 8 decimals, as the
+	// balances and the token program state it: 1844674407370.95507812.
+	const largestScaled = 184_467_440_737_095_507_812n;
 
 	describe('toDisplayedSplAmount', () => {
 		it('should scale an amount of a mint with a scaled UI amount', () => {
