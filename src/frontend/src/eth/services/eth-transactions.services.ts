@@ -324,9 +324,7 @@ const loadEthTransactions = async ({
 		// Only while the list is being built from scratch. The periodic refresh comes through here too,
 		// so resetting the cursor unconditionally would send the next scroll back over pages the user
 		// already has.
-		const fromScratch = !hasStoredEthTransactions(tokenId);
-
-		if (fromScratch) {
+		if (!hasStoredEthTransactions(tokenId)) {
 			setEthBackendPaginationCursor({ tokenId, nextStart: stored?.nextStart });
 		}
 
@@ -346,10 +344,13 @@ const loadEthTransactions = async ({
 				startBlock
 			});
 
-		// The Etherscan cursor follows the same rule. Read from block 0, the page leaves one even when
-		// none of its rows succeeded, so older ones still load; an incremental load leaves none, and
-		// older pages then start below the rows the backend and the store already hold.
-		if (fromScratch) {
+		// The Etherscan cursor is set only by the load that writes the list first. Read from block 0, the
+		// page leaves one even when none of its rows succeeded, so older ones still load; an incremental
+		// load leaves none, and older pages then start below the rows the backend and the store already
+		// hold. Later loads leave it alone, also while the list is empty: older pages move it on, and the
+		// 30-second refresh would send them back to the newest page. Checked after the fetch, since
+		// older pages run only once the list is written.
+		if (isNullish(get(ethTransactionsStore)?.[tokenId])) {
 			setEtherscanHistoryCursor({ tokenId, cursor });
 		}
 

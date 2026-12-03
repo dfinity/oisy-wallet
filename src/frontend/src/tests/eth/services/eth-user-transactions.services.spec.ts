@@ -966,6 +966,54 @@ describe('eth-user-transactions.services', () => {
 				expect(loadedHashes(ETHEREUM_TOKEN_ID)).toEqual(['0xinternal-50']);
 				expect(signalEnd).toHaveBeenCalledOnce();
 			});
+
+			// The list stays empty while older pages pass rows that all failed, and the periodic refresh
+			// runs over it every 30 seconds. It used to take the cursor back to the newest page each time,
+			// so older pages got no further than they reach between two refreshes.
+			it('should keep where older pages reached while the refresh runs over a list that loaded empty', async () => {
+				serveLists({
+					normal: [],
+					internal: [
+						...[100, 99, 98, 97, 96, 95].map((block) => internalRow({ block, failed: true })),
+						internalRow({ block: 50 })
+					]
+				});
+
+				ethAddressStore.set({ data: mockEthAddress, certified: false });
+
+				const load = () =>
+					loadEthereumTransactions({
+						identity: mockIdentity,
+						networkId: ETHEREUM_NETWORK_ID,
+						tokenId: ETHEREUM_TOKEN_ID,
+						chainId: ETHEREUM_NETWORK.chainId,
+						standard: ETHEREUM_TOKEN.standard
+					});
+
+				await load();
+
+				const signalEnd = vi.fn();
+
+				// As the Activity list does, with the refresh coming in after every page.
+				const pageToTheEnd = async (pages = 0): Promise<void> => {
+					const { success } = await loadNextEthTransactionsByOldest({
+						token: ETHEREUM_TOKEN,
+						identity: mockIdentity,
+						signalEnd
+					});
+
+					await load();
+
+					if (success && pages < 20) {
+						await pageToTheEnd(pages + 1);
+					}
+				};
+
+				await pageToTheEnd();
+
+				expect(loadedHashes(ETHEREUM_TOKEN_ID)).toEqual(['0xinternal-50']);
+				expect(signalEnd).toHaveBeenCalledOnce();
+			});
 		});
 	});
 
