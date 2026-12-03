@@ -17,6 +17,7 @@ import type { SolAddress } from '$sol/types/address';
 import { SolanaNetworks } from '$sol/types/network';
 import type { SolanaParsedAccountInfo } from '$sol/types/sol-rpc';
 import type { SplToken } from '$sol/types/spl';
+import { assertNonNullish } from '@dfinity/utils';
 import { getAddressDecoder } from '@solana/kit';
 import { get } from 'svelte/store';
 import type { MockInstance } from 'vitest';
@@ -127,18 +128,26 @@ describe('spl-scaled-ui-amount.services', () => {
 			expect(get(splScaledUiAmountStore)[network]?.[returned]).toBeNull();
 		});
 
-		it('should reject for a mint the RPC did not parse, keeping no entry for it', async () => {
+		it('should reject for a mint the RPC did not parse, keeping no entry for it and the mints that parse', async () => {
 			const unparsed = newMint();
+			const parsed = newMint();
 
 			accounts.set(unparsed, {
 				data: ['', 'base64']
 			} as unknown as NonNullable<SolanaParsedAccountInfo>);
+			accounts.set(parsed, mintAccount(tenfold));
 
-			await expect(loadSplScaledUiAmounts({ tokenAddresses: [unparsed], network })).rejects.toThrow(
-				'Unreadable scaled UI amount configuration.'
-			);
+			await expect(
+				loadSplScaledUiAmounts({ tokenAddresses: [unparsed, parsed], network })
+			).rejects.toThrow(`The scaled UI amount of ${unparsed} could not be read.`);
 
 			expect(get(splScaledUiAmountStore)[network]?.[unparsed]).toBeUndefined();
+			expect(get(splScaledUiAmountStore)[network]?.[parsed]).toStrictEqual({
+				multiplier: 1,
+				newMultiplier: 10,
+				newMultiplierEffectiveTimestamp: 0,
+				decimals: 6
+			});
 		});
 
 		it('should read more than 100 mints in chunks', async () => {
@@ -154,11 +163,35 @@ describe('spl-scaled-ui-amount.services', () => {
 		});
 
 		it('should reject when the read fails', async () => {
+			const mint = newMint();
+
 			spyGetMultipleAccountsInfo.mockRejectedValueOnce(new Error('RPC unavailable'));
 
-			await expect(
-				loadSplScaledUiAmounts({ tokenAddresses: [newMint()], network })
-			).rejects.toThrow('RPC unavailable');
+			await expect(loadSplScaledUiAmounts({ tokenAddresses: [mint], network })).rejects.toThrow(
+				`The scaled UI amount of ${mint} could not be read.`
+			);
+		});
+
+		it('should keep the mints of a request that answered when another one fails', async () => {
+			const mints = Array.from({ length: SOLANA_MAX_MULTIPLE_ACCOUNTS + 1 }, newMint);
+
+			mints.forEach((mint) => accounts.set(mint, mintAccount()));
+
+			spyGetMultipleAccountsInfo.mockRejectedValueOnce(new Error('RPC unavailable'));
+
+			await expect(loadSplScaledUiAmounts({ tokenAddresses: mints, network })).rejects.toThrow(
+				'could not be read'
+			);
+
+			const [answered] = mints.slice(SOLANA_MAX_MULTIPLE_ACCOUNTS);
+
+			assertNonNullish(answered);
+
+			expect(get(splScaledUiAmountStore)[network]?.[answered]).toBeNull();
+
+			mints
+				.slice(0, SOLANA_MAX_MULTIPLE_ACCOUNTS)
+				.forEach((mint) => expect(get(splScaledUiAmountStore)[network]).not.toHaveProperty(mint));
 		});
 
 		describe('as time passes', () => {

@@ -25,8 +25,8 @@ import { get } from 'svelte/store';
  * unless told otherwise. A mint without the extension never gains one, so it is not read again.
  *
  * Unlike a token's name, a multiplier decides what an amount is, so no caller goes on without it: a
- * read that fails rejects, and so does a mint the network does not return, once the mints it did
- * return are kept.
+ * mint that cannot be read rejects the call, whether its request failed, the network did not return
+ * it or its configuration does not parse, once every mint that could be read is kept.
  */
 export const loadSplScaledUiAmounts = async ({
 	tokenAddresses,
@@ -59,29 +59,37 @@ export const loadSplScaledUiAmounts = async ({
 		chunks.push(missing.slice(i, i + SOLANA_MAX_MULTIPLE_ACCOUNTS));
 	}
 
-	const accounts = (
-		await Promise.all(chunks.map((addresses) => getMultipleAccountsInfo({ addresses, network })))
-	).flat();
+	// A request that fails leaves only its own mints unread.
+	const answers = await Promise.allSettled(
+		chunks.map((addresses) => getMultipleAccountsInfo({ addresses, network }))
+	);
 
-	splScaledUiAmountStore.set({
-		network,
-		configs: missing.reduce<Partial<Record<SplTokenAddress, SplScaledUiAmountConfig | null>>>(
-			(acc, address, index) => {
-				const account = accounts[index];
+	const accounts = answers.flatMap((answer, index) =>
+		answer.status === 'fulfilled' ? answer.value : (chunks[index] ?? []).map(() => null)
+	);
 
-				if (isNullish(account)) {
-					return acc;
-				}
+	const configs = missing.reduce<Partial<Record<SplTokenAddress, SplScaledUiAmountConfig | null>>>(
+		(acc, address, index) => {
+			const account = accounts[index];
 
-				acc[address] = parseScaledUiAmountConfig(account) ?? null;
-
+			if (isNullish(account)) {
 				return acc;
-			},
-			{}
-		)
-	});
+			}
 
-	const unread = missing.filter((_, index) => isNullish(accounts[index]));
+			try {
+				acc[address] = parseScaledUiAmountConfig(account) ?? null;
+			} catch (_: unknown) {
+				// Left unread, as a mint the network does not return is.
+			}
+
+			return acc;
+		},
+		{}
+	);
+
+	splScaledUiAmountStore.set({ network, configs });
+
+	const unread = missing.filter((address) => !(address in configs));
 
 	if (unread.length > 0) {
 		throw new Error(`The scaled UI amount of ${unread.join(', ')} could not be read.`);

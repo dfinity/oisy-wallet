@@ -742,7 +742,7 @@ describe('wallet-connect.services', () => {
 
 				await expect(
 					decode({ base64EncodedTransactionMessage, networkId, address: mockSolAddress })
-				).rejects.toThrow('RPC unavailable');
+				).rejects.toThrow(`The scaled UI amount of ${mockAtaAddress3} could not be read.`);
 			});
 		});
 
