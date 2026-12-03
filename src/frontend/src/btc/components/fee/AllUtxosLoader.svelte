@@ -41,7 +41,8 @@
 		const address = source;
 		const identity = $authIdentity;
 
-		const allUtxos: BitcoinDid.utxo[] = [];
+		// Kept page by page, so an address with many UTXOs never has all of them in memory at once.
+		let largestUtxos: BitcoinDid.utxo[] = [];
 		let page: Uint8Array | undefined;
 
 		do {
@@ -54,13 +55,14 @@
 				page
 			});
 
-			allUtxos.push(...utxos);
+			largestUtxos = pickLargestUtxos({
+				utxos: [...largestUtxos, ...utxos],
+				limit: BTC_LOADED_UTXOS_MAX
+			});
 			page = fromNullable(next_page);
 		} while (nonNullish(page));
 
-		allUtxosStore.setAllUtxos({
-			allUtxos: pickLargestUtxos({ utxos: allUtxos, limit: BTC_LOADED_UTXOS_MAX })
-		});
+		allUtxosStore.setAllUtxos({ allUtxos: largestUtxos });
 	};
 
 	$effect(() => {

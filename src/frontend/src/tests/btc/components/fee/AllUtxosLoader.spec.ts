@@ -4,6 +4,7 @@ import {
 	CONFIRMED_BTC_TRANSACTION_MIN_CONFIRMATIONS
 } from '$btc/constants/btc.constants';
 import { allUtxosStore } from '$btc/stores/all-utxos.store';
+import * as btcUtxosUtils from '$btc/utils/btc-utxos.utils';
 import { BTC_MAINNET_NETWORK_ID } from '$env/networks/networks.btc.env';
 import { ICP_NETWORK_ID } from '$env/networks/networks.icp.env';
 import {
@@ -148,6 +149,59 @@ describe('AllUtxosLoader', () => {
 
 			expect(allUtxos.slice(0, 2)).toEqual(secondPage);
 			expect(allUtxos.slice(2).every(({ value }) => value === 294n)).toBeTruthy();
+		});
+
+		it(`should never hold more than one page beyond the ${BTC_LOADED_UTXOS_MAX} largest UTXOs`, async () => {
+			const fullPage = ({ value, txid }: { value: bigint; txid: number }) =>
+				Array.from({ length: BTC_LOADED_UTXOS_MAX }, (_, i) => ({
+					...mockUtxo,
+					value,
+					outpoint: { txid: Uint8Array.from([txid]), vout: i }
+				}));
+			const largest = utxoAt({ value: 5_000_000n, txid: 3 });
+
+			vi.spyOn(bitcoinApi, 'getUtxosQuery')
+				.mockResolvedValueOnce({
+					utxos: fullPage({ value: 294n, txid: 1 }),
+					tip_block_hash: new Uint8Array(),
+					tip_height: 100,
+					next_page: [nextPage]
+				})
+				.mockResolvedValueOnce({
+					utxos: fullPage({ value: 70_000n, txid: 2 }),
+					tip_block_hash: new Uint8Array(),
+					tip_height: 100,
+					next_page: [nextPage]
+				})
+				.mockResolvedValueOnce({
+					utxos: [largest],
+					tip_block_hash: new Uint8Array(),
+					tip_height: 100,
+					next_page: []
+				});
+
+			const pickLargestUtxosSpy = vi.spyOn(btcUtxosUtils, 'pickLargestUtxos');
+
+			mockAuthStore();
+
+			render(AllUtxosLoader, { props });
+
+			await waitFor(() => {
+				expect(get(allUtxosStore)?.allUtxos).toHaveLength(BTC_LOADED_UTXOS_MAX);
+			});
+
+			const allUtxos = get(allUtxosStore)?.allUtxos ?? [];
+
+			expect(allUtxos[0]).toEqual(largest);
+			expect(allUtxos.slice(1).every(({ value }) => value === 70_000n)).toBeTruthy();
+
+			expect(pickLargestUtxosSpy).toHaveBeenCalledTimes(3);
+
+			const mostPicked = Math.max(
+				...pickLargestUtxosSpy.mock.calls.map(([{ utxos }]) => utxos.length)
+			);
+
+			expect(mostPicked).toBeLessThanOrEqual(2 * BTC_LOADED_UTXOS_MAX);
 		});
 	});
 
