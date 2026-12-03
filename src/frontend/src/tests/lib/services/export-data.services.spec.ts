@@ -244,7 +244,8 @@ describe('export-data.services', () => {
 					[NFLXX_TOKEN.address]: {
 						multiplier: 1,
 						newMultiplier: 10,
-						newMultiplierEffectiveTimestamp: 0
+						newMultiplierEffectiveTimestamp: 0,
+						decimals: NFLXX_TOKEN.decimals
 					}
 				}
 			});
