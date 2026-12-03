@@ -28,6 +28,12 @@ vi.mock('$icp/services/icrc-minting.services', () => ({
 	isUserMintingAccount: vi.fn()
 }));
 
+// With the mocked agent the profile load fails and `initLoader` signs out. That sign-out ends after
+// the tests, and its warnings then race Vitest closing the worker.
+vi.mock('$lib/services/loader.services', () => ({
+	initLoader: vi.fn()
+}));
+
 describe('App Layout', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
