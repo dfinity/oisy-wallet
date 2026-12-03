@@ -25,8 +25,8 @@ pub struct UtxoRead {
     pub next_page: Option<Page>,
     /// Set while a read continued from a previous call reads its newest pages again (see
     /// `bitcoin::api::get_all_utxos`): the height of the newest UTXO it listed when that refresh
-    /// began. The read lists every UTXO at or below that height already, so the refresh ends at
-    /// the first page that reaches it.
+    /// began. The read lists every UTXO at or below that height already and none above it, so the
+    /// refresh adds only the UTXOs above it and ends at the first page that reaches it.
     pub refresh_down_to: Option<u32>,
 }
 

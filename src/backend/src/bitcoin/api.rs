@@ -1,15 +1,11 @@
-use std::{
-    cell::RefCell,
-    collections::{HashMap, HashSet},
-    future::Future,
-};
+use std::{cell::RefCell, collections::HashMap, future::Future};
 
 use candid::Principal;
 use ic_cdk::call::{CallResult, Error as CallError, RejectCode};
 use ic_cdk_bitcoin_canister::{
     bitcoin_get_balance, bitcoin_get_current_fee_percentiles, bitcoin_get_utxos,
     bitcoin_send_transaction, GetBalanceRequest, GetCurrentFeePercentilesRequest, GetUtxosRequest,
-    GetUtxosResponse, MillisatoshiPerByte, Network as BitcoinNetwork, OutPoint, Page, Satoshi,
+    GetUtxosResponse, MillisatoshiPerByte, Network as BitcoinNetwork, Page, Satoshi,
     SendTransactionRequest, Utxo, UtxosFilterInRequest,
 };
 use ic_cdk_timers::{set_timer, set_timer_interval};
@@ -236,8 +232,8 @@ where
 }
 
 /// Adds the UTXOs of `page` to `read`, and points `read` to the page after it if the read goes on.
-/// A refresh adds only the UTXOs not listed yet, and ends at the page that reaches
-/// `UtxoRead::refresh_down_to`.
+/// A refresh adds only the UTXOs above `UtxoRead::refresh_down_to`, as the read lists every UTXO
+/// at or below that height and none above it, and ends at the page that reaches that height.
 fn add_page(read: &mut UtxoRead, page: GetUtxosResponse) {
     let Some(down_to) = read.refresh_down_to else {
         read.utxos.extend(page.utxos);
@@ -246,22 +242,9 @@ fn add_page(read: &mut UtxoRead, page: GetUtxosResponse) {
     };
 
     let reached = page.utxos.iter().any(|utxo| utxo.height <= down_to);
-    add_missing_utxos(&mut read.utxos, page.utxos);
+    read.utxos
+        .extend(page.utxos.into_iter().filter(|utxo| utxo.height > down_to));
     read.next_page = if reached { None } else { page.next_page };
-}
-
-/// Adds the UTXOs of `newest` that `utxos` does not list yet.
-fn add_missing_utxos(utxos: &mut Vec<Utxo>, newest: Vec<Utxo>) {
-    let mut missing: HashSet<OutPoint> = newest.iter().map(|utxo| utxo.outpoint.clone()).collect();
-    for utxo in utxos.iter() {
-        missing.remove(&utxo.outpoint);
-    }
-
-    utxos.extend(
-        newest
-            .into_iter()
-            .filter(|utxo| missing.contains(&utxo.outpoint)),
-    );
 }
 
 /// Why [`read_further_pages`] stopped before the last page.
@@ -556,7 +539,7 @@ mod tests {
     use shared::types::signer::RateLimitError;
 
     use super::{
-        add_missing_utxos, broadcast_outcome, read_all_utxos, read_further_pages, AllUtxos,
+        add_page, broadcast_outcome, read_all_utxos, read_further_pages, AllUtxos,
         BroadcastOutcome, GetAllUtxosError, ReadStopped, UtxoRead,
     };
     use crate::bitcoin::utxo_read_model::UnfinishedUtxoReads;
@@ -992,27 +975,31 @@ mod tests {
     }
 
     #[test]
-    fn the_newest_utxos_not_listed_yet_are_added_once() {
-        let mut utxos = vec![utxo(1), utxo(2)];
+    fn a_refresh_page_adds_only_the_utxos_above_the_newest_listed() {
+        let mut read = UtxoRead {
+            started_at_ns: 10,
+            utxos: vec![utxo(1), utxo(2)],
+            next_page: None,
+            refresh_down_to: Some(100),
+        };
 
-        add_missing_utxos(&mut utxos, vec![utxo(3), utxo(1), utxo(4)]);
-
-        assert_eq!(utxos, vec![utxo(1), utxo(2), utxo(3), utxo(4)]);
-    }
-
-    #[test]
-    fn a_listed_utxo_is_kept_as_listed() {
-        let mut utxos = vec![utxo(1)];
-
-        add_missing_utxos(
-            &mut utxos,
-            vec![Utxo {
-                height: 101,
-                ..utxo(1)
-            }],
+        add_page(
+            &mut read,
+            GetUtxosResponse {
+                utxos: vec![utxo_at(12, 102), utxo_at(11, 101), utxo(1), utxo(2)],
+                ..page(12, Some(3))
+            },
         );
 
-        assert_eq!(utxos, vec![utxo(1)]);
+        assert_eq!(
+            read,
+            UtxoRead {
+                started_at_ns: 10,
+                utxos: vec![utxo(1), utxo(2), utxo_at(12, 102), utxo_at(11, 101)],
+                next_page: None,
+                refresh_down_to: Some(100),
+            }
+        );
     }
 
     #[test]
