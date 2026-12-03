@@ -2930,7 +2930,7 @@
 	},
 	"liquidium": {
 		"text": {
-			"description": "Bitcoin 공급. 스테이블코인 대출. 네이티브 유지.",
+			"description": "",
 			"health_factor": "건강 지수",
 			"health_no_debt": "",
 			"health_healthy": "",

@@ -2930,7 +2930,7 @@
 	},
 	"liquidium": {
 		"text": {
-			"description": "Bitcoinを供給。ステーブルコインを借入。ネイティブのまま。",
+			"description": "",
 			"health_factor": "ヘルスファクター",
 			"health_no_debt": "",
 			"health_healthy": "",
