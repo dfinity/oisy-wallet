@@ -3,6 +3,7 @@ import { SOLANA_TOKEN } from '$env/tokens/tokens.sol.env';
 import * as solanaApi from '$sol/api/solana.api';
 import {
 	SOLANA_MAX_MULTIPLE_ACCOUNTS,
+	SPL_SCALED_UI_AMOUNT_MAX_AGE_MILLIS,
 	TOKEN_2022_PROGRAM_ADDRESS
 } from '$sol/constants/sol.constants';
 import {
@@ -143,6 +144,68 @@ describe('spl-scaled-ui-amount.services', () => {
 			await expect(
 				loadSplScaledUiAmounts({ tokenAddresses: [newMint()], network })
 			).rejects.toThrow('RPC unavailable');
+		});
+
+		describe('as time passes', () => {
+			beforeEach(() => {
+				vi.useFakeTimers();
+			});
+
+			afterEach(() => {
+				vi.useRealTimers();
+			});
+
+			it('should read a multiplier again once it is older than the max age', async () => {
+				const scaled = newMint();
+
+				accounts.set(scaled, mintAccount(tenfold));
+
+				await loadSplScaledUiAmounts({ tokenAddresses: [scaled], network });
+
+				vi.advanceTimersByTime(SPL_SCALED_UI_AMOUNT_MAX_AGE_MILLIS);
+
+				accounts.set(
+					scaled,
+					mintAccount({ multiplier: '5', newMultiplier: '5', newMultiplierEffectiveTimestamp: 0 })
+				);
+
+				await loadSplScaledUiAmounts({ tokenAddresses: [scaled], network });
+
+				expect(spyGetMultipleAccountsInfo).toHaveBeenCalledTimes(2);
+				expect(get(splScaledUiAmountStore)[network]?.[scaled]).toStrictEqual({
+					multiplier: 5,
+					newMultiplier: 5,
+					newMultiplierEffectiveTimestamp: 0
+				});
+			});
+
+			it('should keep a multiplier within the max age', async () => {
+				const scaled = newMint();
+
+				accounts.set(scaled, mintAccount(tenfold));
+
+				await loadSplScaledUiAmounts({ tokenAddresses: [scaled], network });
+
+				vi.advanceTimersByTime(SPL_SCALED_UI_AMOUNT_MAX_AGE_MILLIS - 1);
+
+				await loadSplScaledUiAmounts({ tokenAddresses: [scaled], network });
+
+				expect(spyGetMultipleAccountsInfo).toHaveBeenCalledOnce();
+			});
+
+			it('should not read a mint without one again, however long ago it was read', async () => {
+				const plain = newMint();
+
+				accounts.set(plain, mintAccount());
+
+				await loadSplScaledUiAmounts({ tokenAddresses: [plain], network });
+
+				vi.advanceTimersByTime(10 * SPL_SCALED_UI_AMOUNT_MAX_AGE_MILLIS);
+
+				await loadSplScaledUiAmounts({ tokenAddresses: [plain], network });
+
+				expect(spyGetMultipleAccountsInfo).toHaveBeenCalledOnce();
+			});
 		});
 	});
 
