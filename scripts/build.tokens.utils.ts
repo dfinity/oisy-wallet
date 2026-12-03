@@ -210,12 +210,16 @@ const findActiveSvgContent = (buffer: Buffer): string | undefined => {
 
 	// The CSS of a `<style>` element is its child text joined together, so a comment, a CDATA marker
 	// or a child element can split a keyword in the markup. The checks read the markup, for attribute
-	// values, and the text as an XML parser joins it: comments and other markup dropped, CDATA content
-	// kept as it is.
-	const joinedText = body.replace(
-		/<!--[\s\S]*?-->|<!\[CDATA\[([\s\S]*?)\]\]>|<[^>]*>/g,
-		(_: string, cdata?: string) => cdata ?? ''
-	);
+	// values, and the text as an XML parser joins it: text and CDATA content kept, comments and tags
+	// dropped. A tag ends at the first `>` outside its quoted attribute values. The text is collected
+	// in one scan: stripping the markup repeatedly would also remove text that the parser keeps.
+	let joinedText = '';
+
+	for (const [, cdata, text] of body.matchAll(
+		/<!--[\s\S]*?-->|<!\[CDATA\[([\s\S]*?)\]\]>|<(?:[^"'<>]|"[^"]*"|'[^']*')*>|([^<]+)/g
+	)) {
+		joinedText += cdata ?? text ?? '';
+	}
 
 	for (const css of [body, joinedText].map((text) => decodeXmlReferences(text))) {
 		// CSS escapes can spell any function or keyword.
