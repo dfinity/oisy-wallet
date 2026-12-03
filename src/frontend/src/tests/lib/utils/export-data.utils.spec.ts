@@ -1298,6 +1298,42 @@ describe('export-data.utils', () => {
 				expect(row).toMatchObject({ amount: '20.0', amount_raw: 20_000_000_000n });
 			});
 
+			it('should debit the rent a token transfer to self pays on its SOL row, with the fee', () => {
+				const movedUsdc = {
+					tokenAddress: USDC_TOKEN.address,
+					decimals: USDC_DECIMALS,
+					delta: -75_000_000n
+				};
+
+				// USDC moved to an account of the user's own that the transfer opens: the USDC nets to
+				// zero, and the account's rent leaves the wallet in SOL.
+				const selfTransfer: SolTransactionUi = {
+					...solTx,
+					value: 75_000_000n,
+					to: solTx.from,
+					toOwner: solTx.fromOwner,
+					summary: { kind: 'self', spent: movedUsdc },
+					netChanges: [{ delta: -2_039_280n }]
+				};
+
+				const [solRow, usdcRow] = rowsOf([
+					{ component: 'solana', transaction: selfTransfer, token: solToken },
+					{ component: 'solana', transaction: selfTransfer, token: USDC_TOKEN }
+				]);
+
+				expect(solRow).toMatchObject({
+					type: 'send',
+					direction: 'out',
+					amount: '0.00203928',
+					amount_raw: 2_039_280n,
+					fee: '0.000005',
+					debit: '-0.00204428',
+					debit_raw: -2_044_280n
+				});
+
+				expect(usdcRow).toMatchObject({ amount: '75.0', credit: '', debit: '', fee: '' });
+			});
+
 			it('should state zero for SOL that only paid the fee of a token transfer', () => {
 				const spentUsdc = {
 					tokenAddress: USDC_TOKEN.address,
