@@ -26,6 +26,7 @@ import {
 	mockSolAddress3,
 	mockSplAddress
 } from '$tests/mocks/sol.mock';
+import { runResolvedPromises } from '$tests/utils/timers.test-utils';
 import { lamports } from '@solana/kit';
 import type { MockInstance } from 'vitest';
 
@@ -409,8 +410,6 @@ describe('sol-transactions.services', () => {
 			return { promise, finish };
 		};
 
-		const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
-
 		let spyLoadSplTokenMetadata: MockInstance<typeof splTokenMetadataServices.loadSplTokenMetadata>;
 		let spyLoadSplScaledUiAmounts: MockInstance<
 			typeof splScaledUiAmountServices.loadSplScaledUiAmounts
@@ -468,7 +467,7 @@ describe('sol-transactions.services', () => {
 
 			secondRead.finish();
 
-			await settle();
+			await runResolvedPromises();
 
 			expect(secondDone).toBeFalsy();
 
