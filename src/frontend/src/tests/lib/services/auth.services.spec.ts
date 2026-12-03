@@ -817,6 +817,48 @@ describe('auth.services', () => {
 			});
 		});
 
+		describe('when the session expires while a sign-out waits for the dApps to disconnect', () => {
+			beforeEach(() => {
+				localStorage.setItem(AUTH_LOCK_KEY, 'false');
+			});
+
+			const expireWhileSigningOut = async () => {
+				let resumeSignOut = () => {};
+
+				walletConnectPaired.set(true);
+
+				vi.mocked(randomWait).mockImplementationOnce(
+					() => new Promise<void>((resolve) => (resumeSignOut = () => resolve()))
+				);
+
+				const signingOut = signOut({});
+
+				const expiring = idleSignOut({ delegationExpired: true });
+
+				walletConnectPaired.set(false);
+
+				resumeSignOut();
+
+				await Promise.allSettled([signingOut, expiring]);
+			};
+
+			it('should leave the session to the sign-out', async () => {
+				await expireWhileSigningOut();
+
+				expect(signOutSpy).toHaveBeenCalledExactlyOnceWith();
+				expect(localStorage.getItem(AUTH_LOCK_KEY)).toBe('false');
+			});
+
+			it('should lock the wallet when the sign-out fails', async () => {
+				signOutSpy.mockRejectedValueOnce(new Error('Sign-out failed'));
+
+				await expireWhileSigningOut();
+
+				expect(signOutSpy).toHaveBeenCalledTimes(2);
+				expect(localStorage.getItem(AUTH_LOCK_KEY)).toEqual(JSON.stringify('expired'));
+			});
+		});
+
 		// Another tab signed out, or loaded with an expired session: only a sign-out forgets the owner of
 		// the saved dApp connections.
 		describe('when the delegation is gone and no lock is stored', () => {

@@ -180,11 +180,26 @@ export const warnSignOut = (text: string): Promise<void> => {
 export const nullishSignOut = (): Promise<void> =>
 	warnSignOut(get(i18n).auth.warning.not_signed_in);
 
-export const idleSignOut = ({
+// A logout ends by reloading the page. If the session expires while a sign-out still waits for the dApps to
+// disconnect, locking would reload the page first, before the sign-out forgets their owner and clears the cache.
+// So the idle sign-out leaves the session to a logout under way, and ends it only if that logout fails.
+let loggingOut: Promise<void> | undefined;
+
+export const idleSignOut = async ({
 	delegationExpired
 }: {
 	delegationExpired: boolean;
 }): Promise<void> => {
+	if (nonNullish(loggingOut)) {
+		try {
+			await loggingOut;
+
+			return;
+		} catch (_: unknown) {
+			// It failed, so the session ends below.
+		}
+	}
+
 	const locked = getStorage<AuthLockStoreData>({ key: AUTH_LOCK_KEY });
 
 	// Locked by hand in another tab.
@@ -297,13 +312,25 @@ const disconnectSavedWalletConnectSessions = async () => {
 	}
 };
 
-const logout = async ({
+type LogoutParams = { clearIdbStorages?: boolean; keepDappConnections?: boolean } & (
+	{ msg?: ToastMsg } | { resetUrl?: boolean }
+);
+
+const logout = async (params: LogoutParams): Promise<void> => {
+	loggingOut = endSession(params);
+
+	try {
+		await loggingOut;
+	} finally {
+		loggingOut = undefined;
+	}
+};
+
+const endSession = async ({
 	clearIdbStorages = true,
 	keepDappConnections = false,
 	...params
-}: { clearIdbStorages?: boolean; keepDappConnections?: boolean } & (
-	{ msg?: ToastMsg } | { resetUrl?: boolean }
-)) => {
+}: LogoutParams) => {
 	const { msg, resetUrl } = {
 		msg: undefined,
 		resetUrl: false,
