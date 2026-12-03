@@ -341,7 +341,8 @@ export const loadNextEthUserTransactions = async ({
 
 /**
  * Fetches transactions older than what the UI currently has from Etherscan,
- * persists finalized ones in the backend, and appends them to the store.
+ * persists finalized ones in the backend, and appends them to the store. Pages that hold no row
+ * the list shows are read on past, so a call brings rows unless the history ended or a page failed.
  *
  * @param identity - The caller's identity, used when persisting finalized transactions.
  * @param address - The user's ETH address to query Etherscan with;
@@ -414,8 +415,21 @@ const loadOlderFromEtherscan = async ({
 	// while the lists go on, for instance past rows that all failed.
 	const hasMore = nonNullish(nextCursor);
 
+	// Such a page is read on past in the same call, until one holds a row, the history ends or a page
+	// fails: the Activity list tells whether a round moved on by the rows it added. Every page moves
+	// the cursor on, so this ends.
 	if (olderTransactions.length === 0) {
-		return { hasMore };
+		return hasMore
+			? await loadOlderFromEtherscan({
+					identity,
+					address,
+					transactionTokenId,
+					tokenId,
+					networkId,
+					oldestLoadedBlockNumber,
+					skipSave
+				})
+			: { hasMore };
 	}
 
 	const certifiedTransactions = olderTransactions.map((transaction) => ({

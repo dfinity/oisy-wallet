@@ -5,7 +5,7 @@ import { enabledErc1155Tokens } from '$eth/derived/erc1155.derived';
 import { enabledErc20Tokens } from '$eth/derived/erc20.derived';
 import { erc4626Tokens } from '$eth/derived/erc4626.derived';
 import { enabledErc721Tokens } from '$eth/derived/erc721.derived';
-import { etherscanProviders } from '$eth/providers/etherscan.providers';
+import { etherscanProviders, type EtherscanProvider } from '$eth/providers/etherscan.providers';
 import { infuraProviders } from '$eth/providers/infura.providers';
 import {
 	fetchErc20Transfers,
@@ -29,7 +29,10 @@ import type { Erc1155CustomToken } from '$eth/types/erc1155-custom-token';
 import type { Erc20Token } from '$eth/types/erc20';
 import type { Erc4626CustomToken } from '$eth/types/erc4626-custom-token';
 import type { Erc721CustomToken } from '$eth/types/erc721-custom-token';
-import type { EtherscanHistoryCursor } from '$eth/types/etherscan-transaction';
+import type {
+	EtherscanHistoryCursor,
+	EtherscanHistoryPage
+} from '$eth/types/etherscan-transaction';
 import type { EthereumChainId } from '$eth/types/network';
 import { isTokenErc1155 } from '$eth/utils/erc1155.utils';
 import { isTokenErc20 } from '$eth/utils/erc20.utils';
@@ -156,26 +159,50 @@ const readChainTip = async ({
 	}
 };
 
+// The newest page of the history that holds a row, read on past pages that hold none: the newest
+// rows can all be transactions that failed. Every page moves the cursor on, so this ends.
+const newestEtherscanPageWithRows = async ({
+	transactionsPage,
+	address,
+	cursor
+}: {
+	transactionsPage: EtherscanProvider['transactionsPage'];
+	address: Address;
+	cursor?: EtherscanHistoryCursor;
+}): Promise<EtherscanHistoryPage> => {
+	const page = await transactionsPage({ address, ...(nonNullish(cursor) && { cursor }) });
+
+	return page.transactions.length > 0 || isNullish(page.cursor)
+		? page
+		: await newestEtherscanPageWithRows({ transactionsPage, address, cursor: page.cursor });
+};
+
 /**
  * Fetches native ETH history from Etherscan after `startBlock` (exclusive lower bound in API terms).
  * For incremental loads, skips the request when Infura reports the chain tip is still below `startBlock`.
  *
  * From block 0 it reads the newest page of the whole history, through the pager older pages use, and
- * returns its cursor: where each of Etherscan's lists carries on. An incremental load returns none.
+ * returns its cursor: where each of Etherscan's lists carries on. On the first load of the list it
+ * reads on past pages that hold no row, so the list starts out empty only when nothing in the
+ * history succeeded. An incremental load returns no cursor.
  */
 const loadNewEthNativeTransactionsAfterStartBlock = async ({
 	networkId,
 	address,
-	startBlock
+	startBlock,
+	firstLoad
 }: {
 	networkId: NetworkId;
 	address: Address;
 	startBlock: number;
+	firstLoad: boolean;
 }): Promise<{ transactions: Transaction[]; cursor?: EtherscanHistoryCursor }> => {
 	const { transactions: transactionsProvider, transactionsPage } = etherscanProviders(networkId);
 
 	if (startBlock === 0) {
-		return transactionsPage({ address });
+		return firstLoad
+			? newestEtherscanPageWithRows({ transactionsPage, address })
+			: transactionsPage({ address });
 	}
 
 	const chainTip = await readChainTip({ networkId });
@@ -341,7 +368,10 @@ const loadEthTransactions = async ({
 			await loadNewEthNativeTransactionsAfterStartBlock({
 				networkId,
 				address,
-				startBlock
+				startBlock,
+				// Only until the list is written: a later load over a list that stays empty, because
+				// nothing in the history succeeded, would read through all of it every 30 seconds.
+				firstLoad: isNullish(get(ethTransactionsStore)?.[tokenId])
 			});
 
 		// The Etherscan cursor is set only by the load that writes the list first. Read from block 0, the

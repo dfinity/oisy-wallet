@@ -742,7 +742,10 @@ describe('eth-user-transactions.services', () => {
 			};
 
 			it('should keep the cursor of the page it read', async () => {
-				mockTransactionsPage.mockResolvedValue({ transactions: [], cursor: mockHistoryCursor });
+				mockTransactionsPage.mockResolvedValue({
+					transactions: [makeTx({ hash: '0xolder', blockNumber: 20 })],
+					cursor: mockHistoryCursor
+				});
 
 				await loadNextEthUserTransactions(params);
 
@@ -760,13 +763,35 @@ describe('eth-user-transactions.services', () => {
 				});
 			});
 
-			it('should go on after a page that brought no row while the cursor goes on', async () => {
-				mockTransactionsPage.mockResolvedValue({ transactions: [], cursor: mockHistoryCursor });
+			// The Activity list tells whether a round moved on by the rows it added, so a page that brought
+			// none is read on past in the same call.
+			it('should read on past a page that brought no row until one does', async () => {
+				const nextCursor: EtherscanHistoryCursor = {
+					endBlocks: { txlist: 5, txlistinternal: 8 },
+					pending: []
+				};
+
+				mockTransactionsPage
+					.mockResolvedValueOnce({ transactions: [], cursor: mockHistoryCursor })
+					.mockResolvedValueOnce({
+						transactions: [makeTx({ hash: '0xolder', blockNumber: 7 })],
+						cursor: nextCursor
+					});
 
 				const { hasMore } = await loadNextEthUserTransactions(params);
 
 				expect(hasMore).toBeTruthy();
-				expect(get(ethTransactionsStore)?.[mockTokenId] ?? []).toHaveLength(0);
+
+				expect(mockTransactionsPage).toHaveBeenCalledTimes(2);
+				expect(mockTransactionsPage).toHaveBeenNthCalledWith(2, {
+					address: mockEthAddress,
+					cursor: mockHistoryCursor
+				});
+
+				expect(get(ethTransactionsStore)?.[mockTokenId]?.map(({ data: { hash } }) => hash)).toEqual(
+					['0xolder']
+				);
+				expect(getEtherscanHistoryCursor(mockTokenId)).toEqual(nextCursor);
 			});
 
 			it('should end the history with the rows of the page that ran the cursor out', async () => {
@@ -944,7 +969,8 @@ describe('eth-user-transactions.services', () => {
 					standard: ETHEREUM_TOKEN.standard
 				});
 
-				expect(get(ethTransactionsStore)?.[ETHEREUM_TOKEN_ID]).toEqual([]);
+				// The first load reads on to the first page that holds a row.
+				expect(loadedHashes(ETHEREUM_TOKEN_ID)).toEqual(['0xinternal-50']);
 
 				const signalEnd = vi.fn();
 
@@ -967,10 +993,10 @@ describe('eth-user-transactions.services', () => {
 				expect(signalEnd).toHaveBeenCalledOnce();
 			});
 
-			// The list stays empty while older pages pass rows that all failed, and the periodic refresh
-			// runs over it every 30 seconds. It used to take the cursor back to the newest page each time,
-			// so older pages got no further than they reach between two refreshes.
-			it('should keep where older pages reached while the refresh runs over a list that loaded empty', async () => {
+			// A list the cache restored empty is written before the load, which then reads only the newest
+			// page. The Activity list tells whether a round moved on by the rows it added, so one page has
+			// to read on past the pages of rows that all failed to the first that holds a row.
+			it('should load a row with one Activity page past pages of only failed rows', async () => {
 				serveLists({
 					normal: [],
 					internal: [
@@ -981,38 +1007,26 @@ describe('eth-user-transactions.services', () => {
 
 				ethAddressStore.set({ data: mockEthAddress, certified: false });
 
-				const load = () =>
-					loadEthereumTransactions({
-						identity: mockIdentity,
-						networkId: ETHEREUM_NETWORK_ID,
-						tokenId: ETHEREUM_TOKEN_ID,
-						chainId: ETHEREUM_NETWORK.chainId,
-						standard: ETHEREUM_TOKEN.standard
-					});
+				ethTransactionsStore.set({ tokenId: ETHEREUM_TOKEN_ID, transactions: [] });
 
-				await load();
+				await loadEthereumTransactions({
+					identity: mockIdentity,
+					networkId: ETHEREUM_NETWORK_ID,
+					tokenId: ETHEREUM_TOKEN_ID,
+					chainId: ETHEREUM_NETWORK.chainId,
+					standard: ETHEREUM_TOKEN.standard
+				});
 
-				const signalEnd = vi.fn();
+				expect(loadedHashes(ETHEREUM_TOKEN_ID)).toEqual([]);
 
-				// As the Activity list does, with the refresh coming in after every page.
-				const pageToTheEnd = async (pages = 0): Promise<void> => {
-					const { success } = await loadNextEthTransactionsByOldest({
-						token: ETHEREUM_TOKEN,
-						identity: mockIdentity,
-						signalEnd
-					});
+				const { success } = await loadNextEthTransactionsByOldest({
+					token: ETHEREUM_TOKEN,
+					identity: mockIdentity,
+					signalEnd: vi.fn()
+				});
 
-					await load();
-
-					if (success && pages < 20) {
-						await pageToTheEnd(pages + 1);
-					}
-				};
-
-				await pageToTheEnd();
-
+				expect(success).toBeTruthy();
 				expect(loadedHashes(ETHEREUM_TOKEN_ID)).toEqual(['0xinternal-50']);
-				expect(signalEnd).toHaveBeenCalledOnce();
 			});
 		});
 	});

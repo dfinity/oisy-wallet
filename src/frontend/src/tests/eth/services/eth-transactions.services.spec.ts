@@ -602,8 +602,45 @@ describe('eth-transactions.services', () => {
 				});
 			});
 
-			// Older rows load from that cursor, while the list itself has nothing to page from.
-			it('should keep the Etherscan cursor when no row of the first page succeeded', async () => {
+			// The newest rows can all be transactions that failed. The first load reads on to the first
+			// page that holds a row, so the list starts out with it.
+			it('should read on past first pages with no row that succeeded until one has rows', async () => {
+				const firstCursor: EtherscanHistoryCursor = {
+					endBlocks: { txlist: 98, txlistinternal: 98 },
+					pending: []
+				};
+
+				const rows = createMockEthTransactions(2);
+
+				mockEthTransactionsPage
+					.mockResolvedValueOnce({ transactions: [], cursor: firstCursor })
+					.mockResolvedValueOnce({ transactions: rows, cursor: mockHistoryCursor });
+
+				await loadEthereumTransactions({
+					identity: mockIdentity,
+					networkId: mockNetworkId,
+					tokenId: mockTokenId,
+					chainId: mockChainId,
+					standard: mockStandard
+				});
+
+				expect(mockEthTransactionsPage).toHaveBeenCalledTimes(2);
+				expect(mockEthTransactionsPage).toHaveBeenNthCalledWith(2, {
+					address: mockEthAddress,
+					cursor: firstCursor
+				});
+
+				expect(get(ethTransactionsStore)?.[mockTokenId]?.map(({ data: { hash } }) => hash)).toEqual(
+					rows.map(({ hash }) => hash)
+				);
+
+				expect(setEtherscanHistoryCursor).toHaveBeenCalledExactlyOnceWith({
+					tokenId: mockTokenId,
+					cursor: mockHistoryCursor
+				});
+			});
+
+			it('should leave the list empty and the cursor unset when nothing in the history succeeded', async () => {
 				mockEthTransactionsPage.mockResolvedValueOnce({
 					transactions: [],
 					cursor: mockHistoryCursor
@@ -617,11 +654,13 @@ describe('eth-transactions.services', () => {
 					standard: mockStandard
 				});
 
+				expect(mockEthTransactionsPage).toHaveBeenCalledTimes(2);
+
 				expect(get(ethTransactionsStore)?.[mockTokenId]).toEqual([]);
 
 				expect(setEtherscanHistoryCursor).toHaveBeenCalledExactlyOnceWith({
 					tokenId: mockTokenId,
-					cursor: mockHistoryCursor
+					cursor: undefined
 				});
 			});
 
@@ -665,6 +704,32 @@ describe('eth-transactions.services', () => {
 					tokenId: mockTokenId,
 					chainId: mockChainId,
 					standard: mockStandard
+				});
+
+				expect(setEtherscanHistoryCursor).not.toHaveBeenCalled();
+			});
+
+			// A list written empty, as one the cache restores empty is. Older pages move the cursor on,
+			// and the 30-second refresh must neither take it back to the newest page nor read through the
+			// whole history.
+			it('should read one page and leave the Etherscan cursor alone over a list written empty', async () => {
+				ethTransactionsStore.set({ tokenId: mockTokenId, transactions: [] });
+
+				mockEthTransactionsPage.mockResolvedValueOnce({
+					transactions: [],
+					cursor: mockHistoryCursor
+				});
+
+				await loadEthereumTransactions({
+					identity: mockIdentity,
+					networkId: mockNetworkId,
+					tokenId: mockTokenId,
+					chainId: mockChainId,
+					standard: mockStandard
+				});
+
+				expect(mockEthTransactionsPage).toHaveBeenCalledExactlyOnceWith({
+					address: mockEthAddress
 				});
 
 				expect(setEtherscanHistoryCursor).not.toHaveBeenCalled();
