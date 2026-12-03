@@ -188,9 +188,13 @@ const findActiveSvgContent = (buffer: Buffer): string | undefined => {
 
 	// Each value is read from where its name is found, so text that only looks like an attribute
 	// cannot hide a real one inside its value. A name is matched only where it starts: trying every
-	// position inside long text would take quadratic time.
+	// position inside long text would take quadratic time. For the same reason, only XML's own
+	// whitespace may surround `=`: `\s` also matches name characters such as U+FEFF.
 	for (const { 0: match, 1: name, 2: quote, index } of body.matchAll(
-		new RegExp(`(?<!${XML_NAME_CHAR})(?:${XML_NAME}:)?(${XML_NAME})\\s*=\\s*(["'])`, 'g')
+		new RegExp(
+			`(?<!${XML_NAME_CHAR})(?:${XML_NAME}:)?(${XML_NAME})[ \\t\\r\\n]*=[ \\t\\r\\n]*(["'])`,
+			'g'
+		)
 	)) {
 		const start = index + match.length;
 		const end = body.indexOf(quote, start);
