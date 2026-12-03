@@ -438,12 +438,20 @@ export class AlchemyProvider {
 	}): Promise<Nft> => {
 		const mappedAttributes = mapNftAttributes(attributes);
 
+		const { allowExternalContentSource } = token;
+
 		const mediaStatus = {
-			image: await getMediaStatusOrCache(image?.originalUrl),
+			image: await getMediaStatusOrCache({
+				mediaUrl: image?.originalUrl,
+				allowExternalContentSource
+			}),
 			thumbnail: MediaStatusEnum.INVALID_DATA
 		};
 
-		const bannerMediaStatus = await getMediaStatusOrCache(openSeaMetadata?.bannerImageUrl);
+		const bannerMediaStatus = await getMediaStatusOrCache({
+			mediaUrl: openSeaMetadata?.bannerImageUrl,
+			allowExternalContentSource
+		});
 
 		return {
 			id: parseNftId(tokenId),

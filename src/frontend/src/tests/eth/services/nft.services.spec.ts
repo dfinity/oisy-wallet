@@ -221,6 +221,10 @@ describe('nft.services', () => {
 					contractAddress: mockErc721NftWithoutImage.collection.address,
 					tokenId: mockErc721NftWithoutImage.id
 				});
+				expect(getMediaStatusOrCache).toHaveBeenCalledExactlyOnceWith({
+					mediaUrl: 'https://arweave.net/on-chain-image',
+					allowExternalContentSource: true
+				});
 				expect(result).toStrictEqual([
 					{
 						...mockErc721NftWithoutImage,
