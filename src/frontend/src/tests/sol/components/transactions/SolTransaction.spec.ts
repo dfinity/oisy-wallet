@@ -409,7 +409,9 @@ describe('SolTransaction', () => {
 			);
 		});
 
-		it('should open its details with the scaled amounts, and keep the record raw', async () => {
+		// The details scale the record themselves, so that they follow the multiplier while open, and
+		// a copy scaled here would be scaled twice.
+		it('should open its details with the raw amounts', async () => {
 			const { container } = renderRow();
 
 			const row = container.querySelector('button');
@@ -420,8 +422,7 @@ describe('SolTransaction', () => {
 
 			const opened = get(modalStore)?.data as { transaction: SolTransactionUi } | undefined;
 
-			expect(opened?.transaction.netChanges?.[1]?.delta).toBe(1_000_000_000n);
-			expect(transaction.netChanges?.[1]?.delta).toBe(100_000_000n);
+			expect(opened?.transaction.netChanges?.[1]?.delta).toBe(100_000_000n);
 		});
 	});
 

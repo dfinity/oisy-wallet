@@ -1,4 +1,5 @@
 import { BONK_TOKEN } from '$env/tokens/tokens-spl/tokens.bonk.env';
+import { NFLXX_DECIMALS, NFLXX_TOKEN } from '$env/tokens/tokens-spl/tokens.nflxx.env';
 import { SOLANA_TOKEN } from '$env/tokens/tokens.sol.env';
 import { ckSolDepositAddressesStore, ckSolMinterAddressStore } from '$icp/stores/cksol.store';
 import { ZERO } from '$lib/constants/app.constants';
@@ -7,6 +8,7 @@ import { i18n } from '$lib/stores/i18n.store';
 import { formatToken, shortenWithMiddleEllipsis } from '$lib/utils/format.utils';
 import { replacePlaceholders } from '$lib/utils/i18n.utils';
 import SolTransactionModal from '$sol/components/transactions/SolTransactionModal.svelte';
+import { splScaledUiAmountStore } from '$sol/stores/spl-scaled-ui-amount.store';
 import { splTokenMetadataStore } from '$sol/stores/spl-token-metadata.store';
 import { SolanaNetworks } from '$sol/types/network';
 import en from '$tests/mocks/i18n.mock';
@@ -397,6 +399,61 @@ describe('SolTransactionModal', () => {
 			await fireEvent.click(getByText(en.transaction.text.tab_balance_changes));
 
 			expect(getByText(`+2.5 ${named}`)).toBeInTheDocument();
+		});
+	});
+
+	describe('a swap into a mint with a scaled UI amount', () => {
+		const received = {
+			tokenAddress: NFLXX_TOKEN.address,
+			decimals: NFLXX_DECIMALS,
+			delta: 100_000_000n
+		};
+
+		const transaction = {
+			...mockSolTransactionUi,
+			summary: { kind: 'swap' as const, spent: { delta: -500_000_000n }, received },
+			netChanges: [{ delta: -500_000_000n }, received]
+		};
+
+		const setMultiplier = (multiplier: number) =>
+			splScaledUiAmountStore.set({
+				network: SolanaNetworks.mainnet,
+				configs: {
+					[NFLXX_TOKEN.address]: {
+						multiplier,
+						newMultiplier: multiplier,
+						newMultiplierEffectiveTimestamp: 0,
+						decimals: NFLXX_TOKEN.decimals
+					}
+				}
+			});
+
+		beforeEach(() => {
+			setMultiplier(10);
+		});
+
+		afterEach(() => {
+			splScaledUiAmountStore.reset();
+		});
+
+		it('should show the amounts of the mint in its scaled terms', () => {
+			const { getByText } = render(SolTransactionModal, {
+				props: { transaction, token: NFLXX_TOKEN }
+			});
+
+			expect(getByText(/^0\.5 SOL → 10 /)).toBeInTheDocument();
+		});
+
+		it('should follow a new multiplier while open', async () => {
+			const { getByText } = render(SolTransactionModal, {
+				props: { transaction, token: NFLXX_TOKEN }
+			});
+
+			setMultiplier(25);
+
+			await waitFor(() => {
+				expect(getByText(/^0\.5 SOL → 25 /)).toBeInTheDocument();
+			});
 		});
 	});
 
