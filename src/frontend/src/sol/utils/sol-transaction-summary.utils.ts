@@ -26,12 +26,25 @@ export const flattenInstructions = (
 	]);
 
 /**
- * The mints a record mentions, whose names and scaled UI amounts are read with it.
+ * The mints a record mentions, whose names and scaled UI amounts are read with it: those whose
+ * balance changed, and those its summary or its instructions state an amount of without changing a
+ * balance, as a transfer to self or an approval does.
  */
 export const solTransactionTokenAddresses = ({
-	netChanges
-}: Pick<SolTransactionUi, 'netChanges'>): SplTokenAddress[] =>
-	(netChanges ?? []).map(({ tokenAddress }) => tokenAddress).filter(nonNullish);
+	netChanges,
+	summary,
+	instructions
+}: Pick<SolTransactionUi, 'netChanges' | 'summary' | 'instructions'>): SplTokenAddress[] => [
+	...new Set(
+		[
+			...(netChanges ?? []),
+			...[summary?.spent, summary?.received].filter(nonNullish),
+			...flattenInstructions(instructions ?? [])
+		]
+			.map(({ tokenAddress }) => tokenAddress)
+			.filter(nonNullish)
+	)
+];
 
 /**
  * The lines an instruction made inside itself, a token batch it ran included: the batch's lines
