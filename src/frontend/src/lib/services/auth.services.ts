@@ -294,7 +294,8 @@ const logout = async ({
 
 		// Signing out also ends the dApp connections saved in this browser, even when the dApps could not
 		// be told. Without a recorded owner, the next WalletConnect start deletes them before loading them.
-		// Locking and an expired session keep them for the same identity.
+		// Locking and an expired session keep the owner, so connections that survive the disconnect
+		// attempt above come back for the same identity.
 		delStorage({ key: WALLET_CONNECT_SESSIONS_OWNER_KEY });
 	}
 
