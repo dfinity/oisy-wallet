@@ -435,6 +435,20 @@ describe('sol-send.services', () => {
 				expect(signWithSchnorr).not.toHaveBeenCalled();
 			});
 
+			it('should refuse to send when the RPC did not parse the mint', async () => {
+				spyGetMultipleAccountsInfo.mockResolvedValue([
+					{ data: ['', 'base64'] } as unknown as NonNullable<SolanaParsedAccountInfo>,
+					tokenAccount(5_000_000n)
+				]);
+
+				await expect(sendSol({ ...mockParams, token: token2022 })).rejects.toThrow(
+					'Unreadable scaled UI amount configuration.'
+				);
+
+				expect(getTransferCheckedInstruction).not.toHaveBeenCalled();
+				expect(signWithSchnorr).not.toHaveBeenCalled();
+			});
+
 			it('should refuse to send when the scaled UI amount cannot be read', async () => {
 				spyGetMultipleAccountsInfo.mockResolvedValue([
 					mintAccount({ multiplier: 'x', newMultiplier: '1', newMultiplierEffectiveTimestamp: 0 }),
