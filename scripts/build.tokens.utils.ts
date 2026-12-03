@@ -138,9 +138,11 @@ const decodeXmlReferences = (text: string): string =>
 			}
 
 			const codePoint = nonNullish(hex) ? parseInt(hex, 16) : Number(decimal);
+			const isSurrogate = codePoint >= 0xd800 && codePoint <= 0xdfff;
 
-			// A code point beyond Unicode becomes U+FFFF, which XML does not allow either.
-			return codePoint <= 0x10ffff ? String.fromCodePoint(codePoint) : '\uFFFF';
+			// A surrogate or a code point beyond Unicode becomes U+FFFF, which XML does not allow
+			// either: two surrogates side by side would otherwise decode to one valid character.
+			return codePoint <= 0x10ffff && !isSurrogate ? String.fromCodePoint(codePoint) : '\uFFFF';
 		}
 	);
 
