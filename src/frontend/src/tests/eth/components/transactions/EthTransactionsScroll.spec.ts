@@ -61,13 +61,16 @@ describe('EthTransactionsScroll', () => {
 
 		token.set(mockToken);
 
+		// A page that moved the history on asks for the next one at once while the end of the list stays
+		// on screen, and the observer here says it is on screen every time. Without an end the tests
+		// would page forever.
 		loadNextSpy = vi
 			.spyOn(ethUserTransactionsServices, 'loadNextEthUserTransactions')
-			.mockResolvedValue({ hasMore: true });
+			.mockResolvedValue({ hasMore: false });
 
 		loadNextErc20Spy = vi
 			.spyOn(erc20UserTransactionsServices, 'loadNextErc20UserTransactions')
-			.mockResolvedValue({ hasMore: true });
+			.mockResolvedValue({ hasMore: false });
 
 		setTransactions({ tokenId: mockToken.id });
 	});
@@ -103,12 +106,49 @@ describe('EthTransactionsScroll', () => {
 		});
 	});
 
-	it('should not load anything while no transaction is on screen', () => {
+	it('should not load anything before the first load has written the list', () => {
 		ethTransactionsStore.reinitialize();
 
 		render(EthTransactionsScroll, { token: mockToken, children: mockSnippet });
 
 		expect(loadNextSpy).not.toHaveBeenCalled();
+	});
+
+	// The newest rows can all be transactions that failed, which the list leaves out. The native
+	// loader carries on from where Etherscan's lists stopped, so it does not need a row to page from.
+	it('should page the native history when its list is empty', () => {
+		ethTransactionsStore.set({ tokenId: mockToken.id, transactions: [] });
+
+		render(EthTransactionsScroll, { token: mockToken, children: mockSnippet });
+
+		expect(loadNextSpy).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({
+				tokenId: mockToken.id,
+				oldestLoadedBlockNumber: undefined
+			})
+		);
+	});
+
+	// Neither a page that brought no row nor rows the micro-transaction filter hides move the end of
+	// the list, and over an empty list there is nothing to scroll away and back.
+	it('should ask again after a page that moved the history on, even when the list stays empty', async () => {
+		ethTransactionsStore.set({ tokenId: mockToken.id, transactions: [] });
+
+		loadNextSpy.mockResolvedValueOnce({ hasMore: true });
+
+		render(EthTransactionsScroll, { token: mockToken, children: mockSnippet });
+
+		await waitFor(() => expect(loadNextSpy).toHaveBeenCalledTimes(2));
+	});
+
+	it('should not page an ERC20 list that is empty', () => {
+		token.set(USDC_TOKEN);
+
+		ethTransactionsStore.set({ tokenId: USDC_TOKEN.id, transactions: [] });
+
+		render(EthTransactionsScroll, { token: USDC_TOKEN, children: mockSnippet });
+
+		expect(loadNextErc20Spy).not.toHaveBeenCalled();
 	});
 
 	it('should page an ERC20 token through its own loader', () => {

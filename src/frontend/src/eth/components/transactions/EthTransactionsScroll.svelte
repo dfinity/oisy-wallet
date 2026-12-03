@@ -2,7 +2,10 @@
 	import { isNullish, nonNullish } from '@dfinity/utils';
 	import type { Snippet } from 'svelte';
 	import type { TokenId as BackendTokenId } from '$declarations/backend/backend.did';
-	import { sortedEthTransactions } from '$eth/derived/eth-transactions.derived';
+	import {
+		ethTransactionsInitialized,
+		sortedEthTransactions
+	} from '$eth/derived/eth-transactions.derived';
 	import { loadNextErc20UserTransactions } from '$eth/services/erc20-user-transactions.services';
 	import {
 		getEthBackendPaginationCursor,
@@ -40,19 +43,30 @@
 				: undefined
 	);
 
-	const onIntersect = async () => {
+	// Resolves whether the history moved on, because neither rows the micro-transaction filter hides
+	// nor a page that brings no row move the end of the list: it stays on screen, and over an empty
+	// list there is nothing to scroll away and back. A failed page resolves `false` so it is not
+	// retried at once, and the end disables the scroll.
+	const onIntersect = async (): Promise<boolean> => {
 		if (isNullish(transactionTokenId)) {
 			disableInfiniteScroll = true;
 
-			return;
+			return false;
+		}
+
+		// Until the first load has written the token's list, paging would race it for the same rows.
+		if (!$ethTransactionsInitialized) {
+			return false;
 		}
 
 		// Sorted newest-first, so the last entry sits at the oldest block the UI has.
 		const oldestLoadedBlockNumber = last($sortedEthTransactions)?.data.blockNumber;
 
-		if (isNullish(oldestLoadedBlockNumber)) {
-			// Nothing loaded yet - the worker still owes us the first transactions.
-			return;
+		// The ERC-20 loader pages from the oldest row on screen, so it waits for one. The native one
+		// carries on from where Etherscan's lists stopped: the newest rows can all be transactions that
+		// failed, which leaves the list empty while the history goes on.
+		if (isNullish(oldestLoadedBlockNumber) && nonNullish(erc20Token)) {
+			return false;
 		}
 
 		const { hasMore, err } = nonNullish(erc20Token)
@@ -78,12 +92,14 @@
 		// A failed page leaves the scroll enabled, so the next time the end of the list comes into view
 		// it asks again. Resolving without progress keeps `InfiniteScroll` from retrying meanwhile.
 		if (nonNullish(err)) {
-			return;
+			return false;
 		}
 
 		if (!hasMore) {
 			disableInfiniteScroll = true;
 		}
+
+		return hasMore;
 	};
 </script>
 
