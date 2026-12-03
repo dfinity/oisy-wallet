@@ -17,10 +17,8 @@ export type SplScaledUiAmounts = Partial<Record<SplTokenAddress, SplScaledUiAmou
 
 /**
  * An amount of a mint as OISY shows it: scaled for a mint with a scaled UI amount, unchanged for any
- * other, and for one whose scaled UI amount has not been read.
- *
- * The largest amount stays as it is: an approval of it is an unlimited one, which is what the review
- * says of it, not a quantity.
+ * other, and for one whose scaled UI amount has not been read. The largest amount scales too, as the
+ * balances scale it: only an approval reads it as unlimited.
  */
 export const toDisplayedSplAmount = ({
 	amount,
@@ -33,10 +31,17 @@ export const toDisplayedSplAmount = ({
 }): bigint => {
 	const config = isNullish(tokenAddress) ? undefined : scaledUiAmounts?.[tokenAddress];
 
-	return isNullish(config) || amount === SPL_TOKEN_MAX_AMOUNT
+	return isNullish(config)
 		? amount
 		: toScaledUiAmount({ amount, multiplier: scaledUiAmountMultiplier({ config }) });
 };
+
+/**
+ * What an approval grants, as OISY shows it. The largest amount stays as it is: an approval of it is
+ * an unlimited one, which is what the review says of it, not a quantity.
+ */
+const toDisplayedSplAllowance = (params: Parameters<typeof toDisplayedSplAmount>[0]): bigint =>
+	params.amount === SPL_TOKEN_MAX_AMOUNT ? params.amount : toDisplayedSplAmount(params);
 
 const displayedChange = <T extends SolNetBalanceChange>({
 	change,
@@ -63,7 +68,7 @@ export const toDisplayedSolInstructions = ({
 	instructions.map(({ amount, wrapped, children, ...instruction }) => ({
 		...instruction,
 		...(nonNullish(amount) && {
-			amount: toDisplayedSplAmount({
+			amount: (instruction.kind === 'approve' ? toDisplayedSplAllowance : toDisplayedSplAmount)({
 				amount,
 				tokenAddress: instruction.tokenAddress,
 				scaledUiAmounts
@@ -144,7 +149,7 @@ export const toDisplayedSolSimulationPreview = ({
 		...(nonNullish(allowance) && {
 			allowance: {
 				...allowance,
-				amount: toDisplayedSplAmount({
+				amount: toDisplayedSplAllowance({
 					amount: allowance.amount,
 					tokenAddress: allowance.tokenAddress,
 					scaledUiAmounts

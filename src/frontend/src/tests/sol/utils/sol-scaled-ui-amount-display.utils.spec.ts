@@ -21,6 +21,9 @@ describe('sol-scaled-ui-amount-display.utils', () => {
 		[plain]: null
 	};
 
+	// The largest amount a token account can hold, at the multiplier of 10, as the balances state it.
+	const largestScaled = 184_467_440_737_095_516_160n;
+
 	describe('toDisplayedSplAmount', () => {
 		it('should scale an amount of a mint with a scaled UI amount', () => {
 			expect(toDisplayedSplAmount({ amount: 7n, tokenAddress: scaled, scaledUiAmounts })).toBe(70n);
@@ -63,14 +66,14 @@ describe('sol-scaled-ui-amount-display.utils', () => {
 			).toBe(7n);
 		});
 
-		it('should keep the amount of an unlimited approval', () => {
+		it('should scale the largest amount as the balances scale it', () => {
 			expect(
 				toDisplayedSplAmount({
 					amount: SPL_TOKEN_MAX_AMOUNT,
 					tokenAddress: scaled,
 					scaledUiAmounts
 				})
-			).toBe(SPL_TOKEN_MAX_AMOUNT);
+			).toBe(largestScaled);
 		});
 	});
 
@@ -100,6 +103,22 @@ describe('sol-scaled-ui-amount-display.utils', () => {
 				},
 				{ kind: 'closeTokenAccount', tokenAddress: scaled, wrapped: 20n, returned: 2_039_280n },
 				{ kind: 'send', amount: 1_000n }
+			]);
+		});
+
+		it('should scale a transfer of the largest amount and keep an approval of it', () => {
+			const approval = { kind: 'approve' as const, tokenAddress: scaled, decimals: 8 };
+
+			const instructions: SolInstructionSummary[] = [
+				{ kind: 'send', amount: SPL_TOKEN_MAX_AMOUNT, tokenAddress: scaled, decimals: 8 },
+				{ ...approval, amount: SPL_TOKEN_MAX_AMOUNT, counterparty: mockSolAddress2 },
+				{ ...approval, amount: 5n, counterparty: mockSolAddress2 }
+			];
+
+			expect(toDisplayedSolInstructions({ instructions, scaledUiAmounts })).toStrictEqual([
+				{ kind: 'send', amount: largestScaled, tokenAddress: scaled, decimals: 8 },
+				{ ...approval, amount: SPL_TOKEN_MAX_AMOUNT, counterparty: mockSolAddress2 },
+				{ ...approval, amount: 50n, counterparty: mockSolAddress2 }
 			]);
 		});
 	});
@@ -225,6 +244,27 @@ describe('sol-scaled-ui-amount-display.utils', () => {
 					{ account: mockSolAddress, field: 'owner', to: mockSolAddress2 }
 				]
 			});
+		});
+
+		it('should scale a simulated credit of the largest amount', () => {
+			const preview: SolSimulationPreview = {
+				solDelta: -5_000n,
+				tokenDeltas: [
+					{
+						account: mockSolAddress,
+						tokenAddress: scaled,
+						decimals: 8,
+						delta: SPL_TOKEN_MAX_AMOUNT
+					}
+				],
+				controlChanges: []
+			};
+
+			expect(
+				toDisplayedSolSimulationPreview({ preview, scaledUiAmounts }).tokenDeltas
+			).toStrictEqual([
+				{ account: mockSolAddress, tokenAddress: scaled, decimals: 8, delta: largestScaled }
+			]);
 		});
 	});
 });
