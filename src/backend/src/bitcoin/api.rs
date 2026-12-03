@@ -93,7 +93,8 @@ pub enum GetAllUtxosError {
 }
 
 /// All the UTXOs of an address, as the chain was when the read's first page was read, plus those
-/// that have cleared the confirmation floor since.
+/// that have cleared the confirmation floor since. A UTXO spent since the first page can still be
+/// listed (see [`get_all_utxos`]).
 pub struct AllUtxos {
     pub utxos: Vec<Utxo>,
     /// When the first page was read. A read the caller continued over several calls has the time
@@ -116,6 +117,11 @@ pub struct AllUtxos {
 /// again, down to the newest UTXO listed, so every UTXO that has cleared `min_confirmations` since
 /// is listed too. That refresh takes its pages from the budget like any other, and one the budget
 /// stops is continued like any read.
+///
+/// A UTXO spent after the first page is still listed: only every page read again at the current tip
+/// would show it spent. `UNFINISHED_UTXO_READ_TTL_NS` bounds how long that lasts. A read finished
+/// in one call has the same gap, only shorter, as the Bitcoin canister lists a UTXO until the
+/// transaction that spends it has `min_confirmations` confirmations.
 pub async fn get_all_utxos(
     network: BitcoinNetwork,
     address: String,
