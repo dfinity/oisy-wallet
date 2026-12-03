@@ -184,6 +184,14 @@ ${svg({
 					content: svg({ inner: '<use href="https://example.com/a.svg#a"/>' })
 				},
 				{
+					description: 'a link that starts with a no-break space',
+					content: svg({ inner: '<use href="\u00A0#a"/>' })
+				},
+				{
+					description: 'a link that starts with a no-break space written as a character reference',
+					content: svg({ inner: '<use href="&#160;#a"/>' })
+				},
+				{
 					description: 'an animated link',
 					content: svg({
 						inner: '<a href="#a"><set attributeName="href" to="javascript:alert(1)"/></a>'
@@ -238,6 +246,14 @@ ${svg({
 					content: svg({
 						inner: '<style>rect { fill: u\\72l(https://example.com/a.svg#g) }</style>'
 					})
+				},
+				{
+					description: 'a CSS reference that starts with a no-break space',
+					content: svg({ inner: '<rect style="fill:url(\u00A0#g)"/>' })
+				},
+				{
+					description: 'a CSS reference written with a character reference in a CDATA section',
+					content: svg({ inner: '<style><![CDATA[rect { fill: url(&#35;g) }]]></style><rect/>' })
 				},
 				{
 					description: 'an image set',
@@ -336,7 +352,15 @@ ${svg({
 			{
 				description: 'unclosed CDATA sections',
 				content: svg({ inner: '<![CDATA['.repeat(100_000) })
-			},
+			}
+		])('checks a long SVG logo with $description in under a second', ({ content }) => {
+			const start = performance.now();
+
+			expect(save({ content })).toBe('svg');
+			expect(performance.now() - start).toBeLessThan(1_000);
+		});
+
+		it.each([
 			{
 				description: 'a long run of U+FEFF',
 				content: svg({ inner: `<title>${'\uFEFF'.repeat(100_000)}</title>` })
@@ -345,10 +369,10 @@ ${svg({
 				description: 'a long run of U+1680',
 				content: svg({ inner: `<title>${'\u1680'.repeat(100_000)}</title>` })
 			}
-		])('checks a long SVG logo with $description in under a second', ({ content }) => {
+		])('refuses a long SVG logo with $description in under a second', ({ content }) => {
 			const start = performance.now();
 
-			expect(save({ content })).toBe('svg');
+			expect(save({ content })).toBeUndefined();
 			expect(performance.now() - start).toBeLessThan(1_000);
 		});
 	});
