@@ -636,20 +636,20 @@ const toSolanaRow = ({
 }): TransactionCsvRow => {
 	// A record carries a single value, the amount its summary leads with: for a swap, the side
 	// spent. Each token the transaction moved has a row of its own, which states that token's own
-	// change, in its units, and goes the way that change went. A transfer between the user's own
-	// accounts nets to zero and keeps the amount that moved; a record from before the summary has
-	// only its value.
-	const tokenChange =
-		nonNullish(tx.summary) && tx.summary.kind !== 'self'
-			? tx.netChanges?.find((change) =>
-					isTokenSpl(token)
-						? change.tokenAddress === token.address
-						: isSolNetBalanceChangeSol(change)
-				)
-			: undefined;
+	// change, in its units, and goes the way that change went; a token it did not move, such as SOL
+	// that only paid the fee, states zero. A transfer between the user's own accounts nets to zero
+	// and states the amount that moved. Only a record from before the summary has just its value.
+	const tokenChange = nonNullish(tx.summary)
+		? (tx.summary.kind === 'self'
+				? [tx.summary.spent].filter(nonNullish)
+				: (tx.netChanges ?? [])
+			).find((change) =>
+				isTokenSpl(token) ? change.tokenAddress === token.address : isSolNetBalanceChangeSol(change)
+			)
+		: undefined;
 
 	const delta = tokenChange?.delta ?? ZERO;
-	const value = nonNullish(tokenChange) ? absBigInt(delta) : tx.value;
+	const value = isNullish(tx.summary) ? tx.value : absBigInt(delta);
 
 	const type = delta > ZERO ? 'receive' : delta < ZERO ? 'send' : normalizeType(tx.type);
 	const from = tx.fromOwner ?? tx.from;
