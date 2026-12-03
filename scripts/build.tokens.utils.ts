@@ -78,8 +78,9 @@ const MIME_TO_EXT: Record<string, string> = {
 	'image/gif': 'gif'
 };
 
-// XML names may use any letter, including non-ASCII ones, so they are matched loosely.
-const XML_NAME_CHAR = `[^\\s<>/=:"'!?]`;
+// XML names may use any letter, including non-ASCII ones, so they are matched loosely. A name ends
+// only at XML's own whitespace: `\s` also matches U+1680 and U+FEFF, which XML names may contain.
+const XML_NAME_CHAR = `[^ \\t\\r\\n<>/=:"'!?]`;
 const XML_NAME = `${XML_NAME_CHAR}+`;
 
 // Elements that run scripts, embed other documents or navigate, in any namespace.
