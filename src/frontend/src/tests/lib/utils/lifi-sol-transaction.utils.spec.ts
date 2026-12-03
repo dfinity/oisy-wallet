@@ -47,7 +47,13 @@ import {
 	mockSolAddress2
 } from '$tests/mocks/sol.mock';
 import { assertNonNullish, nonNullish } from '@dfinity/utils';
-import { AccountRole, address, getBase16Encoder } from '@solana/kit';
+import {
+	AccountRole,
+	address,
+	getBase16Encoder,
+	lamports,
+	type Base64EncodedBytes
+} from '@solana/kit';
 
 const USDC = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
 const PYUSD = '2b1kV6DkPAnxd5ixfnxCpjxmKwqjjaYmCZfHsFu24GXo';
@@ -1703,44 +1709,43 @@ describe('lifi-sol-transaction.utils', () => {
 		const tokenAccount = ({
 			owner = user,
 			amount,
-			lamports = 2_039_280n,
+			lamports: balance = 2_039_280n,
 			rentExemptReserve
 		}: {
 			owner?: SolAddress;
 			amount: bigint;
 			lamports?: bigint;
 			rentExemptReserve?: bigint;
-		}): NonNullable<SolanaParsedAccountInfo> =>
-			({
-				executable: false,
-				lamports,
-				owner: TOKEN_PROGRAM_ADDRESS,
+		}): NonNullable<SolanaParsedAccountInfo> => ({
+			executable: false,
+			lamports: lamports(balance),
+			owner: address(TOKEN_PROGRAM_ADDRESS),
+			space: 165n,
+			data: {
+				program: 'spl-token',
 				space: 165n,
-				data: {
-					program: 'spl-token',
-					space: 165n,
-					parsed: {
-						type: 'account',
-						info: {
-							mint: nonNullish(rentExemptReserve) ? WSOL_TOKEN.address : USDC,
-							owner,
-							tokenAmount: { amount: `${amount}`, decimals: 6 },
-							...(nonNullish(rentExemptReserve) && {
-								isNative: true,
-								rentExemptReserve: { amount: `${rentExemptReserve}` }
-							})
-						}
+				parsed: {
+					type: 'account',
+					info: {
+						mint: nonNullish(rentExemptReserve) ? WSOL_TOKEN.address : USDC,
+						owner,
+						tokenAmount: { amount: `${amount}`, decimals: 6 },
+						...(nonNullish(rentExemptReserve) && {
+							isNative: true,
+							rentExemptReserve: { amount: `${rentExemptReserve}` }
+						})
 					}
 				}
-			}) as unknown as NonNullable<SolanaParsedAccountInfo>;
+			}
+		});
 
-		const systemAccount = {
+		const systemAccount: NonNullable<SolanaParsedAccountInfo> = {
 			executable: false,
-			lamports: 1_000_000_000n,
-			owner: SYSTEM_PROGRAM_ADDRESS,
+			lamports: lamports(1_000_000_000n),
+			owner: address(SYSTEM_PROGRAM_ADDRESS),
 			space: ZERO,
-			data: ['', 'base64']
-		} as unknown as NonNullable<SolanaParsedAccountInfo>;
+			data: ['' as Base64EncodedBytes, 'base64']
+		};
 
 		const assertWith = (accounts: { address: SolAddress; info: SolanaParsedAccountInfo }[]) =>
 			assertLifiSolUserAccounts({
@@ -1820,13 +1825,13 @@ describe('lifi-sol-transaction.utils', () => {
 			{ program: 'Token', owner: TOKEN_PROGRAM_ADDRESS },
 			{ program: 'Token-2022', owner: TOKEN_2022_PROGRAM_ADDRESS }
 		])('should refuse a $program account the RPC returns unparsed', ({ owner }) => {
-			const info = {
+			const info: NonNullable<SolanaParsedAccountInfo> = {
 				executable: false,
-				lamports: 2_039_280n,
-				owner,
+				lamports: lamports(2_039_280n),
+				owner: address(owner),
 				space: 165n,
-				data: ['', 'base64']
-			} as unknown as NonNullable<SolanaParsedAccountInfo>;
+				data: ['' as Base64EncodedBytes, 'base64']
+			};
 
 			expect(() => assertWith([{ address: other, info }])).toThrow(LifiQuoteRejectedError);
 		});
@@ -1835,13 +1840,13 @@ describe('lifi-sol-transaction.utils', () => {
 			{ type: 'mint', space: 82n },
 			{ type: 'multisig', space: 355n }
 		])("should accept a token program's $type", ({ type, space }) => {
-			const info = {
+			const info: NonNullable<SolanaParsedAccountInfo> = {
 				executable: false,
-				lamports: 1_461_600n,
-				owner: TOKEN_PROGRAM_ADDRESS,
+				lamports: lamports(1_461_600n),
+				owner: address(TOKEN_PROGRAM_ADDRESS),
 				space,
 				data: { program: 'spl-token', space, parsed: { type, info: {} } }
-			} as unknown as NonNullable<SolanaParsedAccountInfo>;
+			};
 
 			expect(() => assertWith([{ address: other, info }])).not.toThrow();
 		});
