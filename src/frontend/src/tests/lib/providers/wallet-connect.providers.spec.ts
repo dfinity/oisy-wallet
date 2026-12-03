@@ -665,9 +665,10 @@ describe('wallet-connect.providers', () => {
 				const { WalletKit } = await import('@reown/walletkit');
 				const walletKitInit = vi.spyOn(WalletKit, 'init').mockResolvedValue(walletKitSpy);
 
-				const { WalletConnectClient } = await import('$lib/providers/wallet-connect.providers');
+				const { WalletConnectClient, disconnectSavedSessions } =
+					await import('$lib/providers/wallet-connect.providers');
 
-				return { WalletConnectClient, walletKitInit };
+				return { WalletConnectClient, disconnectSavedSessions, walletKitInit };
 			};
 
 			const savedOwner = (): string | null =>
@@ -948,6 +949,82 @@ describe('wallet-connect.providers', () => {
 				await expect(hasSavedSessions()).resolves.toBeTruthy();
 
 				expect(savedOwner()).toBe(JSON.stringify(mockPrincipalText));
+			});
+
+			describe('disconnectSavedSessions', () => {
+				beforeEach(() => {
+					mockGetActiveSessions.mockReturnValue({
+						topic1: { topic: 'topic1' },
+						topic2: { topic: 'topic2' }
+					});
+				});
+
+				it('should start WalletKit for their owner and end every saved session where WalletKit does not run', async () => {
+					localStorage.setItem(
+						WALLET_CONNECT_SESSIONS_OWNER_KEY,
+						JSON.stringify(mockPrincipalText)
+					);
+
+					const { disconnectSavedSessions, walletKitInit } = await loadProvider();
+
+					await disconnectSavedSessions();
+
+					expect(walletKitInit).toHaveBeenCalledOnce();
+
+					await expect(hasSavedSessions()).resolves.toBeTruthy();
+
+					expect(mockDisconnectSession).toHaveBeenCalledTimes(2);
+
+					['topic1', 'topic2'].forEach((topic) =>
+						expect(mockDisconnectSession).toHaveBeenCalledWith({
+							topic,
+							reason: getSdkError('USER_DISCONNECTED')
+						})
+					);
+
+					expect(savedOwner()).toBe(JSON.stringify(mockPrincipalText));
+				});
+
+				it('should end the other saved sessions when one cannot be ended', async () => {
+					localStorage.setItem(
+						WALLET_CONNECT_SESSIONS_OWNER_KEY,
+						JSON.stringify(mockPrincipalText)
+					);
+
+					mockDisconnectSession.mockRejectedValueOnce(new Error('Offline'));
+
+					const { disconnectSavedSessions } = await loadProvider();
+
+					await expect(disconnectSavedSessions()).resolves.toBeUndefined();
+
+					expect(mockDisconnectSession).toHaveBeenCalledTimes(2);
+				});
+
+				it('should not start WalletKit when no owner of the saved sessions is recorded', async () => {
+					const { disconnectSavedSessions, walletKitInit } = await loadProvider();
+
+					await disconnectSavedSessions();
+
+					expect(walletKitInit).not.toHaveBeenCalled();
+					expect(mockDisconnectSession).not.toHaveBeenCalled();
+				});
+
+				it('should leave the saved sessions to the listener where WalletKit runs', async () => {
+					localStorage.setItem(
+						WALLET_CONNECT_SESSIONS_OWNER_KEY,
+						JSON.stringify(mockPrincipalText)
+					);
+
+					const { WalletConnectClient, disconnectSavedSessions, walletKitInit } =
+						await loadProvider();
+
+					await WalletConnectClient.init({ ...mockParams, cleanSlate: false });
+
+					await disconnectSavedSessions();
+
+					expect(walletKitInit).toHaveBeenCalledOnce();
+					expect(mockDisconnectSession).not.toHaveBeenCalled();
+				});
 			});
 		});
 

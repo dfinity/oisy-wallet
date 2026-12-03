@@ -7,6 +7,7 @@ import {
 } from '$lib/constants/analytics.constants';
 import { PARAM_DELETE_IDB_CACHE } from '$lib/constants/routes.constants';
 import { WALLET_CONNECT_SESSIONS_OWNER_KEY } from '$lib/constants/wallet-connect.constants';
+import { disconnectSavedSessions } from '$lib/providers/wallet-connect.providers';
 import { trackEvent } from '$lib/services/analytics.services';
 import {
 	errorSignOut,
@@ -38,6 +39,10 @@ vi.mock('$lib/utils/time.utils', () => ({
 
 vi.mock('$lib/services/analytics.services', () => ({
 	trackEvent: vi.fn()
+}));
+
+vi.mock('$lib/providers/wallet-connect.providers', () => ({
+	disconnectSavedSessions: vi.fn()
 }));
 
 const signerPermissionsKeys = [
@@ -111,6 +116,19 @@ describe('auth.services', () => {
 			expect(success).toBe('cancelled');
 			expect(loadSwapSlippage()).toBe(8);
 		});
+
+		it('should not end the saved WalletConnect sessions', async () => {
+			vi.spyOn(authStore, 'signIn').mockResolvedValue(undefined);
+
+			localStorage.setItem(
+				WALLET_CONNECT_SESSIONS_OWNER_KEY,
+				JSON.stringify(mockPrincipal.toText())
+			);
+
+			await signIn({});
+
+			expect(disconnectSavedSessions).not.toHaveBeenCalled();
+		});
 	});
 
 	describe('signOut', () => {
@@ -170,6 +188,55 @@ describe('auth.services', () => {
 			await signOut({});
 
 			expect(localStorage.getItem(WALLET_CONNECT_SESSIONS_OWNER_KEY)).toBeNull();
+		});
+
+		it('should end the saved WalletConnect sessions before it forgets their owner', async () => {
+			const owner = JSON.stringify(mockPrincipal.toText());
+
+			localStorage.setItem(WALLET_CONNECT_SESSIONS_OWNER_KEY, owner);
+
+			let ownerWhenEnded: string | null = null;
+
+			vi.mocked(disconnectSavedSessions).mockImplementationOnce(() => {
+				ownerWhenEnded = localStorage.getItem(WALLET_CONNECT_SESSIONS_OWNER_KEY);
+
+				return Promise.resolve();
+			});
+
+			await signOut({});
+
+			expect(disconnectSavedSessions).toHaveBeenCalledOnce();
+			expect(ownerWhenEnded).toBe(owner);
+		});
+
+		it('should wait at most 10 seconds for the saved WalletConnect sessions to end', async () => {
+			vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+
+			try {
+				vi.mocked(disconnectSavedSessions).mockReturnValueOnce(new Promise(() => {}));
+
+				const signingOut = signOut({});
+
+				await vi.advanceTimersByTimeAsync(9_999);
+
+				expect(signOutSpy).not.toHaveBeenCalled();
+
+				await vi.advanceTimersByTimeAsync(1);
+
+				await signingOut;
+
+				expect(signOutSpy).toHaveBeenCalledExactlyOnceWith();
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+
+		it('should sign out when the saved WalletConnect sessions cannot be ended', async () => {
+			vi.mocked(disconnectSavedSessions).mockRejectedValueOnce(new Error('Offline'));
+
+			await signOut({});
+
+			expect(signOutSpy).toHaveBeenCalledExactlyOnceWith();
 		});
 
 		it('should clean the IDB storage for all principals', async () => {
@@ -718,6 +785,7 @@ describe('auth.services', () => {
 
 				expect(emit).not.toHaveBeenCalledWith({ message: 'oisyDisconnectWalletConnect' });
 				expect(randomWait).not.toHaveBeenCalled();
+				expect(disconnectSavedSessions).not.toHaveBeenCalled();
 
 				expect(signOutSpy).toHaveBeenCalledExactlyOnceWith();
 
@@ -791,6 +859,7 @@ describe('auth.services', () => {
 
 				expect(emit).not.toHaveBeenCalledWith({ message: 'oisyDisconnectWalletConnect' });
 				expect(randomWait).not.toHaveBeenCalled();
+				expect(disconnectSavedSessions).not.toHaveBeenCalled();
 				expect(localStorage.getItem(WALLET_CONNECT_SESSIONS_OWNER_KEY)).toBe(owner);
 
 				expect(signOutSpy).toHaveBeenCalledExactlyOnceWith();
@@ -892,6 +961,7 @@ describe('auth.services', () => {
 
 				expect(emit).not.toHaveBeenCalledWith({ message: 'oisyDisconnectWalletConnect' });
 				expect(randomWait).not.toHaveBeenCalled();
+				expect(disconnectSavedSessions).not.toHaveBeenCalled();
 
 				expect(signOutSpy).toHaveBeenCalledExactlyOnceWith();
 
@@ -995,10 +1065,28 @@ describe('auth.services', () => {
 
 			expect(emit).not.toHaveBeenCalledWith({ message: 'oisyDisconnectWalletConnect' });
 			expect(randomWait).not.toHaveBeenCalled();
+			expect(disconnectSavedSessions).not.toHaveBeenCalled();
 
 			expect(signOutSpy).toHaveBeenCalledExactlyOnceWith();
 
 			walletConnectPaired.set(false);
+		});
+
+		// The lock reloads the page on the lock page, where WalletConnect does not run.
+		it('should leave the saved WalletConnect sessions to a sign-out from the lock page', async () => {
+			localStorage.setItem(
+				WALLET_CONNECT_SESSIONS_OWNER_KEY,
+				JSON.stringify(mockPrincipal.toText())
+			);
+
+			await lockSession({});
+
+			expect(disconnectSavedSessions).not.toHaveBeenCalled();
+
+			await signOut({ source: 'lock-page' });
+
+			expect(disconnectSavedSessions).toHaveBeenCalledOnce();
+			expect(localStorage.getItem(WALLET_CONNECT_SESSIONS_OWNER_KEY)).toBeNull();
 		});
 
 		it('should not track the sign out event', async () => {

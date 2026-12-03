@@ -40,6 +40,7 @@ import { replaceHistory } from '$lib/utils/route.utils';
 import { delByPrefix, del as delStorage, get as getStorage } from '$lib/utils/storage.utils';
 import { forgetSwapSlippage } from '$lib/utils/swap-slippage-storage.utils';
 import { randomWait } from '$lib/utils/time.utils';
+import { withDeadline } from '$lib/utils/timeout.utils';
 import { clearIdbSolTransactionDetails } from '$sol/api/idb-sol-transaction-details.api';
 import { nonNullish } from '@dfinity/utils';
 import { get } from 'svelte/store';
@@ -279,6 +280,23 @@ const disconnectWalletConnect = async () => {
 	}
 };
 
+// Without WalletConnect in the page, as on the lock page, nothing handles the event above, so the saved
+// sessions are ended by a WalletKit started only for that, within the same 10 s limit. If that fails,
+// signing out goes on: without an owner, the next start drops them.
+const disconnectSavedWalletConnectSessions = async () => {
+	try {
+		const { disconnectSavedSessions } = await import('$lib/providers/wallet-connect.providers');
+
+		await withDeadline({
+			operation: disconnectSavedSessions(),
+			fallback: undefined,
+			milliseconds: 10_000
+		});
+	} catch (err: unknown) {
+		consoleWarn('Error ending the saved WalletConnect sessions on logout', err);
+	}
+};
+
 const logout = async ({
 	clearIdbStorages = true,
 	keepDappConnections = false,
@@ -299,6 +317,8 @@ const logout = async ({
 	// dApps, so the same identity finds them connected after unlocking.
 	if (!keepDappConnections) {
 		await disconnectWalletConnect();
+
+		await disconnectSavedWalletConnectSessions();
 	}
 
 	if (clearIdbStorages) {
