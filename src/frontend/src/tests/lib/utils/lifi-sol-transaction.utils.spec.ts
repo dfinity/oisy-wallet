@@ -1941,6 +1941,36 @@ describe('lifi-sol-transaction.utils', () => {
 				])
 			).not.toThrow();
 		});
+
+		it.each([
+			{ program: 'Token', owner: TOKEN_PROGRAM_ADDRESS },
+			{ program: 'Token-2022', owner: TOKEN_2022_PROGRAM_ADDRESS }
+		])('should refuse a $program account the RPC returns unparsed', ({ owner }) => {
+			const info = {
+				executable: false,
+				lamports: 2_039_280n,
+				owner,
+				space: 165n,
+				data: ['', 'base64']
+			} as unknown as NonNullable<SolanaParsedAccountInfo>;
+
+			expect(() => assertWith([{ address: other, info }])).toThrow(LifiQuoteRejectedError);
+		});
+
+		it.each([
+			{ type: 'mint', space: 82n },
+			{ type: 'multisig', space: 355n }
+		])("should accept a token program's $type", ({ type, space }) => {
+			const info = {
+				executable: false,
+				lamports: 1_461_600n,
+				owner: TOKEN_PROGRAM_ADDRESS,
+				space,
+				data: { program: 'spl-token', space, parsed: { type, info: {} } }
+			} as unknown as NonNullable<SolanaParsedAccountInfo>;
+
+			expect(() => assertWith([{ address: other, info }])).not.toThrow();
+		});
 	});
 
 	describe('callsUnpinnedProgram', () => {

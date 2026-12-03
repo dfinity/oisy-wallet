@@ -224,6 +224,14 @@ const openedTokenAccountState = ({
 			}
 		: undefined;
 
+/**
+ * The state the wallet starts from while it holds nothing: no account at all, which is what an
+ * account of the System program holding no lamports amounts to. The network opens an account at such
+ * an address for whichever program a creation names, so compared with this state a run that opens the
+ * wallet for another program reads as handing it over, as an assignment of a funded wallet does.
+ */
+const EMPTY_WALLET_STATE: SolAccountState = { program: SYSTEM_PROGRAM_ADDRESS, lamports: ZERO };
+
 const controlChanges = ({
 	account,
 	pre: preState,
@@ -378,7 +386,16 @@ export const mapSolSimulationPreview = ({
 							]
 						: [])
 				],
-				changes: [...acc.changes, ...controlChanges({ account: address, pre, post })]
+				changes: [
+					...acc.changes,
+					...controlChanges({
+						account: address,
+						// A wallet that held nothing before the run had no account, and is compared with the
+						// empty one it amounts to rather than with the token account the fallback describes.
+						pre: pre ?? (address === userAddress ? EMPTY_WALLET_STATE : undefined),
+						post
+					})
+				]
 			};
 		},
 		{ solDelta: undefined, tokenDeltas: [], changes: [], created: [], closed: [] }
