@@ -5,11 +5,13 @@ import EthTransactionsScroll from '$eth/components/transactions/EthTransactionsS
 import * as erc20UserTransactionsServices from '$eth/services/erc20-user-transactions.services';
 import * as ethUserTransactionsServices from '$eth/services/eth-user-transactions.services';
 import { ethTransactionsStore } from '$eth/stores/eth-transactions.store';
+import { ethAddressStore } from '$lib/stores/address.store';
 import { token } from '$lib/stores/token.store';
 import type { TokenId } from '$lib/types/token';
 import type { Transaction } from '$lib/types/transaction';
 import { AZUKI_ELEMENTAL_BEANS_TOKEN } from '$tests/mocks/erc721-tokens.mock';
 import { createMockEthTransactions } from '$tests/mocks/eth-transactions.mock';
+import { mockEthAddress } from '$tests/mocks/eth.mock';
 import {
 	IntersectionObserverActive,
 	IntersectionObserverManual,
@@ -61,6 +63,8 @@ describe('EthTransactionsScroll', () => {
 
 		token.set(mockToken);
 
+		ethAddressStore.set({ data: mockEthAddress, certified: false });
+
 		// A page that moved the history on asks for the next one at once while the end of the list stays
 		// on screen, and the observer here says it is on screen every time. Without an end the tests
 		// would page forever.
@@ -104,6 +108,24 @@ describe('EthTransactionsScroll', () => {
 			tokenId: mockToken.id,
 			nextStart: undefined
 		});
+	});
+
+	// The cache can show the list before the address is known, and a page asked without one ends the
+	// history.
+	it('should ask for the first page once the address is known', async () => {
+		ethAddressStore.reset();
+
+		ethTransactionsStore.set({ tokenId: mockToken.id, transactions: [] });
+
+		render(EthTransactionsScroll, { token: mockToken, children: mockSnippet });
+
+		await runResolvedPromises();
+
+		expect(loadNextSpy).not.toHaveBeenCalled();
+
+		ethAddressStore.set({ data: mockEthAddress, certified: false });
+
+		await waitFor(() => expect(loadNextSpy).toHaveBeenCalledOnce());
 	});
 
 	it('should not load anything before the first load has written the list', () => {

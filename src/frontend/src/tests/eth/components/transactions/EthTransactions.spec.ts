@@ -3,9 +3,11 @@ import EthTransactions from '$eth/components/transactions/EthTransactions.svelte
 import * as ethUserTransactionsServices from '$eth/services/eth-user-transactions.services';
 import { ethTransactionsStore } from '$eth/stores/eth-transactions.store';
 import { NO_TRANSACTIONS_PLACEHOLDER } from '$lib/constants/test-ids.constants';
+import { ethAddressStore } from '$lib/stores/address.store';
 import { token } from '$lib/stores/token.store';
 import { mockAuthStore } from '$tests/mocks/auth.mock';
 import { createMockEthTransactions } from '$tests/mocks/eth-transactions.mock';
+import { mockEthAddress } from '$tests/mocks/eth.mock';
 import {
 	IntersectionObserverActive,
 	IntersectionObserverPassive
@@ -34,6 +36,8 @@ describe('EthTransactions', () => {
 		mockPage.mockToken(ETHEREUM_TOKEN);
 
 		token.set(ETHEREUM_TOKEN);
+
+		ethAddressStore.set({ data: mockEthAddress, certified: false });
 
 		ethTransactionsStore.reinitialize();
 

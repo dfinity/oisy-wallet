@@ -31,6 +31,10 @@
 
 	let disableInfiniteScroll = $state(false);
 
+	// The cache can show the list before the address is known, and a page asked without one ends the
+	// history. Disabled until then, the scroll observes the end of the list again once it is known.
+	let disabled = $derived(disableInfiniteScroll || isNullish($ethAddress));
+
 	// ERC-4626 shares the ERC-20 transfer shape but has its own standard code, so it never matches
 	// here and its list still stays where the loader left it.
 	let erc20Token: Erc20Token | undefined = $derived(isTokenErc20(token) ? token : undefined);
@@ -103,6 +107,6 @@
 	};
 </script>
 
-<InfiniteScroll disabled={disableInfiniteScroll} {onIntersect}>
+<InfiniteScroll {disabled} {onIntersect}>
 	{@render children()}
 </InfiniteScroll>
