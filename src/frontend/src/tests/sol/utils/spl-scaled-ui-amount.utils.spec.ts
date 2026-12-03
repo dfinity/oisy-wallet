@@ -121,6 +121,41 @@ describe('spl-scaled-ui-amount.utils', () => {
 			expect(() => parseScaledUiAmountConfig(scaledUiAmountConfig(state))).toThrow();
 		});
 
+		// The largest multiplier under which the largest amount, 2^64 as a double, stays finite.
+		const largestMultiplier = Number.MAX_VALUE / 2 ** 64;
+
+		it.each(['multiplier', 'newMultiplier'])(
+			'should throw for a %s under which the largest amount overflows',
+			(field) => {
+				expect(() =>
+					parseScaledUiAmountConfig(
+						scaledUiAmountConfig({
+							multiplier: '1',
+							newMultiplier: '1',
+							newMultiplierEffectiveTimestamp: 0,
+							[field]: `${largestMultiplier * 2}`
+						})
+					)
+				).toThrow('Unreadable scaled UI amount configuration.');
+			}
+		);
+
+		it('should read the largest multiplier under which every amount scales, and state every amount with it', () => {
+			const config = parseScaledUiAmountConfig(
+				scaledUiAmountConfig({
+					multiplier: `${largestMultiplier}`,
+					newMultiplier: `${largestMultiplier}`,
+					newMultiplierEffectiveTimestamp: 0
+				})
+			);
+
+			expect(config?.multiplier).toBe(largestMultiplier);
+
+			expect(
+				toScaledUiAmount({ amount: SPL_TOKEN_MAX_AMOUNT, multiplier: largestMultiplier, decimals })
+			).toBeGreaterThan(SPL_TOKEN_MAX_AMOUNT);
+		});
+
 		it.each([null, -1, 2.5, 256])(
 			'should throw for a mint whose decimals it cannot read: %s',
 			(mintDecimals) => {
