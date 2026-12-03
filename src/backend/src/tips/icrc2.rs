@@ -152,16 +152,16 @@ impl LedgerCallSlot {
     /// Takes a place for `caller`'s request.
     ///
     /// # Errors
-    /// A [`RateLimitError`] when every place is taken, naming the cap and one
-    /// call's deadline as the window: places come free as the calls holding
-    /// them answer or reach it.
+    /// A [`RateLimitError`] when every place is taken, naming the cap and, as
+    /// the window, the longest a place can stay taken: two call deadlines,
+    /// because a create keeps its place across its fee and allowance reads.
     pub fn acquire(caller: Principal) -> Result<Self, RateLimitError> {
         OPEN_LEDGER_CALLS.with(|open| {
             let taken = open.get();
             if taken >= MAX_OPEN_TIP_LEDGER_CALLS {
                 return Err(RateLimitError {
                     max_calls: MAX_OPEN_TIP_LEDGER_CALLS,
-                    window_ns: u64::from(LEDGER_CALL_TIMEOUT_SECONDS) * 1_000_000_000,
+                    window_ns: 2 * u64::from(LEDGER_CALL_TIMEOUT_SECONDS) * 1_000_000_000,
                     caller,
                 });
             }
@@ -405,7 +405,7 @@ mod tests {
     }
 
     /// Every place up to the cap is given out, the next request is turned away
-    /// with the numbers the client shows, and a place handed back is there for
+    /// with the numbers the app shows, and a place handed back is there for
     /// the request after.
     #[test]
     fn open_ledger_calls_stop_at_the_cap_until_a_place_is_given_back() {
@@ -418,7 +418,7 @@ mod tests {
             LedgerCallSlot::acquire(caller).err(),
             Some(RateLimitError {
                 max_calls: MAX_OPEN_TIP_LEDGER_CALLS,
-                window_ns: 30_000_000_000,
+                window_ns: 60_000_000_000,
                 caller,
             })
         );

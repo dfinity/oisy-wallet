@@ -1372,10 +1372,10 @@ fn ledger_calls_open_at_once_are_capped_for_creates_and_claims_together() {
         *limit,
         RateLimitError {
             max_calls: MAX_OPEN_TIP_LEDGER_CALLS,
-            window_ns: 30 * 1_000_000_000,
+            window_ns: 60 * 1_000_000_000,
             caller: *caller,
         },
-        "and is told the cap and how long one call can keep a place"
+        "and is told the cap and the longest a place can stay taken"
     );
 
     // A claim turned away left the tip as it was, so it is claimable again.
