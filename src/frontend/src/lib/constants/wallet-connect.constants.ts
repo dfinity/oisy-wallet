@@ -25,3 +25,7 @@ export const WALLET_CONNECT_SESSIONS_OWNER_KEY = 'oisy_dapp_connections_owner';
 
 // Web Lock under which a tab checks the owner of the saved sessions and starts WalletKit.
 export const WALLET_CONNECT_SESSIONS_LOCK = 'oisy_dapp_connections_start';
+
+// Web Lock a tab holds in shared mode while its WalletKit may have the saved sessions open. They are
+// deleted only under it in exclusive mode, so never while a tab uses them.
+export const WALLET_CONNECT_SESSIONS_IN_USE_LOCK = 'oisy_dapp_connections_in_use';

@@ -29,6 +29,7 @@ import { deleteIdbDatabase } from '$lib/api/idb.api';
 import {
 	WALLET_CONNECT_IDB_NAME,
 	WALLET_CONNECT_METADATA,
+	WALLET_CONNECT_SESSIONS_IN_USE_LOCK,
 	WALLET_CONNECT_SESSIONS_LOCK,
 	WALLET_CONNECT_SESSIONS_OWNER_KEY
 } from '$lib/constants/wallet-connect.constants';
@@ -59,6 +60,46 @@ const PROJECT_ID = import.meta.env.VITE_WALLET_CONNECT_PROJECT_ID;
 
 let globalWalletKit: Awaited<ReturnType<typeof WalletKit.init>> | undefined;
 
+// IndexedDB does not cancel a deletion that an open connection blocks: later opens wait behind it, and
+// it runs once that connection closes, even if the sessions belong to the signed-in identity by then.
+// So the sessions are deleted only while no tab uses them; otherwise this throws.
+const deleteSessionsUnlessInUse = async () => {
+	if (isNullish(navigator.locks)) {
+		await deleteIdbDatabase(WALLET_CONNECT_IDB_NAME);
+		return;
+	}
+
+	await navigator.locks.request(
+		WALLET_CONNECT_SESSIONS_IN_USE_LOCK,
+		{ ifAvailable: true },
+		async (lock) => {
+			if (isNullish(lock)) {
+				throw new Error('The saved WalletConnect sessions are in use in another tab.');
+			}
+
+			await deleteIdbDatabase(WALLET_CONNECT_IDB_NAME);
+		}
+	);
+};
+
+// WalletKit keeps the database of the saved sessions open, so a tab marks them in use until it closes.
+const markSessionsInUse = async () => {
+	if (isNullish(navigator.locks)) {
+		return;
+	}
+
+	await new Promise<void>((resolve, reject) => {
+		navigator.locks
+			.request(WALLET_CONNECT_SESSIONS_IN_USE_LOCK, { mode: 'shared' }, () => {
+				resolve();
+
+				// Never settles, so the lock is released only when the tab closes.
+				return new Promise<never>(() => {});
+			})
+			.catch(reject);
+	});
+};
+
 // The sessions WalletKit saves in the browser belong to the identity that approved them. When
 // another identity (or none) is signed in, they are dropped before WalletKit loads them, so a dApp
 // connected by one identity never reaches another one. If they cannot be dropped, this throws and
@@ -73,7 +114,7 @@ const dropSessionsOfOtherIdentity = async (principal: Principal | undefined) => 
 		return;
 	}
 
-	await deleteIdbDatabase(WALLET_CONNECT_IDB_NAME);
+	await deleteSessionsUnlessInUse();
 
 	if (nonNullish(owner)) {
 		// `setStorage` swallows write errors, so the previous owner is removed first: a failed write
@@ -85,6 +126,7 @@ const dropSessionsOfOtherIdentity = async (principal: Principal | undefined) => 
 
 const startWalletKit = async (principal: Principal | undefined) => {
 	await dropSessionsOfOtherIdentity(principal);
+	await markSessionsInUse();
 
 	return await WalletKit.init({
 		core: new Core({
