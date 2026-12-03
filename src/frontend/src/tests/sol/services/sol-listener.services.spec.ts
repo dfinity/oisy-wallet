@@ -9,6 +9,7 @@ import {
 	syncWalletError,
 	syncWalletFromCache
 } from '$sol/services/sol-listener.services';
+import * as solTransactionsServices from '$sol/services/sol-transactions.services';
 import { reportUnreadableSolTransactions } from '$sol/services/sol-unreadable-transactions.services';
 import {
 	solTransactionsStore,
@@ -39,6 +40,7 @@ import {
 import { isNullish, jsonReplacer } from '@dfinity/utils';
 import { SOLANA_ERROR__JSON_RPC__SERVER_ERROR_UNSUPPORTED_TRANSACTION_VERSION } from '@solana/kit';
 import { get } from 'svelte/store';
+import type { MockInstance } from 'vitest';
 
 vi.mock(import('$lib/api/idb-transactions.api'), async (importOriginal) => ({
 	...(await importOriginal()),
@@ -526,10 +528,54 @@ describe('sol-listener.services', () => {
 	});
 
 	describe('syncWalletFromCache', () => {
+		let spyLoadSolTransactionMints: MockInstance<
+			typeof solTransactionsServices.loadSolTransactionMints
+		>;
+
 		beforeEach(() => {
 			mockAuthStore();
 
 			vi.mocked(getIdbBalances).mockResolvedValue(undefined);
+
+			spyLoadSolTransactionMints = vi
+				.spyOn(solTransactionsServices, 'loadSolTransactionMints')
+				.mockResolvedValue();
+		});
+
+		afterEach(() => {
+			spyLoadSolTransactionMints.mockRestore();
+		});
+
+		// Cached records reach the activity without the main thread reading their mints.
+		it('should read the names and scaled UI amounts of the mints cached records mention', async () => {
+			const [cached] = createMockSolTransactionsUi(1);
+
+			vi.mocked(getIdbSolTransactions).mockResolvedValue([
+				{
+					...cached,
+					summary: { kind: 'receive' as const },
+					netChanges: [{ tokenAddress: mockAtaAddress3, delta: 1n }]
+				}
+			]);
+
+			await syncWalletFromCache({ tokenId: nativeTokenId, networkId: SOLANA_MAINNET_NETWORK_ID });
+
+			expect(spyLoadSolTransactionMints).toHaveBeenCalledExactlyOnceWith({
+				tokenAddresses: [mockAtaAddress3],
+				network: SolanaNetworks.mainnet
+			});
+		});
+
+		it('should read nothing for cached records that mention no mint', async () => {
+			const [cached] = createMockSolTransactionsUi(1);
+
+			vi.mocked(getIdbSolTransactions).mockResolvedValue([
+				{ ...cached, summary: { kind: 'send' as const } }
+			]);
+
+			await syncWalletFromCache({ tokenId: nativeTokenId, networkId: SOLANA_MAINNET_NETWORK_ID });
+
+			expect(spyLoadSolTransactionMints).not.toHaveBeenCalled();
 		});
 
 		// Earlier versions cached the backend copy of a record, which has no summary. It is not
