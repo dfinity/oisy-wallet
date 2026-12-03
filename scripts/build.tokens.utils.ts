@@ -165,6 +165,13 @@ const findActiveSvgContent = (buffer: Buffer): string | undefined => {
 		return 'control characters';
 	}
 
+	// XML, URLs and CSS take only space, tab, CR and LF as whitespace, while `\s` and `trim()` also
+	// skip other spaces such as U+00A0: a reference that starts with one would look local here and
+	// point to another file in a browser.
+	if (/[^\S \t\r\n]/.test(decodeXmlReferences(svg))) {
+		return 'a space other than space, tab, CR or LF';
+	}
+
 	const body = svg.replace(
 		/^<\?xml\s+version\s*=\s*(["'])1\.0\1(?:\s+encoding\s*=\s*(["'])utf-8\2)?(?:\s+standalone\s*=\s*(["'])(?:yes|no)\3)?\s*\?>/i,
 		''
@@ -217,19 +224,20 @@ const findActiveSvgContent = (buffer: Buffer): string | undefined => {
 
 	// The CSS of a `<style>` element is its child text joined together, so a comment, a CDATA marker
 	// or a child element can split a keyword in the markup. The checks read the markup, for attribute
-	// values, and the text as an XML parser joins it: text and CDATA content kept, comments and tags
-	// dropped. A tag ends at the first `>` outside its quoted attribute values. The text is collected
-	// in one scan: stripping the markup repeatedly would also remove text that the parser keeps. An
-	// unclosed comment or CDATA section runs to the end of the file, so its end is searched for once.
+	// values, and the text as an XML parser joins it: text kept with its character references decoded,
+	// CDATA content kept as it is, comments and tags dropped. A tag ends at the first `>` outside its
+	// quoted attribute values. The text is collected in one scan: stripping the markup repeatedly
+	// would also remove text that the parser keeps. An unclosed comment or CDATA section runs to the
+	// end of the file, so its end is searched for once.
 	let joinedText = '';
 
 	for (const [, cdata, text] of body.matchAll(
 		/<!--[\s\S]*?(?:-->|$)|<!\[CDATA\[([\s\S]*?)(?:\]\]>|$)|<(?:[^"'<>]|"[^"]*"|'[^']*')*>|([^<]+)/g
 	)) {
-		joinedText += cdata ?? text ?? '';
+		joinedText += cdata ?? decodeXmlReferences(text ?? '');
 	}
 
-	for (const css of [body, joinedText].map((text) => decodeXmlReferences(text))) {
+	for (const css of [decodeXmlReferences(body), joinedText]) {
 		// CSS escapes can spell any function or keyword.
 		if (css.includes('\\')) {
 			return 'a backslash';
