@@ -227,7 +227,9 @@ export const decode = async ({
 		}),
 		// An allowance names its token too, and moves no balance that would name it otherwise.
 		loadSplTokenMetadata({ tokenAddresses: previewTokenAddresses, network: solNetwork }),
-		// The review shows each amount of a mint that scales its amounts in its scaled terms.
+		// The review shows each amount of a mint that scales its amounts in its scaled terms. Not best
+		// effort: a mint left unread would show its raw amount as a scaled one, so without them the
+		// review is not computed and cannot be approved.
 		loadSplScaledUiAmounts({
 			tokenAddresses: [
 				...previewTokenAddresses,
@@ -236,9 +238,7 @@ export const decode = async ({
 					.filter(nonNullish)
 			],
 			network: solNetwork
-		}).catch((err: unknown) =>
-			consoleWarn('Could not read how Solana tokens scale their amounts', err)
-		)
+		})
 	]);
 
 	const mapped = {
