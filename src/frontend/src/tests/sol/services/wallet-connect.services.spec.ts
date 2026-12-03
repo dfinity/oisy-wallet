@@ -70,7 +70,10 @@ import {
 	mockSplAddress
 } from '$tests/mocks/sol.mock';
 import type { WalletKitTypes } from '@reown/walletkit';
-import { getCreateAccountWithSeedInstruction } from '@solana-program/system';
+import {
+	getCreateAccountInstruction,
+	getCreateAccountWithSeedInstruction
+} from '@solana-program/system';
 import { getApproveCheckedInstruction, getApproveInstruction } from '@solana-program/token';
 import type { SignatureBytes } from '@solana/keys';
 import {
@@ -1122,6 +1125,59 @@ describe('wallet-connect.services', () => {
 				});
 
 				expect(console.warn).not.toHaveBeenCalled();
+			});
+
+			// The real mapper, on a creation that opens the wallet itself for the Stake program, paid by
+			// the dApp with exactly the rent of its size, after a run that did not complete. Nothing else
+			// in the message is refused, so only the address it opens can refuse it.
+			it('should refuse a creation that opens the wallet itself, without a simulation', async () => {
+				const { mapSolTransactionMessage: mapper } = await vi.importActual<{
+					mapSolTransactionMessage: typeof mapSolTransactionMessage;
+				}>('$sol/utils/sol-transactions.utils');
+
+				vi.spyOn(solTransactionsUtils, 'mapSolTransactionMessage').mockImplementation(mapper);
+
+				const transactionMessage = pipe(
+					createTransactionMessage({ version: 0 }),
+					(tx) => setTransactionMessageFeePayer(address(mockSolAddress2), tx),
+					(tx) =>
+						setTransactionMessageLifetimeUsingBlockhash(
+							{
+								blockhash: blockhash('HSR6rNUUeh6Grf2mVzP6u33wEfvXeLt7rNaTqkQoFLtN'),
+								lastValidBlockHeight: 100n
+							},
+							tx
+						),
+					(tx) =>
+						appendTransactionMessageInstructions(
+							[
+								getCreateAccountInstruction({
+									payer: createNoopSigner(address(mockSolAddress2)),
+									newAccount: createNoopSigner(address(mockSolAddress)),
+									lamports: 1_666_240n,
+									space: 200n,
+									programAddress: address(STAKE_PROGRAM_ADDRESS)
+								})
+							],
+							tx
+						)
+				);
+
+				vi.spyOn(solTransactionsUtils, 'parseSolBase64TransactionMessage').mockResolvedValue(
+					transactionMessage
+				);
+
+				const result = await sign({ ...mockParams, simulated: false, simulationRan: false });
+
+				expect(result).toEqual({ success: false });
+
+				expect(spyToastsError).toHaveBeenCalledExactlyOnceWith({
+					msg: { text: en.wallet_connect.error.ambiguous_transaction }
+				});
+
+				expect(signTransaction).not.toHaveBeenCalled();
+				expect(mockListener.approveRequest).not.toHaveBeenCalled();
+				expect(mockListener.rejectRequest).toHaveBeenCalledOnce();
 			});
 		});
 

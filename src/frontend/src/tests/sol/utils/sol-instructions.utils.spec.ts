@@ -1292,6 +1292,66 @@ describe('sol-instructions.utils', () => {
 			expect(console.warn).not.toHaveBeenCalled();
 		});
 
+		it.each([
+			{ program: 'the Stake program', owner: STAKE_PROGRAM_ADDRESS, space: 200n, rent: 1_666_240n },
+			{ program: 'an application program', owner: mockSolAddress3, space: ZERO, rent: 650_240n }
+		])(
+			'should fail closed on a `CreateAccount` instruction that opens the wallet itself for $program',
+			({ owner, space, rent }) => {
+				// Paid by the dApp and funded with exactly the rent of its size, so the same creation at
+				// any other address reads as that rent. At the wallet's address it hands the wallet over.
+				const creation = (newAccount: string) =>
+					getCreateAccountInstruction({
+						payer: createNoopSigner(address(mockSolAddress2)),
+						newAccount: createNoopSigner(address(newAccount)),
+						lamports: rent,
+						space,
+						programAddress: address(owner)
+					});
+
+				expect(
+					mapSolInstruction({
+						instruction: creation(mockSolAddress4),
+						userAddress: mockSolAddress,
+						rentExemptMinimum: 1_488_440n
+					})
+				).toStrictEqual({ amount: rent, payer: mockSolAddress2 });
+
+				expect(
+					mapSolInstruction({
+						instruction: creation(mockSolAddress),
+						userAddress: mockSolAddress,
+						rentExemptMinimum: 1_488_440n
+					})
+				).toStrictEqual({ amount: undefined, ambiguous: true });
+
+				expect(console.warn).not.toHaveBeenCalled();
+			}
+		);
+
+		it('should fail closed on a `CreateAccountWithSeed` instruction that opens the wallet itself', () => {
+			const instruction = getCreateAccountWithSeedInstruction({
+				payer: createNoopSigner(address(mockSolAddress2)),
+				newAccount: address(mockSolAddress),
+				base: address(mockSolAddress3),
+				baseAccount: createNoopSigner(address(mockSolAddress3)),
+				seed: 'vault',
+				amount: 1_666_240n,
+				space: 200n,
+				programAddress: address(STAKE_PROGRAM_ADDRESS)
+			});
+
+			expect(
+				mapSolInstruction({
+					instruction,
+					userAddress: mockSolAddress,
+					rentExemptMinimum: 1_488_440n
+				})
+			).toStrictEqual({ amount: undefined, ambiguous: true });
+
+			expect(console.warn).not.toHaveBeenCalled();
+		});
+
 		it('should fail closed on a `CreateAccount` instruction that funds beyond the rent of its size', () => {
 			// A token account opened, initialised and closed in one message hands its whole balance to
 			// whoever the close names, so anything above rent is a payment the creation states no

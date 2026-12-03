@@ -553,6 +553,31 @@ describe('sol-transactions.utils', () => {
 			).toStrictEqual({ amount: undefined, ambiguous: true });
 		});
 
+		it('should refuse a creation that opens the wallet itself for a program, paid by the dApp', () => {
+			// the surrounding suite stubs the instruction mapper; this case exercises the real one
+			spyMapSolInstruction.mockRestore();
+
+			// Funded with exactly its rent and paid by someone else, it reads as nothing the user pays
+			// for, so the refusal has to come from the address it opens.
+			const instructions = [
+				getCreateAccountInstruction({
+					payer: createNoopSigner(address(mockSolAddress2)),
+					newAccount: createNoopSigner(address(mockSolAddress)),
+					lamports: 1_666_240n,
+					space: 200n,
+					programAddress: address(STAKE_PROGRAM_ADDRESS)
+				})
+			];
+
+			expect(
+				mapSolTransactionMessage({
+					transactionMessage: { ...mockSolParsedTransactionMessage, instructions },
+					userAddress: mockSolAddress,
+					rentExemptMinimum: 1_488_440n
+				})
+			).toStrictEqual({ amount: undefined, ambiguous: true });
+		});
+
 		it('should refuse a stake withdrawal that pays anywhere but the wallet', () => {
 			// the surrounding suite stubs the instruction mapper; this case exercises the real one
 			spyMapSolInstruction.mockRestore();
