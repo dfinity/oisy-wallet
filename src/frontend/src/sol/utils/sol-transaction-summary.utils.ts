@@ -8,6 +8,7 @@ import { replacePlaceholders } from '$lib/utils/i18n.utils';
 import { SPL_TOKEN_MAX_AMOUNT } from '$sol/constants/sol.constants';
 import type { OptionSolAddress, SolAddress } from '$sol/types/address';
 import type { SolInstructionSummary } from '$sol/types/sol-instruction-summary';
+import type { SolTransactionUi } from '$sol/types/sol-transaction';
 import type {
 	SolNetBalanceChange,
 	SolTransactionSummary
@@ -23,6 +24,14 @@ export const flattenInstructions = (
 		instruction,
 		...flattenInstructions(instruction.children ?? [])
 	]);
+
+/**
+ * The mints a record mentions, whose names and scaled UI amounts are read with it.
+ */
+export const solTransactionTokenAddresses = ({
+	netChanges
+}: Pick<SolTransactionUi, 'netChanges'>): SplTokenAddress[] =>
+	(netChanges ?? []).map(({ tokenAddress }) => tokenAddress).filter(nonNullish);
 
 /**
  * The lines an instruction made inside itself, a token batch it ran included: the batch's lines
