@@ -296,6 +296,134 @@ describe('AllUtxosLoader', () => {
 
 			expect(getUtxosQuerySpy).toHaveBeenCalledOnce();
 		});
+
+		describe('when they load again', () => {
+			const reserved = utxoOf({ value: 70_000n, txid: 1, vout: 0 });
+			const free = utxoOf({ value: 294n, txid: 2, vout: 0 });
+			const reservingSend = { txid: Uint8Array.from([7]), utxos: [reserved] };
+
+			type UtxosPage = Awaited<ReturnType<typeof bitcoinApi.getUtxosQuery>>;
+
+			const pageOf = (utxos: (typeof mockUtxo)[]): UtxosPage => ({
+				utxos,
+				tip_block_hash: new Uint8Array(),
+				tip_height: 100,
+				next_page: []
+			});
+
+			beforeEach(() => {
+				btcPendingSentTransactionsStore.setPendingTransactions({
+					address: source,
+					pendingTransactions: [reservingSend]
+				});
+			});
+
+			it('should read again when a reservation is released', async () => {
+				const getUtxosQuerySpy = vi
+					.spyOn(bitcoinApi, 'getUtxosQuery')
+					.mockResolvedValue(pageOf([reserved, free]));
+
+				mockAuthStore();
+
+				render(AllUtxosLoader, { props });
+
+				await waitFor(() => {
+					expect(get(allUtxosStore)?.allUtxos).toEqual([free]);
+				});
+
+				btcPendingSentTransactionsStore.setPendingTransactions({
+					address: source,
+					pendingTransactions: []
+				});
+
+				await waitFor(() => {
+					expect(get(allUtxosStore)?.allUtxos).toEqual([reserved, free]);
+				});
+
+				expect(getUtxosQuerySpy).toHaveBeenCalledTimes(2);
+			});
+
+			it('should not read again when the reservations are the same', async () => {
+				const getUtxosQuerySpy = vi
+					.spyOn(bitcoinApi, 'getUtxosQuery')
+					.mockResolvedValue(pageOf([reserved, free]));
+
+				mockAuthStore();
+
+				render(AllUtxosLoader, { props });
+
+				await waitFor(() => {
+					expect(get(allUtxosStore)?.allUtxos).toEqual([free]);
+				});
+
+				btcPendingSentTransactionsStore.setPendingTransactions({
+					address: source,
+					pendingTransactions: [{ ...reservingSend }]
+				});
+
+				await runResolvedPromises();
+
+				expect(getUtxosQuerySpy).toHaveBeenCalledOnce();
+			});
+
+			it('should keep the list when they fail to load', async () => {
+				const getUtxosQuerySpy = vi
+					.spyOn(bitcoinApi, 'getUtxosQuery')
+					.mockResolvedValue(pageOf([reserved, free]));
+
+				mockAuthStore();
+
+				render(AllUtxosLoader, { props });
+
+				await waitFor(() => {
+					expect(get(allUtxosStore)?.allUtxos).toEqual([free]);
+				});
+
+				btcPendingSentTransactionsStore.setPendingTransactionsError({ address: source });
+
+				await runResolvedPromises();
+
+				expect(getUtxosQuerySpy).toHaveBeenCalledOnce();
+				expect(get(allUtxosStore)?.allUtxos).toEqual([free]);
+			});
+
+			it('should let only the newest read fill the store', async () => {
+				let resolveFirstRead: ((response: UtxosPage) => void) | undefined;
+
+				const getUtxosQuerySpy = vi
+					.spyOn(bitcoinApi, 'getUtxosQuery')
+					.mockImplementationOnce(
+						() =>
+							new Promise((resolve) => {
+								resolveFirstRead = resolve;
+							})
+					)
+					.mockResolvedValueOnce(pageOf([reserved, free]));
+
+				mockAuthStore();
+
+				render(AllUtxosLoader, { props });
+
+				await waitFor(() => {
+					expect(getUtxosQuerySpy).toHaveBeenCalledOnce();
+				});
+
+				btcPendingSentTransactionsStore.setPendingTransactions({
+					address: source,
+					pendingTransactions: []
+				});
+
+				await waitFor(() => {
+					expect(get(allUtxosStore)?.allUtxos).toEqual([reserved, free]);
+				});
+
+				resolveFirstRead?.(pageOf([reserved, free]));
+
+				await runResolvedPromises();
+
+				expect(get(allUtxosStore)?.allUtxos).toEqual([reserved, free]);
+			});
+		});
 	});
 
 	it('should not call getUtxosQuery if no networkId provided', async () => {

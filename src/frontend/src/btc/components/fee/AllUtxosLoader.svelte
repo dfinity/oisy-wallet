@@ -28,11 +28,35 @@
 
 	let { source, networkId, children }: Props = $props();
 
-	// Loaded, or failed to load, by `BtcPendingSentTransactionsLoader`, which every flow mounts
-	// around this one.
-	const pendingTransactionsSettled = $derived(
-		nonNullish(source) && nonNullish($btcPendingSentTransactionsStore[source])
-	);
+	const outpointsKey = (outpoints: string[]): string => outpoints.toSorted().join(',');
+
+	// The UTXOs the pending transactions of `source` reserve, as a key that changes only when they
+	// do: `undefined` until `BtcPendingSentTransactionsLoader`, which every flow mounts around this
+	// one, has loaded them, and `null` if it failed to.
+	const reservedKey = $derived.by(() => {
+		if (isNullish(source)) {
+			return undefined;
+		}
+
+		const pendingTransactions = $btcPendingSentTransactionsStore[source];
+
+		if (isNullish(pendingTransactions)) {
+			return undefined;
+		}
+
+		if (isNullish(pendingTransactions.data)) {
+			return null;
+		}
+
+		return outpointsKey(getPendingTransactionUtxoOutpoints(source) ?? []);
+	});
+
+	// The key of the UTXOs the list in the store leaves out, if this loader read it.
+	let listReservedKey: string | undefined;
+
+	// Only the newest read fills the store, so one started before the reservations changed never
+	// replaces the one started after.
+	let readId = 0;
 
 	const loadAllUtxos = async () => {
 		if (isNullish(networkId) || isNullish(source)) {
@@ -48,6 +72,7 @@
 		// Every page from one address and identity, even if the props change while the pages load.
 		const address = source;
 		const identity = $authIdentity;
+		const id = ++readId;
 
 		// Left out before the largest are kept, as in `btc_get_spendable_utxos`, so reserved UTXOs never
 		// take the place of free ones. If the pending transactions failed to load, none is left out:
@@ -75,11 +100,16 @@
 			page = fromNullable(next_page);
 		} while (nonNullish(page));
 
+		if (id !== readId) {
+			return;
+		}
+
+		listReservedKey = outpointsKey(pendingUtxoOutpoints);
 		allUtxosStore.setAllUtxos({ allUtxos: largestUtxos });
 	};
 
 	$effect(() => {
-		[source, networkId, pendingTransactionsSettled];
+		[source, networkId, reservedKey];
 
 		// With the flag on, `BtcPendingSentTransactionsLoader`, which every flow mounts around this
 		// one, fills the store from the same backend call as the pending transactions.
@@ -87,9 +117,23 @@
 			return;
 		}
 
-		untrack(
-			() => pendingTransactionsSettled && isNullish($allUtxosStore?.allUtxos) && loadAllUtxos()
-		);
+		untrack(() => {
+			if (reservedKey === undefined) {
+				return;
+			}
+
+			// A list is read again only if this loader read it while other UTXOs were reserved: one
+			// released (a send that expired) is offered again, and one reserved since does not take
+			// the place of a free one. A failed reload of the pending transactions changes nothing.
+			if (
+				nonNullish($allUtxosStore?.allUtxos) &&
+				(reservedKey === null || isNullish(listReservedKey) || reservedKey === listReservedKey)
+			) {
+				return;
+			}
+
+			loadAllUtxos();
+		});
 	});
 </script>
 
