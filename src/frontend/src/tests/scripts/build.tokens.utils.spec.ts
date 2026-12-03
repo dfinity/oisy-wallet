@@ -312,5 +312,22 @@ ${svg({
 			expect(save({ content, mime: 'image/png' })).toBe('png');
 			expect(readFileSync(join(destDir, 'logo.png'))).toEqual(content);
 		});
+
+		it.each([
+			{
+				description: 'a long text',
+				content: svg({ inner: `<title>${'a'.repeat(100_000)}</title>` })
+			},
+			{ description: 'unclosed comments', content: svg({ inner: '<!--'.repeat(100_000) }) },
+			{
+				description: 'unclosed CDATA sections',
+				content: svg({ inner: '<![CDATA['.repeat(100_000) })
+			}
+		])('checks a long SVG logo with $description in under a second', ({ content }) => {
+			const start = performance.now();
+
+			expect(save({ content })).toBe('svg');
+			expect(performance.now() - start).toBeLessThan(1_000);
+		});
 	});
 });

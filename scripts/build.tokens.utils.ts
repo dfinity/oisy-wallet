@@ -79,7 +79,8 @@ const MIME_TO_EXT: Record<string, string> = {
 };
 
 // XML names may use any letter, including non-ASCII ones, so they are matched loosely.
-const XML_NAME = `[^\\s<>/=:"'!?]+`;
+const XML_NAME_CHAR = `[^\\s<>/=:"'!?]`;
+const XML_NAME = `${XML_NAME_CHAR}+`;
 
 // Elements that run scripts, embed other documents or navigate, in any namespace.
 const ACTIVE_SVG_ELEMENTS = [
@@ -185,9 +186,10 @@ const findActiveSvgContent = (buffer: Buffer): string | undefined => {
 	}
 
 	// Each value is read from where its name is found, so text that only looks like an attribute
-	// cannot hide a real one inside its value.
+	// cannot hide a real one inside its value. A name is matched only where it starts: trying every
+	// position inside long text would take quadratic time.
 	for (const { 0: match, 1: name, 2: quote, index } of body.matchAll(
-		new RegExp(`(?:${XML_NAME}:)?(${XML_NAME})\\s*=\\s*(["'])`, 'g')
+		new RegExp(`(?<!${XML_NAME_CHAR})(?:${XML_NAME}:)?(${XML_NAME})\\s*=\\s*(["'])`, 'g')
 	)) {
 		const start = index + match.length;
 		const end = body.indexOf(quote, start);
@@ -212,11 +214,12 @@ const findActiveSvgContent = (buffer: Buffer): string | undefined => {
 	// or a child element can split a keyword in the markup. The checks read the markup, for attribute
 	// values, and the text as an XML parser joins it: text and CDATA content kept, comments and tags
 	// dropped. A tag ends at the first `>` outside its quoted attribute values. The text is collected
-	// in one scan: stripping the markup repeatedly would also remove text that the parser keeps.
+	// in one scan: stripping the markup repeatedly would also remove text that the parser keeps. An
+	// unclosed comment or CDATA section runs to the end of the file, so its end is searched for once.
 	let joinedText = '';
 
 	for (const [, cdata, text] of body.matchAll(
-		/<!--[\s\S]*?-->|<!\[CDATA\[([\s\S]*?)\]\]>|<(?:[^"'<>]|"[^"]*"|'[^']*')*>|([^<]+)/g
+		/<!--[\s\S]*?(?:-->|$)|<!\[CDATA\[([\s\S]*?)(?:\]\]>|$)|<(?:[^"'<>]|"[^"]*"|'[^']*')*>|([^<]+)/g
 	)) {
 		joinedText += cdata ?? text ?? '';
 	}
