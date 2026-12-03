@@ -72,6 +72,10 @@ ${svg({
 						attributes:
 							' xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:cc="http://creativecommons.org/ns#" xmlns:dc="http://purl.org/dc/elements/1.1/"'
 					})
+				},
+				{
+					description: 'an emoji written as a character reference',
+					content: svg({ inner: '<title>Token &#x1F600;</title><path d="M0 0h1v1z"/>' })
 				}
 			])('writes one with $description unchanged', ({ content }) => {
 				expect(save({ content })).toBe('svg');
@@ -317,6 +321,22 @@ ${svg({
 					content: svg({
 						inner: '<style><![CDATA[/*<*/]]>@im<x/>port "https://example.com/a.css";/*>*/</style>'
 					})
+				},
+				{
+					description: 'a control character written as a character reference',
+					content: svg({ inner: '<title>a&#1;b</title>' })
+				},
+				{
+					description: 'a surrogate written as a character reference',
+					content: svg({ inner: '<title>a&#xD800;b</title>' })
+				},
+				{
+					description: 'a code point beyond Unicode written as a character reference',
+					content: svg({ inner: '<title>a&#x110000;b</title>' })
+				},
+				{
+					description: 'the noncharacter U+FFFE',
+					content: svg({ inner: '<title>a\uFFFEb</title>' })
 				},
 				{
 					description: 'text that is not UTF-8',
