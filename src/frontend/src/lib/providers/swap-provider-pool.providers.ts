@@ -12,7 +12,7 @@ import {
 	isNetworkIdSolana,
 	isNetworkIdXrp
 } from '$lib/utils/network.utils';
-import { findSwapProvider } from '$lib/utils/swap.utils';
+import { findSwapProvider } from '$lib/utils/swap-provider-details.utils';
 import { nonNullish } from '@dfinity/utils';
 
 interface RegisteredProvider {
