@@ -649,6 +649,9 @@ export const assertLifiSolInstructions = ({
  * only what it spends at the moment it runs. An account holding nothing has nothing to spend; the
  * accounts a route passes its tokens through between legs are such accounts. A wrapped SOL account
  * holds every lamport beyond its rent-exempt reserve, synced or not: anyone may sync it.
+ *
+ * A token program's account the RPC could not parse is refused too, as neither its owner nor its
+ * balance can be read. A mint or a multisig holds no balance.
  */
 export const assertLifiSolUserAccounts = ({
 	accounts,
@@ -666,7 +669,19 @@ export const assertLifiSolUserAccounts = ({
 
 		const state = parseTokenAccountState(info);
 
-		if (isNullish(state) || state.owner !== userAddress) {
+		if (isNullish(state)) {
+			if (
+				[TOKEN_PROGRAM_ADDRESS, TOKEN_2022_PROGRAM_ADDRESS].includes(info.owner) &&
+				(!('parsed' in info.data) ||
+					(info.data.parsed.type !== 'mint' && info.data.parsed.type !== 'multisig'))
+			) {
+				throw rejected('the transaction names a token-program account whose state cannot be read');
+			}
+
+			return false;
+		}
+
+		if (state.owner !== userAddress) {
 			return false;
 		}
 
