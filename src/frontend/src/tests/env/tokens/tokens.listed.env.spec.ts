@@ -6,6 +6,8 @@ import {
 	LISTED_TOKEN_LABELS
 } from '$env/tokens/tokens.listed.env';
 import { SNS_BUILTIN_TOKENS } from '$env/tokens/tokens.sns.env';
+import type * as AppConstants from '$lib/constants/app.constants';
+import { findLookalike } from '$lib/utils/lookalike.utils';
 import { nonNullish } from '@dfinity/utils';
 
 describe('tokens.listed.env', () => {
@@ -38,6 +40,31 @@ describe('tokens.listed.env', () => {
 		twinSymbols.forEach((symbol) =>
 			expect(LISTED_TOKEN_LABELS.some((label) => label.symbol === symbol)).toBeTruthy()
 		);
+	});
+
+	describe('in a production build', () => {
+		// The tests run as a local build, which loads only the testnet ck tokens, so the build is
+		// mocked as production and the token modules are loaded again against the mock.
+		beforeEach(() => {
+			vi.doMock('$lib/constants/app.constants', async (importOriginal) => ({
+				...(await importOriginal<typeof AppConstants>()),
+				LOCAL: false,
+				PROD: true
+			}));
+			vi.resetModules();
+		});
+
+		afterEach(() => {
+			vi.doUnmock('$lib/constants/app.constants');
+		});
+
+		it("should match a ck token by its twin token's name alone", async () => {
+			const { LISTED_TOKEN_LABELS: labels } = await import('$env/tokens/tokens.listed.env');
+
+			expect(
+				findLookalike({ token: { symbol: 'XYZ', name: 'USD Coin' }, among: labels })
+			).toMatchObject({ symbol: 'ckUSDC' });
+		});
 	});
 
 	describe('with the additional ICRC tokens', () => {

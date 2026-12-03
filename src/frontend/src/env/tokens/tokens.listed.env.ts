@@ -14,7 +14,7 @@ import {
 	CUSTOM_SYMBOLS_BY_LEDGER_CANISTER_ID
 } from '$icp/utils/icrc.utils';
 import type { Token } from '$lib/types/token';
-import { nonNullish, notEmptyString } from '@dfinity/utils';
+import { isNullish, nonNullish, notEmptyString } from '@dfinity/utils';
 
 export type ListedTokenLabel = Pick<Token, 'symbol' | 'name' | 'oisySymbol' | 'oisyName'>;
 
@@ -50,7 +50,7 @@ export const LISTED_ICRC_LEDGER_CANISTER_IDS: ReadonlySet<LedgerCanisterIdText> 
  * The symbols and names of those ledgers and of the native coins of the other networks, as known
  * without loading anything, with the symbol or name OISY shows in place of a ledger's own. A ck
  * token's own name is only on its ledger, so its symbol, which its twin token names, stands in for
- * both.
+ * that name. OISY shows the twin token's name in place of a ck token's own (`mapTokenOisyName`).
  */
 export const LISTED_TOKEN_LABELS: readonly ListedTokenLabel[] = [
 	...[...SUPPORTED_ICP_TOKENS, ...SNS_BUILTIN_TOKENS, ...ADDITIONAL_ICRC_TOKENS].map(
@@ -63,8 +63,13 @@ export const LISTED_TOKEN_LABELS: readonly ListedTokenLabel[] = [
 		...SUPPORTED_XRP_TOKENS,
 		...SUPPORTED_EVM_TOKENS
 	].map(({ symbol, name }) => ({ symbol, name })),
-	...[...PUBLIC_ICRC_TOKENS, ...ICRC_CK_TOKENS]
-		.map(({ twinToken }) => twinTokenSymbol(twinToken))
-		.filter((symbol): symbol is string => notEmptyString(symbol))
-		.map((symbol) => ({ symbol, name: symbol }))
+	...[...PUBLIC_ICRC_TOKENS, ...ICRC_CK_TOKENS].flatMap(({ twinToken }) => {
+		const symbol = twinTokenSymbol(twinToken);
+
+		if (!notEmptyString(symbol) || isNullish(twinToken)) {
+			return [];
+		}
+
+		return [{ symbol, name: symbol, oisyName: { oisyName: twinToken.name } }];
+	})
 ];
