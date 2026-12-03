@@ -1,5 +1,5 @@
 import { ZERO } from '$lib/constants/app.constants';
-import { TOKEN_2022_PROGRAM_ADDRESS } from '$sol/constants/sol.constants';
+import { SPL_TOKEN_MAX_AMOUNT, TOKEN_2022_PROGRAM_ADDRESS } from '$sol/constants/sol.constants';
 import type { SolanaParsedAccountInfo } from '$sol/types/sol-rpc';
 import {
 	fromScaledUiAmount,
@@ -182,6 +182,52 @@ describe('spl-scaled-ui-amount.utils', () => {
 						})
 					).toBeLessThanOrEqual(typed)
 				);
+			}
+		);
+
+		it('should state at most the amount typed where floating point counts in steps wider than one unit', () => {
+			const multiplier = 1.0993;
+
+			const back = fromScaledUiAmount({ amount: 17_000_000_000_000_001_025n, multiplier });
+
+			// Scaled amounts this large come in steps of 2,048: this is the most one states within it.
+			expect(toScaledUiAmount({ amount: back, multiplier })).toBe(17_000_000_000_000_000_000n);
+		});
+
+		it.each([10, 1.0993, 0.5111362527152737])(
+			'should stay within what a token account holds at a multiplier of %s',
+			(multiplier) => {
+				const whole = toScaledUiAmount({ amount: SPL_TOKEN_MAX_AMOUNT, multiplier });
+
+				[whole, whole * 2n].forEach((typed) => {
+					const back = fromScaledUiAmount({ amount: typed, multiplier });
+
+					expect(back).toBeLessThanOrEqual(SPL_TOKEN_MAX_AMOUNT);
+					expect(toScaledUiAmount({ amount: back, multiplier })).toBe(whole);
+				});
+			}
+		);
+
+		it.each([10, 2.0116905912345, 1.0993, 0.5111362527152737, 0.001])(
+			'should never state more than typed nor leave the range, across it, at a multiplier of %s',
+			(multiplier) => {
+				// Each power of two up to past the range, with an offset so that no amount is round.
+				const typedAmounts = Array.from(
+					{ length: 70 },
+					(_, exponent) => (1n << BigInt(exponent)) + 1_025n
+				);
+
+				typedAmounts.forEach((typed) => {
+					const back = fromScaledUiAmount({ amount: typed, multiplier });
+					const stated = toScaledUiAmount({ amount: back, multiplier });
+
+					expect(back).toBeLessThanOrEqual(SPL_TOKEN_MAX_AMOUNT);
+					expect(stated).toBeLessThanOrEqual(typed);
+					// The first raw amount that states it.
+					expect(
+						back === ZERO || toScaledUiAmount({ amount: back - 1n, multiplier }) < stated
+					).toBeTruthy();
+				});
 			}
 		);
 	});
