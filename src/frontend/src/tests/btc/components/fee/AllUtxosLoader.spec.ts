@@ -4,6 +4,7 @@ import {
 	CONFIRMED_BTC_TRANSACTION_MIN_CONFIRMATIONS
 } from '$btc/constants/btc.constants';
 import { allUtxosStore } from '$btc/stores/all-utxos.store';
+import { btcPendingSentTransactionsStore } from '$btc/stores/btc-pending-sent-transactions.store';
 import * as btcUtxosUtils from '$btc/utils/btc-utxos.utils';
 import { BTC_MAINNET_NETWORK_ID } from '$env/networks/networks.btc.env';
 import { ICP_NETWORK_ID } from '$env/networks/networks.icp.env';
@@ -47,6 +48,12 @@ describe('AllUtxosLoader', () => {
 		mockPage.reset();
 
 		allUtxosStore.reset();
+
+		btcPendingSentTransactionsStore.reset();
+		btcPendingSentTransactionsStore.setPendingTransactions({
+			address: source,
+			pendingTransactions: []
+		});
 	});
 
 	it('should call getUtxosQuery and set store with proper params', async () => {
@@ -202,6 +209,92 @@ describe('AllUtxosLoader', () => {
 			);
 
 			expect(mostPicked).toBeLessThanOrEqual(2 * BTC_LOADED_UTXOS_MAX);
+		});
+	});
+
+	describe('with the pending transactions of the source', () => {
+		const nextPage = Uint8Array.from([9, 9, 9]);
+
+		const utxoOf = ({ value, txid, vout }: { value: bigint; txid: number; vout: number }) => ({
+			...mockUtxo,
+			value,
+			outpoint: { txid: Uint8Array.from([txid]), vout }
+		});
+
+		it(`should leave out the UTXOs they reserve before keeping the ${BTC_LOADED_UTXOS_MAX} largest`, async () => {
+			const reserved = Array.from({ length: BTC_LOADED_UTXOS_MAX }, (_, vout) =>
+				utxoOf({ value: 70_000n, txid: 1, vout })
+			);
+			const free = utxoOf({ value: 294n, txid: 2, vout: 0 });
+
+			btcPendingSentTransactionsStore.setPendingTransactions({
+				address: source,
+				pendingTransactions: [{ txid: Uint8Array.from([7]), utxos: reserved }]
+			});
+
+			vi.spyOn(bitcoinApi, 'getUtxosQuery')
+				.mockResolvedValueOnce({
+					utxos: reserved,
+					tip_block_hash: new Uint8Array(),
+					tip_height: 100,
+					next_page: [nextPage]
+				})
+				.mockResolvedValueOnce({
+					utxos: [free],
+					tip_block_hash: new Uint8Array(),
+					tip_height: 100,
+					next_page: []
+				});
+
+			mockAuthStore();
+
+			render(AllUtxosLoader, { props });
+
+			await waitFor(() => {
+				expect(get(allUtxosStore)?.allUtxos).toEqual([free]);
+			});
+		});
+
+		it('should not read before the pending transactions are loaded', async () => {
+			btcPendingSentTransactionsStore.reset();
+
+			const getUtxosQuerySpy = mockGetUtxosQuery();
+
+			mockAuthStore();
+
+			render(AllUtxosLoader, { props });
+
+			await runResolvedPromises();
+
+			expect(getUtxosQuerySpy).not.toHaveBeenCalled();
+
+			btcPendingSentTransactionsStore.setPendingTransactions({
+				address: source,
+				pendingTransactions: []
+			});
+
+			await waitFor(() => {
+				expect(get(allUtxosStore)?.allUtxos).toEqual(mockAllUtxos);
+			});
+
+			expect(getUtxosQuerySpy).toHaveBeenCalledOnce();
+		});
+
+		it('should leave none out if the pending transactions failed to load', async () => {
+			btcPendingSentTransactionsStore.reset();
+			btcPendingSentTransactionsStore.setPendingTransactionsError({ address: source });
+
+			const getUtxosQuerySpy = mockGetUtxosQuery();
+
+			mockAuthStore();
+
+			render(AllUtxosLoader, { props });
+
+			await waitFor(() => {
+				expect(get(allUtxosStore)?.allUtxos).toEqual(mockAllUtxos);
+			});
+
+			expect(getUtxosQuerySpy).toHaveBeenCalledOnce();
 		});
 	});
 

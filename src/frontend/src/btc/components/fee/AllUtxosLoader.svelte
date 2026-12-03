@@ -7,13 +7,15 @@
 		CONFIRMED_BTC_TRANSACTION_MIN_CONFIRMATIONS
 	} from '$btc/constants/btc.constants';
 	import { allUtxosStore } from '$btc/stores/all-utxos.store';
-	import { pickLargestUtxos } from '$btc/utils/btc-utxos.utils';
+	import { btcPendingSentTransactionsStore } from '$btc/stores/btc-pending-sent-transactions.store';
+	import { filterLockedUtxos, pickLargestUtxos } from '$btc/utils/btc-utxos.utils';
 	import { BTC_SEND_VIA_BACKEND_ENABLED } from '$env/btc.env';
 	import {
 		BITCOIN_CANISTER_IDS,
 		IC_CKBTC_MINTER_CANISTER_ID
 	} from '$env/tokens/tokens-icrc/tokens.icrc.ck.btc.env';
 	import { getUtxosQuery } from '$icp/api/bitcoin.api';
+	import { getPendingTransactionUtxoOutpoints } from '$icp/utils/btc.utils';
 	import { authIdentity } from '$lib/derived/auth.derived';
 	import type { NetworkId } from '$lib/types/network';
 	import { mapNetworkIdToBitcoinNetwork } from '$lib/utils/network.utils';
@@ -25,6 +27,12 @@
 	}
 
 	let { source, networkId, children }: Props = $props();
+
+	// Loaded, or failed to load, by `BtcPendingSentTransactionsLoader`, which every flow mounts
+	// around this one.
+	const pendingTransactionsSettled = $derived(
+		nonNullish(source) && nonNullish($btcPendingSentTransactionsStore[source])
+	);
 
 	const loadAllUtxos = async () => {
 		if (isNullish(networkId) || isNullish(source)) {
@@ -41,6 +49,11 @@
 		const address = source;
 		const identity = $authIdentity;
 
+		// Left out before the largest are kept, as in `btc_get_spendable_utxos`, so reserved UTXOs never
+		// take the place of free ones. If the pending transactions failed to load, none is left out:
+		// a send stops on that error anyway.
+		const pendingUtxoOutpoints = getPendingTransactionUtxoOutpoints(address) ?? [];
+
 		// Kept page by page, so an address with many UTXOs never has all of them in memory at once.
 		let largestUtxos: BitcoinDid.utxo[] = [];
 		let page: Uint8Array | undefined;
@@ -56,7 +69,7 @@
 			});
 
 			largestUtxos = pickLargestUtxos({
-				utxos: [...largestUtxos, ...utxos],
+				utxos: [...largestUtxos, ...filterLockedUtxos({ utxos, pendingUtxoOutpoints })],
 				limit: BTC_LOADED_UTXOS_MAX
 			});
 			page = fromNullable(next_page);
@@ -66,7 +79,7 @@
 	};
 
 	$effect(() => {
-		[source, networkId];
+		[source, networkId, pendingTransactionsSettled];
 
 		// With the flag on, `BtcPendingSentTransactionsLoader`, which every flow mounts around this
 		// one, fills the store from the same backend call as the pending transactions.
@@ -74,7 +87,9 @@
 			return;
 		}
 
-		untrack(() => nonNullish(source) && isNullish($allUtxosStore?.allUtxos) && loadAllUtxos());
+		untrack(
+			() => pendingTransactionsSettled && isNullish($allUtxosStore?.allUtxos) && loadAllUtxos()
+		);
 	});
 </script>
 
