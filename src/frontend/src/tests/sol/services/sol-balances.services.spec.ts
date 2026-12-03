@@ -257,6 +257,23 @@ describe('sol-balances.services', () => {
 				).resolves.toStrictEqual({ sol: 1n, spl: { [usdc.address]: ZERO } });
 			});
 
+			// The token program takes such a multiplier and states the balance as `inf`.
+			it('should leave out a balance whose multiplier overflows it, keeping the others', async () => {
+				accounts.set(ataOf(token2022.address), scaled(7n));
+				accounts.set(
+					token2022.address,
+					mintAccount({
+						multiplier: `${Number.MAX_VALUE}`,
+						newMultiplier: `${Number.MAX_VALUE}`,
+						newMultiplierEffectiveTimestamp: 0
+					})
+				);
+
+				await expect(
+					loadSolNetworkBalances({ address: mockSolAddress, network, tokens: [usdc, token2022] })
+				).resolves.toStrictEqual({ sol: 1n, spl: { [usdc.address]: ZERO } });
+			});
+
 			it('should return zero for an ATA that does not exist, whatever the mint', async () => {
 				const { spl } = await loadSolNetworkBalances({
 					address: mockSolAddress,

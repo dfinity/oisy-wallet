@@ -4,7 +4,11 @@ import type { SolanaParsedAccountInfo } from '$sol/types/sol-rpc';
 import type { SplScaledUiAmountConfig } from '$sol/types/spl';
 import { isNullish } from '@dfinity/utils';
 
-const isMultiplier = (value: number): boolean => Number.isFinite(value) && value > 0;
+// A multiplier under which every amount an account can hold scales to a finite one. The token
+// program accepts any positive normal double and prints an amount that overflows as `inf`, which no
+// amount OISY shows or sends can state.
+const isMultiplier = (value: number): boolean =>
+	value > 0 && Number.isFinite(Number(SPL_TOKEN_MAX_AMOUNT) * value);
 
 // A mint's decimals are a `u8`.
 const isDecimals = (value: number): boolean =>
