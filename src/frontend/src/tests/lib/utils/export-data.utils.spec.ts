@@ -1242,6 +1242,58 @@ describe('export-data.utils', () => {
 
 				expect(row).toMatchObject({ amount: '2.0', direction: 'out', credit: '' });
 			});
+
+			it('should state a self-transfer from its summary, which carries the scaled amount', () => {
+				// The displayed copy of a scaled token's record: the summary scaled, the value raw.
+				const moved = { delta: -20_000_000_000n };
+
+				const [row] = rowsOf([
+					{
+						component: 'solana',
+						transaction: {
+							...solTx,
+							value: 2_000_000_000n,
+							to: solTx.from,
+							toOwner: solTx.fromOwner,
+							summary: { kind: 'self', spent: moved },
+							netChanges: []
+						},
+						token: solToken
+					}
+				]);
+
+				expect(row).toMatchObject({ amount: '20.0', amount_raw: 20_000_000_000n });
+			});
+
+			it('should state zero for SOL that only paid the fee of a token transfer', () => {
+				const spentUsdc = {
+					tokenAddress: USDC_TOKEN.address,
+					decimals: USDC_DECIMALS,
+					delta: -75_000_000n
+				};
+
+				const [row] = rowsOf([
+					{
+						component: 'solana',
+						transaction: {
+							...solTx,
+							type: 'send',
+							value: 75_000_000n,
+							summary: { kind: 'send', spent: spentUsdc },
+							netChanges: [spentUsdc]
+						},
+						token: solToken
+					}
+				]);
+
+				expect(row).toMatchObject({
+					amount: '0.0',
+					amount_raw: ZERO,
+					direction: 'out',
+					fee: '0.000005',
+					debit: '-0.000005'
+				});
+			});
 		});
 
 		it('renders an XRP send with fee in XRP (6 decimals) and an XRPScan explorer URL', () => {
