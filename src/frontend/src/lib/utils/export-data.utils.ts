@@ -949,6 +949,9 @@ const finalizeRow = ({
 	};
 };
 
+// The transaction a Solana record is, as the merged activity list keys it.
+const solTransactionKey = ({ signature, id }: SolTransactionUi): string => String(signature ?? id);
+
 export const buildTransactionRows = ({
 	transactions,
 	userAddresses,
@@ -966,6 +969,25 @@ export const buildTransactionRows = ({
 	exportedAt: Date;
 }): TransactionCsvRow[] => {
 	const exportedAtIso = exportedAt.toISOString();
+
+	// A Solana record with a summary keeps a fee only when the wallet paid it, and every row of its
+	// transaction carries that fee. It is charged once, whichever way each row goes: on the
+	// transaction's SOL row when it has one, where it adds up with the SOL it moved, otherwise on
+	// its first row.
+	const solFeeRows = transactions.reduce<Map<string, AllTransactionUiWithCmp>>((acc, entry) => {
+		if (entry.component !== 'solana' || isNullish(entry.transaction.summary)) {
+			return acc;
+		}
+
+		const key = solTransactionKey(entry.transaction);
+		const held = acc.get(key);
+
+		if (isNullish(held) || (isTokenSpl(held.token) && !isTokenSpl(entry.token))) {
+			acc.set(key, entry);
+		}
+
+		return acc;
+	}, new Map());
 
 	return transactions.map((entry) => {
 		let row: TransactionCsvRow;
@@ -1033,6 +1055,12 @@ export const buildTransactionRows = ({
 							b: entry.transaction.toOwner ?? entry.transaction.to
 						});
 				isStandaloneRoundTrip = isSelfTransfer;
+
+				if (nonNullish(entry.transaction.summary)) {
+					userPaidFeeOverride =
+						solFeeRows.get(solTransactionKey(entry.transaction)) === entry &&
+						(entry.transaction.fee ?? ZERO) > ZERO;
+				}
 				break;
 			case 'xrp':
 				row = toXrpRow({

@@ -1327,6 +1327,72 @@ describe('export-data.utils', () => {
 					debit: '-0.000005'
 				});
 			});
+
+			it('should debit the fee of a transaction that only pays the wallet', () => {
+				// Closing an empty token account: the rent comes back, and the wallet paid the fee.
+				const [row] = rowsOf([
+					{
+						component: 'solana',
+						transaction: {
+							...solTx,
+							type: 'send',
+							value: undefined,
+							from: userAddresses.sol,
+							to: undefined,
+							fromOwner: undefined,
+							toOwner: undefined,
+							summary: { kind: 'other' },
+							netChanges: [{ delta: 2_039_280n }]
+						},
+						token: solToken
+					}
+				]);
+
+				expect(row).toMatchObject({
+					direction: 'in',
+					amount: '0.00203928',
+					credit: '0.00203928',
+					fee: '0.000005',
+					debit: '-0.000005',
+					effective_token: '0.00203428'
+				});
+			});
+
+			it('should charge the fee of a swap once, on its SOL row', () => {
+				const spentUsdc = {
+					tokenAddress: USDC_TOKEN.address,
+					decimals: USDC_DECIMALS,
+					delta: -75_000_000n
+				};
+				const receivedSol = { delta: 500_000_000n };
+
+				const usdcToSol: SolTransactionUi = {
+					...swap,
+					value: 75_000_000n,
+					summary: { kind: 'swap', spent: spentUsdc, received: receivedSol },
+					netChanges: [receivedSol, spentUsdc]
+				};
+
+				const [usdcRow, solRow] = rowsOf([
+					{ component: 'solana', transaction: usdcToSol, token: USDC_TOKEN },
+					{ component: 'solana', transaction: usdcToSol, token: solToken }
+				]);
+
+				expect(usdcRow).toMatchObject({
+					direction: 'out',
+					debit: '-75.0',
+					fee: '',
+					fee_token_debit: ''
+				});
+
+				expect(solRow).toMatchObject({
+					direction: 'in',
+					credit: '0.5',
+					fee: '0.000005',
+					debit: '-0.000005',
+					effective_token: '0.499995'
+				});
+			});
 		});
 
 		it('renders an XRP send with fee in XRP (6 decimals) and an XRPScan explorer URL', () => {
