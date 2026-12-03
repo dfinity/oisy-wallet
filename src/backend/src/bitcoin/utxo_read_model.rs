@@ -6,10 +6,10 @@ use std::collections::HashMap;
 use candid::Principal;
 use ic_cdk_bitcoin_canister::{Network as BitcoinNetwork, Page, Utxo};
 
-/// How long after its first page an unfinished read can be continued. A continued read returns the
-/// UTXOs as of its first page, so this bounds how far behind the chain a result can be. An hour of
-/// the per-caller page budget (`BTC_UTXO_PAGES_RATE_LIMITER`) reads about 1,200 pages. An older
-/// unfinished read starts over.
+/// How long after its first page an unfinished read can be continued. A continued read lists the
+/// UTXOs as of its first page, plus the newer ones it reads when it completes, so this bounds how
+/// far behind the chain a result can be. An hour of the per-caller page budget
+/// (`BTC_UTXO_PAGES_RATE_LIMITER`) reads about 1,200 pages. An older unfinished read starts over.
 pub const UNFINISHED_UTXO_READ_TTL_NS: u64 = 60 * 60 * 1_000_000_000;
 
 /// The most UTXOs the unfinished reads of all callers hold together, at 48 bytes each about 48 MB.
@@ -23,6 +23,11 @@ pub struct UtxoRead {
     pub started_at_ns: u64,
     pub utxos: Vec<Utxo>,
     pub next_page: Option<Page>,
+    /// Set while a read continued from a previous call reads its newest pages again (see
+    /// `bitcoin::api::get_all_utxos`): the height of the newest UTXO it listed when that refresh
+    /// began. The read lists every UTXO at or below that height already, so the refresh ends at
+    /// the first page that reaches it.
+    pub refresh_down_to: Option<u32>,
 }
 
 struct UnfinishedUtxoRead {
@@ -173,6 +178,7 @@ mod tests {
                 })
                 .collect(),
             next_page: Some(ByteBuf::from(vec![next])),
+            refresh_down_to: None,
         }
     }
 

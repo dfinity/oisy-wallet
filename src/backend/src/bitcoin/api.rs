@@ -92,7 +92,8 @@ pub enum GetAllUtxosError {
     InternalError(String),
 }
 
-/// All the UTXOs of an address, as the chain was when the read's first page was read.
+/// All the UTXOs of an address, as the chain was when the read's first page was read, plus those
+/// that have cleared the confirmation floor since.
 pub struct AllUtxos {
     pub utxos: Vec<Utxo>,
     /// When the first page was read. A read the caller continued over several calls has the time
@@ -111,8 +112,10 @@ pub struct AllUtxos {
 /// The pages read are kept for the caller (`UnfinishedUtxoReads`), and the caller's next read
 /// continues from the page it stopped at. So an address with more UTXOs than one minute of the
 /// budget reads is read over several calls. Its pages list the UTXOs as of the call that read the
-/// first page (`AllUtxos::read_started_ns`); the call that completes it adds the address's newest
-/// UTXOs, so a UTXO that has cleared `min_confirmations` since is listed too.
+/// first page (`AllUtxos::read_started_ns`). The call that completes it reads the newest pages
+/// again, down to the newest UTXO listed, so every UTXO that has cleared `min_confirmations` since
+/// is listed too. That refresh takes its pages from the budget like any other, and one the budget
+/// stops is continued like any read.
 pub async fn get_all_utxos(
     network: BitcoinNetwork,
     address: String,
@@ -172,17 +175,17 @@ async fn read_all_utxos<FirstPageFut, PageFut>(
     unfinished: Option<UtxoRead>,
     now_ns: u64,
     mut fetch_first_page: impl FnMut() -> FirstPageFut,
-    take_page: impl FnMut() -> Result<(), RateLimitError>,
-    fetch_page: impl FnMut(Page) -> PageFut,
+    mut take_page: impl FnMut() -> Result<(), RateLimitError>,
+    mut fetch_page: impl FnMut(Page) -> PageFut,
     keep: impl FnOnce(UtxoRead),
 ) -> Result<AllUtxos, GetAllUtxosError>
 where
     FirstPageFut: Future<Output = Result<GetUtxosResponse, String>>,
     PageFut: Future<Output = Result<GetUtxosResponse, String>>,
 {
-    let continued = unfinished.is_some();
+    let mut continued = unfinished.is_some();
 
-    let read = if let Some(read) = unfinished {
+    let mut read = if let Some(read) = unfinished {
         read
     } else {
         let first_page = fetch_first_page()
@@ -193,33 +196,52 @@ where
             started_at_ns: now_ns,
             utxos: first_page.utxos,
             next_page: first_page.next_page,
+            refresh_down_to: None,
         }
     };
 
-    match read_further_pages(read, take_page, fetch_page).await {
-        Ok(UtxoRead {
-            started_at_ns,
-            mut utxos,
-            ..
-        }) => {
-            if continued {
-                let newest = fetch_first_page()
-                    .await
-                    .map_err(GetAllUtxosError::InternalError)?;
-                add_missing_utxos(&mut utxos, newest.utxos);
+    loop {
+        read = match read_further_pages(read, &mut take_page, &mut fetch_page).await {
+            Ok(read) => read,
+            Err(ReadStopped::RateLimited(err, read)) => {
+                keep(read);
+                return Err(GetAllUtxosError::RateLimited(err));
             }
+            Err(ReadStopped::Failed(msg)) => return Err(GetAllUtxosError::InternalError(msg)),
+        };
 
-            Ok(AllUtxos {
-                utxos,
-                read_started_ns: started_at_ns,
-            })
+        if !continued {
+            return Ok(AllUtxos {
+                utxos: read.utxos,
+                read_started_ns: read.started_at_ns,
+            });
         }
-        Err(ReadStopped::RateLimited(err, read)) => {
-            keep(read);
-            Err(GetAllUtxosError::RateLimited(err))
-        }
-        Err(ReadStopped::Failed(msg)) => Err(GetAllUtxosError::InternalError(msg)),
+
+        // The pages list the UTXOs as of a previous call. A refresh started in this call lists the
+        // newer ones as of this call, unless the budget stops it, and then the call that completes
+        // it refreshes again.
+        continued = false;
+        read.refresh_down_to = read.utxos.iter().map(|utxo| utxo.height).max();
+        let newest = fetch_first_page()
+            .await
+            .map_err(GetAllUtxosError::InternalError)?;
+        add_page(&mut read, newest);
     }
+}
+
+/// Adds the UTXOs of `page` to `read`, and points `read` to the page after it if the read goes on.
+/// A refresh adds only the UTXOs not listed yet, and ends at the page that reaches
+/// `UtxoRead::refresh_down_to`.
+fn add_page(read: &mut UtxoRead, page: GetUtxosResponse) {
+    let Some(down_to) = read.refresh_down_to else {
+        read.utxos.extend(page.utxos);
+        read.next_page = page.next_page;
+        return;
+    };
+
+    let reached = page.utxos.iter().any(|utxo| utxo.height <= down_to);
+    add_missing_utxos(&mut read.utxos, page.utxos);
+    read.next_page = if reached { None } else { page.next_page };
 }
 
 /// Adds the UTXOs of `newest` that `utxos` does not list yet.
@@ -244,8 +266,9 @@ enum ReadStopped {
     Failed(String),
 }
 
-/// Adds the UTXOs of every page after those `read` holds, taking each page from `take_page` before
-/// `fetch_page` reads it. Both are closures so unit tests can drive them.
+/// Adds the UTXOs of the pages after those `read` holds, up to the last one or the end of a refresh
+/// (see [`add_page`]), taking each page from `take_page` before `fetch_page` reads it. Both are
+/// closures so unit tests can drive them.
 async fn read_further_pages<Fut>(
     mut read: UtxoRead,
     mut take_page: impl FnMut() -> Result<(), RateLimitError>,
@@ -260,8 +283,7 @@ where
             return Err(ReadStopped::RateLimited(err, read));
         }
         let response = fetch_page(page).await.map_err(ReadStopped::Failed)?;
-        read.utxos.extend(response.utxos);
-        read.next_page = response.next_page;
+        add_page(&mut read, response);
     }
 
     Ok(read)
@@ -536,13 +558,17 @@ mod tests {
     const ADDRESS: &str = "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq";
 
     fn utxo(id: u8) -> Utxo {
+        utxo_at(id, 100)
+    }
+
+    fn utxo_at(id: u8, height: u32) -> Utxo {
         Utxo {
             outpoint: OutPoint {
                 txid: Txid::from([id; 32]),
                 vout: 0,
             },
             value: 1_000,
-            height: 100,
+            height,
         }
     }
 
@@ -562,6 +588,7 @@ mod tests {
             started_at_ns: 7,
             utxos: first_page.utxos,
             next_page: first_page.next_page,
+            refresh_down_to: None,
         }
     }
 
@@ -617,6 +644,7 @@ mod tests {
                 started_at_ns: 7,
                 utxos: vec![utxo(1), utxo(2), utxo(3)],
                 next_page: None,
+                refresh_down_to: None,
             })
         );
         assert_eq!(*taken.borrow(), 2);
@@ -650,6 +678,7 @@ mod tests {
                 started_at_ns: 7,
                 utxos: vec![utxo(1), utxo(2)],
                 next_page: Some(ByteBuf::from(vec![3])),
+                refresh_down_to: None,
             }
         );
         assert_eq!(*fetched.borrow(), vec![2]);
@@ -664,6 +693,7 @@ mod tests {
                 started_at_ns: 7,
                 utxos: vec![utxo(1), utxo(2)],
                 next_page: Some(ByteBuf::from(vec![3])),
+                refresh_down_to: None,
             },
             || Ok(()),
             fetch_from_three_pages(&fetched),
@@ -675,6 +705,7 @@ mod tests {
                 started_at_ns: 7,
                 utxos: vec![utxo(1), utxo(2), utxo(3)],
                 next_page: None,
+                refresh_down_to: None,
             })
         );
         assert_eq!(*fetched.borrow(), vec![3]);
@@ -734,7 +765,7 @@ mod tests {
         // By the next call, a UTXO has cleared the confirmation floor: the address's first page
         // now lists it before the others.
         let newest = GetUtxosResponse {
-            utxos: vec![utxo(9), utxo(1)],
+            utxos: vec![utxo_at(9, 101), utxo(1)],
             ..page(1, Some(2))
         };
         let second = read_at(&reads, 70, 1, &newest, &fetched);
@@ -746,7 +777,7 @@ mod tests {
         else {
             panic!("the second call must finish the read");
         };
-        assert_eq!(utxos, vec![utxo(1), utxo(2), utxo(3), utxo(9)]);
+        assert_eq!(utxos, vec![utxo(1), utxo(2), utxo(3), utxo_at(9, 101)]);
         assert_eq!(read_started_ns, 10);
         assert_eq!(*fetched.borrow(), vec![2, 3]);
 
@@ -798,6 +829,7 @@ mod tests {
                 started_at_ns: 10,
                 utxos: vec![utxo(1)],
                 next_page: Some(ByteBuf::from(vec![2])),
+                refresh_down_to: None,
             }),
             70,
             || ready(Ok(page(1, Some(2)))),
@@ -811,6 +843,146 @@ mod tests {
             Err(GetAllUtxosError::InternalError(msg)) if msg == "page unavailable"
         ));
         assert!(!*kept.borrow());
+    }
+
+    /// A read continued from a previous call, holding UTXO 1, with its last page, page 2, to read.
+    fn continued_read() -> UtxoRead {
+        UtxoRead {
+            started_at_ns: 10,
+            utxos: vec![utxo(1)],
+            next_page: Some(ByteBuf::from(vec![2])),
+            refresh_down_to: None,
+        }
+    }
+
+    /// The address's newest pages once UTXOs 11 and 12 have cleared the floor: the first one, with
+    /// UTXO 12, then page 11, with UTXO 11 and UTXO 1.
+    fn newest_first_page() -> GetUtxosResponse {
+        GetUtxosResponse {
+            utxos: vec![utxo_at(12, 102)],
+            ..page(12, Some(11))
+        }
+    }
+
+    /// Page 2 of [`continued_read`] and page 11 of [`newest_first_page`], which points to page 2.
+    fn fetch_continued_pages(
+        fetched: &RefCell<Vec<u8>>,
+    ) -> impl FnMut(ByteBuf) -> std::future::Ready<Result<GetUtxosResponse, String>> + '_ {
+        move |token| {
+            let id = token[0];
+            fetched.borrow_mut().push(id);
+            ready(Ok(match id {
+                2 => page(2, None),
+                11 => GetUtxosResponse {
+                    utxos: vec![utxo_at(11, 101), utxo(1)],
+                    ..page(11, Some(2))
+                },
+                _ => panic!("no page {id}"),
+            }))
+        }
+    }
+
+    #[test]
+    fn a_continued_read_reads_the_newest_pages_down_to_the_newest_utxo_listed() {
+        let fetched = RefCell::new(vec![]);
+        let mut taken = 0;
+
+        let result = block_on(read_all_utxos(
+            Some(continued_read()),
+            70,
+            || ready(Ok(newest_first_page())),
+            || {
+                taken += 1;
+                Ok(())
+            },
+            fetch_continued_pages(&fetched),
+            |_| panic!("a read within the budget must not be kept"),
+        ));
+
+        let Ok(AllUtxos {
+            utxos,
+            read_started_ns,
+        }) = result
+        else {
+            panic!("a read within the budget must finish");
+        };
+        assert_eq!(
+            utxos,
+            vec![utxo(1), utxo(2), utxo_at(12, 102), utxo_at(11, 101)]
+        );
+        assert_eq!(read_started_ns, 10);
+        // Page 11 reaches UTXO 1, so the refresh does not go on to page 2.
+        assert_eq!(*fetched.borrow(), vec![2, 11]);
+        assert_eq!(taken, 2);
+    }
+
+    #[test]
+    fn a_refresh_the_budget_stops_is_kept_and_refreshed_again_when_it_completes() {
+        let fetched = RefCell::new(vec![]);
+        let kept = RefCell::new(None);
+        let mut left = 1;
+
+        let first = block_on(read_all_utxos(
+            Some(continued_read()),
+            70,
+            || ready(Ok(newest_first_page())),
+            || {
+                if left == 0 {
+                    return Err(rate_limit_error());
+                }
+                left -= 1;
+                Ok(())
+            },
+            fetch_continued_pages(&fetched),
+            |read| *kept.borrow_mut() = Some(read),
+        ));
+
+        assert!(matches!(first, Err(GetAllUtxosError::RateLimited(_))));
+        let kept = kept.into_inner();
+        assert_eq!(
+            kept,
+            Some(UtxoRead {
+                started_at_ns: 10,
+                utxos: vec![utxo(1), utxo(2), utxo_at(12, 102)],
+                next_page: Some(ByteBuf::from(vec![11])),
+                refresh_down_to: Some(100),
+            })
+        );
+
+        // By the next call, UTXO 13 has cleared the floor too.
+        let second = block_on(read_all_utxos(
+            kept,
+            130,
+            || {
+                ready(Ok(GetUtxosResponse {
+                    utxos: vec![utxo_at(13, 103), utxo_at(12, 102)],
+                    ..page(13, Some(11))
+                }))
+            },
+            || Ok(()),
+            fetch_continued_pages(&fetched),
+            |_| panic!("a read within the budget must not be kept"),
+        ));
+
+        let Ok(AllUtxos {
+            utxos,
+            read_started_ns,
+        }) = second
+        else {
+            panic!("the next call must finish the read");
+        };
+        assert_eq!(
+            utxos,
+            vec![
+                utxo(1),
+                utxo(2),
+                utxo_at(12, 102),
+                utxo_at(11, 101),
+                utxo_at(13, 103)
+            ]
+        );
+        assert_eq!(read_started_ns, 10);
+        assert_eq!(*fetched.borrow(), vec![2, 11]);
     }
 
     #[test]
