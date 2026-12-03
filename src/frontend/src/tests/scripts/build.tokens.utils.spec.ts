@@ -256,6 +256,18 @@ ${svg({
 					content: svg({ inner: '<style><![CDATA[rect { fill: url(&#35;g) }]]></style><rect/>' })
 				},
 				{
+					description: 'a CSS reference after a CSS comment that holds a local one',
+					content: svg({
+						inner: '<style>/*url(#a*/rect{fill:url(https://example.com/a.svg#g)}</style><rect/>'
+					})
+				},
+				{
+					description: 'a quoted CSS reference after a CSS comment that holds a local one',
+					content: svg({
+						inner: '<rect style="/*url(#a*/fill:url(\'https://example.com/a.svg#g\')"/>'
+					})
+				},
+				{
 					description: 'an image set',
 					content: svg({
 						inner: '<rect style="background: image-set(\'https://example.com/a.png\' 1x)"/>'
@@ -352,6 +364,10 @@ ${svg({
 			{
 				description: 'unclosed CDATA sections',
 				content: svg({ inner: '<![CDATA['.repeat(100_000) })
+			},
+			{
+				description: 'a long run of local CSS references',
+				content: svg({ inner: `<style>${'url(#a'.repeat(100_000)}</style>` })
 			}
 		])('checks a long SVG logo with $description in under a second', ({ content }) => {
 			const start = performance.now();
