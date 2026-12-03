@@ -92,8 +92,9 @@ impl<'a> BtcUserPendingTransactionsModel<'a> {
     ///   those are read at the confirmations a send waits for, so they still list a utxo spent in a
     ///   block that is not that deep yet, and a send could pick it again. `tip_utxos` are the
     ///   address's utxos at the chain tip, and a utxo listed in `current_utxos` but missing there
-    ///   is spent in such a block. Without `tip_utxos`, every listed utxo counts as spent there,
-    ///   which keeps the transaction until a call reads the tip.
+    ///   is spent in such a block. Without `tip_utxos`, as when their read runs out of pages,
+    ///   nothing counts as spent there and the transaction is freed after the hour as before: a tip
+    ///   that was not read never keeps a transaction.
     /// - None of the transaction's utxos are present in the current utxos list. We use the pending
     ///   transactions to avoid double spending. Once we know that an utxos is not available, we can
     ///   remove the pending transaction. Normally, all utxos of a pending transaction should be
@@ -208,7 +209,7 @@ impl<'a> BtcUserPendingTransactionsModel<'a> {
             .iter()
             .any(|transaction| {
                 is_older_than_an_hour(transaction, now_ns)
-                    && spends_listed_utxo_missing_at_tip(transaction, &current_outpoints, None)
+                    && spends_listed_utxo(transaction, &current_outpoints)
             })
     }
 
@@ -368,18 +369,31 @@ fn is_older_than_an_hour(transaction: &StoredPendingTransaction, now_ns: u64) ->
     transaction.created_at_timestamp_ns + HOUR_IN_NS < now_ns
 }
 
+/// Whether `transaction` spends a utxo that `current_outpoints` still list.
+fn spends_listed_utxo(
+    transaction: &StoredPendingTransaction,
+    current_outpoints: &HashSet<(Txid, u32)>,
+) -> bool {
+    transaction
+        .utxos
+        .iter()
+        .any(|u| current_outpoints.contains(&(u.outpoint.txid, u.outpoint.vout)))
+}
+
 /// Whether `transaction` spends a utxo that `current_outpoints` still list but `tip_outpoints`
 /// lack, i.e. one spent in a block not yet deep enough to leave `current_outpoints`. Without
-/// `tip_outpoints`, every listed utxo counts.
+/// `tip_outpoints`, nothing is known to be spent there.
 fn spends_listed_utxo_missing_at_tip(
     transaction: &StoredPendingTransaction,
     current_outpoints: &HashSet<(Txid, u32)>,
     tip_outpoints: Option<&HashSet<(Txid, u32)>>,
 ) -> bool {
+    let Some(tip_outpoints) = tip_outpoints else {
+        return false;
+    };
     transaction.utxos.iter().any(|u| {
         let outpoint = (u.outpoint.txid, u.outpoint.vout);
-        current_outpoints.contains(&outpoint)
-            && tip_outpoints.is_none_or(|tip| !tip.contains(&outpoint))
+        current_outpoints.contains(&outpoint) && !tip_outpoints.contains(&outpoint)
     })
 }
 
@@ -928,8 +942,10 @@ mod tests {
         assert_eq!(pending_txs, vec![]);
     }
 
+    // A tip that was not read, as when its read runs out of pages, keeps nothing: an old
+    // transaction is freed after the hour as before, so a failed read never locks its utxos.
     #[test]
-    fn test_prune_keeps_old_transaction_with_a_listed_utxo_when_the_tip_is_unknown() {
+    fn test_prune_releases_old_transaction_with_a_listed_utxo_when_the_tip_is_unknown() {
         let (mut map, _mm) = setup();
         let mut model = BtcUserPendingTransactionsModel::new(&mut map, None, None);
         let principal = Principal::from_text(PRINCIPAL_TEXT_1).unwrap();
@@ -943,7 +959,7 @@ mod tests {
             created_at_timestamp_ns: yesterday_ns,
         };
         model
-            .add_pending_transaction(principal, ADDRESS_1.to_string(), old.clone())
+            .add_pending_transaction(principal, ADDRESS_1.to_string(), old)
             .unwrap();
 
         model.prune_pending_transactions(
@@ -956,7 +972,7 @@ mod tests {
         );
 
         let pending_txs = model.get_pending_transactions(&principal, ADDRESS_1);
-        assert_eq!(pending_txs, vec![old]);
+        assert_eq!(pending_txs, vec![]);
     }
 
     #[test]

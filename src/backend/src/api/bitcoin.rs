@@ -562,8 +562,9 @@ async fn get_utxos_and_prune(
 /// and still spends one of the first (see `BtcUserPendingTransactionsModel::needs_tip_utxos`), so
 /// the backend pays for the second read only in that window.
 ///
-/// The tip UTXOs are `None` when not needed or when their read fails. The pruning then keeps such a
-/// transaction, and a later call reads the tip again.
+/// The tip UTXOs are `None` when not needed or when their read fails, as it does when the two reads
+/// together need more pages than `BTC_UTXO_PAGES_RATE_LIMITER` allows. The pruning then frees such
+/// a transaction after the hour, as without the tip: a failed read never keeps its inputs reserved.
 async fn get_utxos_for_prune(
     network: BitcoinNetwork,
     principal: Principal,
