@@ -252,6 +252,31 @@ ${svg({
 					})
 				},
 				{
+					description: 'a stylesheet import split by an element with a > in a quoted value',
+					content: svg({
+						inner: '<style>@im<g data-name=">"/>port "https://example.com/a.css";</style>'
+					})
+				},
+				{
+					description: 'a stylesheet import split by an element with a > in a single-quoted value',
+					content: svg({
+						inner: "<style>@im<g data-name='>'/>port 'https://example.com/a.css';</style>"
+					})
+				},
+				{
+					description: 'a CSS reference split by an element with a > in a quoted value',
+					content: svg({
+						inner:
+							'<style>rect { fill: u<g data-name=">"/>rl(https://example.com/a.svg#g) }</style>'
+					})
+				},
+				{
+					description: 'a stylesheet import between CSS comments that hold < and >',
+					content: svg({
+						inner: '<style><![CDATA[/*<*/]]>@im<x/>port "https://example.com/a.css";/*>*/</style>'
+					})
+				},
+				{
 					description: 'text that is not UTF-8',
 					content: Buffer.concat([
 						Buffer.from('<svg>'),
