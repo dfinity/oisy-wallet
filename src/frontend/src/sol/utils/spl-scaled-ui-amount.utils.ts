@@ -1,4 +1,5 @@
 import { ZERO } from '$lib/constants/app.constants';
+import { SPL_TOKEN_MAX_AMOUNT } from '$sol/constants/sol.constants';
 import type { SolanaParsedAccountInfo } from '$sol/types/sol-rpc';
 import type { SplScaledUiAmountConfig } from '$sol/types/spl';
 import { isNullish } from '@dfinity/utils';
@@ -80,19 +81,17 @@ export const toScaledUiAmount = ({
 	return BigInt(Math.trunc(Number(amount) * multiplier));
 };
 
-// How far the raw amount is walked, one unit at a time: each unit is worth the multiplier, so a
-// multiplier down to 1/1000 is walked through within it.
-const MAX_FROM_SCALED_UI_AMOUNT_STEPS = 1_000;
-
 /**
  * A scaled amount, in base units of the token's decimals, as the raw amount the chain moves: the
  * raw amount that `toScaledUiAmount` states as it, or as the most it can below it. Where several
  * raw amounts state the same, below a multiplier of one, the smallest of them, so that the whole
- * balance shown never asks for more than the balance.
+ * balance shown never asks for more than the balance. An amount of zero or below moves nothing.
  *
  * The token program's own `UiAmountToAmount` divides in floating point and can come out a unit short
- * of an amount it states exactly, one share at a multiplier of ten among them. The same division is
- * only where the walk starts.
+ * of an amount it states exactly, one share at a multiplier of ten among them. The scaled amount
+ * never decreases as the raw one grows, so both raw amounts are found by bisection over every amount
+ * a token account can hold: exact in 64 steps, also where floating point counts in steps wider than
+ * one unit.
  */
 export const fromScaledUiAmount = ({
 	amount,
@@ -103,33 +102,35 @@ export const fromScaledUiAmount = ({
 }): bigint => {
 	const scaled = (raw: bigint): bigint => toScaledUiAmount({ amount: raw, multiplier });
 
-	let raw = BigInt(Math.trunc(Number(amount) / multiplier));
-
-	for (let step = 0; step < MAX_FROM_SCALED_UI_AMOUNT_STEPS && raw > ZERO; step++) {
-		if (scaled(raw) <= amount) {
-			break;
+	// The largest raw amount that states at most `target`, which is not below zero.
+	const largestStatingAtMost = (target: bigint): bigint => {
+		if (scaled(SPL_TOKEN_MAX_AMOUNT) <= target) {
+			return SPL_TOKEN_MAX_AMOUNT;
 		}
 
-		raw--;
-	}
+		// `low` states at most the target, `high` more than it.
+		let low = ZERO;
+		let high = SPL_TOKEN_MAX_AMOUNT;
 
-	for (let step = 0; step < MAX_FROM_SCALED_UI_AMOUNT_STEPS; step++) {
-		if (scaled(raw + 1n) > amount) {
-			break;
+		while (high - low > 1n) {
+			const middle = (low + high) / 2n;
+
+			if (scaled(middle) <= target) {
+				low = middle;
+			} else {
+				high = middle;
+			}
 		}
 
-		raw++;
+		return low;
+	};
+
+	if (amount <= ZERO) {
+		return ZERO;
 	}
 
-	const stated = scaled(raw);
+	const stated = scaled(largestStatingAtMost(amount));
 
-	for (let step = 0; step < MAX_FROM_SCALED_UI_AMOUNT_STEPS && raw > ZERO; step++) {
-		if (scaled(raw - 1n) !== stated) {
-			break;
-		}
-
-		raw--;
-	}
-
-	return raw;
+	// The first raw amount that states it: one past the last that states less.
+	return stated === ZERO ? ZERO : largestStatingAtMost(stated - 1n) + 1n;
 };
