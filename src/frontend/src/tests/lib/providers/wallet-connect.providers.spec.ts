@@ -17,7 +17,12 @@ import { WalletConnectClient } from '$lib/providers/wallet-connect.providers';
 import type { SignerMasterPubKeys } from '$lib/types/signer';
 import { mockBtcAddress } from '$tests/mocks/btc.mock';
 import { mockEthAddress } from '$tests/mocks/eth.mock';
-import { mockPrincipal, mockPrincipalText, mockPrincipalText2 } from '$tests/mocks/identity.mock';
+import {
+	mockPrincipal,
+	mockPrincipal2,
+	mockPrincipalText,
+	mockPrincipalText2
+} from '$tests/mocks/identity.mock';
 import { mockSolAddress, mockSolAddress2 } from '$tests/mocks/sol.mock';
 import { WalletKit, type WalletKitTypes } from '@reown/walletkit';
 import { Core } from '@walletconnect/core';
@@ -790,6 +795,66 @@ describe('wallet-connect.providers', () => {
 
 				expect(walletKitInit).toHaveBeenCalledOnce();
 				expect(savedOwner()).toBeNull();
+			});
+
+			it('should start WalletKit for one identity only when two tabs start at the same time', async () => {
+				// The browser has one lock manager per origin, shared by all its tabs.
+				let tail: Promise<unknown> = Promise.resolve();
+
+				Object.defineProperty(navigator, 'locks', {
+					configurable: true,
+					value: {
+						// eslint-disable-next-line local-rules/prefer-object-params -- `navigator.locks.request` signature
+						request: (_name: string, callback: () => Promise<unknown>) => {
+							const run = tail.then(callback);
+							tail = run.catch(() => undefined);
+							return run;
+						}
+					}
+				});
+
+				// A started WalletKit keeps its database open, as in a running tab.
+				const connections: IDBDatabase[] = [];
+
+				const openDatabase = (): Promise<IDBDatabase> =>
+					new Promise((resolve, reject) => {
+						const request = indexedDB.open(WALLET_CONNECT_IDB_NAME);
+
+						request.onerror = () => reject(request.error);
+						request.onsuccess = () => resolve(request.result);
+					});
+
+				const loadTab = async () => {
+					const tab = await loadProvider();
+
+					tab.walletKitInit.mockImplementation(async () => {
+						connections.push(await openDatabase());
+
+						return walletKitSpy;
+					});
+
+					return tab;
+				};
+
+				const tabA = await loadTab();
+				const tabB = await loadTab();
+
+				try {
+					const results = await Promise.allSettled([
+						tabA.WalletConnectClient.init({ ...mockParams, cleanSlate: false }),
+						tabB.WalletConnectClient.init({
+							...mockParams,
+							btcPrincipal: mockPrincipal2,
+							cleanSlate: false
+						})
+					]);
+
+					expect(results.filter(({ status }) => status === 'fulfilled')).toHaveLength(1);
+				} finally {
+					connections.forEach((db) => db.close());
+
+					Reflect.deleteProperty(navigator, 'locks');
+				}
 			});
 		});
 

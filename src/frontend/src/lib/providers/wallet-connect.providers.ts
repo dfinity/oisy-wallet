@@ -29,6 +29,7 @@ import { deleteIdbDatabase } from '$lib/api/idb.api';
 import {
 	WALLET_CONNECT_IDB_NAME,
 	WALLET_CONNECT_METADATA,
+	WALLET_CONNECT_SESSIONS_LOCK,
 	WALLET_CONNECT_SESSIONS_OWNER_KEY
 } from '$lib/constants/wallet-connect.constants';
 import {
@@ -82,20 +83,31 @@ const dropSessionsOfOtherIdentity = async (principal: Principal | undefined) => 
 	}
 };
 
+const startWalletKit = async (principal: Principal | undefined) => {
+	await dropSessionsOfOtherIdentity(principal);
+
+	return await WalletKit.init({
+		core: new Core({
+			projectId: PROJECT_ID
+		}),
+		metadata: WALLET_CONNECT_METADATA
+	});
+};
+
 // During the initialisation of the WalletConnect object,
 // there are sometimes issues with retained values from the requestors.
 // For example, if we initialise it once to try and reconnect and then re-initialise it when really connecting,
 // some DEXes will see it fail (for example, https://magiceden.io/).
 const getWalletKit = async ({ principal }: { principal: Principal | undefined }) => {
 	if (isNullish(globalWalletKit)) {
-		await dropSessionsOfOtherIdentity(principal);
-
-		globalWalletKit = await WalletKit.init({
-			core: new Core({
-				projectId: PROJECT_ID
-			}),
-			metadata: WALLET_CONNECT_METADATA
-		});
+		// Tabs share WalletKit's database, so the owner check and the start of WalletKit run under one
+		// origin-wide lock: a second tab starts only once the first holds the database open, so a tab of
+		// another identity cannot delete it and does not start. Browsers without Web Locks start unguarded.
+		globalWalletKit = isNullish(navigator.locks)
+			? await startWalletKit(principal)
+			: await navigator.locks.request(WALLET_CONNECT_SESSIONS_LOCK, () =>
+					startWalletKit(principal)
+				);
 	}
 
 	return globalWalletKit;
