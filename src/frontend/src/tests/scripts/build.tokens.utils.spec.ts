@@ -331,6 +331,14 @@ ${svg({
 					content: svg({ inner: '<title>a&#xD800;b</title>' })
 				},
 				{
+					description: 'two surrogate references side by side',
+					content: svg({ inner: '<title>a&#xD83D;&#xDE00;b</title>' })
+				},
+				{
+					description: 'two surrogate references side by side in decimal',
+					content: svg({ inner: '<title>a&#55357;&#56832;b</title>' })
+				},
+				{
 					description: 'a code point beyond Unicode written as a character reference',
 					content: svg({ inner: '<title>a&#x110000;b</title>' })
 				},
