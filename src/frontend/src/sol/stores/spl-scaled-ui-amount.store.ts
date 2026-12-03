@@ -15,6 +15,7 @@ interface SplScaledUiAmountStore extends Readable<SplScaledUiAmountData> {
 		network: SolanaNetworkType;
 		configs: Partial<Record<SplTokenAddress, SplScaledUiAmountConfig | null>>;
 	}) => void;
+	reset: () => void;
 }
 
 /**
@@ -23,12 +24,13 @@ interface SplScaledUiAmountStore extends Readable<SplScaledUiAmountData> {
  * enabled tokens again.
  */
 const initSplScaledUiAmountStore = (): SplScaledUiAmountStore => {
-	const { subscribe, update } = writable<SplScaledUiAmountData>({});
+	const { subscribe, update, set } = writable<SplScaledUiAmountData>({});
 
 	return {
 		subscribe,
 		set: ({ network, configs }) =>
-			update((state) => ({ ...state, [network]: { ...(state[network] ?? {}), ...configs } }))
+			update((state) => ({ ...state, [network]: { ...(state[network] ?? {}), ...configs } })),
+		reset: () => set({})
 	};
 };
 

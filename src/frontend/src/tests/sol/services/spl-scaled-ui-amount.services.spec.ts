@@ -111,12 +111,18 @@ describe('spl-scaled-ui-amount.services', () => {
 			});
 		});
 
-		it('should leave a mint the network does not return unread', async () => {
+		it('should reject for a mint the network does not return, keeping the mints it returned', async () => {
 			const missing = newMint();
+			const returned = newMint();
 
-			await loadSplScaledUiAmounts({ tokenAddresses: [missing], network });
+			accounts.set(returned, mintAccount());
+
+			await expect(
+				loadSplScaledUiAmounts({ tokenAddresses: [missing, returned], network })
+			).rejects.toThrow(`The scaled UI amount of ${missing} could not be read.`);
 
 			expect(get(splScaledUiAmountStore)[network]).not.toHaveProperty(missing);
+			expect(get(splScaledUiAmountStore)[network]?.[returned]).toBeNull();
 		});
 
 		it('should read more than 100 mints in chunks', async () => {

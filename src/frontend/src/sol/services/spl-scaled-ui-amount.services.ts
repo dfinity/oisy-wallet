@@ -21,8 +21,9 @@ import { get } from 'svelte/store';
 /**
  * Reads the scaled UI amount of the mints the store does not hold yet, in one call.
  *
- * Unlike a token's name, a multiplier decides what an amount is: a read that fails rejects, and a
- * mint the network does not return stays unread, so that no caller goes on without it.
+ * Unlike a token's name, a multiplier decides what an amount is, so no caller goes on without it: a
+ * read that fails rejects, and so does a mint the network does not return, once the mints it did
+ * return are kept.
  */
 export const loadSplScaledUiAmounts = async ({
 	tokenAddresses,
@@ -66,6 +67,12 @@ export const loadSplScaledUiAmounts = async ({
 			{}
 		)
 	});
+
+	const unread = missing.filter((_, index) => isNullish(accounts[index]));
+
+	if (unread.length > 0) {
+		throw new Error(`The scaled UI amount of ${unread.join(', ')} could not be read.`);
+	}
 };
 
 /**

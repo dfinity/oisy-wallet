@@ -38,6 +38,7 @@ import { signTransaction as executeSign } from '$sol/services/sol-sign.services'
 import { simulateSolTransaction } from '$sol/services/sol-simulation.services';
 import { decode, decodeMessage, sign, signMessage } from '$sol/services/wallet-connect.services';
 import { solProgramNameStore } from '$sol/stores/sol-program-name.store';
+import { splScaledUiAmountStore } from '$sol/stores/spl-scaled-ui-amount.store';
 import { splTokenMetadataStore } from '$sol/stores/spl-token-metadata.store';
 import type { SolInstructionSummary } from '$sol/types/sol-instruction-summary';
 import type { SolTransactionMessage } from '$sol/types/sol-send';
@@ -186,6 +187,9 @@ describe('wallet-connect.services', () => {
 
 	beforeEach(() => {
 		vi.clearAllMocks();
+
+		// The mints read are kept for the session, so each test reads its own again.
+		splScaledUiAmountStore.reset();
 
 		vi.mocked(solanaHttpRpc).mockReturnValue(mockRpc);
 
@@ -556,6 +560,11 @@ describe('wallet-connect.services', () => {
 				partial: false
 			};
 
+			// What the network answers for a mint without a scaled UI amount.
+			const plainMint = {
+				data: { parsed: { type: 'mint', info: { decimals: 6 } } }
+			} as unknown as Awaited<ReturnType<typeof getMultipleAccountsInfo>>[number];
+
 			it('should attach the preview to the decoded review', async () => {
 				vi.mocked(simulateSolTransaction).mockResolvedValue({
 					preview: mockPreview,
@@ -653,6 +662,7 @@ describe('wallet-connect.services', () => {
 			it('should read the metadata of the token an allowance names', async () => {
 				splTokenMetadataStore.reset();
 				vi.mocked(getSplTokenMetadata).mockResolvedValue({});
+				vi.mocked(getMultipleAccountsInfo).mockResolvedValueOnce([plainMint]);
 				vi.mocked(simulateSolTransaction).mockResolvedValue({
 					preview: {
 						tokenDeltas: [],
@@ -685,7 +695,7 @@ describe('wallet-connect.services', () => {
 				const instructionMint = mockAtaAddress2;
 
 				vi.mocked(getSplTokenMetadata).mockResolvedValue({});
-				vi.mocked(getMultipleAccountsInfo).mockResolvedValue([null, null]);
+				vi.mocked(getMultipleAccountsInfo).mockResolvedValueOnce([plainMint, plainMint]);
 				vi.mocked(simulateSolTransaction).mockResolvedValue({
 					preview: {
 						tokenDeltas: [
@@ -716,9 +726,9 @@ describe('wallet-connect.services', () => {
 				});
 			});
 
-			it('should still review when it cannot read how the mints scale their amounts', async () => {
+			it('should not review when it cannot read how the mints scale their amounts', async () => {
 				vi.mocked(getSplTokenMetadata).mockResolvedValue({});
-				vi.mocked(getMultipleAccountsInfo).mockRejectedValue(new Error('RPC unavailable'));
+				vi.mocked(getMultipleAccountsInfo).mockRejectedValueOnce(new Error('RPC unavailable'));
 				vi.mocked(simulateSolTransaction).mockResolvedValue({
 					preview: {
 						tokenDeltas: [
@@ -732,7 +742,7 @@ describe('wallet-connect.services', () => {
 
 				await expect(
 					decode({ base64EncodedTransactionMessage, networkId, address: mockSolAddress })
-				).resolves.toHaveProperty('preview');
+				).rejects.toThrow('RPC unavailable');
 			});
 		});
 
