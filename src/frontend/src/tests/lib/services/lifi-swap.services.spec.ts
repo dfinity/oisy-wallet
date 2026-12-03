@@ -259,7 +259,12 @@ describe('lifi-swap.services', () => {
 			});
 
 			describe('with a scaled UI amount', () => {
-				const tenfold = { multiplier: 1, newMultiplier: 10, newMultiplierEffectiveTimestamp: 0 };
+				const tenfold = {
+					multiplier: 1,
+					newMultiplier: 10,
+					newMultiplierEffectiveTimestamp: 0,
+					decimals: 8
+				};
 
 				beforeEach(() => {
 					splScaledUiAmountStore.set({

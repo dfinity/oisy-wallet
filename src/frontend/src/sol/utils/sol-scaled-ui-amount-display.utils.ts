@@ -33,7 +33,11 @@ export const toDisplayedSplAmount = ({
 
 	return isNullish(config)
 		? amount
-		: toScaledUiAmount({ amount, multiplier: scaledUiAmountMultiplier({ config }) });
+		: toScaledUiAmount({
+				amount,
+				multiplier: scaledUiAmountMultiplier({ config }),
+				decimals: config.decimals
+			});
 };
 
 /**

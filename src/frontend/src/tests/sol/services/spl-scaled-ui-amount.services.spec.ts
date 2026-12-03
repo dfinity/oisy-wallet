@@ -90,7 +90,8 @@ describe('spl-scaled-ui-amount.services', () => {
 			expect(get(splScaledUiAmountStore)[network]?.[scaled]).toStrictEqual({
 				multiplier: 1,
 				newMultiplier: 10,
-				newMultiplierEffectiveTimestamp: 0
+				newMultiplierEffectiveTimestamp: 0,
+				decimals: 6
 			});
 			expect(get(splScaledUiAmountStore)[network]?.[plain]).toBeNull();
 		});
@@ -189,7 +190,8 @@ describe('spl-scaled-ui-amount.services', () => {
 				expect(get(splScaledUiAmountStore)[network]?.[scaled]).toStrictEqual({
 					multiplier: 5,
 					newMultiplier: 5,
-					newMultiplierEffectiveTimestamp: 0
+					newMultiplierEffectiveTimestamp: 0,
+					decimals: 6
 				});
 			});
 
@@ -260,7 +262,14 @@ describe('spl-scaled-ui-amount.services', () => {
 
 			splScaledUiAmountStore.set({
 				network,
-				configs: { [mint]: { multiplier: 4, newMultiplier: 4, newMultiplierEffectiveTimestamp: 0 } }
+				configs: {
+					[mint]: {
+						multiplier: 4,
+						newMultiplier: 4,
+						newMultiplierEffectiveTimestamp: 0,
+						decimals: 6
+					}
+				}
 			});
 
 			await expect(toSplRawAmount({ token: token2022(mint), amount: 400n })).resolves.toBe(100n);

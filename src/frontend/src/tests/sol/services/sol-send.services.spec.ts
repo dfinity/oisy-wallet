@@ -384,7 +384,7 @@ describe('sol-send.services', () => {
 
 				await sendSol({
 					...mockParams,
-					amount: toScaledUiAmount({ amount: balance, multiplier }),
+					amount: toScaledUiAmount({ amount: balance, multiplier, decimals: token2022.decimals }),
 					token: token2022
 				});
 

@@ -877,7 +877,12 @@ describe('sol-wallet.scheduler', () => {
 			const scaled = {
 				...mockBalances,
 				scaledUiAmounts: {
-					[mint]: { multiplier: 1, newMultiplier: 1, newMultiplierEffectiveTimestamp: 0 }
+					[mint]: {
+						multiplier: 1,
+						newMultiplier: 1,
+						newMultiplierEffectiveTimestamp: 0,
+						decimals: 8
+					}
 				}
 			};
 
@@ -891,7 +896,8 @@ describe('sol-wallet.scheduler', () => {
 					[mint]: {
 						multiplier: 1,
 						newMultiplier: 10,
-						newMultiplierEffectiveTimestamp: 2_000_000_000
+						newMultiplierEffectiveTimestamp: 2_000_000_000,
+						decimals: 8
 					}
 				}
 			};
@@ -907,7 +913,12 @@ describe('sol-wallet.scheduler', () => {
 		});
 
 		it('should post the scaled UI amounts it read for the mints its new records mention', async () => {
-			const config = { multiplier: 1, newMultiplier: 10, newMultiplierEffectiveTimestamp: 0 };
+			const config = {
+				multiplier: 1,
+				newMultiplier: 10,
+				newMultiplierEffectiveTimestamp: 0,
+				decimals: 8
+			};
 
 			// What reading the history left in the worker's store: a mint the records mention, and one
 			// they do not.
@@ -937,7 +948,12 @@ describe('sol-wallet.scheduler', () => {
 			splScaledUiAmountStore.set({
 				network: SolanaNetworks.mainnet,
 				configs: {
-					[mint2]: { multiplier: 1, newMultiplier: 10, newMultiplierEffectiveTimestamp: 0 }
+					[mint2]: {
+						multiplier: 1,
+						newMultiplier: 10,
+						newMultiplierEffectiveTimestamp: 0,
+						decimals: 8
+					}
 				}
 			});
 
@@ -950,7 +966,12 @@ describe('sol-wallet.scheduler', () => {
 			vi.mocked(loadSolNetworkBalances).mockResolvedValue({
 				...mockBalances,
 				scaledUiAmounts: {
-					[mint]: { multiplier: 1, newMultiplier: 10, newMultiplierEffectiveTimestamp: 0 }
+					[mint]: {
+						multiplier: 1,
+						newMultiplier: 10,
+						newMultiplierEffectiveTimestamp: 0,
+						decimals: 8
+					}
 				}
 			});
 

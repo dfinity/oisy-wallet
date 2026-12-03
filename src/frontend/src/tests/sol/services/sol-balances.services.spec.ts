@@ -190,7 +190,8 @@ describe('sol-balances.services', () => {
 						[token2022.address]: {
 							multiplier: 1,
 							newMultiplier: 10,
-							newMultiplierEffectiveTimestamp: 1_763_337_300
+							newMultiplierEffectiveTimestamp: 1_763_337_300,
+							decimals: 6
 						}
 					}
 				});

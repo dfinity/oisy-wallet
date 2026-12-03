@@ -88,10 +88,12 @@ export const loadSplScaledUiAmounts = async ({
 };
 
 /**
- * The multiplier a token's amounts are scaled by now, `undefined` when they are not scaled: every
- * token but a Token-2022 mint with a scaled UI amount. Rejects when such a mint cannot be read.
+ * The scaled UI amount of a token's mint, `undefined` when its amounts are not scaled: every token
+ * but a Token-2022 mint with a scaled UI amount. Rejects when such a mint cannot be read.
  */
-const loadSplScaledUiAmountMultiplier = async (token: Token): Promise<number | undefined> => {
+const loadSplScaledUiAmountConfig = async (
+	token: Token
+): Promise<SplScaledUiAmountConfig | undefined> => {
 	if (!isTokenSpl(token) || token.owner !== TOKEN_2022_PROGRAM_ADDRESS) {
 		return;
 	}
@@ -112,7 +114,7 @@ const loadSplScaledUiAmountMultiplier = async (token: Token): Promise<number | u
 		throw new Error(`The scaled UI amount of ${token.address} could not be read.`);
 	}
 
-	return isNullish(config) ? undefined : scaledUiAmountMultiplier({ config });
+	return config ?? undefined;
 };
 
 /**
@@ -120,7 +122,7 @@ const loadSplScaledUiAmountMultiplier = async (token: Token): Promise<number | u
  * a mint cannot be read.
  */
 export const isSplScaledUiAmountToken = async (token: Token): Promise<boolean> =>
-	nonNullish(await loadSplScaledUiAmountMultiplier(token));
+	nonNullish(await loadSplScaledUiAmountConfig(token));
 
 /**
  * An amount of a token as OISY shows and takes it, scaled for a mint with a scaled UI amount, as
@@ -133,9 +135,15 @@ export const toSplRawAmount = async ({
 	token: Token;
 	amount: bigint;
 }): Promise<bigint> => {
-	const multiplier = await loadSplScaledUiAmountMultiplier(token);
+	const config = await loadSplScaledUiAmountConfig(token);
 
-	return isNullish(multiplier) ? amount : fromScaledUiAmount({ amount, multiplier });
+	return isNullish(config)
+		? amount
+		: fromScaledUiAmount({
+				amount,
+				multiplier: scaledUiAmountMultiplier({ config }),
+				decimals: config.decimals
+			});
 };
 
 /**
@@ -149,7 +157,13 @@ export const toSplScaledAmount = async ({
 	token: Token;
 	amount: bigint;
 }): Promise<bigint> => {
-	const multiplier = await loadSplScaledUiAmountMultiplier(token);
+	const config = await loadSplScaledUiAmountConfig(token);
 
-	return isNullish(multiplier) ? amount : toScaledUiAmount({ amount, multiplier });
+	return isNullish(config)
+		? amount
+		: toScaledUiAmount({
+				amount,
+				multiplier: scaledUiAmountMultiplier({ config }),
+				decimals: config.decimals
+			});
 };

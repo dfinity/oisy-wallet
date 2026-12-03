@@ -288,7 +288,8 @@ describe('lifi-sol-swap.services', () => {
 							[request.fromToken]: {
 								multiplier: 10,
 								newMultiplier: 10,
-								newMultiplierEffectiveTimestamp: 0
+								newMultiplierEffectiveTimestamp: 0,
+								decimals: 8
 							}
 						}
 					});
