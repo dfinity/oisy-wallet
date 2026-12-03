@@ -232,6 +232,26 @@ ${svg({
 					})
 				},
 				{
+					description: 'a stylesheet import split by a CDATA section',
+					content: svg({
+						inner: '<style>@im<![CDATA[port "https://example.com/a.css";]]></style>'
+					})
+				},
+				{
+					description: 'a stylesheet import split by a comment',
+					content: svg({ inner: '<style>@im<!-- -->port "https://example.com/a.css";</style>' })
+				},
+				{
+					description: 'a stylesheet import split by a child element',
+					content: svg({ inner: '<style>@im<x/>port "https://example.com/a.css";</style>' })
+				},
+				{
+					description: 'a CSS reference split by a CDATA section',
+					content: svg({
+						inner: '<style>rect { fill: u<![CDATA[rl(https://example.com/a.svg#g) }]]></style>'
+					})
+				},
+				{
 					description: 'text that is not UTF-8',
 					content: Buffer.concat([
 						Buffer.from('<svg>'),
