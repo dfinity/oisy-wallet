@@ -64,12 +64,7 @@ const extractTokenBalanceMetadata = ({
 		emptySolTokenAccountMetadata
 	);
 
-/**
- * Names the mints records mention, and reads how each scales its amounts. Best effort: an unnamed
- * token still renders, and both loaders skip mints they have already asked about, so a busy wallet
- * does not re-ask per page.
- */
-export const loadSolTransactionMints = async ({
+const readSolTransactionMints = async ({
 	tokenAddresses,
 	network
 }: {
@@ -82,6 +77,48 @@ export const loadSolTransactionMints = async ({
 			consoleWarn('Could not read how Solana tokens scale their amounts', err)
 		)
 	]);
+};
+
+// The read under way for each mint, keyed by network and mint, until it is done.
+const mintReads = new Map<string, Promise<void>>();
+
+/**
+ * Names the mints records mention, and reads how each scales its amounts. Best effort: an unnamed
+ * token still renders, and both loaders skip mints they have already asked about, so a busy wallet
+ * does not re-ask per page.
+ *
+ * A mint another call is reading is waited for rather than asked about again: the loaders know a
+ * mint only once its read returns, and the worker reads the cached records of every token at once
+ * when it starts, a record cached under several tokens naming the same mints in each.
+ */
+export const loadSolTransactionMints = async ({
+	tokenAddresses,
+	network
+}: {
+	tokenAddresses: SplTokenAddress[];
+	network: SolanaNetworkType;
+}): Promise<void> => {
+	const keyOf = (tokenAddress: SplTokenAddress): string => `${network}:${tokenAddress}`;
+
+	const addresses = [...new Set(tokenAddresses)];
+
+	const reads = new Set(
+		addresses.map((address) => mintReads.get(keyOf(address))).filter(nonNullish)
+	);
+
+	const unread = addresses.filter((address) => !mintReads.has(keyOf(address)));
+
+	if (unread.length > 0) {
+		const read = readSolTransactionMints({ tokenAddresses: unread, network }).finally(() =>
+			unread.forEach((address) => mintReads.delete(keyOf(address)))
+		);
+
+		unread.forEach((address) => mintReads.set(keyOf(address), read));
+
+		reads.add(read);
+	}
+
+	await Promise.all(reads);
 };
 
 export const fetchSolTransactionsForSignature = async ({
