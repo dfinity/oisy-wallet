@@ -711,53 +711,17 @@ describe('auth.services', () => {
 				expect(idbKeyval.clear).not.toHaveBeenCalled();
 			});
 
-			it("should disconnect WalletConnect's session", async () => {
+			it("should keep WalletConnect's sessions connected", async () => {
+				walletConnectPaired.set(true);
+
 				await idleSignOut({ delegationExpired: true });
 
-				expect(emit).toHaveBeenCalledExactlyOnceWith({ message: 'oisyDisconnectWalletConnect' });
+				expect(emit).not.toHaveBeenCalledWith({ message: 'oisyDisconnectWalletConnect' });
+				expect(randomWait).not.toHaveBeenCalled();
 
 				expect(signOutSpy).toHaveBeenCalledExactlyOnceWith();
-			});
 
-			it("should wait for WalletConnect's session to be disconnected", async () => {
-				const maxSeconds = 10;
-
-				walletConnectPaired.set(true);
-
-				let i = 0;
-				vi.spyOn(timeUtils, 'randomWait').mockImplementation(async () => {
-					i++;
-					if (i >= maxSeconds / 2) {
-						walletConnectPaired.set(false);
-					}
-					await Promise.resolve();
-				});
-
-				await idleSignOut({ delegationExpired: true });
-
-				expect(emit).toHaveBeenCalledExactlyOnceWith({ message: 'oisyDisconnectWalletConnect' });
-
-				expect(randomWait).toHaveBeenCalledTimes(maxSeconds / 2);
-
-				Array.from({ length: maxSeconds / 2 }).forEach((_, i) => {
-					expect(randomWait).toHaveBeenNthCalledWith(i + 1, { min: 1000, max: 1000 });
-				});
-			});
-
-			it("should wait for WalletConnect's session to be disconnected for a maximum 10 seconds", async () => {
-				const maxSeconds = 10;
-
-				walletConnectPaired.set(true);
-
-				await idleSignOut({ delegationExpired: true });
-
-				expect(emit).toHaveBeenCalledExactlyOnceWith({ message: 'oisyDisconnectWalletConnect' });
-
-				expect(randomWait).toHaveBeenCalledTimes(maxSeconds);
-
-				Array.from({ length: maxSeconds }).forEach((_, i) => {
-					expect(randomWait).toHaveBeenNthCalledWith(i + 1, { min: 1000, max: 1000 });
-				});
+				walletConnectPaired.set(false);
 			});
 
 			it('should lock the wallet because the session expired', async () => {
@@ -807,6 +771,12 @@ describe('auth.services', () => {
 				await idleSignOut({ delegationExpired: false });
 
 				expect(localStorage.getItem(AUTH_LOCK_KEY)).toEqual('false');
+			});
+
+			it("should disconnect WalletConnect's session", async () => {
+				await idleSignOut({ delegationExpired: false });
+
+				expect(emit).toHaveBeenCalledExactlyOnceWith({ message: 'oisyDisconnectWalletConnect' });
 			});
 
 			it('should not track a lock event', async () => {
@@ -896,53 +866,17 @@ describe('auth.services', () => {
 				expect(idbKeyval.clear).not.toHaveBeenCalled();
 			});
 
-			it("should disconnect WalletConnect's session", async () => {
+			it("should keep WalletConnect's sessions connected", async () => {
+				walletConnectPaired.set(true);
+
 				await idleSignOut({ delegationExpired: false });
 
-				expect(emit).toHaveBeenCalledExactlyOnceWith({ message: 'oisyDisconnectWalletConnect' });
+				expect(emit).not.toHaveBeenCalledWith({ message: 'oisyDisconnectWalletConnect' });
+				expect(randomWait).not.toHaveBeenCalled();
 
 				expect(signOutSpy).toHaveBeenCalledExactlyOnceWith();
-			});
 
-			it("should wait for WalletConnect's session to be disconnected", async () => {
-				const maxSeconds = 10;
-
-				walletConnectPaired.set(true);
-
-				let i = 0;
-				vi.spyOn(timeUtils, 'randomWait').mockImplementation(async () => {
-					i++;
-					if (i >= maxSeconds / 2) {
-						walletConnectPaired.set(false);
-					}
-					await Promise.resolve();
-				});
-
-				await idleSignOut({ delegationExpired: false });
-
-				expect(emit).toHaveBeenCalledExactlyOnceWith({ message: 'oisyDisconnectWalletConnect' });
-
-				expect(randomWait).toHaveBeenCalledTimes(maxSeconds / 2);
-
-				Array.from({ length: maxSeconds / 2 }).forEach((_, i) => {
-					expect(randomWait).toHaveBeenNthCalledWith(i + 1, { min: 1000, max: 1000 });
-				});
-			});
-
-			it("should wait for WalletConnect's session to be disconnected for a maximum 10 seconds", async () => {
-				const maxSeconds = 10;
-
-				walletConnectPaired.set(true);
-
-				await idleSignOut({ delegationExpired: false });
-
-				expect(emit).toHaveBeenCalledExactlyOnceWith({ message: 'oisyDisconnectWalletConnect' });
-
-				expect(randomWait).toHaveBeenCalledTimes(maxSeconds);
-
-				Array.from({ length: maxSeconds }).forEach((_, i) => {
-					expect(randomWait).toHaveBeenNthCalledWith(i + 1, { min: 1000, max: 1000 });
-				});
+				walletConnectPaired.set(false);
 			});
 
 			it('should track the sign out event', async () => {
@@ -1035,53 +969,17 @@ describe('auth.services', () => {
 			expect(idbKeyval.clear).not.toHaveBeenCalled();
 		});
 
-		it("should disconnect WalletConnect's session", async () => {
+		it("should keep WalletConnect's sessions connected", async () => {
+			walletConnectPaired.set(true);
+
 			await lockSession({});
 
-			expect(emit).toHaveBeenCalledExactlyOnceWith({ message: 'oisyDisconnectWalletConnect' });
+			expect(emit).not.toHaveBeenCalledWith({ message: 'oisyDisconnectWalletConnect' });
+			expect(randomWait).not.toHaveBeenCalled();
 
 			expect(signOutSpy).toHaveBeenCalledExactlyOnceWith();
-		});
 
-		it("should wait for WalletConnect's session to be disconnected", async () => {
-			const maxSeconds = 10;
-
-			walletConnectPaired.set(true);
-
-			let i = 0;
-			vi.spyOn(timeUtils, 'randomWait').mockImplementation(async () => {
-				i++;
-				if (i >= maxSeconds / 2) {
-					walletConnectPaired.set(false);
-				}
-				await Promise.resolve();
-			});
-
-			await lockSession({});
-
-			expect(emit).toHaveBeenCalledExactlyOnceWith({ message: 'oisyDisconnectWalletConnect' });
-
-			expect(randomWait).toHaveBeenCalledTimes(maxSeconds / 2);
-
-			Array.from({ length: maxSeconds / 2 }).forEach((_, i) => {
-				expect(randomWait).toHaveBeenNthCalledWith(i + 1, { min: 1000, max: 1000 });
-			});
-		});
-
-		it("should wait for WalletConnect's session to be disconnected for a maximum 10 seconds", async () => {
-			const maxSeconds = 10;
-
-			walletConnectPaired.set(true);
-
-			await lockSession({});
-
-			expect(emit).toHaveBeenCalledExactlyOnceWith({ message: 'oisyDisconnectWalletConnect' });
-
-			expect(randomWait).toHaveBeenCalledTimes(maxSeconds);
-
-			Array.from({ length: maxSeconds }).forEach((_, i) => {
-				expect(randomWait).toHaveBeenNthCalledWith(i + 1, { min: 1000, max: 1000 });
-			});
+			walletConnectPaired.set(false);
 		});
 
 		it('should not track the sign out event', async () => {

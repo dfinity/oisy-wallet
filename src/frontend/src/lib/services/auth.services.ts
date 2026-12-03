@@ -202,7 +202,8 @@ export const idleSignOut = ({
 				text,
 				level
 			},
-			clearIdbStorages: false
+			clearIdbStorages: false,
+			keepDappConnections: true
 		});
 	}
 
@@ -214,13 +215,14 @@ export const idleSignOut = ({
 	// The cache is kept, so the session ends on the lock page: it says so and offers to log out.
 	authLocked.lock({ source: 'session expired', reason: 'expired' });
 
-	return logout({ clearIdbStorages: false });
+	return logout({ clearIdbStorages: false, keepDappConnections: true });
 };
 
 export const lockSession = ({ resetUrl = false }: { resetUrl?: boolean }): Promise<void> =>
 	logout({
 		resetUrl,
-		clearIdbStorages: false
+		clearIdbStorages: false,
+		keepDappConnections: true
 	});
 
 const clearIdbStore = async (clearIdbStore: () => Promise<void>) => {
@@ -272,8 +274,11 @@ const disconnectWalletConnect = async () => {
 
 const logout = async ({
 	clearIdbStorages = true,
+	keepDappConnections = false,
 	...params
-}: { clearIdbStorages?: boolean } & ({ msg?: ToastMsg } | { resetUrl?: boolean })) => {
+}: { clearIdbStorages?: boolean; keepDappConnections?: boolean } & (
+	{ msg?: ToastMsg } | { resetUrl?: boolean }
+)) => {
 	const { msg, resetUrl } = {
 		msg: undefined,
 		resetUrl: false,
@@ -283,7 +288,11 @@ const logout = async ({
 	// To mask not operational UI (a side effect of sometimes slow JS loading after window.reload because of service worker and no cache).
 	busy.start();
 
-	await disconnectWalletConnect();
+	// Locking, by hand or when the session expires, keeps the dApp connections without telling the
+	// dApps, so the same identity finds them connected after unlocking.
+	if (!keepDappConnections) {
+		await disconnectWalletConnect();
+	}
 
 	if (clearIdbStorages) {
 		await Promise.all(clearIdbStoreList.map(clearIdbStore));
@@ -294,8 +303,6 @@ const logout = async ({
 
 		// Signing out also ends the dApp connections saved in this browser, even when the dApps could not
 		// be told. Without a recorded owner, the next WalletConnect start deletes them before loading them.
-		// Locking and an expired session keep the owner, so connections that survive the disconnect
-		// attempt above come back for the same identity.
 		delStorage({ key: WALLET_CONNECT_SESSIONS_OWNER_KEY });
 	}
 
