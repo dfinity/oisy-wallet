@@ -16,6 +16,7 @@ import {
 } from '$sol/services/sol-resolve-signatures.services';
 import { getSolSignatures } from '$sol/services/sol-signatures.services';
 import { saveSolFinalizedTransactions } from '$sol/services/sol-user-transactions.services';
+import { splScaledUiAmountStore } from '$sol/stores/spl-scaled-ui-amount.store';
 import type { SolAddress } from '$sol/types/address';
 import { SolanaNetworks } from '$sol/types/network';
 import type { SolSignaturesCursor } from '$sol/types/sol-api';
@@ -219,6 +220,9 @@ describe('sol-wallet.scheduler', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		vi.useFakeTimers();
+
+		// What the history read is kept for the session, so each test starts without it.
+		splScaledUiAmountStore.reset();
 
 		mockAuthStore();
 
@@ -900,6 +904,46 @@ describe('sol-wallet.scheduler', () => {
 
 			expect(posts).toHaveLength(1);
 			expect(posts[0].data.wallet.balances).toEqual(rescheduled);
+		});
+
+		it('should post the scaled UI amounts it read for the mints its new records mention', async () => {
+			const config = { multiplier: 1, newMultiplier: 10, newMultiplierEffectiveTimestamp: 0 };
+
+			// What reading the history left in the worker's store: a mint the records mention, and one
+			// they do not.
+			splScaledUiAmountStore.set({
+				network: SolanaNetworks.mainnet,
+				configs: { [mint2]: config, [mint]: null }
+			});
+
+			vi.mocked(resolveSolSignatures).mockImplementation(({ signatures }) =>
+				Promise.resolve({
+					transactions: toResolved(signatures).map(({ transaction, sources }) => ({
+						transaction: { ...transaction, netChanges: [{ tokenAddress: mint2, delta: 7n }] },
+						sources
+					})),
+					unreadable: []
+				})
+			);
+
+			await scheduler.trigger(data);
+
+			expect(walletPosts()[0].data.wallet.transactionsScaledUiAmounts).toStrictEqual({
+				[mint2]: config
+			});
+		});
+
+		it('should post no scaled UI amounts for records that mention no mint it read', async () => {
+			splScaledUiAmountStore.set({
+				network: SolanaNetworks.mainnet,
+				configs: {
+					[mint2]: { multiplier: 1, newMultiplier: 10, newMultiplierEffectiveTimestamp: 0 }
+				}
+			});
+
+			await scheduler.trigger(data);
+
+			expect(walletPosts()[0].data.wallet).not.toHaveProperty('transactionsScaledUiAmounts');
 		});
 
 		it('should not post when the same scaled UI amounts come again', async () => {

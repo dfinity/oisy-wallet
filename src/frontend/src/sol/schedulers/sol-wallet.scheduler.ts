@@ -17,6 +17,7 @@ import {
 } from '$sol/services/sol-resolve-signatures.services';
 import { getSolSignatures, mergeSignatureSources } from '$sol/services/sol-signatures.services';
 import { saveSolFinalizedTransactions } from '$sol/services/sol-user-transactions.services';
+import { splScaledUiAmountStore } from '$sol/stores/spl-scaled-ui-amount.store';
 import type { SolAddress } from '$sol/types/address';
 import type { SolanaNetworkType } from '$sol/types/network';
 import type { GetSolSignaturesParams, SolSignaturesCursor } from '$sol/types/sol-api';
@@ -29,9 +30,11 @@ import type {
 	SolTransactionUi,
 	SolUnreadableTransaction
 } from '$sol/types/sol-transaction';
-import type { SplTokenAddress } from '$sol/types/spl';
+import type { SplScaledUiAmountConfig, SplTokenAddress } from '$sol/types/spl';
+import { solTransactionTokenAddresses } from '$sol/utils/sol-transaction-summary.utils';
 import { solBackendTokenId } from '$sol/utils/user-transactions.utils';
 import { assertNonNullish, isNullish, jsonReplacer, nonNullish } from '@dfinity/utils';
+import { get } from 'svelte/store';
 
 interface LoadSolWalletParams {
 	address: SolAddress;
@@ -173,6 +176,32 @@ const balancesEqual = ({
 	// A new multiplier can be scheduled while every balance stays the same, and the UI converts what
 	// the user types with it.
 	JSON.stringify(current.scaledUiAmounts ?? {}) === JSON.stringify(next.scaledUiAmounts ?? {});
+
+/**
+ * The scaled UI amounts this worker read for the mints `transactions` mention. Its store is its own,
+ * so the UI holds them only once they are posted.
+ */
+const readScaledUiAmounts = ({
+	transactions,
+	network
+}: {
+	transactions: SolResolvedTransaction[];
+	network: SolanaNetworkType;
+}): Partial<Record<SplTokenAddress, SplScaledUiAmountConfig | null>> => {
+	const read = get(splScaledUiAmountStore)[network] ?? {};
+
+	return transactions
+		.flatMap(({ transaction }) => solTransactionTokenAddresses(transaction))
+		.reduce<Partial<Record<SplTokenAddress, SplScaledUiAmountConfig | null>>>((acc, mint) => {
+			const config = read[mint];
+
+			if (config !== undefined) {
+				acc[mint] = config;
+			}
+
+			return acc;
+		}, {});
+};
 
 /**
  * Syncs every balance and the newest history of one Solana network: the wallet and the associated
@@ -386,10 +415,16 @@ export class SolWalletScheduler implements Scheduler<PostMessageDataRequestSol> 
 			}).catch((err) => consoleError('Background save of finalized SOL transactions failed:', err));
 		}
 
+		const transactionsScaledUiAmounts = readScaledUiAmounts({
+			transactions: head.transactions,
+			network
+		});
+
 		this.postMessageWallet({
 			wallet: {
 				balances,
 				newTransactions: JSON.stringify(head.transactions, jsonReplacer),
+				...(Object.keys(transactionsScaledUiAmounts).length > 0 && { transactionsScaledUiAmounts }),
 				...(head.unreadable.length > 0 && { unreadableTransactions: head.unreadable })
 			}
 		});

@@ -16,7 +16,10 @@ import {
 import type { SplTokenAddress } from '$sol/types/spl';
 import { mapSolInstructionSummaries } from '$sol/utils/sol-instruction-summary.utils';
 import { mapSolNetBalanceChanges } from '$sol/utils/sol-net-changes.utils';
-import { deriveSolTransactionSummary } from '$sol/utils/sol-transaction-summary.utils';
+import {
+	deriveSolTransactionSummary,
+	solTransactionTokenAddresses
+} from '$sol/utils/sol-transaction-summary.utils';
 import { isNullish, nonNullish } from '@dfinity/utils';
 
 // The fee payer is always the first signer
@@ -306,6 +309,6 @@ const readSolTransaction = ({
 		record,
 		...(nonNullish(counterparty) && { counterparty }),
 		knownOwners: addressToOwner,
-		tokenAddresses: netChanges.map(({ tokenAddress }) => tokenAddress).filter(nonNullish)
+		tokenAddresses: solTransactionTokenAddresses(record)
 	};
 };

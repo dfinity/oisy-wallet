@@ -143,6 +143,30 @@ describe('sol-listener.services', () => {
 			expect(get(splScaledUiAmountStore)[SolanaNetworks.devnet]?.[mint]).toBeUndefined();
 		});
 
+		it('should keep the scaled UI amounts the worker read for its records, under those of the balances', () => {
+			const read = { multiplier: 1, newMultiplier: 1, newMultiplierEffectiveTimestamp: 0 };
+			const latest = { multiplier: 1, newMultiplier: 10, newMultiplierEffectiveTimestamp: 0 };
+
+			const { wallet } = mockPostMessage({
+				balances: { ...mockBalances, scaledUiAmounts: { [mint]: latest } }
+			});
+
+			syncWallet({
+				data: {
+					wallet: {
+						...wallet,
+						transactionsScaledUiAmounts: { [mint]: read, [mockAtaAddress3]: read }
+					}
+				},
+				routing
+			});
+
+			const scaled = get(splScaledUiAmountStore)[SolanaNetworks.mainnet];
+
+			expect(scaled?.[mockAtaAddress3]).toStrictEqual(read);
+			expect(scaled?.[mint]).toStrictEqual(latest);
+		});
+
 		// The balances leave out a mint whose account could not be read, so as not to report zero for a
 		// balance the user may well hold.
 		it('should keep the balance of an SPL token whose mint the balances leave out', async () => {
