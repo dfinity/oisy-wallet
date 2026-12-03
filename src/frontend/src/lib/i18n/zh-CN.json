@@ -11,8 +11,7 @@
 			"active_loans": "活跃借款",
 			"no_active_loans": "暂无活跃借款",
 			"amount_borrowed": "",
-			"apr": "APR",
-			"borrow_apr_from": "借款APR 低至"
+			"borrow_apy_from": ""
 		},
 		"cards": {
 			"liquidium": {

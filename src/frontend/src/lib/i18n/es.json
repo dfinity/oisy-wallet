@@ -11,8 +11,7 @@
 			"active_loans": "Préstamos activos",
 			"no_active_loans": "sin préstamos activos",
 			"amount_borrowed": "",
-			"apr": "APR",
-			"borrow_apr_from": "APR de préstamo desde"
+			"borrow_apy_from": ""
 		},
 		"cards": {
 			"liquidium": {
