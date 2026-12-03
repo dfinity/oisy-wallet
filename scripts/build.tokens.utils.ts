@@ -208,20 +208,29 @@ const findActiveSvgContent = (buffer: Buffer): string | undefined => {
 		}
 	}
 
-	const decoded = decodeXmlReferences(body);
+	// The CSS of a `<style>` element is its child text joined together, so a comment, a CDATA marker
+	// or a child element can split a keyword in the markup. The checks read the markup, for attribute
+	// values, and the text as an XML parser joins it: comments and other markup dropped, CDATA content
+	// kept as it is.
+	const joinedText = body.replace(
+		/<!--[\s\S]*?-->|<!\[CDATA\[([\s\S]*?)\]\]>|<[^>]*>/g,
+		(_: string, cdata?: string) => cdata ?? ''
+	);
 
-	// CSS escapes can spell any function or keyword.
-	if (decoded.includes('\\')) {
-		return 'a backslash';
-	}
+	for (const css of [body, joinedText].map((text) => decodeXmlReferences(text))) {
+		// CSS escapes can spell any function or keyword.
+		if (css.includes('\\')) {
+			return 'a backslash';
+		}
 
-	if (/@import|image-set\s*\(/i.test(decoded)) {
-		return 'a stylesheet or image loaded from outside the file';
-	}
+		if (/@import|image-set\s*\(/i.test(css)) {
+			return 'a stylesheet or image loaded from outside the file';
+		}
 
-	for (const [, url] of decoded.matchAll(/url\(\s*["']?\s*([^"')\s]*)/gi)) {
-		if (!isLocalOrEmbedded(url)) {
-			return 'a reference outside the file';
+		for (const [, url] of css.matchAll(/url\(\s*["']?\s*([^"')\s]*)/gi)) {
+			if (!isLocalOrEmbedded(url)) {
+				return 'a reference outside the file';
+			}
 		}
 	}
 };
