@@ -407,6 +407,25 @@ describe('sol-send.services', () => {
 				expect(transferredAmount()).toBe(2n);
 			});
 
+			it('should refuse an amount below what one raw unit is worth', async () => {
+				spyGetMultipleAccountsInfo.mockResolvedValue([
+					mintAccount({
+						multiplier: '10',
+						newMultiplier: '10',
+						newMultiplierEffectiveTimestamp: 0
+					}),
+					tokenAccount(5_000_000n)
+				]);
+
+				// One raw unit is 10 scaled units, so 1 scaled unit converts to none of the token.
+				await expect(sendSol({ ...mockParams, amount: 1n, token: token2022 })).rejects.toThrow(
+					`The amount 1 is below one raw unit of ${token2022.address}.`
+				);
+
+				expect(getTransferCheckedInstruction).not.toHaveBeenCalled();
+				expect(signWithSchnorr).not.toHaveBeenCalled();
+			});
+
 			it('should refuse to send when the mint cannot be read', async () => {
 				spyGetMultipleAccountsInfo.mockResolvedValue([null, tokenAccount(5_000_000n)]);
 
