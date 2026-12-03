@@ -138,7 +138,9 @@ const createSolTransactionMessage = async ({
  *
  * A Token-2022 mint with a scaled UI amount is shown and typed in its scaled terms, so the amount is
  * converted with the multiplier read from the mint now, never with one held from earlier. The whole
- * balance shown is sent as the whole raw balance: converted back, it could leave a unit behind.
+ * balance shown is sent as the whole raw balance: converted back, it could leave a unit behind. A
+ * positive amount below what one raw unit is worth is refused: it would move none of the token, for
+ * the fee and maybe the rent of the recipient's token account.
  */
 const toTransferAmount = async ({
 	token: { address: tokenAddress, owner: tokenOwnerAddress },
@@ -184,7 +186,13 @@ const toTransferAmount = async ({
 		return sourceTokenAccount.amount;
 	}
 
-	return fromScaledUiAmount({ amount, multiplier });
+	const transferAmount = fromScaledUiAmount({ amount, multiplier });
+
+	if (transferAmount === ZERO && amount > ZERO) {
+		throw new Error(`The amount ${amount} is below one raw unit of ${tokenAddress}.`);
+	}
+
+	return transferAmount;
 };
 
 const createSplTokenTransactionMessage = async ({
