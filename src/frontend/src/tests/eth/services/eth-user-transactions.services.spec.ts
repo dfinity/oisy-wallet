@@ -16,17 +16,19 @@ import {
 import {
 	getEthBackendPaginationCursor,
 	getEtherscanHistoryCursor,
+	getEtherscanHistoryNewestBlock,
 	isEthBackendAtCapacity,
 	isEtherscanHistoryCursorSet,
 	loadEthUserTransactions,
 	loadNextEthUserTransactions,
 	requestOlderEtherscanPage,
-	resetEtherscanHistoryCursor,
+	resetEtherscanHistory,
 	resetEtherscanOlderPageBackOff,
 	saveEthFinalizedTransactions,
 	setEthBackendAtCapacity,
 	setEthBackendPaginationCursor,
-	setEtherscanHistoryCursor
+	setEtherscanHistoryCursor,
+	setEtherscanHistoryNewestBlock
 } from '$eth/services/eth-user-transactions.services';
 import { ethTransactionsStore } from '$eth/stores/eth-transactions.store';
 import type {
@@ -128,7 +130,7 @@ describe('eth-user-transactions.services', () => {
 
 		resetEtherscanOlderPageBackOff();
 
-		resetEtherscanHistoryCursor(mockTokenId);
+		resetEtherscanHistory(mockTokenId);
 
 		const backendApi = await import('$lib/api/backend.api');
 		mockGetUserTransactions = vi.mocked(backendApi.getUserTransactions);
@@ -880,13 +882,24 @@ describe('eth-user-transactions.services', () => {
 			}) => {
 				vi.mocked(EtherscanProviderLib).prototype.fetch = vi.fn(
 					// eslint-disable-next-line local-rules/prefer-object-params
-					(_module: string, { action, endblock }: { action: string; endblock?: number }) => {
+					(
+						_module: string,
+						{
+							action,
+							startblock,
+							endblock
+						}: { action: string; startblock?: number; endblock?: number }
+					) => {
 						const rows: { blockNumber: string }[] =
 							action === 'txlist' ? normal : action === 'txlistinternal' ? internal : [];
 
 						return Promise.resolve(
 							rows
-								.filter(({ blockNumber }) => isNullish(endblock) || Number(blockNumber) <= endblock)
+								.filter(
+									({ blockNumber }) =>
+										(isNullish(startblock) || Number(blockNumber) >= startblock) &&
+										(isNullish(endblock) || Number(blockNumber) <= endblock)
+								)
 								.slice(0, CUT)
 						);
 					}
@@ -1045,6 +1058,52 @@ describe('eth-user-transactions.services', () => {
 
 				expect(hasMore).toBeFalsy();
 				expect(fetch).toHaveBeenCalledTimes(requests);
+			});
+
+			// Every address has a list with no row before its first successful transaction, a new one too.
+			// Rows that come in later can sit below the cut of the newest page: a list holding one row near
+			// the top asks below it next.
+			describe('once the history ended with no row', () => {
+				const failed = normalRow({ block: 90, failed: true });
+
+				const load = () =>
+					loadEthereumTransactions({
+						identity: mockIdentity,
+						networkId: ETHEREUM_NETWORK_ID,
+						tokenId: ETHEREUM_TOKEN_ID,
+						chainId: ETHEREUM_NETWORK.chainId,
+						standard: ETHEREUM_TOKEN.standard
+					});
+
+				beforeEach(async () => {
+					serveLists({ normal: [failed], internal: [] });
+
+					ethAddressStore.set({ data: mockEthAddress, certified: false });
+
+					await load();
+				});
+
+				it('should load rows of both lists that come in later', async () => {
+					serveLists({
+						normal: [normalRow({ block: 99 }), failed],
+						internal: [internalRow({ block: 100 })]
+					});
+
+					await load();
+
+					expect(loadedHashes(ETHEREUM_TOKEN_ID)).toEqual(['0xinternal-100', '0xnormal-99']);
+				});
+
+				it('should load a successful row that comes in below a failed one of the other list', async () => {
+					serveLists({
+						normal: [normalRow({ block: 105 }), failed],
+						internal: [internalRow({ block: 106, failed: true })]
+					});
+
+					await load();
+
+					expect(loadedHashes(ETHEREUM_TOKEN_ID)).toEqual(['0xnormal-105']);
+				});
 			});
 
 			// The cache writes the list before the first load, empty when it was empty the last time.
@@ -1252,9 +1311,19 @@ describe('eth-user-transactions.services', () => {
 			expect(isEtherscanHistoryCursorSet(mockTokenId)).toBeTruthy();
 			expect(getEtherscanHistoryCursor(mockTokenId)).toBeUndefined();
 
-			resetEtherscanHistoryCursor(mockTokenId);
+			resetEtherscanHistory(mockTokenId);
 
 			expect(isEtherscanHistoryCursorSet(mockTokenId)).toBeFalsy();
+		});
+
+		it('should forget the newest block of the history with its cursor', () => {
+			setEtherscanHistoryNewestBlock({ tokenId: mockTokenId, newestBlock: 120 });
+
+			expect(getEtherscanHistoryNewestBlock(mockTokenId)).toBe(120);
+
+			resetEtherscanHistory(mockTokenId);
+
+			expect(getEtherscanHistoryNewestBlock(mockTokenId)).toBeUndefined();
 		});
 	});
 

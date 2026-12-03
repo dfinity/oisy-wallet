@@ -16,14 +16,16 @@ import {
 } from '$eth/services/erc20-user-transactions.services';
 import {
 	getEthBackendPaginationCursor,
+	getEtherscanHistoryNewestBlock,
 	isEtherscanHistoryCursorSet,
 	loadEthUserTransactions,
 	loadNextEthUserTransactions,
-	resetEtherscanHistoryCursor,
+	resetEtherscanHistory,
 	saveEthFinalizedTransactions,
 	setEthBackendAtCapacity,
 	setEthBackendPaginationCursor,
-	setEtherscanHistoryCursor
+	setEtherscanHistoryCursor,
+	setEtherscanHistoryNewestBlock
 } from '$eth/services/eth-user-transactions.services';
 import { ethTransactionsStore } from '$eth/stores/eth-transactions.store';
 import type { EthAddress } from '$eth/types/address';
@@ -162,21 +164,31 @@ const readChainTip = async ({
 };
 
 // The newest page of the history that holds a row, read on past pages that hold none: the newest
-// rows can all be transactions that failed. Every page moves the cursor on, so this ends.
+// rows can all be transactions that failed. Every page moves the cursor on, so this ends. Its newest
+// block is the first page's, where the history stood.
 const newestEtherscanPageWithRows = async ({
 	transactionsPage,
 	address,
-	cursor
+	cursor,
+	newestBlock
 }: {
 	transactionsPage: EtherscanProvider['transactionsPage'];
 	address: Address;
 	cursor?: EtherscanHistoryCursor;
+	newestBlock?: number;
 }): Promise<EtherscanHistoryPage> => {
 	const page = await transactionsPage({ address, ...(nonNullish(cursor) && { cursor }) });
 
+	const top = newestBlock ?? page.newestBlock;
+
 	return page.transactions.length > 0 || isNullish(page.cursor)
-		? page
-		: await newestEtherscanPageWithRows({ transactionsPage, address, cursor: page.cursor });
+		? { ...page, newestBlock: top }
+		: await newestEtherscanPageWithRows({
+				transactionsPage,
+				address,
+				cursor: page.cursor,
+				newestBlock: top
+			});
 };
 
 /**
@@ -184,9 +196,9 @@ const newestEtherscanPageWithRows = async ({
  * For incremental loads, skips the request when Infura reports the chain tip is still below `startBlock`.
  *
  * From block 0 it reads the newest page of the whole history, through the pager older pages use, and
- * returns its cursor: where each of Etherscan's lists carries on. On the first load of the list it
- * reads on past pages that hold no row, so the list starts out empty only when nothing in the
- * history succeeded. An incremental load returns no cursor.
+ * returns its cursor, where each of Etherscan's lists carries on, and the newest block the history
+ * held. On the first load of the list it reads on past pages that hold no row, so the list starts out
+ * empty only when nothing in the history succeeded. An incremental load returns neither.
  */
 const loadNewEthNativeTransactionsAfterStartBlock = async ({
 	networkId,
@@ -198,7 +210,11 @@ const loadNewEthNativeTransactionsAfterStartBlock = async ({
 	address: Address;
 	startBlock: number;
 	firstLoad: boolean;
-}): Promise<{ transactions: Transaction[]; cursor?: EtherscanHistoryCursor }> => {
+}): Promise<{
+	transactions: Transaction[];
+	cursor?: EtherscanHistoryCursor;
+	newestBlock?: number;
+}> => {
 	const { transactions: transactionsProvider, transactionsPage } = etherscanProviders(networkId);
 
 	if (startBlock === 0) {
@@ -361,35 +377,42 @@ const loadEthTransactions = async ({
 
 		const startBlock = resolveEthIncrementalStartBlock({
 			newestStoredBlockIndex: stored?.newestBlockIndex,
+			// A list with no row starts above the newest block of the history when it was read from its
+			// newest page. Reading that page again, a load would keep only the rows above its cut, and the
+			// rows below it would be read by nothing once older pages stopped at the end.
 			maxBlockFromTransactionsStore: nonNullish(stored?.newestBlockIndex)
 				? undefined
-				: maxEthBlockNumberInStore(tokenId)
+				: (maxEthBlockNumberInStore(tokenId) ?? getEtherscanHistoryNewestBlock(tokenId))
 		});
 
-		const { transactions: newTransactions, cursor } =
-			await loadNewEthNativeTransactionsAfterStartBlock({
-				networkId,
-				address,
-				startBlock,
-				// Only until the history has been read from its newest page, not until the list is written,
-				// which the cache can do first: a later load over a list that stays empty, because nothing
-				// in the history succeeded, would read through all of it every 30 seconds.
-				firstLoad: !isEtherscanHistoryCursorSet(tokenId)
-			});
+		const {
+			transactions: newTransactions,
+			cursor,
+			newestBlock
+		} = await loadNewEthNativeTransactionsAfterStartBlock({
+			networkId,
+			address,
+			startBlock,
+			// Not once older pages have read the history from its newest page, which they can do first
+			// over a list the cache wrote empty: they carry on from where they got.
+			firstLoad: !isEtherscanHistoryCursorSet(tokenId)
+		});
 
-		// Only the first load that reads the history from its newest page sets the Etherscan cursor: the
-		// page's, also when none of its rows succeeded, so older ones still load, or none once the history
-		// ended, so older pages do not read it again. Over rows the cache wrote meanwhile, which can reach
-		// further back, only the end is kept, and an incremental load keeps nothing: older pages start below
-		// the rows on screen. Later loads leave it alone, also while the list is empty: older pages move it
-		// on, and the 30-second refresh would send them back to the newest page. Checked after the fetch:
-		// once the cache wrote the list, older pages can run before this load ends and set it themselves.
-		if (
-			startBlock === 0 &&
-			!isEtherscanHistoryCursorSet(tokenId) &&
-			(isNullish(cursor) || !hasStoredEthTransactions(tokenId))
-		) {
-			setEtherscanHistoryCursor({ tokenId, cursor });
+		// Read from block 0, the history was read from its newest page. An incremental load sets neither:
+		// older pages start below the rows on screen.
+		if (startBlock === 0) {
+			setEtherscanHistoryNewestBlock({ tokenId, newestBlock: newestBlock ?? 0 });
+
+			// The page's cursor, also when none of its rows succeeded, so older ones still load, or none
+			// once the history ended, so older pages do not read it again. Over rows the cache wrote
+			// meanwhile, which can reach further back, only the end is kept. Checked after the fetch: once
+			// the cache wrote the list, older pages can read the history first and set it themselves.
+			if (
+				!isEtherscanHistoryCursorSet(tokenId) &&
+				(isNullish(cursor) || !hasStoredEthTransactions(tokenId))
+			) {
+				setEtherscanHistoryCursor({ tokenId, cursor });
+			}
 		}
 
 		// Combine newest-first: new transactions (desc) then stored (desc from backend)
@@ -433,7 +456,7 @@ const loadEthTransactions = async ({
 		ethTransactionsStore.nullify(tokenId);
 
 		// The list is gone, so the next load reads the history again from the newest page.
-		resetEtherscanHistoryCursor(tokenId);
+		resetEtherscanHistory(tokenId);
 
 		if (!silent) {
 			const {

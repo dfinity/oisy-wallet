@@ -87,8 +87,29 @@ export const getEtherscanHistoryCursor = (tokenId: TokenId): EtherscanHistoryCur
 export const isEtherscanHistoryCursorSet = (tokenId: TokenId): boolean =>
 	etherscanHistoryCursors.has(tokenId);
 
-export const resetEtherscanHistoryCursor = (tokenId: TokenId) => {
+/**
+ * The newest block of the history when it was read from its newest page, failed rows included, per
+ * token: 0 when it held no row. A list with no row starts its next load above it.
+ */
+const etherscanHistoryNewestBlocks = new Map<TokenId, number>();
+
+export const setEtherscanHistoryNewestBlock = ({
+	tokenId,
+	newestBlock
+}: {
+	tokenId: TokenId;
+	newestBlock: number;
+}) => {
+	etherscanHistoryNewestBlocks.set(tokenId, newestBlock);
+};
+
+export const getEtherscanHistoryNewestBlock = (tokenId: TokenId): number | undefined =>
+	etherscanHistoryNewestBlocks.get(tokenId);
+
+// Forgets how far the token's history has been read, both down and up.
+export const resetEtherscanHistory = (tokenId: TokenId) => {
 	etherscanHistoryCursors.delete(tokenId);
+	etherscanHistoryNewestBlocks.delete(tokenId);
 };
 
 /**

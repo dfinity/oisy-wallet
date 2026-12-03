@@ -18,14 +18,16 @@ import {
 	reloadEthereumTransactions
 } from '$eth/services/eth-transactions.services';
 import {
+	getEtherscanHistoryNewestBlock,
 	isEtherscanHistoryCursorSet,
 	loadEthUserTransactions,
 	loadNextEthUserTransactions,
-	resetEtherscanHistoryCursor,
+	resetEtherscanHistory,
 	saveEthFinalizedTransactions,
 	setEthBackendAtCapacity,
 	setEthBackendPaginationCursor,
-	setEtherscanHistoryCursor
+	setEtherscanHistoryCursor,
+	setEtherscanHistoryNewestBlock
 } from '$eth/services/eth-user-transactions.services';
 import { erc1155CustomTokensStore } from '$eth/stores/erc1155-custom-tokens.store';
 import { erc20CustomTokensStore } from '$eth/stores/erc20-custom-tokens.store';
@@ -61,15 +63,17 @@ vi.mock('$lib/services/analytics.services', () => ({
 
 vi.mock('$eth/services/eth-user-transactions.services', () => ({
 	getEthBackendPaginationCursor: vi.fn(),
+	getEtherscanHistoryNewestBlock: vi.fn(),
 	isEthBackendAtCapacity: vi.fn(),
 	isEtherscanHistoryCursorSet: vi.fn(),
 	loadEthUserTransactions: vi.fn(),
 	loadNextEthUserTransactions: vi.fn(),
-	resetEtherscanHistoryCursor: vi.fn(),
+	resetEtherscanHistory: vi.fn(),
 	saveEthFinalizedTransactions: vi.fn(),
 	setEthBackendAtCapacity: vi.fn(),
 	setEthBackendPaginationCursor: vi.fn(),
-	setEtherscanHistoryCursor: vi.fn()
+	setEtherscanHistoryCursor: vi.fn(),
+	setEtherscanHistoryNewestBlock: vi.fn()
 }));
 
 // Only the canister round-trips are stubbed; `fetchErc20Transfers` stays real so it keeps
@@ -114,6 +118,7 @@ describe('eth-transactions.services', () => {
 		vi.mocked(loadErc20UserTransactions).mockResolvedValue(undefined);
 		vi.mocked(saveErc20FinalizedTransactions).mockResolvedValue({ success: true });
 		vi.mocked(isEtherscanHistoryCursorSet).mockReturnValue(false);
+		vi.mocked(getEtherscanHistoryNewestBlock).mockReturnValue(undefined);
 	});
 
 	describe('loadEthereumTransactions', () => {
@@ -669,6 +674,71 @@ describe('eth-transactions.services', () => {
 				});
 			});
 
+			// Where the history stood when it was read: the first page's, not the one with rows.
+			it('should keep the newest block of the first page it read from block 0', async () => {
+				mockEthTransactionsPage
+					.mockResolvedValueOnce({ transactions: [], cursor: mockHistoryCursor, newestBlock: 120 })
+					.mockResolvedValueOnce({
+						transactions: createMockEthTransactions(2),
+						cursor: mockHistoryCursor,
+						newestBlock: 98
+					});
+
+				await loadEthereumTransactions({
+					identity: mockIdentity,
+					networkId: mockNetworkId,
+					tokenId: mockTokenId,
+					chainId: mockChainId,
+					standard: mockStandard
+				});
+
+				expect(setEtherscanHistoryNewestBlock).toHaveBeenCalledExactlyOnceWith({
+					tokenId: mockTokenId,
+					newestBlock: 120
+				});
+			});
+
+			it('should keep block 0 as the newest when the history held no row', async () => {
+				await loadEthereumTransactions({
+					identity: mockIdentity,
+					networkId: mockNetworkId,
+					tokenId: mockTokenId,
+					chainId: mockChainId,
+					standard: mockStandard
+				});
+
+				expect(setEtherscanHistoryNewestBlock).toHaveBeenCalledExactlyOnceWith({
+					tokenId: mockTokenId,
+					newestBlock: 0
+				});
+			});
+
+			// Reading the newest page again, the load would keep only the rows above its cut.
+			it('should start a list with no row above the newest block its history was read to', async () => {
+				vi.mocked(isEtherscanHistoryCursorSet).mockReturnValue(true);
+				vi.mocked(getEtherscanHistoryNewestBlock).mockReturnValue(120);
+
+				ethTransactionsStore.set({ tokenId: mockTokenId, transactions: [] });
+
+				await loadEthereumTransactions({
+					identity: mockIdentity,
+					networkId: mockNetworkId,
+					tokenId: mockTokenId,
+					chainId: mockChainId,
+					standard: mockStandard
+				});
+
+				expect(mockEthTransactionsPage).not.toHaveBeenCalled();
+				expect(mockEthTransactionsProvider).toHaveBeenCalledExactlyOnceWith({
+					address: mockEthAddress,
+					startBlock: 121,
+					sort: 'desc'
+				});
+
+				expect(setEtherscanHistoryNewestBlock).not.toHaveBeenCalled();
+				expect(setEtherscanHistoryCursor).not.toHaveBeenCalled();
+			});
+
 			// Older pages then start below the rows the backend and the store hold.
 			it('should set no Etherscan cursor when it builds the list on the backend copy', async () => {
 				vi.mocked(loadEthUserTransactions).mockResolvedValue({
@@ -692,6 +762,7 @@ describe('eth-transactions.services', () => {
 				expect(mockEthTransactionsPage).not.toHaveBeenCalled();
 
 				expect(setEtherscanHistoryCursor).not.toHaveBeenCalled();
+				expect(setEtherscanHistoryNewestBlock).not.toHaveBeenCalled();
 			});
 
 			it('should leave the Etherscan cursor alone once the history has been read', async () => {
@@ -823,10 +894,10 @@ describe('eth-transactions.services', () => {
 				});
 			});
 
-			// A list still empty once the history has been read. Older pages move the cursor on, and the
-			// 30-second refresh must neither take it back to the newest page nor read through the whole
-			// history.
-			it('should read one page and leave the Etherscan cursor alone over a list read empty', async () => {
+			// Older pages can read the history from its newest page first, over a list the cache wrote
+			// empty. They carry on from where they got: the first load neither takes them back to the
+			// newest page nor reads through the history again.
+			it('should read one page and leave the Etherscan cursor to older pages that read the history first', async () => {
 				vi.mocked(isEtherscanHistoryCursorSet).mockReturnValue(true);
 
 				ethTransactionsStore.set({ tokenId: mockTokenId, transactions: [] });
@@ -1269,7 +1340,7 @@ describe('eth-transactions.services', () => {
 				expect(transactionStore[mockTokenId]).toEqual(null);
 
 				// The list is gone, so the next load reads the history again from the newest page.
-				expect(resetEtherscanHistoryCursor).toHaveBeenCalledExactlyOnceWith(mockTokenId);
+				expect(resetEtherscanHistory).toHaveBeenCalledExactlyOnceWith(mockTokenId);
 
 				expect(trackEvent).toHaveBeenCalledWith({
 					name: TRACK_COUNT_ETH_LOADING_TRANSACTIONS_ERROR,

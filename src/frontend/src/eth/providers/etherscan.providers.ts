@@ -424,9 +424,18 @@ export class EtherscanProvider {
 						? await this.getHistory(params)
 						: await this.getInternalHistory(params);
 
-				return { action, transactions, next: nextEndBlock({ span, endBlock: listEndBlock }) };
+				return {
+					action,
+					transactions,
+					span,
+					next: nextEndBlock({ span, endBlock: listEndBlock })
+				};
 			})
 		);
+
+		const newestBlocks = answers.map(({ span }) => span?.newest).filter(nonNullish);
+
+		const newest = newestBlocks.length > 0 && { newestBlock: Math.max(...newestBlocks) };
 
 		const endBlocks = ETHERSCAN_HISTORY_ACTIONS.reduce<EtherscanHistoryCursor['endBlocks']>(
 			(acc, action) => {
@@ -456,7 +465,7 @@ export class EtherscanProvider {
 
 		// Both lists have been read to their end.
 		if (isNullish(cut)) {
-			return { transactions: rows };
+			return { transactions: rows, ...newest };
 		}
 
 		const isAboveCut = ({ blockNumber }: Transaction): boolean =>
@@ -464,7 +473,8 @@ export class EtherscanProvider {
 
 		return {
 			transactions: rows.filter(isAboveCut),
-			cursor: { endBlocks, pending: rows.filter((row) => !isAboveCut(row)) }
+			cursor: { endBlocks, pending: rows.filter((row) => !isAboveCut(row)) },
+			...newest
 		};
 	};
 

@@ -132,4 +132,7 @@ export interface EtherscanHistoryPage {
 	transactions: Transaction[];
 	// Absent once both lists have been read to their end: there is no next page.
 	cursor?: EtherscanHistoryCursor;
+	// The newest block either list answered with, failed rows included. Absent when neither answered
+	// with a row.
+	newestBlock?: number;
 }

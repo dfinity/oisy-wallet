@@ -1003,6 +1003,20 @@ describe('etherscan.providers', () => {
 				);
 			});
 
+			it('should return the newest block either list answered with, failed rows included', async () => {
+				serveLists({
+					normal: [normalRow({ block: 90 })],
+					internal: [internalRow({ block: 95, failed: true })],
+					cap: 3
+				});
+
+				const provider = new EtherscanProvider(network, chainId);
+
+				const { newestBlock } = await provider.transactionsPage({ address });
+
+				expect(newestBlock).toBe(95);
+			});
+
 			it('should end once both lists came back with no rows', async () => {
 				serveLists({ normal: [], internal: [], cap: 3 });
 
