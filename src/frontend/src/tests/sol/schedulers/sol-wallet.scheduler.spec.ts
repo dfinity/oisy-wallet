@@ -20,6 +20,7 @@ import {
 import { getSolSignatures } from '$sol/services/sol-signatures.services';
 import { saveSolFinalizedTransactions } from '$sol/services/sol-user-transactions.services';
 import { splScaledUiAmountStore } from '$sol/stores/spl-scaled-ui-amount.store';
+import { splTokenMetadataStore } from '$sol/stores/spl-token-metadata.store';
 import type { SolAddress } from '$sol/types/address';
 import { SolanaNetworks } from '$sol/types/network';
 import type { SolSignaturesCursor } from '$sol/types/sol-api';
@@ -228,6 +229,7 @@ describe('sol-wallet.scheduler', () => {
 
 		// What the history read is kept for the session, so each test starts without it.
 		splScaledUiAmountStore.reset();
+		splTokenMetadataStore.reset();
 
 		mockAuthStore();
 
@@ -974,6 +976,44 @@ describe('sol-wallet.scheduler', () => {
 			await scheduler.trigger(data);
 
 			expect(walletPosts()[0].data.wallet).not.toHaveProperty('transactionsScaledUiAmounts');
+		});
+
+		it('should post the names it read for the mints its new records mention', async () => {
+			const named = { name: 'Named Token', symbol: 'NAMED' };
+
+			// What reading the history left in the worker's store: a mint the records mention, and one
+			// they do not.
+			splTokenMetadataStore.set({
+				network: SolanaNetworks.mainnet,
+				metadata: { [mint2]: named, [mint]: { name: 'Other Token', symbol: 'OTHER' } }
+			});
+
+			vi.mocked(resolveSolSignatures).mockImplementation(({ signatures }) =>
+				Promise.resolve({
+					transactions: toResolved(signatures).map(({ transaction, sources }) => ({
+						transaction: { ...transaction, netChanges: [{ tokenAddress: mint2, delta: 7n }] },
+						sources
+					})),
+					unreadable: []
+				})
+			);
+
+			await scheduler.trigger(data);
+
+			expect(walletPosts()[0].data.wallet.transactionsTokenMetadata).toStrictEqual({
+				[mint2]: named
+			});
+		});
+
+		it('should post no names for records that mention no mint it named', async () => {
+			splTokenMetadataStore.set({
+				network: SolanaNetworks.mainnet,
+				metadata: { [mint2]: { name: 'Named Token', symbol: 'NAMED' } }
+			});
+
+			await scheduler.trigger(data);
+
+			expect(walletPosts()[0].data.wallet).not.toHaveProperty('transactionsTokenMetadata');
 		});
 
 		it('should not post when the same scaled UI amounts come again', async () => {
