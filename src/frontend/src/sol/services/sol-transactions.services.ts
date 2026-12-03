@@ -64,6 +64,26 @@ const extractTokenBalanceMetadata = ({
 		emptySolTokenAccountMetadata
 	);
 
+/**
+ * Names the mints records mention, and reads how each scales its amounts. Best effort: an unnamed
+ * token still renders, and both loaders skip mints they have already asked about, so a busy wallet
+ * does not re-ask per page.
+ */
+export const loadSolTransactionMints = async ({
+	tokenAddresses,
+	network
+}: {
+	tokenAddresses: SplTokenAddress[];
+	network: SolanaNetworkType;
+}): Promise<void> => {
+	await Promise.all([
+		loadSplTokenMetadata({ tokenAddresses, network }),
+		loadSplScaledUiAmounts({ tokenAddresses, network }).catch((err: unknown) =>
+			consoleWarn('Could not read how Solana tokens scale their amounts', err)
+		)
+	]);
+};
+
 export const fetchSolTransactionsForSignature = async ({
 	signature,
 	network,
@@ -94,15 +114,7 @@ export const fetchSolTransactionsForSignature = async ({
 
 	const { record, counterparty, knownOwners, tokenAddresses } = reading;
 
-	// Name the mints this record mentions, and read how each scales its amounts. Best effort: an
-	// unnamed token still renders, and both loaders skip mints they have already asked about, so a
-	// busy wallet does not re-ask per page.
-	await Promise.all([
-		loadSplTokenMetadata({ tokenAddresses, network }),
-		loadSplScaledUiAmounts({ tokenAddresses, network }).catch((err: unknown) =>
-			consoleWarn('Could not read how Solana tokens scale their amounts', err)
-		)
-	]);
+	await loadSolTransactionMints({ tokenAddresses, network });
 
 	const counterpartyOwner = nonNullish(counterparty)
 		? (knownOwners[counterparty] ?? (await getAccountOwner({ address: counterparty, network })))
