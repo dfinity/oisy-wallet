@@ -64,6 +64,11 @@ const withOnChainMediaFallback = async ({
 		collection: { allowExternalContentSource }
 	} = nft;
 
+	// The token URI names a host of the collection's choice, so it is read only once the user has enabled media for the collection.
+	if (allowExternalContentSource !== true) {
+		return nft;
+	}
+
 	const withImageUrl = async (imageUrl: string): Promise<Nft> => ({
 		...nft,
 		imageUrl,
