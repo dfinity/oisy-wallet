@@ -15,6 +15,7 @@ import {
 	type SolCertifiedTransaction
 } from '$sol/stores/sol-transactions.store';
 import { splScaledUiAmountStore } from '$sol/stores/spl-scaled-ui-amount.store';
+import { splTokenMetadataStore } from '$sol/stores/spl-token-metadata.store';
 import type { SolAddress } from '$sol/types/address';
 import { SolanaNetworks } from '$sol/types/network';
 import type { SolNetworkBalances } from '$sol/types/sol-balance';
@@ -237,6 +238,21 @@ describe('sol-listener.services', () => {
 			expect(
 				splScaledUiAmountStore.receivedAt({ network: SolanaNetworks.mainnet, address: mint })
 			).toBe(receivedAt);
+		});
+
+		it('should keep the names the worker read for its records', () => {
+			const named = { name: 'Named Token', symbol: 'NAMED' };
+
+			const { wallet } = mockPostMessage({});
+
+			syncWallet({
+				data: { wallet: { ...wallet, transactionsTokenMetadata: { [mockAtaAddress3]: named } } },
+				routing
+			});
+
+			expect(get(splTokenMetadataStore)[SolanaNetworks.mainnet]?.[mockAtaAddress3]).toStrictEqual(
+				named
+			);
 		});
 
 		// The balances leave out a mint whose account could not be read, so as not to report zero for a

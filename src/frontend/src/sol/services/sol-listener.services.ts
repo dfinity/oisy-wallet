@@ -12,6 +12,7 @@ import {
 	type SolCertifiedTransaction
 } from '$sol/stores/sol-transactions.store';
 import { splScaledUiAmountStore } from '$sol/stores/spl-scaled-ui-amount.store';
+import { splTokenMetadataStore } from '$sol/stores/spl-token-metadata.store';
 import type {
 	SolPostMessageDataResponseWallet,
 	SolWalletRouting
@@ -81,12 +82,18 @@ export const syncWallet = ({
 			balances: { sol, spl, scaledUiAmounts },
 			newTransactions,
 			transactionsScaledUiAmounts,
+			transactionsTokenMetadata,
 			unreadableTransactions = [],
 			transactionsUnavailable
 		}
 	} = data;
 
 	const solanaNetwork = mapNetworkIdToNetwork(network.id);
+
+	// The names the worker read for the mints its records mention, which only its own store holds.
+	if (nonNullish(solanaNetwork) && nonNullish(transactionsTokenMetadata)) {
+		splTokenMetadataStore.set({ network: solanaNetwork, metadata: transactionsTokenMetadata });
+	}
 
 	// What the worker read for the mints its records mention, which only its own store holds. As for
 	// every read, the store keeps it only where it holds none of a later slot.
