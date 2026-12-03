@@ -33,7 +33,7 @@ import {
 	mockSolAddress3,
 	mockSplAddress
 } from '$tests/mocks/sol.mock';
-import { AccountRole } from '@solana/kit';
+import { AccountRole, address } from '@solana/kit';
 
 describe('sol-simulation.utils', () => {
 	const systemAccount = ({
@@ -489,6 +489,26 @@ describe('sol-simulation.utils', () => {
 				});
 
 				expect(preview).toEqual({ solDelta: 1_000_000n, tokenDeltas: [], controlChanges: [] });
+			});
+
+			it('should state a wallet handed over when the run opens it for another program', () => {
+				// A wallet holding nothing has no account before the run, and the network opens one at its
+				// address for whichever program a creation names. Compared with the empty System account it
+				// amounts to, the owning program changes, as for an assignment of a funded wallet.
+				const preview = mapSolSimulationPreview({
+					addresses: [mockSolAddress2, mockSolAddress],
+					preAccounts: [systemAccount({ lamports: 1_000_000_000n }), null],
+					postAccounts: [
+						systemAccount({ lamports: 998_328_760n }),
+						{ ...systemAccount({ lamports: 1_666_240n }), owner: address(STAKE_PROGRAM_ADDRESS) }
+					],
+					userAddress: mockSolAddress
+				});
+
+				expect(preview.controlChanges).toEqual([
+					{ account: mockSolAddress, field: 'program', to: STAKE_PROGRAM_ADDRESS }
+				]);
+				expect(solSimulationReassignsWallet({ preview, userAddress: mockSolAddress })).toBeTruthy();
 			});
 
 			it('should list one created for the user with who controls it', () => {
