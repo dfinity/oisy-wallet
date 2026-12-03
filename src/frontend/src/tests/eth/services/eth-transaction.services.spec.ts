@@ -14,6 +14,7 @@ import { mockEthAddress, mockEthAddress2 } from '$tests/mocks/eth.mock';
 import { mockIdentity } from '$tests/mocks/identity.mock';
 import { get } from 'svelte/store';
 import { TransactionNotFoundError } from 'viem';
+import { mock } from 'vitest-mock-extended';
 
 describe('eth-transaction.services', () => {
 	describe('processErc20Transaction', () => {
@@ -120,10 +121,9 @@ describe('eth-transaction.services', () => {
 
 			ethTransactionsStore.reset(ETHEREUM_TOKEN.id);
 
-			vi.spyOn(alchemyProvidersLib, 'alchemyProviders').mockReturnValue({
-				getTransaction,
-				wait
-			} as unknown as AlchemyProvider);
+			vi.spyOn(alchemyProvidersLib, 'alchemyProviders').mockReturnValue(
+				mock<AlchemyProvider>({ getTransaction, wait })
+			);
 			vi.spyOn(ethTransactionsServices, 'reloadEthereumTransactions').mockResolvedValue({
 				success: true
 			});
