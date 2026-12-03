@@ -1106,6 +1106,62 @@ describe('eth-user-transactions.services', () => {
 				});
 			});
 
+			// The cache can write the list while the first load reads the newest page, which reaches down to
+			// its cut only, and older pages start below the rows on screen.
+			it('should load the rows between the newest page and the rows the cache wrote meanwhile', async () => {
+				serveLists({
+					normal: [99, 98, 10].map((block) => normalRow({ block })),
+					internal: [internalRow({ block: 100 })]
+				});
+
+				const served = vi.mocked(EtherscanProviderLib).prototype.fetch;
+
+				vi.mocked(EtherscanProviderLib).prototype.fetch = vi.fn(
+					// eslint-disable-next-line local-rules/prefer-object-params
+					(module: string, params: Record<string, unknown>) => {
+						if (isNullish(get(ethTransactionsStore)?.[ETHEREUM_TOKEN_ID])) {
+							ethTransactionsStore.append({
+								tokenId: ETHEREUM_TOKEN_ID,
+								transactions: [
+									{ data: makeTx({ hash: '0xnormal-10', blockNumber: 10 }), certified: false }
+								]
+							});
+						}
+
+						return served(module, params);
+					}
+				);
+
+				ethAddressStore.set({ data: mockEthAddress, certified: false });
+
+				await loadEthereumTransactions({
+					identity: mockIdentity,
+					networkId: ETHEREUM_NETWORK_ID,
+					tokenId: ETHEREUM_TOKEN_ID,
+					chainId: ETHEREUM_NETWORK.chainId,
+					standard: ETHEREUM_TOKEN.standard
+				});
+
+				// As the token page does at the end of the list.
+				await loadNextEthUserTransactions({
+					identity: mockIdentity,
+					address: mockEthAddress,
+					transactionTokenId: mockBackendTokenId,
+					tokenId: ETHEREUM_TOKEN_ID,
+					networkId: ETHEREUM_NETWORK_ID,
+					cursor: getEthBackendPaginationCursor(ETHEREUM_TOKEN_ID),
+					oldestLoadedBlockNumber: 10,
+					beAtCapacity: true
+				});
+
+				expect(loadedHashes(ETHEREUM_TOKEN_ID)).toEqual([
+					'0xinternal-100',
+					'0xnormal-10',
+					'0xnormal-98',
+					'0xnormal-99'
+				]);
+			});
+
 			// The cache writes the list before the first load, empty when it was empty the last time.
 			it('should load older rows over a list the cache restored empty', async () => {
 				serveLists({

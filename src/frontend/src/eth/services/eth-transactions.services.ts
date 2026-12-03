@@ -386,7 +386,7 @@ const loadEthTransactions = async ({
 		});
 
 		const {
-			transactions: newTransactions,
+			transactions: pageTransactions,
 			cursor,
 			newestBlock
 		} = await loadNewEthNativeTransactionsAfterStartBlock({
@@ -414,6 +414,25 @@ const loadEthTransactions = async ({
 				setEtherscanHistoryCursor({ tokenId, cursor });
 			}
 		}
+
+		// Rows the cache wrote while the newest page was read can stop short of its cut, and older pages
+		// start below the rows on screen. What is newer than them is read too, as when the cache comes
+		// first, and the rows the page did not bring are added: those between its cut and the cache.
+		const cachedHead =
+			startBlock === 0 && nonNullish(cursor) ? maxEthBlockNumberInStore(tokenId) : undefined;
+
+		const belowCut = isNullish(cachedHead)
+			? []
+			: (
+					await loadNewEthNativeTransactionsAfterStartBlock({
+						networkId,
+						address,
+						startBlock: cachedHead + 1,
+						firstLoad: false
+					})
+				).transactions.filter(({ hash }) => !pageTransactions.some((row) => row.hash === hash));
+
+		const newTransactions = [...pageTransactions, ...belowCut];
 
 		// Combine newest-first: new transactions (desc) then stored (desc from backend)
 		const allTransactions = [...newTransactions, ...(stored?.transactions ?? [])];

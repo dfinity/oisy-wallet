@@ -41,6 +41,7 @@ import { MAX_USER_TRANSACTIONS_PER_TOKEN } from '$lib/constants/user-transaction
 import { trackEvent } from '$lib/services/analytics.services';
 import { ethAddressStore } from '$lib/stores/address.store';
 import type { Token } from '$lib/types/token';
+import type { Transaction } from '$lib/types/transaction';
 import { replacePlaceholders } from '$lib/utils/i18n.utils';
 import { mockValidErc1155Token } from '$tests/mocks/erc1155-tokens.mock';
 import { mockValidErc4626Token } from '$tests/mocks/erc4626-tokens.mock';
@@ -808,6 +809,57 @@ describe('eth-transactions.services', () => {
 				});
 
 				expect(setEtherscanHistoryCursor).not.toHaveBeenCalled();
+			});
+
+			// The page reaches down to its cut only, and older pages start below the rows on screen.
+			it('should add the rows between the newest page and rows the cache wrote while it was read', async () => {
+				const row = ({
+					hash,
+					blockNumber
+				}: {
+					hash: string;
+					blockNumber: number;
+				}): Transaction => ({
+					...createMockEthTransactions(1)[0],
+					hash,
+					blockNumber
+				});
+
+				mockEthTransactionsPage.mockImplementationOnce(() => {
+					ethTransactionsStore.set({
+						tokenId: mockTokenId,
+						transactions: [{ data: row({ hash: '0xcached', blockNumber: 10 }), certified: false }]
+					});
+
+					return Promise.resolve({
+						transactions: [row({ hash: '0x100', blockNumber: 100 })],
+						cursor: mockHistoryCursor,
+						newestBlock: 100
+					});
+				});
+
+				mockEthTransactionsProvider.mockResolvedValueOnce([
+					row({ hash: '0x100', blockNumber: 100 }),
+					row({ hash: '0x99', blockNumber: 99 })
+				]);
+
+				await loadEthereumTransactions({
+					identity: mockIdentity,
+					networkId: mockNetworkId,
+					tokenId: mockTokenId,
+					chainId: mockChainId,
+					standard: mockStandard
+				});
+
+				expect(mockEthTransactionsProvider).toHaveBeenCalledExactlyOnceWith({
+					address: mockEthAddress,
+					startBlock: 11,
+					sort: 'desc'
+				});
+
+				expect(get(ethTransactionsStore)?.[mockTokenId]?.map(({ data: { hash } }) => hash)).toEqual(
+					['0x100', '0x99', '0xcached']
+				);
 			});
 
 			// The read reached the end, so older pages have nothing left to ask, whatever the cache wrote.
