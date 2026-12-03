@@ -195,6 +195,17 @@ describe('spl-scaled-ui-amount.services', () => {
 				});
 			});
 
+			it('should read a multiplier again at once for a caller that allows it no age', async () => {
+				const scaled = newMint();
+
+				accounts.set(scaled, mintAccount(tenfold));
+
+				await loadSplScaledUiAmounts({ tokenAddresses: [scaled], network });
+				await loadSplScaledUiAmounts({ tokenAddresses: [scaled], network, maxAgeMillis: 0 });
+
+				expect(spyGetMultipleAccountsInfo).toHaveBeenCalledTimes(2);
+			});
+
 			it('should keep a multiplier within the max age', async () => {
 				const scaled = newMint();
 
