@@ -139,7 +139,8 @@ const decodeXmlReferences = (text: string): string =>
 
 			const codePoint = nonNullish(hex) ? parseInt(hex, 16) : Number(decimal);
 
-			return codePoint <= 0x10ffff ? String.fromCodePoint(codePoint) : '�';
+			// A code point beyond Unicode becomes U+FFFF, which XML does not allow either.
+			return codePoint <= 0x10ffff ? String.fromCodePoint(codePoint) : '\uFFFF';
 		}
 	);
 
@@ -160,15 +161,19 @@ const findActiveSvgContent = (buffer: Buffer): string | undefined => {
 		return 'text that is not UTF-8';
 	}
 
+	const decoded = decodeXmlReferences(svg);
+
+	// XML allows tab, LF, CR and the characters from U+0020 up, except surrogates, U+FFFE and U+FFFF.
+	// Any other character, also written as a character reference, keeps the logo from rendering.
 	// eslint-disable-next-line no-control-regex
-	if (/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/.test(svg)) {
-		return 'control characters';
+	if (/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uD800-\uDFFF\uFFFE\uFFFF]/u.test(decoded)) {
+		return 'a character that XML does not allow';
 	}
 
 	// XML, URLs and CSS take only space, tab, CR and LF as whitespace, while `\s` and `trim()` also
 	// skip other spaces such as U+00A0: a reference that starts with one would look local here and
 	// point to another file in a browser.
-	if (/[^\S \t\r\n]/.test(decodeXmlReferences(svg))) {
+	if (/[^\S \t\r\n]/.test(decoded)) {
 		return 'a space other than space, tab, CR or LF';
 	}
 
