@@ -554,7 +554,11 @@ export class AlchemyProvider {
 			tokenId
 		});
 
-		if (nonNullish(cachedMetadata)) {
+		// The media checks depend on the collection's media consent, so an entry mapped under another setting is mapped again.
+		if (
+			nonNullish(cachedMetadata) &&
+			cachedMetadata.collection.allowExternalContentSource === token.allowExternalContentSource
+		) {
 			return cachedMetadata;
 		}
 

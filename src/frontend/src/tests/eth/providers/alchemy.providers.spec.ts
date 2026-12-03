@@ -670,6 +670,36 @@ describe('alchemy.providers', () => {
 			expect(nft.mediaStatus.image).toBe(MediaStatusEnum.NOT_CHECKED);
 			expect(nft.collection.bannerMediaStatus).toBe(MediaStatusEnum.NOT_CHECKED);
 		});
+
+		it('should map a cached NFT again once the user enables media for the collection', async () => {
+			vi.spyOn(SvelteMap.prototype, 'get').mockRestore();
+
+			const tokenId = parseNftId('3');
+
+			mockFetchForNftMetadata(mockApiResponse);
+
+			const provider = alchemyProviders(ETHEREUM_NETWORK.id);
+
+			const before = await provider.getNftMetadata({ token: mockValidErc1155Token, tokenId });
+
+			expect(before.mediaStatus.image).toBe(MediaStatusEnum.NOT_CHECKED);
+
+			mockFetchForNftMetadata(mockApiResponse);
+
+			const after = await provider.getNftMetadata({ token: mockConsentedToken, tokenId });
+
+			expect(after.collection.allowExternalContentSource).toBeTruthy();
+			expect(after.mediaStatus.image).toBe(MediaStatusEnum.OK);
+
+			// The consented entry is now the cached one.
+			global.fetch = vi.fn();
+
+			await expect(
+				provider.getNftMetadata({ token: mockConsentedToken, tokenId })
+			).resolves.toStrictEqual(after);
+
+			expect(global.fetch).not.toHaveBeenCalled();
+		});
 	});
 
 	describe('getTokensForOwner', () => {
