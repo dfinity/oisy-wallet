@@ -49,7 +49,6 @@ describe('build.tokens.utils', () => {
 				{
 					description: 'gradients, styles, local references and an embedded raster image',
 					content: `<?xml version="1.0" encoding="UTF-8" standalone="no"?>
-<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
 ${svg({
 	inner: `<!-- Generator: an editor -->
 	<title>Token &amp; logo&#10;</title>
@@ -191,8 +190,18 @@ ${svg({
 					})
 				},
 				{
+					description: 'a document type',
+					content: `<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">${svg({ inner: '<rect/>' })}`
+				},
+				{
 					description: 'a document type with an internal subset',
 					content: `<!DOCTYPE svg [<!ATTLIST svg onload CDATA "alert(1)">]>${svg({ inner: '<rect/>' })}`
+				},
+				{
+					description: 'a script between comments that read as a document type',
+					content: svg({
+						inner: `<!-- <!DOCTYPE svg SYSTEM ' --><script>alert(1)</script><!-- '> --><rect/>`
+					})
 				},
 				{
 					description: 'a processing instruction',

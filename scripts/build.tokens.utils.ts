@@ -163,23 +163,17 @@ const findActiveSvgContent = (buffer: Buffer): string | undefined => {
 		return 'control characters';
 	}
 
-	// A document type declaration without an internal subset declares nothing: browsers do not load
-	// the external one. An internal subset can define entities and default attributes that do not
-	// appear in the markup, so it stays refused.
-	const body = svg
-		.replace(
-			/^<\?xml\s+version\s*=\s*(["'])1\.0\1(?:\s+encoding\s*=\s*(["'])utf-8\2)?(?:\s+standalone\s*=\s*(["'])(?:yes|no)\3)?\s*\?>/i,
-			''
-		)
-		.replace(
-			/<!DOCTYPE\s+[^\s[\]>]+(?:\s+(?:PUBLIC\s+(["'])[^"']*\1\s+(["'])[^"']*\2|SYSTEM\s+(["'])[^"']*\3))?\s*>/i,
-			''
-		);
+	const body = svg.replace(
+		/^<\?xml\s+version\s*=\s*(["'])1\.0\1(?:\s+encoding\s*=\s*(["'])utf-8\2)?(?:\s+standalone\s*=\s*(["'])(?:yes|no)\3)?\s*\?>/i,
+		''
+	);
 
 	if (body.includes('<?')) {
 		return 'a processing instruction';
 	}
 
+	// A document type declaration can define entities and default attributes that do not appear in
+	// the markup.
 	if (/<!(?!--|\[CDATA\[)/.test(body)) {
 		return 'a document type declaration';
 	}
