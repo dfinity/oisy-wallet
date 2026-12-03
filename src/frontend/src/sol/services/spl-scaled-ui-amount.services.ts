@@ -2,6 +2,7 @@ import type { Token } from '$lib/types/token';
 import { getMultipleAccountsInfo } from '$sol/api/solana.api';
 import {
 	SOLANA_MAX_MULTIPLE_ACCOUNTS,
+	SPL_SCALED_UI_AMOUNT_MAX_AGE_MILLIS,
 	TOKEN_2022_PROGRAM_ADDRESS
 } from '$sol/constants/sol.constants';
 import { splScaledUiAmountStore } from '$sol/stores/spl-scaled-ui-amount.store';
@@ -19,7 +20,9 @@ import { isNullish, nonNullish } from '@dfinity/utils';
 import { get } from 'svelte/store';
 
 /**
- * Reads the scaled UI amount of the mints the store does not hold yet, in one call.
+ * Reads, in one call, the scaled UI amount of the mints the store does not hold yet, and of those
+ * whose multiplier it received longer ago than `SPL_SCALED_UI_AMOUNT_MAX_AGE_MILLIS`. A mint without
+ * the extension never gains one, so it is not read again.
  *
  * Unlike a token's name, a multiplier decides what an amount is, so no caller goes on without it: a
  * read that fails rejects, and so does a mint the network does not return, once the mints it did
@@ -34,7 +37,16 @@ export const loadSplScaledUiAmounts = async ({
 }): Promise<void> => {
 	const known = get(splScaledUiAmountStore)[network] ?? {};
 
-	const missing = [...new Set(tokenAddresses)].filter((address) => !(address in known));
+	const now = Date.now();
+
+	const stale = (address: SplTokenAddress): boolean =>
+		known[address] !== null &&
+		now - (splScaledUiAmountStore.receivedAt({ network, address }) ?? 0) >=
+			SPL_SCALED_UI_AMOUNT_MAX_AGE_MILLIS;
+
+	const missing = [...new Set(tokenAddresses)].filter(
+		(address) => !(address in known) || stale(address)
+	);
 
 	if (missing.length === 0) {
 		return;
