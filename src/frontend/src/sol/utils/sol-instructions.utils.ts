@@ -501,6 +501,20 @@ const mapSolSystemInstruction = ({
 }): MappedSolTransaction => {
 	const { instructionType } = instruction;
 
+	// An account opened at the wallet's own address hands the wallet to the program it is opened
+	// for, as an `Assign` of the wallet does: from then on that program, not the wallet's key,
+	// decides what leaves it, and the wallet can no longer pay a fee. The network opens it only while
+	// the wallet holds no lamports, so nothing the user holds moves and the creation reads as a cost
+	// somebody else pays. A dApp has no reason to open the wallet's own address, so it is refused
+	// before what it is opened for, or with, is read.
+	if (
+		(instructionType === SystemInstruction.CreateAccount ||
+			instructionType === SystemInstruction.CreateAccountWithSeed) &&
+		instruction.accounts.newAccount.address === userAddress
+	) {
+		return unfaithfulInstruction();
+	}
+
 	if (instructionType === SystemInstruction.CreateAccount) {
 		const {
 			data: { lamports, space, programAddress: owner },
