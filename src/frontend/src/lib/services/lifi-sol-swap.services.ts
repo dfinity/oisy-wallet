@@ -21,7 +21,7 @@ import { parseToken } from '$lib/utils/parse.utils';
 import { waitForMilliseconds } from '$lib/utils/timeout.utils';
 import { solanaHttpRpc } from '$sol/providers/sol-rpc.providers';
 import { sendSignedTransaction } from '$sol/services/sol-send.services';
-import { toSplRawAmount } from '$sol/services/spl-scaled-ui-amount.services';
+import { toSplRawAmount, toSplScaledAmount } from '$sol/services/spl-scaled-ui-amount.services';
 import { SolanaNetworks } from '$sol/types/network';
 import type { SolSignedTransaction } from '$sol/types/sol-transaction';
 import {
@@ -122,10 +122,18 @@ export const fetchLifiSolSwap = async ({
 	const amount = parseToken({ value: `${swapAmount}`, unitName: sourceToken.decimals });
 	const displayedToAmountMin = BigInt(offer.swapDetails.estimate.toAmountMin);
 
-	// The request carries the raw amount; a source with a scaled UI amount is typed in its scaled
-	// terms.
+	// The request carries raw amounts, and a token with a scaled UI amount is typed and shown in its
+	// scaled terms. Both mints are read again now, as a send reads its own: with a multiplier changed
+	// since the quote, the swap would move another amount than the one typed, or guarantee less than
+	// the minimum shown.
+	const [rawAmount, guaranteedToAmountMin] = await Promise.all([
+		toSplRawAmount({ token: sourceToken, amount, maxAgeMillis: 0 }),
+		toSplScaledAmount({ token: destinationToken, amount: displayedToAmountMin, maxAgeMillis: 0 })
+	]);
+
 	if (
-		BigInt(request.fromAmount) !== (await toSplRawAmount({ token: sourceToken, amount })) ||
+		BigInt(request.fromAmount) !== rawAmount ||
+		guaranteedToAmountMin < offer.receiveOutMinimum ||
 		request.fromAddress !== userAddress
 	) {
 		throw new Error(get(i18n).swap.error.unexpected);

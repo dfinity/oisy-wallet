@@ -21,8 +21,8 @@ import { get } from 'svelte/store';
 
 /**
  * Reads, in one call, the scaled UI amount of the mints the store does not hold yet, and of those
- * whose multiplier it received longer ago than `SPL_SCALED_UI_AMOUNT_MAX_AGE_MILLIS`. A mint without
- * the extension never gains one, so it is not read again.
+ * whose multiplier it received `maxAgeMillis` ago or longer, `SPL_SCALED_UI_AMOUNT_MAX_AGE_MILLIS`
+ * unless told otherwise. A mint without the extension never gains one, so it is not read again.
  *
  * Unlike a token's name, a multiplier decides what an amount is, so no caller goes on without it: a
  * read that fails rejects, and so does a mint the network does not return, once the mints it did
@@ -30,10 +30,12 @@ import { get } from 'svelte/store';
  */
 export const loadSplScaledUiAmounts = async ({
 	tokenAddresses,
-	network
+	network,
+	maxAgeMillis = SPL_SCALED_UI_AMOUNT_MAX_AGE_MILLIS
 }: {
 	tokenAddresses: SplTokenAddress[];
 	network: SolanaNetworkType;
+	maxAgeMillis?: number;
 }): Promise<void> => {
 	const known = get(splScaledUiAmountStore)[network] ?? {};
 
@@ -41,8 +43,7 @@ export const loadSplScaledUiAmounts = async ({
 
 	const stale = (address: SplTokenAddress): boolean =>
 		known[address] !== null &&
-		now - (splScaledUiAmountStore.receivedAt({ network, address }) ?? 0) >=
-			SPL_SCALED_UI_AMOUNT_MAX_AGE_MILLIS;
+		now - (splScaledUiAmountStore.receivedAt({ network, address }) ?? 0) >= maxAgeMillis;
 
 	const missing = [...new Set(tokenAddresses)].filter(
 		(address) => !(address in known) || stale(address)
@@ -91,9 +92,13 @@ export const loadSplScaledUiAmounts = async ({
  * The scaled UI amount of a token's mint, `undefined` when its amounts are not scaled: every token
  * but a Token-2022 mint with a scaled UI amount. Rejects when such a mint cannot be read.
  */
-const loadSplScaledUiAmountConfig = async (
-	token: Token
-): Promise<SplScaledUiAmountConfig | undefined> => {
+const loadSplScaledUiAmountConfig = async ({
+	token,
+	maxAgeMillis
+}: {
+	token: Token;
+	maxAgeMillis?: number;
+}): Promise<SplScaledUiAmountConfig | undefined> => {
 	if (!isTokenSpl(token) || token.owner !== TOKEN_2022_PROGRAM_ADDRESS) {
 		return;
 	}
@@ -106,7 +111,7 @@ const loadSplScaledUiAmountConfig = async (
 		throw new Error(`No Solana network for ${token.network.id.description}.`);
 	}
 
-	await loadSplScaledUiAmounts({ tokenAddresses: [token.address], network });
+	await loadSplScaledUiAmounts({ tokenAddresses: [token.address], network, maxAgeMillis });
 
 	const config = get(splScaledUiAmountStore)[network]?.[token.address];
 
@@ -122,20 +127,23 @@ const loadSplScaledUiAmountConfig = async (
  * a mint cannot be read.
  */
 export const isSplScaledUiAmountToken = async (token: Token): Promise<boolean> =>
-	nonNullish(await loadSplScaledUiAmountConfig(token));
+	nonNullish(await loadSplScaledUiAmountConfig({ token }));
 
 /**
  * An amount of a token as OISY shows and takes it, scaled for a mint with a scaled UI amount, as
  * the raw amount the chain and a swap provider count in. Unchanged for every other token.
+ * `maxAgeMillis` is how old the multiplier may be, as for `loadSplScaledUiAmounts`.
  */
 export const toSplRawAmount = async ({
 	token,
-	amount
+	amount,
+	maxAgeMillis
 }: {
 	token: Token;
 	amount: bigint;
+	maxAgeMillis?: number;
 }): Promise<bigint> => {
-	const config = await loadSplScaledUiAmountConfig(token);
+	const config = await loadSplScaledUiAmountConfig({ token, maxAgeMillis });
 
 	return isNullish(config)
 		? amount
@@ -148,16 +156,19 @@ export const toSplRawAmount = async ({
 
 /**
  * A raw amount of a token, as the chain and a swap provider count it, as OISY shows it: scaled for a
- * mint with a scaled UI amount, unchanged for every other token.
+ * mint with a scaled UI amount, unchanged for every other token. `maxAgeMillis` is how old the
+ * multiplier may be, as for `loadSplScaledUiAmounts`.
  */
 export const toSplScaledAmount = async ({
 	token,
-	amount
+	amount,
+	maxAgeMillis
 }: {
 	token: Token;
 	amount: bigint;
+	maxAgeMillis?: number;
 }): Promise<bigint> => {
-	const config = await loadSplScaledUiAmountConfig(token);
+	const config = await loadSplScaledUiAmountConfig({ token, maxAgeMillis });
 
 	return isNullish(config)
 		? amount
