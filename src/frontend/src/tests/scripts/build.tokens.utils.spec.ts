@@ -336,6 +336,14 @@ ${svg({
 			{
 				description: 'unclosed CDATA sections',
 				content: svg({ inner: '<![CDATA['.repeat(100_000) })
+			},
+			{
+				description: 'a long run of U+FEFF',
+				content: svg({ inner: `<title>${'\uFEFF'.repeat(100_000)}</title>` })
+			},
+			{
+				description: 'a long run of U+1680',
+				content: svg({ inner: `<title>${'\u1680'.repeat(100_000)}</title>` })
 			}
 		])('checks a long SVG logo with $description in under a second', ({ content }) => {
 			const start = performance.now();
