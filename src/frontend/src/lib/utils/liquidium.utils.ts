@@ -381,8 +381,10 @@ export const mapLiquidiumMarket = (pool: Pool): LiquidiumMarket => ({
 	poolId: pool.id,
 	asset: pool.asset,
 	chain: pool.chain,
-	supplyApy: rateToPercent({ rate: pool.lendingRate, rateDecimals: pool.rateDecimals }),
-	borrowApy: rateToPercent({ rate: pool.borrowingRate, rateDecimals: pool.rateDecimals }),
+	// The SDK's estimated APYs, compounded as the protocol does. The pool's `lendingRate` and
+	// `borrowingRate` are APRs, and the rates show as APY next to Harvest's compounded APYs.
+	supplyApy: rateToPercent({ rate: pool.estimatedLendingApy, rateDecimals: pool.rateDecimals }),
+	borrowApy: rateToPercent({ rate: pool.estimatedBorrowingApy, rateDecimals: pool.rateDecimals }),
 	// pool.maxLtv is basis points (the SDK uses it directly as `maxAllowedLtvBps`), not the
 	// rate scale — convert to a 0–1 ratio.
 	maxLtv: Number(pool.maxLtv) / 10_000,
@@ -465,8 +467,9 @@ export const mapLiquidiumReserve = ({
 	poolId: position.poolId,
 	asset: position.asset,
 	chain: pool.chain,
-	supplyApy: rateToPercent({ rate: pool.lendingRate, rateDecimals: pool.rateDecimals }),
-	borrowApy: rateToPercent({ rate: pool.borrowingRate, rateDecimals: pool.rateDecimals }),
+	// APYs, not APRs, as in `mapLiquidiumMarket`.
+	supplyApy: rateToPercent({ rate: pool.estimatedLendingApy, rateDecimals: pool.rateDecimals }),
+	borrowApy: rateToPercent({ rate: pool.estimatedBorrowingApy, rateDecimals: pool.rateDecimals }),
 	deposited: position.deposited,
 	depositedDecimals: Number(position.depositedDecimals),
 	borrowed: position.borrowed,
