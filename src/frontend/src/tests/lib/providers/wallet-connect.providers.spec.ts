@@ -673,18 +673,55 @@ describe('wallet-connect.providers', () => {
 			const savedOwner = (): string | null =>
 				localStorage.getItem(WALLET_CONNECT_SESSIONS_OWNER_KEY);
 
-			// The browser has one lock manager per origin, shared by all its tabs.
+			// The browser has one lock manager per origin, shared by all its tabs. Locks in shared mode
+			// admit each other, and a request with `ifAvailable` gets `null` instead of waiting.
 			const useOriginLocks = () => {
-				let tail: Promise<unknown> = Promise.resolve();
+				const held: Lock[] = [];
+				const waiting: { lock: Lock; grant: () => void }[] = [];
+
+				const isFree = ({ name, mode }: Lock): boolean =>
+					held.every((lock) => lock.name !== name || (mode === 'shared' && lock.mode === 'shared'));
+
+				const grantWaiting = () => {
+					const stillWaiting = new Set<string>();
+
+					[...waiting].forEach((request) => {
+						if (stillWaiting.has(request.lock.name) || !isFree(request.lock)) {
+							stillWaiting.add(request.lock.name);
+							return;
+						}
+
+						waiting.splice(waiting.indexOf(request), 1);
+						held.push(request.lock);
+						request.grant();
+					});
+				};
 
 				Object.defineProperty(navigator, 'locks', {
 					configurable: true,
 					value: {
 						// eslint-disable-next-line local-rules/prefer-object-params -- `navigator.locks.request` signature
-						request: (_name: string, callback: () => Promise<unknown>) => {
-							const run = tail.then(callback);
-							tail = run.catch(() => undefined);
-							return run;
+						request: async (name: string, ...args: unknown[]) => {
+							const callback = args.at(-1) as (lock: Lock | null) => unknown;
+							const options: LockOptions = args.length > 1 ? (args[0] as LockOptions) : {};
+							const lock: Lock = { name, mode: options.mode ?? 'exclusive' };
+
+							if (waiting.some((request) => request.lock.name === name) || !isFree(lock)) {
+								if (options.ifAvailable === true) {
+									return await callback(null);
+								}
+
+								await new Promise<void>((grant) => waiting.push({ lock, grant }));
+							} else {
+								held.push(lock);
+							}
+
+							try {
+								return await callback(lock);
+							} finally {
+								held.splice(held.indexOf(lock), 1);
+								grantWaiting();
+							}
 						}
 					}
 				});
@@ -880,6 +917,37 @@ describe('wallet-connect.providers', () => {
 				} finally {
 					setItem.mockRestore();
 				}
+			});
+
+			it('should keep the sessions for a new tab of their owner after a tab of another identity tried to start', async () => {
+				useOriginLocks();
+
+				localStorage.setItem(WALLET_CONNECT_SESSIONS_OWNER_KEY, JSON.stringify(mockPrincipalText));
+
+				const tabA = await loadTab();
+
+				await tabA.WalletConnectClient.init({ ...mockParams, cleanSlate: false });
+
+				const tabB = await loadTab();
+
+				await expect(
+					tabB.WalletConnectClient.init({
+						...mockParams,
+						btcPrincipal: mockPrincipal2,
+						cleanSlate: false
+					})
+				).rejects.toThrow();
+
+				const secondTabA = await loadTab();
+
+				await secondTabA.WalletConnectClient.init({ ...mockParams, cleanSlate: false });
+
+				// A deletion left queued would run once the tabs of the owner close.
+				connections.splice(0).forEach((db) => db.close());
+
+				await expect(hasSavedSessions()).resolves.toBeTruthy();
+
+				expect(savedOwner()).toBe(JSON.stringify(mockPrincipalText));
 			});
 		});
 
