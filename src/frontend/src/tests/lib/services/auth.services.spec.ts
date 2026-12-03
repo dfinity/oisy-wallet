@@ -749,7 +749,8 @@ describe('auth.services', () => {
 			});
 		});
 
-		// Another tab signed out, or loaded with an expired session: this tab can't tell which.
+		// Another tab signed out, or loaded with an expired session: only a sign-out forgets the owner of
+		// the saved dApp connections.
 		describe('when the delegation is gone and no lock is stored', () => {
 			beforeEach(() => {
 				localStorage.setItem(AUTH_LOCK_KEY, 'false');
@@ -773,10 +774,28 @@ describe('auth.services', () => {
 				expect(localStorage.getItem(AUTH_LOCK_KEY)).toEqual('false');
 			});
 
-			it("should disconnect WalletConnect's session", async () => {
+			it("should disconnect WalletConnect's session when no owner of the saved dApp connections is recorded", async () => {
 				await idleSignOut({ delegationExpired: false });
 
 				expect(emit).toHaveBeenCalledExactlyOnceWith({ message: 'oisyDisconnectWalletConnect' });
+			});
+
+			it("should keep WalletConnect's sessions connected while the owner of the saved dApp connections is recorded", async () => {
+				const owner = JSON.stringify(mockPrincipal.toText());
+
+				localStorage.setItem(WALLET_CONNECT_SESSIONS_OWNER_KEY, owner);
+
+				walletConnectPaired.set(true);
+
+				await idleSignOut({ delegationExpired: false });
+
+				expect(emit).not.toHaveBeenCalledWith({ message: 'oisyDisconnectWalletConnect' });
+				expect(randomWait).not.toHaveBeenCalled();
+				expect(localStorage.getItem(WALLET_CONNECT_SESSIONS_OWNER_KEY)).toBe(owner);
+
+				expect(signOutSpy).toHaveBeenCalledExactlyOnceWith();
+
+				walletConnectPaired.set(false);
 			});
 
 			it('should not track a lock event', async () => {

@@ -208,8 +208,15 @@ export const idleSignOut = ({
 	}
 
 	// Gone without a lock: another tab signed out, which already cleared the cache, or loaded with an expired session, which keeps it.
+	// A sign-out forgets the owner of the saved dApp connections before it ends the session. While the owner is still
+	// recorded, no tab signed out, so the session expired and the connections are kept, as on expiry.
 	if (!delegationExpired && locked !== 'expired') {
-		return logout({ clearIdbStorages: false });
+		return logout({
+			clearIdbStorages: false,
+			keepDappConnections: nonNullish(
+				getStorage<string>({ key: WALLET_CONNECT_SESSIONS_OWNER_KEY })
+			)
+		});
 	}
 
 	// The cache is kept, so the session ends on the lock page: it says so and offers to log out.
