@@ -892,8 +892,8 @@ const PERMIT2_DETAILS: Array<TypedDataField> = [
 // signature is Permit2 itself rather than that token, so the domain must not be read here.
 //
 // Permit2 stores an expiration of 0 as the time of the block that submits the permit, so the
-// allowance lasts for that transaction, which can come at any time until `sigDeadline`. That
-// deadline is then when the spender can last take the tokens.
+// allowance lasts for every block with that timestamp, and the permit can be submitted at any
+// time until `sigDeadline`. That deadline is then when the spender can last take the tokens.
 const toPermit2Allowance = ({
 	details,
 	sigDeadline
