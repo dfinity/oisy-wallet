@@ -105,9 +105,13 @@ const getWalletKit = async ({ principal }: { principal: Principal | undefined })
 		// another identity cannot delete it and does not start. Browsers without Web Locks start unguarded.
 		globalWalletKit = isNullish(navigator.locks)
 			? await startWalletKit(principal)
-			: await navigator.locks.request(WALLET_CONNECT_SESSIONS_LOCK, () =>
-					startWalletKit(principal)
-				);
+			: await navigator.locks.request(WALLET_CONNECT_SESSIONS_LOCK, async () => {
+					if (isNullish(globalWalletKit)) {
+						globalWalletKit = await startWalletKit(principal);
+					}
+
+					return globalWalletKit;
+				});
 	}
 
 	return globalWalletKit;
