@@ -2931,7 +2931,7 @@
 	},
 	"liquidium": {
 		"text": {
-			"description": "Bitcoin जमा करें। स्टेबलकॉइन उधार लें। नेटिव बने रहें।",
+			"description": "",
 			"health_factor": "स्वास्थ्य कारक",
 			"health_no_debt": "",
 			"health_healthy": "",

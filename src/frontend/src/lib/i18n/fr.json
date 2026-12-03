@@ -2931,7 +2931,7 @@
 	},
 	"liquidium": {
 		"text": {
-			"description": "Fournissez du Bitcoin. Empruntez des stablecoins. Restez natif.",
+			"description": "",
 			"health_factor": "Facteur de santé",
 			"health_no_debt": "",
 			"health_healthy": "",
