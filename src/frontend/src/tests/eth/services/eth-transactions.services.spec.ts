@@ -670,7 +670,7 @@ describe('eth-transactions.services', () => {
 			});
 
 			// Older pages then start below the rows the backend and the store hold.
-			it('should clear the Etherscan cursor when it builds the list on the backend copy', async () => {
+			it('should set no Etherscan cursor when it builds the list on the backend copy', async () => {
 				vi.mocked(loadEthUserTransactions).mockResolvedValue({
 					transactions: createMockEthTransactions(2),
 					newestBlockIndex: 100n,
@@ -691,10 +691,7 @@ describe('eth-transactions.services', () => {
 
 				expect(mockEthTransactionsPage).not.toHaveBeenCalled();
 
-				expect(setEtherscanHistoryCursor).toHaveBeenCalledExactlyOnceWith({
-					tokenId: mockTokenId,
-					cursor: undefined
-				});
+				expect(setEtherscanHistoryCursor).not.toHaveBeenCalled();
 			});
 
 			it('should leave the Etherscan cursor alone once the history has been read', async () => {
@@ -729,6 +726,28 @@ describe('eth-transactions.services', () => {
 						transactions: createMockEthTransactions(3),
 						cursor: mockHistoryCursor
 					});
+				});
+
+				await loadEthereumTransactions({
+					identity: mockIdentity,
+					networkId: mockNetworkId,
+					tokenId: mockTokenId,
+					chainId: mockChainId,
+					standard: mockStandard
+				});
+
+				expect(setEtherscanHistoryCursor).not.toHaveBeenCalled();
+			});
+
+			// The read reached the end, so older pages have nothing left to ask, whatever the cache wrote.
+			it('should keep the end of the history over rows the cache wrote while the first page was read', async () => {
+				mockEthTransactionsPage.mockImplementationOnce(() => {
+					ethTransactionsStore.set({
+						tokenId: mockTokenId,
+						transactions: createMockEthTransactions(2).map((data) => ({ data, certified: false }))
+					});
+
+					return Promise.resolve({ transactions: createMockEthTransactions(3) });
 				});
 
 				await loadEthereumTransactions({

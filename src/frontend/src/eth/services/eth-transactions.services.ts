@@ -371,24 +371,25 @@ const loadEthTransactions = async ({
 				networkId,
 				address,
 				startBlock,
-				// Only until the history has been read from the network, not until the list is written,
+				// Only until the history has been read from its newest page, not until the list is written,
 				// which the cache can do first: a later load over a list that stays empty, because nothing
 				// in the history succeeded, would read through all of it every 30 seconds.
 				firstLoad: !isEtherscanHistoryCursorSet(tokenId)
 			});
 
-		// The Etherscan cursor is set only by the first load that reads the history from the network.
-		// Read from block 0, the page leaves one even when none of its rows succeeded, so older ones still
-		// load; an incremental load leaves none, nor does a list the cache wrote rows into meanwhile, as
-		// they can reach further back: older pages then start below the rows the backend and the store
-		// hold. Later loads leave it alone, also while the list is empty: older pages move it on, and the
-		// 30-second refresh would send them back to the newest page. Checked after the fetch: once the
-		// cache wrote the list, older pages can run before this load ends, and they set it themselves.
-		if (!isEtherscanHistoryCursorSet(tokenId)) {
-			setEtherscanHistoryCursor({
-				tokenId,
-				cursor: hasStoredEthTransactions(tokenId) ? undefined : cursor
-			});
+		// Only the first load that reads the history from its newest page sets the Etherscan cursor: the
+		// page's, also when none of its rows succeeded, so older ones still load, or none once the history
+		// ended, so older pages do not read it again. Over rows the cache wrote meanwhile, which can reach
+		// further back, only the end is kept, and an incremental load keeps nothing: older pages start below
+		// the rows on screen. Later loads leave it alone, also while the list is empty: older pages move it
+		// on, and the 30-second refresh would send them back to the newest page. Checked after the fetch:
+		// once the cache wrote the list, older pages can run before this load ends and set it themselves.
+		if (
+			startBlock === 0 &&
+			!isEtherscanHistoryCursorSet(tokenId) &&
+			(isNullish(cursor) || !hasStoredEthTransactions(tokenId))
+		) {
+			setEtherscanHistoryCursor({ tokenId, cursor });
 		}
 
 		// Combine newest-first: new transactions (desc) then stored (desc from backend)

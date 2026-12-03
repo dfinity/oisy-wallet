@@ -812,6 +812,20 @@ describe('eth-user-transactions.services', () => {
 				expect(getEtherscanHistoryCursor(mockTokenId)).toBeUndefined();
 			});
 
+			// Asking again would read it once more: over a list with no row, the whole of it from the
+			// newest block, each time the list is opened.
+			it('should not ask Etherscan again for a history read to its end', async () => {
+				setEtherscanHistoryCursor({ tokenId: mockTokenId, cursor: undefined });
+
+				const { hasMore } = await loadNextEthUserTransactions({
+					...params,
+					oldestLoadedBlockNumber: undefined
+				});
+
+				expect(hasMore).toBeFalsy();
+				expect(mockTransactionsPage).not.toHaveBeenCalled();
+			});
+
 			it('should leave the cursor where it was when a page fails', async () => {
 				setEtherscanHistoryCursor({ tokenId: mockTokenId, cursor: mockHistoryCursor });
 
@@ -993,6 +1007,44 @@ describe('eth-user-transactions.services', () => {
 
 				expect(loadedHashes(ETHEREUM_TOKEN_ID)).toEqual(['0xinternal-50']);
 				expect(signalEnd).toHaveBeenCalledOnce();
+			});
+
+			// An address none of whose transactions succeeded: the first load reads its history to the end.
+			it('should not read the history again once it ended with no row', async () => {
+				serveLists({
+					normal: [],
+					internal: [100, 99, 98, 97].map((block) => internalRow({ block, failed: true }))
+				});
+
+				ethAddressStore.set({ data: mockEthAddress, certified: false });
+
+				await loadEthereumTransactions({
+					identity: mockIdentity,
+					networkId: ETHEREUM_NETWORK_ID,
+					tokenId: ETHEREUM_TOKEN_ID,
+					chainId: ETHEREUM_NETWORK.chainId,
+					standard: ETHEREUM_TOKEN.standard
+				});
+
+				expect(loadedHashes(ETHEREUM_TOKEN_ID)).toEqual([]);
+
+				const { fetch } = vi.mocked(EtherscanProviderLib).prototype;
+				const requests = vi.mocked(fetch).mock.calls.length;
+
+				// As the token page does over an empty list.
+				const { hasMore } = await loadNextEthUserTransactions({
+					identity: mockIdentity,
+					address: mockEthAddress,
+					transactionTokenId: mockBackendTokenId,
+					tokenId: ETHEREUM_TOKEN_ID,
+					networkId: ETHEREUM_NETWORK_ID,
+					cursor: getEthBackendPaginationCursor(ETHEREUM_TOKEN_ID),
+					oldestLoadedBlockNumber: undefined,
+					beAtCapacity: true
+				});
+
+				expect(hasMore).toBeFalsy();
+				expect(fetch).toHaveBeenCalledTimes(requests);
 			});
 
 			// The cache writes the list before the first load, empty when it was empty the last time.
@@ -1192,7 +1244,7 @@ describe('eth-user-transactions.services', () => {
 
 	describe('Etherscan history cursor', () => {
 		// The cache can write the list before the network has read the history, so the list does not tell.
-		it('should keep a token whose history has been read, also without a cursor', () => {
+		it('should keep a token whose history has been read to its end, without a cursor', () => {
 			expect(isEtherscanHistoryCursorSet(mockTokenId)).toBeFalsy();
 
 			setEtherscanHistoryCursor({ tokenId: mockTokenId, cursor: undefined });

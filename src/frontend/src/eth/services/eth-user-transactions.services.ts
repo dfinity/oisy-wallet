@@ -65,8 +65,9 @@ export const getEthBackendPaginationCursor = (tokenId: TokenId): bigint | undefi
  * A token without one starts below the oldest row on screen, or at the newest block when there is
  * none.
  *
- * A token stays in the map once its history has been read from the network, also without a cursor:
- * the cache can write a list before that, so a written list does not tell.
+ * A token is in the map once its history has been read from the newest page or paged back, without a
+ * cursor once that reached the end. The cache can write a list before the network has read anything,
+ * so a written list does not tell.
  */
 const etherscanHistoryCursors = new Map<TokenId, EtherscanHistoryCursor | undefined>();
 
@@ -347,6 +348,7 @@ export const loadNextEthUserTransactions = async ({
  * Fetches transactions older than what the UI currently has from Etherscan,
  * persists finalized ones in the backend, and appends them to the store. Pages that hold no row
  * the list shows are read on past, so a call brings rows unless the history ended or a page failed.
+ * A history already read to its end is not asked again.
  *
  * @param identity - The caller's identity, used when persisting finalized transactions.
  * @param address - The user's ETH address to query Etherscan with;
@@ -382,6 +384,12 @@ const loadOlderFromEtherscan = async ({
 	}
 
 	const cursor = getEtherscanHistoryCursor(tokenId);
+
+	// Read to its end already. Asking again would read it once more: over a list with no row, the whole
+	// of it from the newest block.
+	if (isNullish(cursor) && isEtherscanHistoryCursorSet(tokenId)) {
+		return { hasMore: false };
+	}
 
 	if (isNullish(cursor) && nonNullish(oldestLoadedBlockNumber) && oldestLoadedBlockNumber <= 0) {
 		return { hasMore: false };
