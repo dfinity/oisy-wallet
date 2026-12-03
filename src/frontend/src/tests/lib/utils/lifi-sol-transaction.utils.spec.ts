@@ -356,7 +356,7 @@ describe('lifi-sol-transaction.utils', () => {
 						...group,
 						instructions: [
 							{
-								programId: TOKEN_PROGRAM_ADDRESS,
+								programId: address(TOKEN_PROGRAM_ADDRESS),
 								program: 'spl-token',
 								parsed: { type: 'transfer', info: {} },
 								stackHeight: 2
@@ -364,7 +364,7 @@ describe('lifi-sol-transaction.utils', () => {
 							...group.instructions
 						]
 					}
-				] as unknown as Parameters<typeof jupiterRouteLegs>[0])
+				])
 			).toHaveLength(2);
 		});
 
@@ -391,10 +391,10 @@ describe('lifi-sol-transaction.utils', () => {
 						...group,
 						instructions: group.instructions.map((instruction) => ({
 							...instruction,
-							programId: mockSolAddress2
+							programId: address(mockSolAddress2)
 						}))
 					}
-				] as unknown as Parameters<typeof jupiterRouteLegs>[0])
+				])
 			).toBeUndefined();
 		});
 

@@ -19,7 +19,8 @@ import {
 	getCompiledTransactionMessageDecoder,
 	getStructEncoder,
 	getU64Encoder,
-	type Address
+	type Address,
+	type Base58EncodedBytes
 } from '@solana/kit';
 
 // Real `li.quest/v1/quote` Solana → Solana responses with `allowExchanges=jupiter`, captured on
@@ -353,17 +354,17 @@ export const mockJupiterEventInstructions = ({
 }: {
 	data: string;
 	index?: number;
-}): SolanaSimulatedInnerInstructions =>
+}) =>
 	[
 		{
 			index,
 			instructions: [
 				{
-					programId: JUPITER_V6_PROGRAM,
-					accounts: [JUPITER_EVENT_AUTHORITY],
-					data,
+					programId: address(JUPITER_V6_PROGRAM),
+					accounts: [address(JUPITER_EVENT_AUTHORITY)],
+					data: data as Base58EncodedBytes,
 					stackHeight: 2
 				}
 			]
 		}
-	] as unknown as SolanaSimulatedInnerInstructions;
+	] satisfies SolanaSimulatedInnerInstructions;
