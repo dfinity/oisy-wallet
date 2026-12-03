@@ -38,8 +38,9 @@
 
 	let { transaction, token, iconType = 'transaction', singleToken = false }: Props = $props();
 
-	// What the row and its details show: the record with each amount of a mint with a scaled UI
-	// amount in its scaled terms. The record itself keeps the raw amounts the chain states.
+	// What the row shows: the record with each amount of a mint with a scaled UI amount in its
+	// scaled terms. The record itself keeps the raw amounts the chain states. Its details get the
+	// record and scale it themselves, so they follow the multiplier while open.
 	let solanaNetwork = $derived(mapNetworkIdToNetwork(token.network.id));
 
 	let displayedTransaction = $derived(
@@ -183,11 +184,7 @@
 	icon={nonNullish(iconAriaLabel) ? IconConvert : undefined}
 	{iconAriaLabel}
 	{iconType}
-	onClick={() =>
-		modalStore.openSolTransaction({
-			id: modalId,
-			data: { transaction: displayedTransaction, token }
-		})}
+	onClick={() => modalStore.openSolTransaction({ id: modalId, data: { transaction, token } })}
 	status={transactionStatus}
 	timestamp={nonNullish(timestamp) ? Number(timestamp) : timestamp}
 	to={showVenues ? undefined : (toOwner ?? to)}
