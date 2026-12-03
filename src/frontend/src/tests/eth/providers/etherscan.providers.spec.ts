@@ -939,18 +939,32 @@ describe('etherscan.providers', () => {
 				]);
 			});
 
-			it('should move on below a block that is the whole answer', async () => {
+			// Etherscan filters by whole blocks and refuses a `page` × `offset` above its cap, so the rows
+			// of a block past a whole answer stay unread: here the fourth row of block 97.
+			it('should move on to the older blocks below a block that is the whole answer', async () => {
 				serveLists({
 					normal: [],
-					internal: [0, 1, 2].map((index) => internalRow({ block: 97, index })),
+					internal: [
+						...[0, 1, 2, 3].map((index) => internalRow({ block: 97, index })),
+						internalRow({ block: 50 })
+					],
 					cap: 3
 				});
 
 				const provider = new EtherscanProvider(network, chainId);
 
-				const { cursor } = await provider.transactionsPage({ address });
+				const first = await provider.transactionsPage({ address });
 
-				expect(cursor?.endBlocks).toEqual({ txlistinternal: 96 });
+				expect(first.cursor?.endBlocks).toEqual({ txlistinternal: 96 });
+
+				const pages = await pageToTheEnd({ provider, cursor: first.cursor });
+
+				expect(hashes([first, ...pages])).toEqual([
+					'0xinternal-97-0',
+					'0xinternal-97-1',
+					'0xinternal-97-2',
+					'0xinternal-50-0'
+				]);
 			});
 
 			it('should go on past an answer that held only transactions that failed', async () => {

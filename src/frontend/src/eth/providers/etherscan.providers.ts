@@ -228,9 +228,10 @@ const blockSpan = (rows: { blockNumber: string }[]): EtherscanHistoryAnswer['spa
  *
  * Etherscan cuts an answer off at a fixed number of rows, which can split the oldest block it
  * reached, so that block is asked for again. Not when it is the whole answer: asking again would
- * return the same rows, so the list moves on below it. Below `endBlock` either way, so that every
- * answer moves the list on. `undefined` once the list holds nothing more: its answer held no row, or
- * only rows of block 0.
+ * return the same rows, so the list moves on below it, and the rows of that block past the answer
+ * stay unread. Etherscan has no way to page within a block: it filters by whole blocks, and refuses
+ * a `page` × `offset` above 10,000. Below `endBlock` either way, so that every answer moves the list
+ * on. `undefined` once the list holds nothing more: its answer held no row, or only rows of block 0.
  */
 const nextEndBlock = ({
 	span,
