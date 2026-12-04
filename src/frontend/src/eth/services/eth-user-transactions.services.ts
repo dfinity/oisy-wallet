@@ -438,6 +438,21 @@ const loadOlderFromEtherscan = async ({
 		return { hasMore: false, err: result.err };
 	}
 
+	// The first load or other older pages read the newest page meanwhile and set where the history goes
+	// on. This page can be of the history before rows came in, which the newer one left below its cut:
+	// kept, its cursor would pass over them. Carried on from the one set instead.
+	if (isNullish(cursor) && isEtherscanHistoryCursorSet(tokenId)) {
+		return loadOlderFromEtherscan({
+			identity,
+			address,
+			transactionTokenId,
+			tokenId,
+			networkId,
+			oldestLoadedBlockNumber,
+			skipSave
+		});
+	}
+
 	const {
 		page: { transactions: olderTransactions, cursor: nextCursor, newestBlock }
 	} = result;
