@@ -421,6 +421,7 @@ const loadEthTransactions = async ({
 		const cachedHead =
 			startBlock === 0 && nonNullish(cursor) ? maxEthBlockNumberInStore(tokenId) : undefined;
 
+		const pageHashes = new Set(pageTransactions.map(({ hash }) => hash));
 		const belowCut = isNullish(cachedHead)
 			? []
 			: (
@@ -430,7 +431,7 @@ const loadEthTransactions = async ({
 						startBlock: cachedHead + 1,
 						firstLoad: false
 					})
-				).transactions.filter(({ hash }) => !pageTransactions.some((row) => row.hash === hash));
+				).transactions.filter(({ hash }) => !pageHashes.has(hash));
 
 		const newTransactions = [...pageTransactions, ...belowCut];
 
