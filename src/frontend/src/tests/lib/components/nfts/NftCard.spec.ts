@@ -65,6 +65,21 @@ describe('NftCard', () => {
 		expect(getByText(`#${mockValidErc1155Nft.id}`)).toBeInTheDocument();
 	});
 
+	it('should contain the painting of the image within its box', async () => {
+		const { findByTestId } = render(NftCard, {
+			props: {
+				nft: mockValidErc1155Nft,
+				testId,
+				type: 'card-link',
+				source: NFT_COLLECTION_ROUTE
+			}
+		});
+
+		const image = await findByTestId(`${testId}-image`);
+
+		expect(image.closest('.contain-paint')).toBeInTheDocument();
+	});
+
 	it('should render the small copy of an SVG image', async () => {
 		const mockThumbnail = 'data:image/png;base64,dGh1bWJuYWls';
 

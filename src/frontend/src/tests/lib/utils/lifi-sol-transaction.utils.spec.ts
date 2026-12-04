@@ -4,6 +4,7 @@ import { LifiQuoteRejectedError } from '$lib/types/errors';
 import {
 	assertLifiSolInstructions,
 	assertLifiSolSimulation,
+	assertLifiSolUserAccounts,
 	callsUnpinnedProgram,
 	decodeJupiterRoute,
 	jupiterRouteMinimum,
@@ -46,7 +47,13 @@ import {
 	mockSolAddress2
 } from '$tests/mocks/sol.mock';
 import { assertNonNullish, nonNullish } from '@dfinity/utils';
-import { AccountRole, address, getBase16Encoder } from '@solana/kit';
+import {
+	AccountRole,
+	address,
+	getBase16Encoder,
+	lamports,
+	type Base64EncodedBytes
+} from '@solana/kit';
 
 const USDC = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
 const PYUSD = '2b1kV6DkPAnxd5ixfnxCpjxmKwqjjaYmCZfHsFu24GXo';
@@ -1152,6 +1159,75 @@ describe('lifi-sol-transaction.utils', () => {
 					})
 				});
 			});
+
+			// The SOL → USDC fixture's wrap, the second System transfer, and its sync, for the same user.
+			const solToUsdcWrap = () =>
+				instructionAt({
+					instructions: instructionsOf(mockLifiSolSolToUsdc),
+					programAddress: SYSTEM_PROGRAM_ADDRESS,
+					nth: 1
+				});
+
+			const solToUsdcSync = () =>
+				instructionAt({
+					instructions: instructionsOf(mockLifiSolSolToUsdc),
+					programAddress: TOKEN_PROGRAM_ADDRESS
+				});
+
+			it('should refuse a wrap for an SPL source', async () => {
+				await expectRejected({
+					fixture: mockLifiSolUsdcToUsdt,
+					instructions: [...instructionsOf(mockLifiSolUsdcToUsdt), solToUsdcWrap()]
+				});
+			});
+
+			it('should refuse a sync for an SPL source', async () => {
+				await expectRejected({
+					fixture: mockLifiSolUsdcToUsdt,
+					instructions: [...instructionsOf(mockLifiSolUsdcToUsdt), solToUsdcSync()]
+				});
+			});
+
+			const withWrap = (amount: bigint) => {
+				const instructions = instructionsOf(mockLifiSolSolToUsdc);
+				const index = indexOf({ instructions, programAddress: SYSTEM_PROGRAM_ADDRESS, nth: 1 });
+
+				return replaceAt({
+					instructions,
+					index,
+					instruction: withData({
+						instruction: solToUsdcWrap(),
+						edit: ({ view }) => view.setBigUint64(4, amount, true)
+					})
+				});
+			};
+
+			// The fixture wraps 99,750,000 lamports, which with the fee of 250,000 make the amount.
+			it('should refuse wrapping more than the amount less the fee', async () => {
+				await expectRejected({
+					fixture: mockLifiSolSolToUsdc,
+					instructions: withWrap(99_750_001n)
+				});
+			});
+
+			it('should accept wrapping less than the amount less the fee', async () => {
+				await expect(
+					assertWith({ fixture: mockLifiSolSolToUsdc, instructions: withWrap(99_749_999n) })
+				).resolves.toBeDefined();
+			});
+
+			it('should count every wrap toward the amount', async () => {
+				await expectRejected({
+					fixture: mockLifiSolSolToUsdc,
+					instructions: [
+						...instructionsOf(mockLifiSolSolToUsdc),
+						withData({
+							instruction: solToUsdcWrap(),
+							edit: ({ view }) => view.setBigUint64(4, 1n, true)
+						})
+					]
+				});
+			});
 		});
 
 		describe('closes', () => {
@@ -1620,6 +1696,159 @@ describe('lifi-sol-transaction.utils', () => {
 
 				await expectRejected({ fixture: mockLifiSolUsdcToUsdt, instructions });
 			});
+		});
+	});
+
+	describe('assertLifiSolUserAccounts', () => {
+		const user = mockLifiSolUser;
+		const source = mockAtaAddress;
+		const destination = mockAtaAddress2;
+		const other = mockAtaAddress3;
+
+		// A token account as the RPC parses it; a wrapped SOL one states its rent-exempt reserve.
+		const tokenAccount = ({
+			owner = user,
+			amount,
+			lamports: balance = 2_039_280n,
+			rentExemptReserve
+		}: {
+			owner?: SolAddress;
+			amount: bigint;
+			lamports?: bigint;
+			rentExemptReserve?: bigint;
+		}): NonNullable<SolanaParsedAccountInfo> => ({
+			executable: false,
+			lamports: lamports(balance),
+			owner: address(TOKEN_PROGRAM_ADDRESS),
+			space: 165n,
+			data: {
+				program: 'spl-token',
+				space: 165n,
+				parsed: {
+					type: 'account',
+					info: {
+						mint: nonNullish(rentExemptReserve) ? WSOL_TOKEN.address : USDC,
+						owner,
+						tokenAmount: { amount: `${amount}`, decimals: 6 },
+						...(nonNullish(rentExemptReserve) && {
+							isNative: true,
+							rentExemptReserve: { amount: `${rentExemptReserve}` }
+						})
+					}
+				}
+			}
+		});
+
+		const systemAccount: NonNullable<SolanaParsedAccountInfo> = {
+			executable: false,
+			lamports: lamports(1_000_000_000n),
+			owner: address(SYSTEM_PROGRAM_ADDRESS),
+			space: ZERO,
+			data: ['' as Base64EncodedBytes, 'base64']
+		};
+
+		const assertWith = (accounts: { address: SolAddress; info: SolanaParsedAccountInfo }[]) =>
+			assertLifiSolUserAccounts({
+				accounts,
+				userAddress: user,
+				boundAccounts: [source, destination]
+			});
+
+		it('should accept the source and the destination holding a balance', () => {
+			expect(() =>
+				assertWith([
+					{ address: source, info: tokenAccount({ amount: 1_000n }) },
+					{ address: destination, info: tokenAccount({ amount: 1_000n }) }
+				])
+			).not.toThrow();
+		});
+
+		// Such as the accounts a route passes its tokens through between legs.
+		it("should accept another token account of the user's holding nothing", () => {
+			expect(() =>
+				assertWith([{ address: other, info: tokenAccount({ amount: ZERO }) }])
+			).not.toThrow();
+		});
+
+		it("should refuse another token account of the user's holding a balance", () => {
+			expect(() => assertWith([{ address: other, info: tokenAccount({ amount: 1n }) }])).toThrow(
+				LifiQuoteRejectedError
+			);
+		});
+
+		it("should refuse the user's wrapped SOL account holding lamports beyond its reserve, unsynced", () => {
+			expect(() =>
+				assertWith([
+					{
+						address: other,
+						info: tokenAccount({
+							amount: ZERO,
+							lamports: 2_039_281n,
+							rentExemptReserve: 2_039_280n
+						})
+					}
+				])
+			).toThrow(LifiQuoteRejectedError);
+		});
+
+		it("should accept the user's wrapped SOL account holding its reserve alone", () => {
+			expect(() =>
+				assertWith([
+					{
+						address: other,
+						info: tokenAccount({
+							amount: ZERO,
+							lamports: 2_039_280n,
+							rentExemptReserve: 2_039_280n
+						})
+					}
+				])
+			).not.toThrow();
+		});
+
+		it("should accept anyone else's token account holding a balance", () => {
+			expect(() =>
+				assertWith([{ address: other, info: tokenAccount({ owner: mockSolAddress2, amount: 1n }) }])
+			).not.toThrow();
+		});
+
+		it("should accept the user's own wallet and accounts that do not exist", () => {
+			expect(() =>
+				assertWith([
+					{ address: user, info: systemAccount },
+					{ address: other, info: null }
+				])
+			).not.toThrow();
+		});
+
+		it.each([
+			{ program: 'Token', owner: TOKEN_PROGRAM_ADDRESS },
+			{ program: 'Token-2022', owner: TOKEN_2022_PROGRAM_ADDRESS }
+		])('should refuse a $program account the RPC returns unparsed', ({ owner }) => {
+			const info: NonNullable<SolanaParsedAccountInfo> = {
+				executable: false,
+				lamports: lamports(2_039_280n),
+				owner: address(owner),
+				space: 165n,
+				data: ['' as Base64EncodedBytes, 'base64']
+			};
+
+			expect(() => assertWith([{ address: other, info }])).toThrow(LifiQuoteRejectedError);
+		});
+
+		it.each([
+			{ type: 'mint', space: 82n },
+			{ type: 'multisig', space: 355n }
+		])("should accept a token program's $type", ({ type, space }) => {
+			const info: NonNullable<SolanaParsedAccountInfo> = {
+				executable: false,
+				lamports: lamports(1_461_600n),
+				owner: address(TOKEN_PROGRAM_ADDRESS),
+				space,
+				data: { program: 'spl-token', space, parsed: { type, info: {} } }
+			};
+
+			expect(() => assertWith([{ address: other, info }])).not.toThrow();
 		});
 	});
 

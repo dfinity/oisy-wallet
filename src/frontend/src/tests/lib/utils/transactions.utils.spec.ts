@@ -2150,6 +2150,23 @@ describe('transactions.utils', () => {
 				})
 			).toEqual({});
 		});
+
+		it('should leave a destination known from a fungible send unchanged by a later collection transfer to it', () => {
+			const collectionTransfer = { ...ethSend, hash: '0x3', value: 2500n, timestamp: 300 };
+
+			expect(
+				getDestinations({
+					[ETHEREUM_TOKEN_ID]: [{ data: ethSend, certified: false }],
+					[mockValidErc1155Token.id]: [{ data: collectionTransfer, certified: false }]
+				})
+			).toEqual({
+				[mockEthAddress2]: {
+					amounts: [{ value: ethSend.value, token: ETHEREUM_TOKEN }],
+					timestamp: ethSend.timestamp,
+					address: mockEthAddress2
+				}
+			});
+		});
 	});
 
 	describe('findOldestTransaction', () => {
