@@ -53,6 +53,7 @@ import {
 	areTransactionsStoresLoading,
 	filterReceivedMicroTransactions,
 	findOldestTransaction,
+	getEthKnownDestinations,
 	getKnownDestinations,
 	getReceivedMicroTransactions,
 	isTransactionsStoreEmpty,
@@ -64,10 +65,14 @@ import {
 import type { SolCertifiedTransactionsData } from '$sol/stores/sol-transactions.store';
 import type { SolTransactionUi } from '$sol/types/sol-transaction';
 import { createMockBtcTransactionsUi } from '$tests/mocks/blockchain-transactions.mock';
+import { mockCkMinterInfo } from '$tests/mocks/ck-minter.mock';
+import { mockValidErc1155Token } from '$tests/mocks/erc1155-tokens.mock';
+import { mockValidErc721Token } from '$tests/mocks/erc721-tokens.mock';
 import {
 	createMockEthCertifiedTransactions,
 	mockEthTransaction
 } from '$tests/mocks/eth-transactions.mock';
+import { mockEthAddress, mockEthAddress2, mockEthAddress3 } from '$tests/mocks/eth.mock';
 import { getMockExchanges, mockExchanges } from '$tests/mocks/exchanges.mock';
 import { mockValidIcrcToken } from '$tests/mocks/ic-tokens.mock';
 import {
@@ -1992,6 +1997,75 @@ describe('transactions.utils', () => {
 			])('should never list $name', ({ burn, token }) => {
 				expect(burn.type).toBe('burn');
 				expect(getKnownDestinations([{ ...burn, token }])).toEqual({});
+			});
+		});
+	});
+
+	describe('getEthKnownDestinations', () => {
+		const tokens: Token[] = [
+			ETHEREUM_TOKEN,
+			USDC_TOKEN,
+			mockValidErc721Token,
+			mockValidErc1155Token
+		];
+
+		const ethSend = { ...mockEthTransaction, hash: '0x1', to: mockEthAddress2, timestamp: 100 };
+		const usdcSend = { ...mockEthTransaction, hash: '0x2', to: mockEthAddress3, timestamp: 200 };
+
+		const getDestinations = (transactions: EthCertifiedTransactionsData) =>
+			getEthKnownDestinations({
+				transactions,
+				ckMinterInfo: { data: mockCkMinterInfo, certified: true },
+				ethAddress: mockEthAddress,
+				tokens,
+				networkId: ETHEREUM_NETWORK_ID
+			});
+
+		it('should count the sends of the native token and of fungible tokens', () => {
+			expect(
+				getDestinations({
+					[ETHEREUM_TOKEN_ID]: [{ data: ethSend, certified: false }],
+					[USDC_TOKEN_ID]: [{ data: usdcSend, certified: false }]
+				})
+			).toEqual({
+				[mockEthAddress2]: {
+					amounts: [{ value: ethSend.value, token: ETHEREUM_TOKEN }],
+					timestamp: ethSend.timestamp,
+					address: mockEthAddress2
+				},
+				[mockEthAddress3]: {
+					amounts: [{ value: usdcSend.value, token: USDC_TOKEN }],
+					timestamp: usdcSend.timestamp,
+					address: mockEthAddress3
+				}
+			});
+		});
+
+		it.each([
+			{ name: 'an ERC-721 collection', token: mockValidErc721Token },
+			{ name: 'an ERC-1155 collection', token: mockValidErc1155Token }
+		])('should not count a transfer from the user listed by $name', ({ token }) => {
+			expect(
+				getDestinations({
+					[token.id]: [{ data: { ...usdcSend, value: 2500n }, certified: false }]
+				})
+			).toEqual({});
+		});
+
+		it('should leave a destination known from a fungible send unchanged by a later collection transfer to it', () => {
+			const collectionTransfer = { ...ethSend, hash: '0x3', value: 2500n, timestamp: 300 };
+
+			expect(
+				getDestinations({
+					[ETHEREUM_TOKEN_ID]: [{ data: ethSend, certified: false }],
+					[mockValidErc1155Token.id]: [{ data: collectionTransfer, certified: false }]
+				})
+			).toEqual({
+				[mockEthAddress2]: {
+					amounts: [{ value: ethSend.value, token: ETHEREUM_TOKEN }],
+					timestamp: ethSend.timestamp,
+					address: mockEthAddress2
+				}
 			});
 		});
 	});
