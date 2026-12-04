@@ -124,8 +124,8 @@ const systemTransferSource = (info: object): SolAddress | undefined =>
  * Whether an idempotent account creation found the account already there and did nothing.
  *
  * The run reads every account an instruction writes, and the account a creation names is written,
- * so a pre-state is what says it already existed. Without a run there are no pre-states and
- * nothing is read as a no-op, which is right: the creation is then unrefuted.
+ * so a pre-state is what says it already existed. Without a run, the only pre-states are the ones
+ * the caller read itself, and every other creation is unrefuted, which is right.
  */
 const noOpCreations = ({
 	flattened,
