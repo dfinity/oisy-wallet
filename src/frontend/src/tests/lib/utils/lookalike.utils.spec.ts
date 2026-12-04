@@ -102,7 +102,13 @@ describe('lookalike.utils', () => {
 			}
 		);
 
-		describe('a token spelt with mathematical capitals', () => {
+		it('should read two characters as the one letter they look like together', () => {
+			expect(findLookalike({ token: { symbol: 'XYZ', name: 'Internet Cornputer' }, among })).toBe(
+				among[0]
+			);
+		});
+
+		describe('a copy of BTC or ICONFUCIUS', () => {
 			const listed = [
 				{ symbol: 'BTC', name: 'Bitcoin' },
 				{ symbol: 'ICONFUCIUS', name: 'ICONFUCIUS' }
@@ -123,7 +129,16 @@ describe('lookalike.utils', () => {
 					token: { symbol: 'iCONFUC\u{1D408}US', name: 'Mine' },
 					index: 1
 				}
-			])('should find the token it copies: $how', ({ token, index }) => {
+			])('should find the token it copies in mathematical capitals: $how', ({ token, index }) => {
+				expect(findLookalike({ token, among: listed })).toBe(listed[index]);
+			});
+
+			// Each character is read on its own: an l for one I and a lowercase i for the next, or a Greek
+			// capital Nu, which reads as an N as written and as a v in lower case.
+			it.each([
+				{ how: 'an l and a lowercase i', token: { symbol: 'lCONFUCiUS', name: 'Mine' }, index: 1 },
+				{ how: 'a Greek capital Nu', token: { symbol: 'XYZ', name: 'BITCOI\u{39D}' }, index: 0 }
+			])('should find the token it copies with readings mixed: $how', ({ token, index }) => {
 				expect(findLookalike({ token, among: listed })).toBe(listed[index]);
 			});
 		});
