@@ -20,7 +20,11 @@ import type { OptionWalletConnectListener } from '$lib/types/wallet-connect';
 import { consoleWarn } from '$lib/utils/console.utils';
 import { replacePlaceholders } from '$lib/utils/i18n.utils';
 import { waitForMilliseconds } from '$lib/utils/timeout.utils';
-import { estimatePriorityFee, getAccountInfo, getSolCreateAccountFee } from '$sol/api/solana.api';
+import {
+	estimatePriorityFee,
+	getMultipleAccountsInfo,
+	getSolCreateAccountFee
+} from '$sol/api/solana.api';
 import {
 	SOLANA_SIMULATION_TIMEOUT_MILLISECONDS,
 	TOKEN_2022_PROGRAM_ADDRESS,
@@ -282,6 +286,13 @@ export const decode = async ({
 					innerInstructions: [],
 					ownedAddresses: owned?.ownedAddresses ?? [],
 					userAddress: address,
+					// The source account as read above, before the message runs: an unchecked transfer out
+					// of it moves this mint without naming it, until the message closes the account.
+					...(isNullish(mapped.tokenAddress) &&
+						nonNullish(mapped.source) &&
+						nonNullish(tokenAddress) && {
+							accountMintsBefore: { [mapped.source]: tokenAddress }
+						}),
 					rentExemptMinimum,
 					includeUnrecognised: true
 				}),
@@ -427,7 +438,10 @@ const resolveSplTokenAddress = async ({
 	}
 
 	try {
-		const { value } = await getAccountInfo({ address, network });
+		// Read afresh, not through `getAccountInfo`, which keeps an account it found for the rest of
+		// the session: this is the source as it stands before the message, and an account closed
+		// since a previous read would still count as in place.
+		const [value] = await getMultipleAccountsInfo({ addresses: [address], network });
 
 		if (nonNullish(value) && 'parsed' in value.data) {
 			const { mint } = value.data.parsed.info as { mint?: SplTokenAddress };
