@@ -302,6 +302,11 @@ implementing menu-item navigation.
 putting a switch inside a clickable row. Selection buttons expose `aria-pressed`
 through `Button.pressed` or the selectable list primitives.
 
+When a row needs a control of its own (the top-rate tag on token rows), pass it as
+`LogoButton`'s `endAction` (through `TokenCard`): it sits on the right, just before
+the end values and centred with them, and the row's button then lies under the
+content and is named by the rest of it, so the two buttons never nest.
+
 Token rows and navigation entries use an inset keyboard focus outline so rounded and scrolling list containers cannot clip it. Token-group headers pass their expanded state through `TokenCard` and `LogoButton` to the native button.
 
 ## Consistent app menu surfaces
