@@ -208,6 +208,17 @@ const readSolTransaction = ({
 		{}
 	);
 
+	// The decimals of each mint the balances name, before or after: a mint's decimals never change.
+	const mintDecimals = [...(preTokenBalances ?? []), ...(postTokenBalances ?? [])].reduce<
+		Record<SplTokenAddress, number>
+	>(
+		(acc, { mint, uiTokenAmount }) =>
+			nonNullish(mint) && nonNullish(uiTokenAmount?.decimals)
+				? { ...acc, [mint]: uiTokenAmount.decimals }
+				: acc,
+		{}
+	);
+
 	// What each account held going in, so a close can say what it hands back: the instruction
 	// itself states no amount, and for a wrapped SOL account it is the wrapped SOL too.
 	const balances = preBalances ?? [];
@@ -234,6 +245,7 @@ const readSolTransaction = ({
 		ownedAddresses,
 		userAddress: address,
 		addressToToken,
+		mintDecimals,
 		accountHolders,
 		accountMintsBefore,
 		accountLamports,
