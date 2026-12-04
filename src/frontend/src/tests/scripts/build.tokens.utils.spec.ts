@@ -84,6 +84,21 @@ ${svg({
 				{
 					description: 'reference-like text in a comment',
 					content: svg({ inner: '<!-- &#1; &#160; --><path d="M0 0h1v1z"/>' })
+				},
+				{
+					description: 'an embedded image whose data ends like an event handler',
+					content: svg({
+						inner:
+							'<image href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAAR0ZVN0/onAAFFZicIAAAAASUVORK5CYII=" width="1" height="1"/>'
+					})
+				},
+				{
+					description: 'an attribute value that holds text like an event handler',
+					content: svg({ inner: '<rect data-name="a onclick=\'x\'" width="1" height="1"/>' })
+				},
+				{
+					description: 'text like an event handler',
+					content: svg({ inner: '<title>onclick="x"</title><path d="M0 0h1v1z"/>' })
 				}
 			])('writes one with $description unchanged', ({ content }) => {
 				expect(save({ content })).toBe('svg');
