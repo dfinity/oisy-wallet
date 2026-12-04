@@ -423,6 +423,49 @@ describe('AllUtxosLoader', () => {
 
 				expect(get(allUtxosStore)?.allUtxos).toEqual([reserved, free]);
 			});
+
+			it('should keep the list when the reservations change back before the read for the change ends', async () => {
+				let resolveSecondRead: ((response: UtxosPage) => void) | undefined;
+
+				const getUtxosQuerySpy = vi
+					.spyOn(bitcoinApi, 'getUtxosQuery')
+					.mockResolvedValueOnce(pageOf([reserved, free]))
+					.mockImplementationOnce(
+						() =>
+							new Promise((resolve) => {
+								resolveSecondRead = resolve;
+							})
+					);
+
+				mockAuthStore();
+
+				render(AllUtxosLoader, { props });
+
+				await waitFor(() => {
+					expect(get(allUtxosStore)?.allUtxos).toEqual([free]);
+				});
+
+				btcPendingSentTransactionsStore.setPendingTransactions({
+					address: source,
+					pendingTransactions: []
+				});
+
+				await waitFor(() => {
+					expect(getUtxosQuerySpy).toHaveBeenCalledTimes(2);
+				});
+
+				btcPendingSentTransactionsStore.setPendingTransactions({
+					address: source,
+					pendingTransactions: [{ ...reservingSend }]
+				});
+
+				resolveSecondRead?.(pageOf([reserved, free]));
+
+				await runResolvedPromises();
+
+				expect(getUtxosQuerySpy).toHaveBeenCalledTimes(2);
+				expect(get(allUtxosStore)?.allUtxos).toEqual([free]);
+			});
 		});
 	});
 

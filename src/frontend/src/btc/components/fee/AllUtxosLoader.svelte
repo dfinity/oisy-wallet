@@ -54,8 +54,9 @@
 	// The key of the UTXOs the list in the store leaves out, if this loader read it.
 	let listReservedKey: string | undefined;
 
-	// Only the newest read fills the store, so one started before the reservations changed never
-	// replaces the one started after.
+	// A read fills the store only if it is the newest and the UTXOs it left out are still the reserved
+	// ones, so a read started before the reservations changed never replaces the list for the current
+	// ones, even when they changed back without a read of their own.
 	let readId = 0;
 
 	const loadAllUtxos = async () => {
@@ -100,7 +101,10 @@
 			page = fromNullable(next_page);
 		} while (nonNullish(page));
 
-		if (id !== readId) {
+		if (
+			id !== readId ||
+			(nonNullish(reservedKey) && reservedKey !== outpointsKey(pendingUtxoOutpoints))
+		) {
 			return;
 		}
 
