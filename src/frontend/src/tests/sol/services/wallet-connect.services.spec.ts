@@ -74,7 +74,11 @@ import {
 	getCreateAccountInstruction,
 	getCreateAccountWithSeedInstruction
 } from '@solana-program/system';
-import { getApproveCheckedInstruction, getApproveInstruction } from '@solana-program/token';
+import {
+	getApproveCheckedInstruction,
+	getApproveInstruction,
+	getTransferInstruction
+} from '@solana-program/token';
 import type { SignatureBytes } from '@solana/keys';
 import {
 	AccountRole,
@@ -751,6 +755,67 @@ describe('wallet-connect.services', () => {
 				expect(spyMapSolInstructionSummaries).toHaveBeenCalledExactlyOnceWith(
 					expect.objectContaining({ rentExemptMinimum: mockRentExemptMinimum })
 				);
+			});
+
+			// An unchecked transfer names no mint, and without a run the list has only the message to
+			// read. The mint the review reads off the source account is the one the transfer moves.
+			it('should name the token of an unchecked transfer read from the message', async () => {
+				const { mapSolTransactionMessage: mapper } = await vi.importActual<{
+					mapSolTransactionMessage: typeof mapSolTransactionMessage;
+				}>('$sol/utils/sol-transactions.utils');
+
+				vi.spyOn(solTransactionsUtils, 'mapSolTransactionMessage').mockImplementation(mapper);
+
+				vi.mocked(simulateSolTransaction).mockResolvedValue(undefined);
+
+				vi.mocked(getAccountInfo).mockResolvedValue({
+					value: { data: { parsed: { info: { mint: mockSplAddress } } } }
+				} as unknown as Awaited<ReturnType<typeof getAccountInfo>>);
+
+				const transactionMessage = pipe(
+					createTransactionMessage({ version: 0 }),
+					(tx) => setTransactionMessageFeePayer(address(mockSolAddress), tx),
+					(tx) =>
+						setTransactionMessageLifetimeUsingBlockhash(
+							{
+								blockhash: blockhash('HSR6rNUUeh6Grf2mVzP6u33wEfvXeLt7rNaTqkQoFLtN'),
+								lastValidBlockHeight: 100n
+							},
+							tx
+						),
+					(tx) =>
+						appendTransactionMessageInstructions(
+							[
+								getTransferInstruction({
+									source: address(mockAtaAddress),
+									destination: address(mockSolAddress3),
+									authority: createNoopSigner(address(mockSolAddress)),
+									amount: 1_000_000_000n
+								})
+							],
+							tx
+						)
+				);
+
+				vi.spyOn(solTransactionsUtils, 'parseSolBase64TransactionMessage').mockResolvedValue(
+					transactionMessage
+				);
+
+				const result = await decode({
+					base64EncodedTransactionMessage,
+					networkId,
+					address: mockSolAddress
+				});
+
+				expect(result.instructions).toStrictEqual([
+					{
+						kind: 'send',
+						amount: 1_000_000_000n,
+						tokenAddress: mockSplAddress,
+						counterparty: mockSolAddress3,
+						own: false
+					}
+				]);
 			});
 
 			// An empty list is the run's answer that there is nothing to list. Rebuilt from the

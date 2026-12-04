@@ -282,6 +282,13 @@ export const decode = async ({
 					innerInstructions: [],
 					ownedAddresses: owned?.ownedAddresses ?? [],
 					userAddress: address,
+					// The mint read off the source account above: the one an unchecked transfer out of it
+					// moves without naming.
+					...(isNullish(mapped.tokenAddress) &&
+						nonNullish(mapped.source) &&
+						nonNullish(tokenAddress) && {
+							addressToToken: { [mapped.source]: tokenAddress }
+						}),
 					rentExemptMinimum,
 					includeUnrecognised: true
 				}),
