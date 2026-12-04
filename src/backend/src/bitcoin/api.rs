@@ -18,7 +18,7 @@ use shared::types::{
 
 use super::{
     broadcast_state_model::BroadcastOutcome,
-    utxo_read_model::{UnfinishedUtxoReads, UtxoRead},
+    utxo_read_model::{KeptUtxoReads, UtxoRead},
 };
 use crate::utils::rate_limiter::BTC_UTXO_PAGES_RATE_LIMITER;
 
@@ -40,8 +40,8 @@ thread_local! {
     static FEE_UPDATE_STARTED_AT: RefCell<Option<u64>> = const { RefCell::new(None) };
     /// The callers' UTXO reads that ran out of page budget (see [`get_all_utxos`]). Heap only: after
     /// an upgrade, such a read starts over.
-    static UNFINISHED_UTXO_READS: RefCell<UnfinishedUtxoReads> =
-        RefCell::new(UnfinishedUtxoReads::default());
+    static KEPT_UTXO_READS: RefCell<KeptUtxoReads> =
+        RefCell::new(KeptUtxoReads::default());
 }
 
 /// Returns the UTXOs of the given bitcoin address.
@@ -83,7 +83,7 @@ pub async fn get_balance(
 /// Why [`get_all_utxos`] returned no UTXOs.
 pub enum GetAllUtxosError {
     /// The caller has no further pages left in `BTC_UTXO_PAGES_RATE_LIMITER`. The read so far is
-    /// kept, if `UnfinishedUtxoReads` has room for it, for the caller's next read to continue.
+    /// kept, if `KeptUtxoReads` has room for it, for the caller's next read to continue.
     RateLimited(RateLimitError),
     InternalError(String),
 }
@@ -106,7 +106,7 @@ pub struct AllUtxos {
 /// the read stops with `RateLimited` and returns none of the UTXOs: a part of the list would make
 /// `prune_pending_transactions` drop reservations whose UTXOs are on a page not read.
 ///
-/// The pages read are kept for the caller (`UnfinishedUtxoReads`), and the caller's next read
+/// The pages read are kept for the caller (`KeptUtxoReads`), and the caller's next read
 /// continues from the page it stopped at. So an address with more UTXOs than one minute of the
 /// budget reads is read over several calls. Its pages list the UTXOs as of the call that read the
 /// first page (`AllUtxos::read_started_ns`). The call that completes it reads the newest pages
@@ -115,7 +115,7 @@ pub struct AllUtxos {
 /// stops is continued like any read.
 ///
 /// A UTXO spent after the first page is still listed: only every page read again at the current tip
-/// would show it spent. `UNFINISHED_UTXO_READ_TTL_NS` bounds how long that lasts. A read finished
+/// would show it spent. `KEPT_UTXO_READ_TTL_NS` bounds how long that lasts. A read finished
 /// in one call has the same gap, only shorter, as the Bitcoin canister lists a UTXO until the
 /// transaction that spends it has `min_confirmations` confirmations.
 pub async fn get_all_utxos(
@@ -132,12 +132,12 @@ pub async fn get_all_utxos(
     };
 
     let now_ns = ic_cdk::api::time();
-    let unfinished = UNFINISHED_UTXO_READS.with_borrow_mut(|reads| {
+    let kept = KEPT_UTXO_READS.with_borrow_mut(|reads| {
         reads.take(caller, network, &address, final_min_confirmations, now_ns)
     });
 
     read_all_utxos(
-        unfinished,
+        kept,
         now_ns,
         || {
             get_utxos(
@@ -155,7 +155,7 @@ pub async fn get_all_utxos(
             )
         },
         |read| {
-            UNFINISHED_UTXO_READS.with_borrow_mut(|reads| {
+            KEPT_UTXO_READS.with_borrow_mut(|reads| {
                 reads.keep(
                     caller,
                     network,
@@ -170,11 +170,11 @@ pub async fn get_all_utxos(
     .await
 }
 
-/// [`get_all_utxos`] from the caller's `unfinished` read, if any, with the calls and the budget as
+/// [`get_all_utxos`] from the caller's `kept` read, if any, with the calls and the budget as
 /// closures, so unit tests can drive it: `fetch_first_page` reads the address's first page, and
 /// `keep` keeps a read that ran out of budget for the caller's next read.
 async fn read_all_utxos<FirstPageFut, PageFut>(
-    unfinished: Option<UtxoRead>,
+    kept: Option<UtxoRead>,
     now_ns: u64,
     mut fetch_first_page: impl FnMut() -> FirstPageFut,
     mut take_page: impl FnMut() -> Result<(), RateLimitError>,
@@ -185,9 +185,9 @@ where
     FirstPageFut: Future<Output = Result<GetUtxosResponse, String>>,
     PageFut: Future<Output = Result<GetUtxosResponse, String>>,
 {
-    let mut continued = unfinished.is_some();
+    let mut continued = kept.is_some();
 
-    let mut read = if let Some(read) = unfinished {
+    let mut read = if let Some(read) = kept {
         read
     } else {
         let first_page = fetch_first_page()
@@ -542,7 +542,7 @@ mod tests {
         add_page, broadcast_outcome, read_all_utxos, read_further_pages, AllUtxos,
         BroadcastOutcome, GetAllUtxosError, ReadStopped, UtxoRead,
     };
-    use crate::bitcoin::utxo_read_model::UnfinishedUtxoReads;
+    use crate::bitcoin::utxo_read_model::KeptUtxoReads;
 
     const ADDRESS: &str = "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq";
 
@@ -703,21 +703,21 @@ mod tests {
     /// One read of caller 1's address, whose pages are 1 to 3 and whose first page is now
     /// `first_page`, at `now_ns` with `budget` further pages.
     fn read_at(
-        reads: &RefCell<UnfinishedUtxoReads>,
+        reads: &RefCell<KeptUtxoReads>,
         now_ns: u64,
         budget: u32,
         first_page: &GetUtxosResponse,
         fetched: &RefCell<Vec<u8>>,
     ) -> Result<AllUtxos, GetAllUtxosError> {
         let caller = Principal::from_slice(&[1]);
-        let unfinished =
+        let kept =
             reads
                 .borrow_mut()
                 .take(caller, BitcoinNetwork::Mainnet, ADDRESS, Some(4), now_ns);
         let mut left = budget;
 
         block_on(read_all_utxos(
-            unfinished,
+            kept,
             now_ns,
             || ready(Ok(first_page.clone())),
             || {
@@ -743,7 +743,7 @@ mod tests {
 
     #[test]
     fn an_address_read_over_two_calls_returns_every_utxo_as_of_the_first() {
-        let reads = RefCell::new(UnfinishedUtxoReads::default());
+        let reads = RefCell::new(KeptUtxoReads::default());
         let fetched = RefCell::new(vec![]);
 
         let first = read_at(&reads, 10, 1, &page(1, Some(2)), &fetched);
