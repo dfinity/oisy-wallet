@@ -55,6 +55,9 @@ export interface SolInstructionSummary {
 	// Absent for native SOL. A mint the wallet cannot name is still carried, so the component can
 	// mark it rather than pass it off as a ticker.
 	tokenAddress?: SplTokenAddress;
+	// Set on a token transfer whose mint nobody read: an unchecked transfer names none, and without
+	// a run nothing else may. The line then states its amount in token units.
+	mintUnread?: boolean;
 	decimals?: number;
 	// The other side of a transfer, or the delegate of an approval.
 	counterparty?: SolAddress;

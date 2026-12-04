@@ -510,6 +510,7 @@ const simulate = async ({
 			instructions: transactionMessage.instructions,
 			innerInstructions
 		}),
+		innerInstructions,
 		slot: snapshot.slot
 	};
 };
