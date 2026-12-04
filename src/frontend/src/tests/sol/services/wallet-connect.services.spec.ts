@@ -840,6 +840,62 @@ describe('wallet-connect.services', () => {
 					expect.objectContaining({ instructions: [], simulatedInstructions: true })
 				);
 			});
+
+			// Read from the message, a token transfer states an amount of a mint no run named.
+			describe('a token line read from the message', () => {
+				const tokenLine: SolInstructionSummary[] = [
+					{
+						kind: 'send',
+						amount: 5n,
+						tokenAddress: mockAtaAddress3,
+						decimals: 6,
+						counterparty: mockSolAddress2
+					}
+				];
+
+				// What the network answers for a mint without a scaled UI amount.
+				const plainMint = {
+					data: { parsed: { type: 'mint', info: { decimals: 6 } } }
+				} as unknown as Awaited<ReturnType<typeof getMultipleAccountsInfo>>[number];
+
+				let spyMapSolInstructionSummaries: MockInstance<
+					typeof solInstructionSummaryUtils.mapSolInstructionSummaries
+				>;
+
+				beforeEach(() => {
+					spyMapSolInstructionSummaries = vi
+						.spyOn(solInstructionSummaryUtils, 'mapSolInstructionSummaries')
+						.mockReturnValue(tokenLine);
+
+					vi.mocked(simulateSolTransaction).mockResolvedValue({
+						parties: mockParties,
+						unreadPrograms: []
+					});
+				});
+
+				afterEach(() => {
+					spyMapSolInstructionSummaries.mockRestore();
+				});
+
+				it('should read the scaled UI amount of its mint', async () => {
+					vi.mocked(getMultipleAccountsInfo).mockResolvedValueOnce([plainMint]);
+
+					await decode({ base64EncodedTransactionMessage, networkId, address: mockSolAddress });
+
+					expect(getMultipleAccountsInfo).toHaveBeenCalledWith({
+						addresses: [mockAtaAddress3],
+						network: 'mainnet'
+					});
+				});
+
+				it('should not review when it cannot read it', async () => {
+					vi.mocked(getMultipleAccountsInfo).mockRejectedValueOnce(new Error('RPC unavailable'));
+
+					await expect(
+						decode({ base64EncodedTransactionMessage, networkId, address: mockSolAddress })
+					).rejects.toThrow(`The scaled UI amount of ${mockAtaAddress3} could not be read.`);
+				});
+			});
 		});
 
 		describe('transfer parties', () => {
