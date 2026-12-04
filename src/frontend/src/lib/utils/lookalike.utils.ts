@@ -25,9 +25,12 @@ export const toLookalikeKey = (text: string): string =>
 // lookalike such as a capital I for a lowercase l only shows in the case it is written in. The key
 // mapped once more covers a character that only turns into a letter with a lookalike after the
 // mapping: a circled m (NFKC) or a mathematical capital M (lower case) becomes an m, which maps to rn.
+// The label in NFKC form and lower case covers a mathematical capital, which has no lower case of
+// its own: there its I reads as an i, not only as the l the list maps it to.
 const toLookalikeKeys = (label: string): string[] => [
 	toLookalikeKey(label),
 	toLookalikeKey(label.toLowerCase()),
+	toLookalikeKey(label.normalize('NFKC').toLowerCase()),
 	toLookalikeKey(toLookalikeKey(label))
 ];
 

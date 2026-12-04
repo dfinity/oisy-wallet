@@ -102,6 +102,32 @@ describe('lookalike.utils', () => {
 			}
 		);
 
+		describe('a token spelt with mathematical capitals', () => {
+			const listed = [
+				{ symbol: 'BTC', name: 'Bitcoin' },
+				{ symbol: 'ICONFUCIUS', name: 'ICONFUCIUS' }
+			];
+
+			// A mathematical capital has no lower case, so only its NFKC form, lowered, reads its I as an i.
+			it.each([
+				{
+					how: 'all bold',
+					token: {
+						symbol: 'XYZ',
+						name: '\u{1D401}\u{1D408}\u{1D413}\u{1D402}\u{1D40E}\u{1D408}\u{1D40D}'
+					},
+					index: 0
+				},
+				{
+					how: 'a bold I in mixed case',
+					token: { symbol: 'iCONFUC\u{1D408}US', name: 'Mine' },
+					index: 1
+				}
+			])('should find the token it copies: $how', ({ token, index }) => {
+				expect(findLookalike({ token, among: listed })).toBe(listed[index]);
+			});
+		});
+
 		it('should still treat a lowercase l as the capital I it looks like', () => {
 			expect(findLookalike({ token: { symbol: 'lCP', name: 'Mine' }, among })).toBe(among[0]);
 		});
