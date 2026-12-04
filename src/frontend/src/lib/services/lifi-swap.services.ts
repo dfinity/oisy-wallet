@@ -44,7 +44,11 @@ import { isNetworkIdSOLMainnet } from '$lib/utils/network.utils';
 import { resolveSwapTokenLookup } from '$lib/utils/swap-tokens-filter.utils';
 import { untilAborted } from '$lib/utils/timeout.utils';
 import { splTokens } from '$sol/derived/spl.derived';
-import { toSplRawAmount, toSplScaledAmount } from '$sol/services/spl-scaled-ui-amount.services';
+import {
+	toSplRawAmount,
+	toSplScaledAmount,
+	toStoredSplScaledAmount
+} from '$sol/services/spl-scaled-ui-amount.services';
 import { isNullish, nonNullish, notEmptyString } from '@dfinity/utils';
 import {
 	ChainId,
@@ -356,6 +360,39 @@ const toScaledLifiOffer = async ({
 				})
 			};
 
+// An offer as `fetchLifiSwapQuote` serves it, cached or not: stated again from LI.FI's raw amounts
+// with the destination's multiplier in effect, which a scheduled switch or a newer read can change
+// within the cache window. The offer itself is served while that states it as it is, and also
+// without a multiplier in the store.
+const restateLifiOffer = ({
+	offer,
+	destinationToken
+}: {
+	offer: SwapMappedResult | undefined;
+	destinationToken: Token;
+}): SwapMappedResult | undefined => {
+	if (offer?.provider !== SwapProvider.LIFI) {
+		return offer;
+	}
+
+	const { toAmount, toAmountMin } = offer.swapDetails.estimate;
+
+	const receiveAmount = toStoredSplScaledAmount({
+		token: destinationToken,
+		amount: BigInt(toAmount)
+	});
+	const receiveOutMinimum = toStoredSplScaledAmount({
+		token: destinationToken,
+		amount: BigInt(toAmountMin)
+	});
+
+	return isNullish(receiveAmount) ||
+		isNullish(receiveOutMinimum) ||
+		(receiveAmount === offer.receiveAmount && receiveOutMinimum === offer.receiveOutMinimum)
+		? offer
+		: { ...offer, receiveAmount, receiveOutMinimum };
+};
+
 const loadLifiSwapQuote = async ({
 	request,
 	sourceToken,
@@ -479,11 +516,14 @@ export const fetchLifiSwapQuote = async (
 
 	const key = JSON.stringify(request);
 
-	if (nonNullish(quoteCache) && quoteCache.key === key && isFresh(quoteCache)) {
-		return toLifiSwapQuoteResult(await quoteCache.result);
-	}
-
 	const { sourceToken, destinationToken, amount } = params;
+
+	if (nonNullish(quoteCache) && quoteCache.key === key && isFresh(quoteCache)) {
+		return restateLifiOffer({
+			offer: toLifiSwapQuoteResult(await quoteCache.result),
+			destinationToken
+		});
+	}
 
 	const entry: LifiQuoteCacheEntry = {
 		key,
@@ -497,7 +537,7 @@ export const fetchLifiSwapQuote = async (
 
 	entry.settledAt = Date.now();
 
-	return toLifiSwapQuoteResult(outcome);
+	return restateLifiOffer({ offer: toLifiSwapQuoteResult(outcome), destinationToken });
 };
 
 /**
