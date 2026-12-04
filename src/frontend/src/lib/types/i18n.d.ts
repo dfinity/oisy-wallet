@@ -1078,6 +1078,38 @@ interface I18nCycles_top_up {
 	alt: { enable_token: string };
 }
 
+interface I18nPrivate_icp {
+	text: {
+		private: string;
+		title: string;
+		description: string;
+		opening: string;
+		private_balance: string;
+		icp_balance: string;
+		make_private: string;
+		move_out: string;
+		make_private_title: string;
+		move_out_title: string;
+		review_title: string;
+		amount: string;
+		network_fees: string;
+		private_fees: string;
+		you_receive: string;
+		first_deposit: string;
+		confirm: string;
+		made_private: string;
+		moved_out: string;
+		step_initialization: string;
+		step_keys: string;
+		step_prepare: string;
+		step_approve: string;
+		step_prove: string;
+		step_submit: string;
+		step_confirm: string;
+	};
+	error: { open_failed: string; not_possible: string; failed: string };
+}
+
 interface I18nActive_user_transactions {
 	text: {
 		button_label: string;
@@ -2970,6 +3002,7 @@ interface I18n {
 	burn: I18nBurn;
 	cycles_mint: I18nCycles_mint;
 	cycles_top_up: I18nCycles_top_up;
+	private_icp: I18nPrivate_icp;
 	active_user_transactions: I18nActive_user_transactions;
 	scanner: I18nScanner;
 	convert: I18nConvert;

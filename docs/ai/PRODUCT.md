@@ -335,6 +335,18 @@ The two gas figures show how far estimates fall short, per token and network. Th
 
 Paid with ICP, `result_error_code` takes the mint's codes, with the same meaning: `refunded` (the CMC returned the ICP, minus its fees), `failed` (another final CMC answer), and, where nothing moved, `transfer_failed`, `not_trackable`, `timed_out` and `not_sent`. `event_severity` is `error` for `refunded` and `failed`, `warn` for the others. The events fire as a mint's do: a top-up that ends in the modal before any ICP moves reports from there, once its row is deleted, and every other ending fires from its active user transaction under the loader's rule. The event never carries the CMC's own reason text.
 
+### Private ICP tracking
+
+[Private ICP](#private-icp) emits one structured event, **`private_icp`**, under `event_context: private_icp` and `source_location: token_details`, with no amounts, principals or payment references.
+
+| `event_modifier` | Fires when                      | `result_status`                 |
+| ---------------- | ------------------------------- | ------------------------------- |
+| `open`           | the modal opens                 | none                            |
+| `make_private`   | making ICP private starts, ends | `executing` → `success`/`error` |
+| `move_out`       | moving ICP out starts, ends     | `executing` → `success`/`error` |
+
+Only these two actions are tracked because they are ICP ledger transfers, public anyway. A private send, a claim or a take-back never emits an event, on success or failure: the event's time alone would let a reader of the analytics line a session up with one entry on the shielded ledger's public log.
+
 ### Contacts tracking
 
 Loading the user's contacts emits one structured **`contact`** event under `event_context: contacts`, following the domain-service pattern (the step in `event_modifier`, the outcome in `result_status`). It never carries a contact name, an address, a contact id, or PII.
@@ -1049,6 +1061,28 @@ What this deliberately does not do:
 A contact can hold XRP Ledger addresses like any other network's. Only **classic** addresses (starting with `r`) are accepted. **X-addresses** are rejected, because they bundle a destination tag into the address and a contact stores no tag. Picking a contact therefore never fills in a tag: sending to an exchange still needs the tag entered by hand, and an address that demands one is still refused without it.
 
 The send flow's **Contacts** tab offers every contact with an XRP address, next to the **Recently Used** tab (see [Recently used addresses](#recently-used-addresses)).
+
+---
+
+## Private ICP
+
+The ICP token page has a **Private** hero button, after Receive, Send and Swap, where `PRIVATE_ICP_ENABLED` (`src/frontend/src/env/private-icp.env.ts`) is on: local and staging builds, not beta or production yet. It opens Private ICP: a private balance of ICP held on the Menese shielded ledger (`3pwrb-oiaaa-aaaao-bbqba-cai`, controlled by the Menese Privacy SNS), where amounts, balances and who paid whom are not written to any ledger. All the cryptography, canister calls and wasm are in the `menese-shielded-icp` package. The button is always enabled: a user whose ICP is all private still needs it to move ICP out.
+
+**Opening.** Nothing of Private ICP loads until the modal opens: the package, its two Web Workers (the prover and the claim scanner) and its two wasm modules are dynamic imports, and a session that never opens it makes no call to the shielded ledger or its directory. Opening derives the account's keys from the user's identity through vetKeys (one update call to the shielded directory, whose key the client checks against the IC's master key) and reads the private balance from the ledger's public log; the first open on a device takes a few seconds, shown as "Preparing your private balance". The keys live in memory for the page's lifetime, one engine per principal, so reopening is immediate.
+
+**Overview** shows the private balance and the ICP balance, with **Make private** and **Move out** (disabled while the private balance is 0).
+
+**Make private** moves ICP from the user's ICP account into the private balance. **Move out** moves private ICP back to the user's own ICP account. Each has a form (the amount, against the ICP balance or the private balance), a **Review** with the exact fees from the engine's quote, and a progress step:
+
+- Make private costs two ICP network fees per deposit (an approval and the transfer). The account's first deposit also adds a note of 0.00000001 ICP, since a private transfer always spends two notes; Review says so. An amount the ICP balance cannot cover with its fees is refused before anything moves.
+- Move out costs the ICP network fee plus 0.3% of the amount, taken from the private balance; the whole amount arrives.
+- The progress lists only the steps the action takes: getting the proof keys (once per device, 8.9 MB, served by OISY and checked before use against the ceremony manifest and the verifying keys the ledger certifies on chain), preparing the private balance, approving the ICP transfer (Make private only), making the proof on the device, sending it, and updating the balance.
+
+A refusal returns to Review with the engine's reason, which says when nothing was moved. Success closes the modal with a confirmation of the amount.
+
+**Sign-out** with storage clearing closes the engine and deletes the two IndexedDB databases the package keeps (the vetKey-sealed note cache and the proving-key cache), so the device keeps no trace that Private ICP was used.
+
+What this deliberately does not do: show the private balance anywhere but this modal, or count it in portfolio totals (it would need a sync at every sign-in), sync in the background, or offer private ckBTC.
 
 ---
 
