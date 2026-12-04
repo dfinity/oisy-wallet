@@ -1,6 +1,6 @@
 import type { LedgerCanisterIdText } from '$icp/types/canister';
 import { getAllPools, getPoolCanister } from '$lib/api/icp-swap-factory.api';
-import { getQuote } from '$lib/api/icp-swap-pool.api';
+import { getAvailabilityState, getQuote } from '$lib/api/icp-swap-pool.api';
 import { ICP_SWAP_POOL_FEE } from '$lib/constants/swap.constants';
 import type { ICPSwapAmountReply, ICPSwapQuoteParams } from '$lib/types/api';
 import { SwapProvider, type SwapQuoteObserver } from '$lib/types/swap';
@@ -13,7 +13,7 @@ export const icpSwapAmounts = async ({
 	sourceAmount,
 	onProviderParticipating,
 	fee = ICP_SWAP_POOL_FEE // The only supported pool fee on ICPSwap at the moment (0.3%)
-}: ICPSwapQuoteParams & SwapQuoteObserver): Promise<ICPSwapAmountReply> => {
+}: ICPSwapQuoteParams & SwapQuoteObserver): Promise<ICPSwapAmountReply | undefined> => {
 	// A quote moves no funds, and this pool is never reused: the swap resolves its own, certified,
 	// before approving or depositing anything. The quote itself comes from an uncertified pool
 	// query, so certifying this lookup alone would not make it trustworthy - it would only slow
@@ -31,13 +31,23 @@ export const icpSwapAmounts = async ({
 
 	onProviderParticipating?.(SwapProvider.ICP_SWAP);
 
-	const quote = await getQuote({
-		identity,
-		canisterId: pool.canisterId.toString(),
-		amountIn: sourceAmount.toString(),
-		zeroForOne: pool.token0.address === sourceToken.ledgerCanisterId,
-		amountOutMinimum: '0' // No minimum here as this is just a quote; slippage protection applies only during actual swap
-	});
+	const canisterId = pool.canisterId.toString();
+
+	// A paused pool still answers quotes but refuses the deposit, so its quote is no offer.
+	const [quote, { available }] = await Promise.all([
+		getQuote({
+			identity,
+			canisterId,
+			amountIn: sourceAmount.toString(),
+			zeroForOne: pool.token0.address === sourceToken.ledgerCanisterId,
+			amountOutMinimum: '0' // No minimum here as this is just a quote; slippage protection applies only during actual swap
+		}),
+		getAvailabilityState({ identity, canisterId })
+	]);
+
+	if (!available) {
+		return;
+	}
 
 	return { receiveAmount: quote };
 };

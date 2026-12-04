@@ -249,7 +249,13 @@ interface BaseSwapProvider<T extends SwapProvider, QuoteResult, QuoteMapParams> 
 
 type KongSwapProvider = BaseSwapProvider<SwapProvider.KONG_SWAP, SwapAmountsReply, KongQuoteParams>;
 
-type IcpSwapProvider = BaseSwapProvider<SwapProvider.ICP_SWAP, ICPSwapResult, IcpQuoteParams>;
+// `getQuote` may resolve to `undefined` — a paused pool is a non-offer, not an
+// error — so `fetchSwapAmountsICP` maps only when a quote actually came back.
+type IcpSwapProvider = BaseSwapProvider<
+	SwapProvider.ICP_SWAP,
+	ICPSwapResult | undefined,
+	IcpQuoteParams
+>;
 
 // `getQuote` may resolve to `undefined` — an unorderable amount or an unpaired
 // token is a non-offer, not an error — so `fetchSwapAmountsICP` maps only when a

@@ -49,6 +49,34 @@ describe('icp-swap.services', () => {
 		beforeEach(() => {
 			vi.clearAllMocks();
 			vi.restoreAllMocks();
+
+			vi.spyOn(poolApi, 'getAvailabilityState').mockResolvedValue({
+				available: true,
+				whiteList: []
+			});
+		});
+
+		it('returns no offer when the pool is paused', async () => {
+			vi.spyOn(factoryApi, 'getPoolCanister').mockResolvedValue(mockPool);
+			vi.spyOn(poolApi, 'getQuote').mockResolvedValue(999n);
+			const getAvailabilityStateSpy = vi
+				.spyOn(poolApi, 'getAvailabilityState')
+				.mockResolvedValue({ available: false, whiteList: [] });
+
+			await expect(icpSwapAmounts(params)).resolves.toBeUndefined();
+
+			expect(getAvailabilityStateSpy).toHaveBeenCalledExactlyOnceWith({
+				identity: mockIdentity,
+				canisterId: 'aaaaa-aa'
+			});
+		});
+
+		it('fails the quote when the availability check fails', async () => {
+			vi.spyOn(factoryApi, 'getPoolCanister').mockResolvedValue(mockPool);
+			vi.spyOn(poolApi, 'getQuote').mockResolvedValue(999n);
+			vi.spyOn(poolApi, 'getAvailabilityState').mockRejectedValue(new Error('no state'));
+
+			await expect(icpSwapAmounts(params)).rejects.toThrow('no state');
 		});
 
 		it('reports pricing only after resolving a pool', async () => {
@@ -80,7 +108,7 @@ describe('icp-swap.services', () => {
 
 			const result = await icpSwapAmounts(params);
 
-			expect(result.receiveAmount).toBe(999n);
+			expect(result?.receiveAmount).toBe(999n);
 		});
 
 		it('resolves the pool with a query, since a quote moves no funds', async () => {

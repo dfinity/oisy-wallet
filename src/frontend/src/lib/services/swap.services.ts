@@ -728,12 +728,14 @@ const fetchSwapAmountsICP = async ({
 				const swap = result.value as SwapAmountsReply;
 				mapped = provider.mapQuoteResult({ swap, tokens });
 			} else if (provider.key === SwapProvider.ICP_SWAP && isSourceTokenIcrc2) {
-				const swap = result.value as ICPSwapResult;
-				mapped = provider.mapQuoteResult({
-					swap,
-					slippage,
-					destToken: destinationToken as IcToken
-				});
+				const swap = result.value as ICPSwapResult | undefined;
+				mapped = nonNullish(swap)
+					? provider.mapQuoteResult({
+							swap,
+							slippage,
+							destToken: destinationToken as IcToken
+						})
+					: undefined;
 			} else if (provider.key === SwapProvider.OISY_TRADE && isSourceTokenIcrc2) {
 				// Gated on ICRC-2 like ICPSwap: the deposit leg is `icrc2_approve` plus
 				// `icrc2_transfer_from`, so a source ledger without ICRC-2 cannot be

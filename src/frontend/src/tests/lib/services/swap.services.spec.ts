@@ -616,6 +616,30 @@ describe('swap.services', () => {
 			expect(result[0].provider).toBe(SwapProvider.KONG_SWAP);
 		});
 
+		it('should drop the ICPSwap offer when its pool is paused', async () => {
+			const kongSwapResponse = { receive_amount: 950n, slippage: 0.5 } as SwapAmountsReply;
+
+			vi.mocked(kongBackendApi.kongSwapAmounts).mockResolvedValue(kongSwapResponse);
+			vi.mocked(icpSwapBackend.icpSwapAmounts).mockResolvedValue(undefined);
+
+			const result = await fetchSwapAmounts({
+				identity: mockIdentity,
+				sourceToken,
+				destinationToken,
+				amount,
+				tokens: mockTokens,
+				slippage,
+				isSourceTokenIcrc2: true,
+				userEthAddress: mockEthAddress,
+				userSolAddress: undefined,
+				userBtcAddress: undefined,
+				userXrpAddress: undefined
+			});
+
+			expect(result).toHaveLength(1);
+			expect(result[0].provider).toBe(SwapProvider.KONG_SWAP);
+		});
+
 		it('should filter out providers with receiveAmount = 0', async () => {
 			const kongSwapResponse = { receive_amount: ZERO, slippage: 0.5 } as SwapAmountsReply;
 			const icpSwapResponse = {
