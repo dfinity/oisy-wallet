@@ -69,27 +69,38 @@ export const toDisplayedSolInstructions = ({
 	instructions: SolInstructionSummary[];
 	scaledUiAmounts: SplScaledUiAmounts | undefined;
 }): SolInstructionSummary[] =>
-	instructions.map(({ amount, wrapped, children, ...instruction }) => ({
-		...instruction,
-		...(nonNullish(amount) && {
-			amount: (instruction.kind === 'approve' ? toDisplayedSplAllowance : toDisplayedSplAmount)({
-				amount,
-				tokenAddress: instruction.tokenAddress,
-				scaledUiAmounts
+	instructions.map(({ amount, wrapped, children, ...instruction }) => {
+		const config = isNullish(instruction.tokenAddress)
+			? undefined
+			: scaledUiAmounts?.[instruction.tokenAddress];
+
+		return {
+			...instruction,
+			...(nonNullish(amount) && {
+				amount: (instruction.kind === 'approve' ? toDisplayedSplAllowance : toDisplayedSplAmount)({
+					amount,
+					tokenAddress: instruction.tokenAddress,
+					scaledUiAmounts
+				})
+			}),
+			// What a closed token account held, in its token.
+			...(nonNullish(wrapped) && {
+				wrapped: toDisplayedSplAmount({
+					amount: wrapped,
+					tokenAddress: instruction.tokenAddress,
+					scaledUiAmounts
+				})
+			}),
+			// A scaled amount is stated in base units of its mint's decimals, which an unchecked
+			// transfer does not carry and the configuration does.
+			...(nonNullish(config) &&
+				isNullish(instruction.decimals) &&
+				(nonNullish(amount) || nonNullish(wrapped)) && { decimals: config.decimals }),
+			...(nonNullish(children) && {
+				children: toDisplayedSolInstructions({ instructions: children, scaledUiAmounts })
 			})
-		}),
-		// What a closed token account held, in its token.
-		...(nonNullish(wrapped) && {
-			wrapped: toDisplayedSplAmount({
-				amount: wrapped,
-				tokenAddress: instruction.tokenAddress,
-				scaledUiAmounts
-			})
-		}),
-		...(nonNullish(children) && {
-			children: toDisplayedSolInstructions({ instructions: children, scaledUiAmounts })
-		})
-	}));
+		};
+	});
 
 /**
  * A record as the activity shows it. `tokenAddress` is the mint of the token whose list holds it,
