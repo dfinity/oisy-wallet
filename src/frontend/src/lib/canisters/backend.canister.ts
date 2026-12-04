@@ -316,7 +316,8 @@ export class BackendCanister extends Canister<BackendService> {
 			return { response: transactions };
 		}
 
-		// In case of rate limit reached, we ignore the error and let the user continue (for now).
+		// In case of rate limit reached, we return no transactions with `rateLimitInfo` set. The send
+		// flows take that as no answer (`loadBtcPendingSentTransactions`); the balance polling goes on.
 		// TODO: improve placeholder with significant data, for now we do not use them
 		if ('RateLimited' in response.Err) {
 			return {

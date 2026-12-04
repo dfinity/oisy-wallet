@@ -13,6 +13,10 @@ export class BtcBroadcastTransactionCanisterError extends CanisterInternalError 
 	}
 }
 
+// `btc_get_spendable_utxos` refused the call for a rate limit. That is no answer yet rather than a
+// failure: the backend keeps the pages of the address it has read, and a later call goes on from them.
+export class BtcSpendableUtxosRateLimitedError extends CanisterInternalError {}
+
 // Distinguishable Onramper widget URL signing failures, so the UI/telemetry can
 // tell apart a misconfigured backend secret from a transient rate limit.
 export class OnramperSecretNotConfiguredError extends CanisterInternalError {}
