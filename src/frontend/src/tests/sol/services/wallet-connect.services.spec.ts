@@ -14,7 +14,7 @@ import { replacePlaceholders } from '$lib/utils/i18n.utils';
 import {
 	estimatePriorityFee,
 	getAccountInfo,
-	getMultipleAccountsInfo,
+	getMultipleAccountsInfoWithContext,
 	getSolCreateAccountFee,
 	getSplTokenMetadata
 } from '$sol/api/solana.api';
@@ -126,6 +126,7 @@ vi.mock('$sol/api/solana.api', () => ({
 	getAccountInfo: vi.fn(),
 	estimatePriorityFee: vi.fn(),
 	getMultipleAccountsInfo: vi.fn(),
+	getMultipleAccountsInfoWithContext: vi.fn(),
 	getSolCreateAccountFee: vi.fn(),
 	getSplTokenMetadata: vi.fn(),
 	simulateTransactionAccounts: vi.fn()
@@ -554,7 +555,9 @@ describe('wallet-connect.services', () => {
 			// What the network answers for a mint without a scaled UI amount.
 			const plainMint = {
 				data: { parsed: { type: 'mint', info: { decimals: 6 } } }
-			} as unknown as Awaited<ReturnType<typeof getMultipleAccountsInfo>>[number];
+			} as unknown as Awaited<
+				ReturnType<typeof getMultipleAccountsInfoWithContext>
+			>['value'][number];
 
 			it('should attach the preview to the decoded review', async () => {
 				vi.mocked(simulateSolTransaction).mockResolvedValue({
@@ -653,7 +656,10 @@ describe('wallet-connect.services', () => {
 			it('should read the metadata of the token an allowance names', async () => {
 				splTokenMetadataStore.reset();
 				vi.mocked(getSplTokenMetadata).mockResolvedValue({});
-				vi.mocked(getMultipleAccountsInfo).mockResolvedValueOnce([plainMint]);
+				vi.mocked(getMultipleAccountsInfoWithContext).mockResolvedValueOnce({
+					slot: 1n,
+					value: [plainMint]
+				});
 				vi.mocked(simulateSolTransaction).mockResolvedValue({
 					preview: {
 						tokenDeltas: [],
@@ -686,7 +692,10 @@ describe('wallet-connect.services', () => {
 				const instructionMint = mockAtaAddress2;
 
 				vi.mocked(getSplTokenMetadata).mockResolvedValue({});
-				vi.mocked(getMultipleAccountsInfo).mockResolvedValueOnce([plainMint, plainMint]);
+				vi.mocked(getMultipleAccountsInfoWithContext).mockResolvedValueOnce({
+					slot: 1n,
+					value: [plainMint, plainMint]
+				});
 				vi.mocked(simulateSolTransaction).mockResolvedValue({
 					preview: {
 						tokenDeltas: [
@@ -711,7 +720,7 @@ describe('wallet-connect.services', () => {
 					address: mockSolAddress
 				});
 
-				expect(getMultipleAccountsInfo).toHaveBeenCalledWith({
+				expect(getMultipleAccountsInfoWithContext).toHaveBeenCalledWith({
 					addresses: [mockSplAddress, instructionMint],
 					network: 'mainnet'
 				});
@@ -719,7 +728,9 @@ describe('wallet-connect.services', () => {
 
 			it('should not review when it cannot read how the mints scale their amounts', async () => {
 				vi.mocked(getSplTokenMetadata).mockResolvedValue({});
-				vi.mocked(getMultipleAccountsInfo).mockRejectedValueOnce(new Error('RPC unavailable'));
+				vi.mocked(getMultipleAccountsInfoWithContext).mockRejectedValueOnce(
+					new Error('RPC unavailable')
+				);
 				vi.mocked(simulateSolTransaction).mockResolvedValue({
 					preview: {
 						tokenDeltas: [
@@ -856,7 +867,9 @@ describe('wallet-connect.services', () => {
 				// What the network answers for a mint without a scaled UI amount.
 				const plainMint = {
 					data: { parsed: { type: 'mint', info: { decimals: 6 } } }
-				} as unknown as Awaited<ReturnType<typeof getMultipleAccountsInfo>>[number];
+				} as unknown as Awaited<
+					ReturnType<typeof getMultipleAccountsInfoWithContext>
+				>['value'][number];
 
 				let spyMapSolInstructionSummaries: MockInstance<
 					typeof solInstructionSummaryUtils.mapSolInstructionSummaries
@@ -878,18 +891,23 @@ describe('wallet-connect.services', () => {
 				});
 
 				it('should read the scaled UI amount of its mint', async () => {
-					vi.mocked(getMultipleAccountsInfo).mockResolvedValueOnce([plainMint]);
+					vi.mocked(getMultipleAccountsInfoWithContext).mockResolvedValueOnce({
+						slot: 1n,
+						value: [plainMint]
+					});
 
 					await decode({ base64EncodedTransactionMessage, networkId, address: mockSolAddress });
 
-					expect(getMultipleAccountsInfo).toHaveBeenCalledWith({
+					expect(getMultipleAccountsInfoWithContext).toHaveBeenCalledWith({
 						addresses: [mockAtaAddress3],
 						network: 'mainnet'
 					});
 				});
 
 				it('should not review when it cannot read it', async () => {
-					vi.mocked(getMultipleAccountsInfo).mockRejectedValueOnce(new Error('RPC unavailable'));
+					vi.mocked(getMultipleAccountsInfoWithContext).mockRejectedValueOnce(
+						new Error('RPC unavailable')
+					);
 
 					await expect(
 						decode({ base64EncodedTransactionMessage, networkId, address: mockSolAddress })

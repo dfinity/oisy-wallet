@@ -88,16 +88,16 @@ export const syncWallet = ({
 
 	const solanaNetwork = mapNetworkIdToNetwork(network.id);
 
-	// What the worker read for the mints its records mention, which only its own store holds. Written
-	// first, so that for an enabled token the multiplier the balances bring this tick is the one kept.
+	// What the worker read for the mints its records mention, which only its own store holds. As for
+	// every read, the store keeps it only where it holds none of a later slot.
 	if (nonNullish(solanaNetwork) && nonNullish(transactionsScaledUiAmounts)) {
-		splScaledUiAmountStore.set({ network: solanaNetwork, configs: transactionsScaledUiAmounts });
+		splScaledUiAmountStore.set({ network: solanaNetwork, reads: transactionsScaledUiAmounts });
 	}
 
 	// Written before the balances they scaled: what the user types for one of these tokens is
-	// converted back with them.
+	// converted back with them, or with a later read of its mint.
 	if (nonNullish(solanaNetwork) && nonNullish(scaledUiAmounts)) {
-		splScaledUiAmountStore.set({ network: solanaNetwork, configs: scaledUiAmounts });
+		splScaledUiAmountStore.set({ network: solanaNetwork, reads: scaledUiAmounts });
 	}
 
 	balancesStore.batchSet({ id: nativeTokenId, data: { data: sol, certified: false } });

@@ -108,6 +108,8 @@ describe('sol-listener.services', () => {
 			balancesStore.reset(tokenId);
 			solTransactionsStore.reset(tokenId);
 		});
+
+		splScaledUiAmountStore.reset();
 	});
 
 	afterEach(() => {
@@ -139,7 +141,7 @@ describe('sol-listener.services', () => {
 
 			syncWallet({
 				data: mockPostMessage({
-					balances: { ...mockBalances, scaledUiAmounts: { [mint]: config } }
+					balances: { ...mockBalances, scaledUiAmounts: { [mint]: { config, slot: 1n } } }
 				}),
 				routing
 			});
@@ -148,7 +150,7 @@ describe('sol-listener.services', () => {
 			expect(get(splScaledUiAmountStore)[SolanaNetworks.devnet]?.[mint]).toBeUndefined();
 		});
 
-		it('should keep the scaled UI amounts the worker read for its records, under those of the balances', () => {
+		it('should keep the scaled UI amounts the worker read for its records, under a later read of the balances', () => {
 			const read = {
 				multiplier: 1,
 				newMultiplier: 1,
@@ -163,14 +165,17 @@ describe('sol-listener.services', () => {
 			};
 
 			const { wallet } = mockPostMessage({
-				balances: { ...mockBalances, scaledUiAmounts: { [mint]: latest } }
+				balances: { ...mockBalances, scaledUiAmounts: { [mint]: { config: latest, slot: 2n } } }
 			});
 
 			syncWallet({
 				data: {
 					wallet: {
 						...wallet,
-						transactionsScaledUiAmounts: { [mint]: read, [mockAtaAddress3]: read }
+						transactionsScaledUiAmounts: {
+							[mint]: { config: read, slot: 1n },
+							[mockAtaAddress3]: { config: read, slot: 1n }
+						}
 					}
 				},
 				routing
@@ -180,6 +185,58 @@ describe('sol-listener.services', () => {
 
 			expect(scaled?.[mockAtaAddress3]).toStrictEqual(read);
 			expect(scaled?.[mint]).toStrictEqual(latest);
+		});
+
+		it('should leave a read of a later slot in place when the worker posts an older one', () => {
+			vi.useFakeTimers();
+
+			const later = {
+				multiplier: 20,
+				newMultiplier: 20,
+				newMultiplierEffectiveTimestamp: 0,
+				decimals: 8
+			};
+
+			splScaledUiAmountStore.set({
+				network: SolanaNetworks.mainnet,
+				reads: { [mint]: { config: later, slot: 200n } }
+			});
+
+			const receivedAt = splScaledUiAmountStore.receivedAt({
+				network: SolanaNetworks.mainnet,
+				address: mint
+			});
+
+			vi.advanceTimersByTime(30_000);
+
+			const { wallet } = mockPostMessage({
+				balances: {
+					...mockBalances,
+					scaledUiAmounts: {
+						[mint]: {
+							config: { ...later, multiplier: 10, newMultiplier: 10 },
+							slot: 100n
+						}
+					}
+				}
+			});
+
+			syncWallet({
+				data: {
+					wallet: {
+						...wallet,
+						transactionsScaledUiAmounts: {
+							[mint]: { config: { ...later, multiplier: 10, newMultiplier: 10 }, slot: 150n }
+						}
+					}
+				},
+				routing
+			});
+
+			expect(get(splScaledUiAmountStore)[SolanaNetworks.mainnet]?.[mint]).toStrictEqual(later);
+			expect(
+				splScaledUiAmountStore.receivedAt({ network: SolanaNetworks.mainnet, address: mint })
+			).toBe(receivedAt);
 		});
 
 		// The balances leave out a mint whose account could not be read, so as not to report zero for a

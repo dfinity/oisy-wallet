@@ -878,10 +878,13 @@ describe('sol-wallet.scheduler', () => {
 				...mockBalances,
 				scaledUiAmounts: {
 					[mint]: {
-						multiplier: 1,
-						newMultiplier: 1,
-						newMultiplierEffectiveTimestamp: 0,
-						decimals: 8
+						config: {
+							multiplier: 1,
+							newMultiplier: 1,
+							newMultiplierEffectiveTimestamp: 0,
+							decimals: 8
+						},
+						slot: 1n
 					}
 				}
 			};
@@ -894,10 +897,13 @@ describe('sol-wallet.scheduler', () => {
 				...scaled,
 				scaledUiAmounts: {
 					[mint]: {
-						multiplier: 1,
-						newMultiplier: 10,
-						newMultiplierEffectiveTimestamp: 2_000_000_000,
-						decimals: 8
+						config: {
+							multiplier: 1,
+							newMultiplier: 10,
+							newMultiplierEffectiveTimestamp: 2_000_000_000,
+							decimals: 8
+						},
+						slot: 2n
 					}
 				}
 			};
@@ -924,7 +930,7 @@ describe('sol-wallet.scheduler', () => {
 			// they do not.
 			splScaledUiAmountStore.set({
 				network: SolanaNetworks.mainnet,
-				configs: { [mint2]: config, [mint]: null }
+				reads: { [mint2]: { config, slot: 1n }, [mint]: { config: null, slot: 1n } }
 			});
 
 			vi.mocked(resolveSolSignatures).mockImplementation(({ signatures }) =>
@@ -940,19 +946,22 @@ describe('sol-wallet.scheduler', () => {
 			await scheduler.trigger(data);
 
 			expect(walletPosts()[0].data.wallet.transactionsScaledUiAmounts).toStrictEqual({
-				[mint2]: config
+				[mint2]: { config, slot: 1n }
 			});
 		});
 
 		it('should post no scaled UI amounts for records that mention no mint it read', async () => {
 			splScaledUiAmountStore.set({
 				network: SolanaNetworks.mainnet,
-				configs: {
+				reads: {
 					[mint2]: {
-						multiplier: 1,
-						newMultiplier: 10,
-						newMultiplierEffectiveTimestamp: 0,
-						decimals: 8
+						config: {
+							multiplier: 1,
+							newMultiplier: 10,
+							newMultiplierEffectiveTimestamp: 0,
+							decimals: 8
+						},
+						slot: 1n
 					}
 				}
 			});
@@ -967,10 +976,13 @@ describe('sol-wallet.scheduler', () => {
 				...mockBalances,
 				scaledUiAmounts: {
 					[mint]: {
-						multiplier: 1,
-						newMultiplier: 10,
-						newMultiplierEffectiveTimestamp: 0,
-						decimals: 8
+						config: {
+							multiplier: 1,
+							newMultiplier: 10,
+							newMultiplierEffectiveTimestamp: 0,
+							decimals: 8
+						},
+						slot: 1n
 					}
 				}
 			});
@@ -982,6 +994,37 @@ describe('sol-wallet.scheduler', () => {
 			await scheduler.trigger(data);
 
 			expect(walletPosts()).toHaveLength(0);
+		});
+
+		it('should not post when only the slot the scaled UI amounts were read at changed', async () => {
+			const config = {
+				multiplier: 1,
+				newMultiplier: 10,
+				newMultiplierEffectiveTimestamp: 0,
+				decimals: 8
+			};
+
+			vi.mocked(loadSolNetworkBalances).mockResolvedValueOnce({
+				...mockBalances,
+				scaledUiAmounts: { [mint]: { config, slot: 1n } }
+			});
+
+			await scheduler.trigger(data);
+
+			expect(walletPosts()).toHaveLength(1);
+
+			vi.mocked(loadSolNetworkBalances).mockResolvedValueOnce({
+				...mockBalances,
+				scaledUiAmounts: { [mint]: { config, slot: 2n } }
+			});
+			postMessageMock.mockClear();
+
+			await scheduler.trigger(data);
+
+			expect(walletPosts()).toHaveLength(0);
+			expect(postMessageMock).not.toHaveBeenCalledWith(
+				expect.objectContaining({ msg: 'syncSolWalletError' })
+			);
 		});
 	});
 

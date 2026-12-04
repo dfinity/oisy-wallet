@@ -46,12 +46,15 @@ describe('SolWalletConnectSignReview', () => {
 		it('should show a change of a mint that scales its amounts in its scaled terms', () => {
 			splScaledUiAmountStore.set({
 				network: SolanaNetworks.mainnet,
-				configs: {
+				reads: {
 					[NFLXX_TOKEN.address]: {
-						multiplier: 1,
-						newMultiplier: 10,
-						newMultiplierEffectiveTimestamp: 0,
-						decimals: NFLXX_TOKEN.decimals
+						config: {
+							multiplier: 1,
+							newMultiplier: 10,
+							newMultiplierEffectiveTimestamp: 0,
+							decimals: NFLXX_TOKEN.decimals
+						},
+						slot: 1n
 					}
 				}
 			});

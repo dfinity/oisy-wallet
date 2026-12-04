@@ -1,5 +1,5 @@
 import type { Token } from '$lib/types/token';
-import { getMultipleAccountsInfo } from '$sol/api/solana.api';
+import { getMultipleAccountsInfoWithContext } from '$sol/api/solana.api';
 import {
 	SOLANA_MAX_MULTIPLE_ACCOUNTS,
 	SPL_SCALED_UI_AMOUNT_MAX_AGE_MILLIS,
@@ -7,7 +7,11 @@ import {
 } from '$sol/constants/sol.constants';
 import { splScaledUiAmountStore } from '$sol/stores/spl-scaled-ui-amount.store';
 import type { SolanaNetworkType } from '$sol/types/network';
-import type { SplScaledUiAmountConfig, SplTokenAddress } from '$sol/types/spl';
+import type {
+	SplScaledUiAmountConfig,
+	SplScaledUiAmountRead,
+	SplTokenAddress
+} from '$sol/types/spl';
 import { mapNetworkIdToNetwork } from '$sol/utils/network.utils';
 import {
 	fromScaledUiAmount,
@@ -61,35 +65,42 @@ export const loadSplScaledUiAmounts = async ({
 
 	// A request that fails leaves only its own mints unread.
 	const answers = await Promise.allSettled(
-		chunks.map((addresses) => getMultipleAccountsInfo({ addresses, network }))
+		chunks.map((addresses) => getMultipleAccountsInfoWithContext({ addresses, network }))
 	);
 
-	const accounts = answers.flatMap((answer, index) =>
-		answer.status === 'fulfilled' ? answer.value : (chunks[index] ?? []).map(() => null)
-	);
-
-	const configs = missing.reduce<Partial<Record<SplTokenAddress, SplScaledUiAmountConfig | null>>>(
-		(acc, address, index) => {
-			const account = accounts[index];
-
-			if (isNullish(account)) {
+	const reads = answers.reduce<Partial<Record<SplTokenAddress, SplScaledUiAmountRead>>>(
+		(acc, answer, index) => {
+			if (answer.status === 'rejected') {
 				return acc;
 			}
 
-			try {
-				acc[address] = parseScaledUiAmountConfig(account) ?? null;
-			} catch (_: unknown) {
-				// Left unread, as a mint the network does not return is.
-			}
+			const {
+				value: { slot, value: accounts }
+			} = answer;
+
+			(chunks[index] ?? []).forEach((address, position) => {
+				const account = accounts[position];
+
+				if (isNullish(account)) {
+					return;
+				}
+
+				try {
+					acc[address] = { config: parseScaledUiAmountConfig(account) ?? null, slot };
+				} catch (_: unknown) {
+					// Left unread, as a mint the network does not return is.
+				}
+			});
 
 			return acc;
 		},
 		{}
 	);
 
-	splScaledUiAmountStore.set({ network, configs });
+	// Each with the slot of its request, so that a read answered after a later one changes nothing.
+	splScaledUiAmountStore.set({ network, reads });
 
-	const unread = missing.filter((address) => !(address in configs));
+	const unread = missing.filter((address) => !(address in reads));
 
 	if (unread.length > 0) {
 		throw new Error(`The scaled UI amount of ${unread.join(', ')} could not be read.`);

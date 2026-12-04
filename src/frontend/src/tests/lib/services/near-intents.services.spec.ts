@@ -526,12 +526,15 @@ describe('near-intents.services', () => {
 			it('should give no offer for a source with a scaled UI amount, which it would not convert', async () => {
 				splScaledUiAmountStore.set({
 					network: SolanaNetworks.mainnet,
-					configs: {
+					reads: {
 						[solSourceToken.address]: {
-							multiplier: 1,
-							newMultiplier: 10,
-							newMultiplierEffectiveTimestamp: 0,
-							decimals: solSourceToken.decimals
+							config: {
+								multiplier: 1,
+								newMultiplier: 10,
+								newMultiplierEffectiveTimestamp: 0,
+								decimals: solSourceToken.decimals
+							},
+							slot: 1n
 						}
 					}
 				});

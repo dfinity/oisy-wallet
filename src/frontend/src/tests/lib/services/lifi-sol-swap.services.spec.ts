@@ -291,20 +291,26 @@ describe('lifi-sol-swap.services', () => {
 				}) as unknown as NonNullable<SolanaParsedAccountInfo>;
 
 			let mints: Map<string, NonNullable<SolanaParsedAccountInfo>>;
-			let spyGetMultipleAccountsInfo: MockInstance<typeof solanaApi.getMultipleAccountsInfo>;
+			let spyGetMultipleAccountsInfoWithContext: MockInstance<
+				typeof solanaApi.getMultipleAccountsInfoWithContext
+			>;
 
 			beforeEach(() => {
 				mints = new Map();
 
-				spyGetMultipleAccountsInfo = vi
-					.spyOn(solanaApi, 'getMultipleAccountsInfo')
+				spyGetMultipleAccountsInfoWithContext = vi
+					.spyOn(solanaApi, 'getMultipleAccountsInfoWithContext')
 					.mockImplementation(({ addresses }) =>
-						Promise.resolve(addresses.map((address) => mints.get(address) ?? null))
+						// A read after the one the quote was made with.
+						Promise.resolve({
+							slot: 2n,
+							value: addresses.map((address) => mints.get(address) ?? null)
+						})
 					);
 			});
 
 			afterEach(() => {
-				spyGetMultipleAccountsInfo.mockRestore();
+				spyGetMultipleAccountsInfoWithContext.mockRestore();
 			});
 
 			it.each([
@@ -334,12 +340,15 @@ describe('lifi-sol-swap.services', () => {
 					// The multiplier the quote was made with, still the mint's.
 					splScaledUiAmountStore.set({
 						network: SolanaNetworks.mainnet,
-						configs: {
+						reads: {
 							[request.fromToken]: {
-								multiplier: 10,
-								newMultiplier: 10,
-								newMultiplierEffectiveTimestamp: 0,
-								decimals: 8
+								config: {
+									multiplier: 10,
+									newMultiplier: 10,
+									newMultiplierEffectiveTimestamp: 0,
+									decimals: 8
+								},
+								slot: 1n
 							}
 						}
 					});

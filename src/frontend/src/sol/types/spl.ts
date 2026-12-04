@@ -30,3 +30,13 @@ export interface SplScaledUiAmountConfig {
 	// The mint's own, which the token program states a scaled amount in.
 	decimals: number;
 }
+
+/**
+ * What a read of a mint found: its scaled UI amount, `null` for a mint without one, and the slot the
+ * node read it at. Reads can be answered in another order than they were sent, and the slot is what
+ * tells which of two states of the mint is the later one.
+ */
+export interface SplScaledUiAmountRead {
+	config: SplScaledUiAmountConfig | null;
+	slot: bigint;
+}

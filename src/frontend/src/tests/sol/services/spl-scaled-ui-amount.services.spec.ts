@@ -1,5 +1,6 @@
 import { USDC_TOKEN } from '$env/tokens/tokens-spl/tokens.usdc.env';
 import { SOLANA_TOKEN } from '$env/tokens/tokens.sol.env';
+import { ZERO } from '$lib/constants/app.constants';
 import * as solanaApi from '$sol/api/solana.api';
 import {
 	SOLANA_MAX_MULTIPLE_ACCOUNTS,
@@ -65,18 +66,28 @@ describe('spl-scaled-ui-amount.services', () => {
 	});
 
 	let accounts: Map<SolAddress, SolanaParsedAccountInfo>;
-	let spyGetMultipleAccountsInfo: MockInstance<typeof solanaApi.getMultipleAccountsInfo>;
+	let spyGetMultipleAccountsInfoWithContext: MockInstance<
+		typeof solanaApi.getMultipleAccountsInfoWithContext
+	>;
+
+	// Each read a slot later than the one before, as the chain moves on.
+	let slot = ZERO;
 
 	beforeEach(() => {
 		vi.clearAllMocks();
 
 		accounts = new Map();
 
-		spyGetMultipleAccountsInfo = vi
-			.spyOn(solanaApi, 'getMultipleAccountsInfo')
-			.mockImplementation(({ addresses }) =>
-				Promise.resolve(addresses.map((address) => accounts.get(address) ?? null))
-			);
+		spyGetMultipleAccountsInfoWithContext = vi
+			.spyOn(solanaApi, 'getMultipleAccountsInfoWithContext')
+			.mockImplementation(({ addresses }) => {
+				slot++;
+
+				return Promise.resolve({
+					slot,
+					value: addresses.map((address) => accounts.get(address) ?? null)
+				});
+			});
 	});
 
 	describe('loadSplScaledUiAmounts', () => {
@@ -108,8 +119,8 @@ describe('spl-scaled-ui-amount.services', () => {
 			await loadSplScaledUiAmounts({ tokenAddresses: [known], network });
 			await loadSplScaledUiAmounts({ tokenAddresses: [known, unknown, unknown], network });
 
-			expect(spyGetMultipleAccountsInfo).toHaveBeenCalledTimes(2);
-			expect(spyGetMultipleAccountsInfo).toHaveBeenLastCalledWith({
+			expect(spyGetMultipleAccountsInfoWithContext).toHaveBeenCalledTimes(2);
+			expect(spyGetMultipleAccountsInfoWithContext).toHaveBeenLastCalledWith({
 				addresses: [unknown],
 				network
 			});
@@ -158,7 +169,7 @@ describe('spl-scaled-ui-amount.services', () => {
 
 			await loadSplScaledUiAmounts({ tokenAddresses: mints, network });
 
-			expect(spyGetMultipleAccountsInfo).toHaveBeenCalledTimes(2);
+			expect(spyGetMultipleAccountsInfoWithContext).toHaveBeenCalledTimes(2);
 
 			mints.forEach((mint) => expect(get(splScaledUiAmountStore)[network]?.[mint]).toBeNull());
 		});
@@ -166,7 +177,7 @@ describe('spl-scaled-ui-amount.services', () => {
 		it('should reject when the read fails', async () => {
 			const mint = newMint();
 
-			spyGetMultipleAccountsInfo.mockRejectedValueOnce(new Error('RPC unavailable'));
+			spyGetMultipleAccountsInfoWithContext.mockRejectedValueOnce(new Error('RPC unavailable'));
 
 			await expect(loadSplScaledUiAmounts({ tokenAddresses: [mint], network })).rejects.toThrow(
 				`The scaled UI amount of ${mint} could not be read.`
@@ -178,7 +189,7 @@ describe('spl-scaled-ui-amount.services', () => {
 
 			mints.forEach((mint) => accounts.set(mint, mintAccount()));
 
-			spyGetMultipleAccountsInfo.mockRejectedValueOnce(new Error('RPC unavailable'));
+			spyGetMultipleAccountsInfoWithContext.mockRejectedValueOnce(new Error('RPC unavailable'));
 
 			await expect(loadSplScaledUiAmounts({ tokenAddresses: mints, network })).rejects.toThrow(
 				'could not be read'
@@ -220,7 +231,7 @@ describe('spl-scaled-ui-amount.services', () => {
 
 				await loadSplScaledUiAmounts({ tokenAddresses: [scaled], network });
 
-				expect(spyGetMultipleAccountsInfo).toHaveBeenCalledTimes(2);
+				expect(spyGetMultipleAccountsInfoWithContext).toHaveBeenCalledTimes(2);
 				expect(get(splScaledUiAmountStore)[network]?.[scaled]).toStrictEqual({
 					multiplier: 5,
 					newMultiplier: 5,
@@ -237,7 +248,7 @@ describe('spl-scaled-ui-amount.services', () => {
 				await loadSplScaledUiAmounts({ tokenAddresses: [scaled], network });
 				await loadSplScaledUiAmounts({ tokenAddresses: [scaled], network, maxAgeMillis: 0 });
 
-				expect(spyGetMultipleAccountsInfo).toHaveBeenCalledTimes(2);
+				expect(spyGetMultipleAccountsInfoWithContext).toHaveBeenCalledTimes(2);
 			});
 
 			it('should keep a multiplier within the max age', async () => {
@@ -251,7 +262,7 @@ describe('spl-scaled-ui-amount.services', () => {
 
 				await loadSplScaledUiAmounts({ tokenAddresses: [scaled], network });
 
-				expect(spyGetMultipleAccountsInfo).toHaveBeenCalledOnce();
+				expect(spyGetMultipleAccountsInfoWithContext).toHaveBeenCalledOnce();
 			});
 
 			it('should not read a mint without one again, however long ago it was read', async () => {
@@ -265,7 +276,56 @@ describe('spl-scaled-ui-amount.services', () => {
 
 				await loadSplScaledUiAmounts({ tokenAddresses: [plain], network });
 
-				expect(spyGetMultipleAccountsInfo).toHaveBeenCalledOnce();
+				expect(spyGetMultipleAccountsInfoWithContext).toHaveBeenCalledOnce();
+			});
+
+			it('should keep the read of the later slot when an older read is answered after it', async () => {
+				const scaled = newMint();
+
+				const fold = (multiplier: string) =>
+					mintAccount({
+						multiplier,
+						newMultiplier: multiplier,
+						newMultiplierEffectiveTimestamp: 0
+					});
+
+				let answerOlder: (() => void) | undefined;
+
+				spyGetMultipleAccountsInfoWithContext
+					.mockImplementationOnce(
+						() =>
+							new Promise((resolve) => {
+								answerOlder = () => resolve({ slot: 100n, value: [fold('10')] });
+							})
+					)
+					.mockResolvedValueOnce({ slot: 200n, value: [fold('20')] });
+
+				// A read a quote abandoned at its deadline, and one sent after it that is answered first.
+				const older = loadSplScaledUiAmounts({
+					tokenAddresses: [scaled],
+					network,
+					maxAgeMillis: 0
+				});
+
+				await loadSplScaledUiAmounts({ tokenAddresses: [scaled], network, maxAgeMillis: 0 });
+
+				const receivedAt = splScaledUiAmountStore.receivedAt({ network, address: scaled });
+
+				vi.advanceTimersByTime(30_000);
+
+				answerOlder?.();
+
+				await older;
+
+				expect(get(splScaledUiAmountStore)[network]?.[scaled]?.multiplier).toBe(20);
+				expect(splScaledUiAmountStore.receivedAt({ network, address: scaled })).toBe(receivedAt);
+
+				// Within the max age, a quote converts with what the store holds, without a read.
+				await expect(
+					toSplRawAmount({ token: token2022(scaled), amount: 20_000_000n })
+				).resolves.toBe(1_000_000n);
+
+				expect(spyGetMultipleAccountsInfoWithContext).toHaveBeenCalledTimes(2);
 			});
 		});
 	});
@@ -295,7 +355,7 @@ describe('spl-scaled-ui-amount.services', () => {
 			await expect(toSplRawAmount({ token: USDC_TOKEN, amount: 7n })).resolves.toBe(7n);
 			await expect(toSplRawAmount({ token: SOLANA_TOKEN, amount: 7n })).resolves.toBe(7n);
 
-			expect(spyGetMultipleAccountsInfo).not.toHaveBeenCalled();
+			expect(spyGetMultipleAccountsInfoWithContext).not.toHaveBeenCalled();
 		});
 
 		it('should reject when the mint cannot be read', async () => {
@@ -307,19 +367,22 @@ describe('spl-scaled-ui-amount.services', () => {
 
 			splScaledUiAmountStore.set({
 				network,
-				configs: {
+				reads: {
 					[mint]: {
-						multiplier: 4,
-						newMultiplier: 4,
-						newMultiplierEffectiveTimestamp: 0,
-						decimals: 6
+						config: {
+							multiplier: 4,
+							newMultiplier: 4,
+							newMultiplierEffectiveTimestamp: 0,
+							decimals: 6
+						},
+						slot: 1n
 					}
 				}
 			});
 
 			await expect(toSplRawAmount({ token: token2022(mint), amount: 400n })).resolves.toBe(100n);
 
-			expect(spyGetMultipleAccountsInfo).not.toHaveBeenCalled();
+			expect(spyGetMultipleAccountsInfoWithContext).not.toHaveBeenCalled();
 		});
 	});
 
@@ -345,25 +408,28 @@ describe('spl-scaled-ui-amount.services', () => {
 
 			splScaledUiAmountStore.set({
 				network,
-				configs: {
+				reads: {
 					[mint]: {
-						multiplier: 10,
-						newMultiplier: 10,
-						newMultiplierEffectiveTimestamp: 0,
-						decimals: 6
+						config: {
+							multiplier: 10,
+							newMultiplier: 10,
+							newMultiplierEffectiveTimestamp: 0,
+							decimals: 6
+						},
+						slot: 1n
 					}
 				}
 			});
 
 			expect(toStoredSplScaledAmount({ token: token2022(mint), amount: 7n })).toBe(70n);
 
-			expect(spyGetMultipleAccountsInfo).not.toHaveBeenCalled();
+			expect(spyGetMultipleAccountsInfoWithContext).not.toHaveBeenCalled();
 		});
 
 		it('should keep an amount of a mint read without a scaled UI amount', () => {
 			const mint = newMint();
 
-			splScaledUiAmountStore.set({ network, configs: { [mint]: null } });
+			splScaledUiAmountStore.set({ network, reads: { [mint]: { config: null, slot: 1n } } });
 
 			expect(toStoredSplScaledAmount({ token: token2022(mint), amount: 7n })).toBe(7n);
 		});
@@ -371,7 +437,7 @@ describe('spl-scaled-ui-amount.services', () => {
 		it('should give nothing for a Token-2022 mint the store does not hold', () => {
 			expect(toStoredSplScaledAmount({ token: token2022(newMint()), amount: 7n })).toBeUndefined();
 
-			expect(spyGetMultipleAccountsInfo).not.toHaveBeenCalled();
+			expect(spyGetMultipleAccountsInfoWithContext).not.toHaveBeenCalled();
 		});
 
 		it('should keep an amount of any other token', () => {

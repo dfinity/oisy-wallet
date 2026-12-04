@@ -379,12 +379,15 @@ describe('SolTransaction', () => {
 
 			splScaledUiAmountStore.set({
 				network: SolanaNetworks.mainnet,
-				configs: {
+				reads: {
 					[NFLXX_TOKEN.address]: {
-						multiplier: 1,
-						newMultiplier: 10,
-						newMultiplierEffectiveTimestamp: 0,
-						decimals: NFLXX_TOKEN.decimals
+						config: {
+							multiplier: 1,
+							newMultiplier: 10,
+							newMultiplierEffectiveTimestamp: 0,
+							decimals: NFLXX_TOKEN.decimals
+						},
+						slot: 1n
 					}
 				}
 			});
@@ -476,12 +479,15 @@ describe('SolTransaction', () => {
 		beforeEach(() => {
 			splScaledUiAmountStore.set({
 				network: SolanaNetworks.mainnet,
-				configs: {
+				reads: {
 					[NFLXX_TOKEN.address]: {
-						multiplier: 10,
-						newMultiplier: 10,
-						newMultiplierEffectiveTimestamp: 0,
-						decimals: NFLXX_TOKEN.decimals
+						config: {
+							multiplier: 10,
+							newMultiplier: 10,
+							newMultiplierEffectiveTimestamp: 0,
+							decimals: NFLXX_TOKEN.decimals
+						},
+						slot: 1n
 					}
 				}
 			});

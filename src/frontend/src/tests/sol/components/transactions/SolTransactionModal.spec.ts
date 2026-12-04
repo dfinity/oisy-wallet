@@ -418,12 +418,15 @@ describe('SolTransactionModal', () => {
 		const setMultiplier = (multiplier: number) =>
 			splScaledUiAmountStore.set({
 				network: SolanaNetworks.mainnet,
-				configs: {
+				reads: {
 					[NFLXX_TOKEN.address]: {
-						multiplier,
-						newMultiplier: multiplier,
-						newMultiplierEffectiveTimestamp: 0,
-						decimals: NFLXX_TOKEN.decimals
+						config: {
+							multiplier,
+							newMultiplier: multiplier,
+							newMultiplierEffectiveTimestamp: 0,
+							decimals: NFLXX_TOKEN.decimals
+						},
+						slot: 1n
 					}
 				}
 			});

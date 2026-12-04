@@ -271,7 +271,10 @@ describe('lifi-swap.services', () => {
 				beforeEach(() => {
 					splScaledUiAmountStore.set({
 						network: SolanaNetworks.mainnet,
-						configs: { [mockSolAddress3]: tenfold, [fixtureRequest.toToken]: tenfold }
+						reads: {
+							[mockSolAddress3]: { config: tenfold, slot: 1n },
+							[fixtureRequest.toToken]: { config: tenfold, slot: 1n }
+						}
 					});
 				});
 
@@ -326,7 +329,9 @@ describe('lifi-swap.services', () => {
 					}) =>
 						splScaledUiAmountStore.set({
 							network: SolanaNetworks.mainnet,
-							configs: { [destinationToken.address]: { ...config, decimals: 8 } }
+							reads: {
+								[destinationToken.address]: { config: { ...config, decimals: 8 }, slot: 1n }
+							}
 						});
 
 					it('should state it with the multiplier switched to at its scheduled time', async () => {
@@ -376,7 +381,9 @@ describe('lifi-swap.services', () => {
 
 					let deadline: AbortController;
 					let readStarted: Promise<void>;
-					let spyGetMultipleAccountsInfo: MockInstance<typeof solanaApi.getMultipleAccountsInfo>;
+					let spyGetMultipleAccountsInfoWithContext: MockInstance<
+						typeof solanaApi.getMultipleAccountsInfoWithContext
+					>;
 
 					// The deadline passes once the quote and its ceiling are in, while the mint is read.
 					const timedOutWhileReading = async () => {
@@ -392,8 +399,8 @@ describe('lifi-swap.services', () => {
 						vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(deadline.signal);
 
 						readStarted = new Promise((resolve) => {
-							spyGetMultipleAccountsInfo = vi
-								.spyOn(solanaApi, 'getMultipleAccountsInfo')
+							spyGetMultipleAccountsInfoWithContext = vi
+								.spyOn(solanaApi, 'getMultipleAccountsInfoWithContext')
 								.mockImplementation(() => {
 									resolve();
 
@@ -404,7 +411,7 @@ describe('lifi-swap.services', () => {
 
 					afterEach(() => {
 						vi.mocked(AbortSignal.timeout).mockRestore();
-						spyGetMultipleAccountsInfo.mockRestore();
+						spyGetMultipleAccountsInfoWithContext.mockRestore();
 					});
 
 					it('should settle without an offer at the deadline, tracked as a timeout', async () => {
@@ -433,7 +440,7 @@ describe('lifi-swap.services', () => {
 
 						splScaledUiAmountStore.set({
 							network: SolanaNetworks.mainnet,
-							configs: { [destinationToken.address]: tenfold }
+							reads: { [destinationToken.address]: { config: tenfold, slot: 1n } }
 						});
 
 						await expect(
@@ -451,7 +458,9 @@ describe('lifi-swap.services', () => {
 						owner: TOKEN_2022_PROGRAM_ADDRESS
 					};
 
-					let spyGetMultipleAccountsInfo: MockInstance<typeof solanaApi.getMultipleAccountsInfo>;
+					let spyGetMultipleAccountsInfoWithContext: MockInstance<
+						typeof solanaApi.getMultipleAccountsInfoWithContext
+					>;
 					let spyTimeout: MockInstance<typeof AbortSignal.timeout> | undefined;
 
 					beforeEach(() => {
@@ -459,7 +468,7 @@ describe('lifi-swap.services', () => {
 					});
 
 					afterEach(() => {
-						spyGetMultipleAccountsInfo.mockRestore();
+						spyGetMultipleAccountsInfoWithContext.mockRestore();
 						spyTimeout?.mockRestore();
 						spyTimeout = undefined;
 					});
@@ -469,8 +478,8 @@ describe('lifi-swap.services', () => {
 						spyTimeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(deadline.signal);
 
 						const readStarted = new Promise<void>((resolve) => {
-							spyGetMultipleAccountsInfo = vi
-								.spyOn(solanaApi, 'getMultipleAccountsInfo')
+							spyGetMultipleAccountsInfoWithContext = vi
+								.spyOn(solanaApi, 'getMultipleAccountsInfoWithContext')
 								.mockImplementation(() => {
 									resolve();
 
@@ -498,8 +507,8 @@ describe('lifi-swap.services', () => {
 					});
 
 					it('should not offer it when the read fails, tracked as a failed request', async () => {
-						spyGetMultipleAccountsInfo = vi
-							.spyOn(solanaApi, 'getMultipleAccountsInfo')
+						spyGetMultipleAccountsInfoWithContext = vi
+							.spyOn(solanaApi, 'getMultipleAccountsInfoWithContext')
 							.mockRejectedValue(new Error('rpc down'));
 
 						await expect(
