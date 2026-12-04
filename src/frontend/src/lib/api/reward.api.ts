@@ -1,6 +1,7 @@
 import type {
 	ClaimedVipReward,
 	EligibilityReport,
+	IIDelegationChain,
 	NewVipRewardResponse,
 	ReferrerInfo,
 	SetReferrerResponse,
@@ -13,7 +14,7 @@ import { RewardCanister } from '$lib/canisters/reward.canister';
 import { REWARDS_CANISTER_ID } from '$lib/constants/app.constants';
 import type { CanisterApiFunctionParams } from '$lib/types/canister';
 import type { RewardClaimApiResponse } from '$lib/types/reward';
-import { assertNonNullish, type QueryParams } from '@dfinity/utils';
+import { assertNonNullish, type Nullable, type QueryParams } from '@dfinity/utils';
 
 const rewardApi = new CanisterApi<RewardCanister>();
 
@@ -59,33 +60,40 @@ export const claimVipReward = async ({
 
 export const getReferrerInfo = async ({
 	identity,
-	certified
-}: CanisterApiFunctionParams<QueryParams>): Promise<ReferrerInfo> => {
+	certified,
+	iiDelegationChain
+}: CanisterApiFunctionParams<
+	QueryParams & { iiDelegationChain: Nullable<IIDelegationChain> }
+>): Promise<ReferrerInfo> => {
 	const { getReferrerInfo } = await rewardCanister({ identity });
 
-	return getReferrerInfo({ certified });
+	return getReferrerInfo({ certified, iiDelegationChain });
 };
 
 export const setReferrer = async ({
 	referrerCode,
+	iiDelegationChain,
 	identity
 }: CanisterApiFunctionParams<{
 	referrerCode: number;
+	iiDelegationChain: Nullable<IIDelegationChain>;
 }>): Promise<SetReferrerResponse> => {
 	const { setReferrer } = await rewardCanister({ identity });
 
-	return setReferrer(referrerCode);
+	return setReferrer({ referralCode: referrerCode, iiDelegationChain });
 };
 
 export const registerAirdropRecipient = async ({
 	userSnapshot,
+	iiDelegationChain,
 	identity
 }: CanisterApiFunctionParams<{
 	userSnapshot: UserSnapshot;
+	iiDelegationChain: Nullable<IIDelegationChain>;
 }>): Promise<void> => {
 	const { registerAirdropRecipient } = await rewardCanister({ identity });
 
-	return registerAirdropRecipient(userSnapshot);
+	return registerAirdropRecipient({ userSnapshot, iiDelegationChain });
 };
 
 const rewardCanister = async ({

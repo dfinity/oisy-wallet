@@ -11,6 +11,7 @@ import type {
 import { RewardCanister } from '$lib/canisters/reward.canister';
 import type { CreateCanisterOptions } from '$lib/types/canister';
 import { mockIdentity } from '$tests/mocks/identity.mock';
+import { mockIIDelegationChain } from '$tests/mocks/ii-delegation.mock';
 import { fromNullable, toNullable } from '@dfinity/utils';
 import type { ActorSubclass } from '@icp-sdk/core/agent';
 import { Principal } from '@icp-sdk/core/principal';
@@ -280,9 +281,12 @@ describe('reward.canister', () => {
 				serviceOverride: service
 			});
 
-			const referrerInfo = await getReferrerInfo(queryParams);
+			const referrerInfo = await getReferrerInfo({
+				...queryParams,
+				iiDelegationChain: mockIIDelegationChain
+			});
 
-			expect(service.referrer_info).toHaveBeenCalledWith();
+			expect(service.referrer_info).toHaveBeenCalledWith(mockIIDelegationChain);
 			expect(referrerInfo).toEqual(mockedReferrerInfo);
 		});
 
@@ -296,7 +300,7 @@ describe('reward.canister', () => {
 				serviceOverride: service
 			});
 
-			const result = getReferrerInfo(queryParams);
+			const result = getReferrerInfo({ ...queryParams, iiDelegationChain: mockIIDelegationChain });
 
 			await expect(result).rejects.toThrow(mockResponseError);
 		});
@@ -310,9 +314,12 @@ describe('reward.canister', () => {
 				serviceOverride: service
 			});
 
-			await setReferrer(mockedReferrerCode);
+			await setReferrer({
+				referralCode: mockedReferrerCode,
+				iiDelegationChain: mockIIDelegationChain
+			});
 
-			expect(service.set_referrer).toHaveBeenCalledWith(mockedReferrerCode);
+			expect(service.set_referrer).toHaveBeenCalledWith(mockedReferrerCode, mockIIDelegationChain);
 		});
 
 		it('should throw an error if set_referrer throws', async () => {
@@ -325,7 +332,10 @@ describe('reward.canister', () => {
 				serviceOverride: service
 			});
 
-			const result = setReferrer(mockedReferrerCode);
+			const result = setReferrer({
+				referralCode: mockedReferrerCode,
+				iiDelegationChain: mockIIDelegationChain
+			});
 
 			await expect(result).rejects.toThrow(mockResponseError);
 		});
@@ -342,9 +352,15 @@ describe('reward.canister', () => {
 				serviceOverride: service
 			});
 
-			await registerAirdropRecipient(mockUserSnapshot);
+			await registerAirdropRecipient({
+				userSnapshot: mockUserSnapshot,
+				iiDelegationChain: mockIIDelegationChain
+			});
 
-			expect(service.register_airdrop_recipient).toHaveBeenCalledWith(mockUserSnapshot);
+			expect(service.register_airdrop_recipient).toHaveBeenCalledWith(
+				mockUserSnapshot,
+				mockIIDelegationChain
+			);
 		});
 
 		it('should throw an error if register_airdrop_recipient throws', async () => {
@@ -357,7 +373,10 @@ describe('reward.canister', () => {
 				serviceOverride: service
 			});
 
-			const result = registerAirdropRecipient(mockUserSnapshot);
+			const result = registerAirdropRecipient({
+				userSnapshot: mockUserSnapshot,
+				iiDelegationChain: mockIIDelegationChain
+			});
 
 			await expect(result).rejects.toThrow(mockResponseError);
 		});
