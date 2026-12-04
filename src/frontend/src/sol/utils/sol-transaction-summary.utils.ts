@@ -759,6 +759,7 @@ export const formatSolInstructionSummary = ({
 		kind,
 		amount: value,
 		tokenAddress,
+		mintUnread,
 		decimals,
 		counterparty,
 		own,
@@ -785,7 +786,8 @@ export const formatSolInstructionSummary = ({
 	decimalsOf: (tokenAddress: SplTokenAddress | undefined) => number | undefined;
 	userAddress: OptionSolAddress;
 }): { text: string; detail?: string; trailing?: string } => {
-	const scale = decimals ?? decimalsOf(tokenAddress);
+	// A token transfer whose mint nobody read has no decimals to ask for.
+	const scale = decimals ?? ((mintUnread ?? false) ? undefined : decimalsOf(tokenAddress));
 
 	const amount = (raw: bigint): string =>
 		formatToken({
@@ -793,6 +795,16 @@ export const formatSolInstructionSummary = ({
 			unitName: scale ?? 0,
 			displayDecimals: scale ?? 0
 		});
+
+	// A token amount and what it is counted in. Without decimals to scale by, the figure stays in the
+	// units the instruction states it in and says so, rather than posing as an amount of the token.
+	const statedAmount = (raw: bigint): { $amount: string; $symbol: string } =>
+		isNullish(scale)
+			? {
+					$amount: `${raw < ZERO ? -raw : raw}`,
+					$symbol: i18n.wallet_connect.text.token_units
+				}
+			: { $amount: amount(raw), $symbol: symbolOf(tokenAddress) };
 
 	const ownDetail = own === true ? i18n.transaction.text.instruction_own_account : undefined;
 
@@ -806,10 +818,7 @@ export const formatSolInstructionSummary = ({
 
 	if (kind === 'send' && nonNullish(value) && nonNullish(counterparty)) {
 		return {
-			text: replacePlaceholders(i18n.transaction.text.instruction_send, {
-				$amount: amount(value),
-				$symbol: symbolOf(tokenAddress)
-			}),
+			text: replacePlaceholders(i18n.transaction.text.instruction_send, statedAmount(value)),
 			...(nonNullish(ownDetail) && { detail: ownDetail }),
 			...(nonNullish(viaTrailing) && { trailing: viaTrailing })
 		};
@@ -817,10 +826,7 @@ export const formatSolInstructionSummary = ({
 
 	if (kind === 'receive' && nonNullish(value) && nonNullish(counterparty)) {
 		return {
-			text: replacePlaceholders(i18n.transaction.text.instruction_receive, {
-				$amount: amount(value),
-				$symbol: symbolOf(tokenAddress)
-			}),
+			text: replacePlaceholders(i18n.transaction.text.instruction_receive, statedAmount(value)),
 			...(nonNullish(ownDetail) && { detail: ownDetail }),
 			...(nonNullish(viaTrailing) && { trailing: viaTrailing })
 		};
@@ -1024,7 +1030,7 @@ export const formatSolInstructionSummary = ({
 				kind === 'burn'
 					? i18n.transaction.text.instruction_burn
 					: i18n.transaction.text.instruction_mint,
-				{ $amount: amount(value), $symbol: symbolOf(tokenAddress) }
+				statedAmount(value)
 			)
 		};
 	}

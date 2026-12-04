@@ -146,6 +146,30 @@ describe('SolInstructionsList', () => {
 		);
 	});
 
+	// Nobody read the mint, so nothing gives its decimals either.
+	it('should state a transfer whose mint nobody read in token units', () => {
+		const { getByTestId } = render(SolInstructionsList, {
+			props: {
+				instructions: [
+					{
+						kind: 'send',
+						amount: 1_000_000_000n,
+						counterparty: mockSolAddress2,
+						own: false,
+						mintUnread: true
+					}
+				],
+				token: SOLANA_TOKEN,
+				userAddress: mockSolAddress
+			}
+		});
+
+		expect(getByTestId('sol-instructions-list')).toHaveTextContent(
+			`1000000000 ${en.wallet_connect.text.token_units}`
+		);
+		expect(getByTestId('sol-instructions-list')).not.toHaveTextContent(SOLANA_TOKEN.symbol);
+	});
+
 	// An unwrap names lamports, and wrapped SOL is a listed token on mainnet only: elsewhere only the
 	// line itself can say what precision its amount has.
 	it('should state an unwrap in the precision of SOL where wrapped SOL is not listed', () => {

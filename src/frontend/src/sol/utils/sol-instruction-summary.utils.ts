@@ -882,11 +882,15 @@ const toEffect = ({
 
 	if (nonNullish(program) && TOKEN_PROGRAMS.includes(program)) {
 		if (['transfer', 'transferChecked'].includes(type)) {
-			return transferEffect({
+			const effect = transferEffect({
 				info,
 				isOwned,
 				mintOf: (account) => mintAt({ account, position })
 			});
+
+			return nonNullish(effect) && isNullish(effect.tokenAddress)
+				? { ...effect, mintUnread: true }
+				: effect;
 		}
 
 		// Unwrapping pays lamports out of a wrapped SOL account to the destination it names, which
