@@ -1051,17 +1051,58 @@ impl Validate for ExchangeRate {
 #[cfg(test)]
 mod address_validation_tests {
     use candid::Principal;
+    use serde_bytes::ByteBuf;
 
-    use super::TOKEN_ACCOUNT_ID_MAX_ADDRESS_LENGTH;
+    use super::{
+        CONTACT_MAX_ADDRESSES, CONTACT_MAX_LABEL_LENGTH, CONTACT_MAX_NAME_LENGTH,
+        MAX_IMAGE_SIZE_BYTES, TOKEN_ACCOUNT_ID_MAX_ADDRESS_LENGTH,
+    };
     use crate::{
+        ingress::MAX_INGRESS_ARG_BYTES,
         types::{
             account::{
                 BtcAddress, EthAddress, Icrcv2AccountId, SolPrincipal, TokenAccountId, XrpAddress,
             },
-            contact::{ContactAddressData, UpdateContactRequest},
+            contact::{ContactAddressData, ContactImage, ImageMimeType, UpdateContactRequest},
         },
         validate::Validate,
     };
+
+    /// Message inspection refuses an `update_contact` argument above `MAX_INGRESS_ARG_BYTES`
+    /// before the canister decodes it, so the largest request the validation accepts has to fit.
+    #[test]
+    fn the_largest_valid_contact_update_fits_the_ingress_cap() {
+        // A character that takes four bytes in UTF-8, the most any character takes.
+        let longest = |chars: usize| "\u{1D11E}".repeat(chars);
+        let request = UpdateContactRequest {
+            id: u64::MAX,
+            name: longest(CONTACT_MAX_NAME_LENGTH),
+            addresses: vec![
+                ContactAddressData {
+                    token_account_id: TokenAccountId::Sol(SolPrincipal(longest(
+                        TOKEN_ACCOUNT_ID_MAX_ADDRESS_LENGTH
+                    ))),
+                    label: Some(longest(CONTACT_MAX_LABEL_LENGTH)),
+                };
+                CONTACT_MAX_ADDRESSES
+            ],
+            update_timestamp_ns: u64::MAX,
+            image: Some(ContactImage {
+                data: ByteBuf::from(vec![0; MAX_IMAGE_SIZE_BYTES]),
+                mime_type: ImageMimeType::Webp,
+            }),
+        };
+        assert!(
+            request.validate().is_ok(),
+            "The request should be valid, or it is not the largest valid one."
+        );
+
+        let bytes = candid::encode_one(&request).unwrap().len();
+        assert!(
+            bytes <= MAX_INGRESS_ARG_BYTES,
+            "The largest valid contact update encodes to {bytes} bytes, above the ingress cap of {MAX_INGRESS_ARG_BYTES}."
+        );
+    }
 
     fn request_with_address(address: TokenAccountId) -> UpdateContactRequest {
         UpdateContactRequest {

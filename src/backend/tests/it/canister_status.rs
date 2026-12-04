@@ -9,7 +9,7 @@ use shared::{
 
 use crate::utils::{
     mock::USER_1,
-    pocketic::{controller, init_arg, setup, PicCanisterTrait},
+    pocketic::{controller, init_arg, setup, PicCanisterTrait, REFUSED_BY_INSPECTION},
 };
 
 /// The error the guard returns to a caller that is neither a controller nor an allowed caller.
@@ -39,13 +39,10 @@ fn canister_status_is_available_to_allowed_callers_only() {
             .is_ok(),
         "An allowed caller should be able to get the canister status"
     );
-    assert_eq!(
-        pic_setup.update::<CanisterStatusResultV2>(
-            Principal::anonymous(),
-            "get_canister_status",
-            ()
-        ),
-        Err(NOT_ALLOWED.to_string()),
+    assert!(
+        pic_setup
+            .update::<CanisterStatusResultV2>(Principal::anonymous(), "get_canister_status", ())
+            .is_err_and(|err| err.contains(REFUSED_BY_INSPECTION)),
         "The anonymous user should not be able to get the canister status"
     );
     assert_eq!(

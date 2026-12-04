@@ -245,8 +245,9 @@ fn http_request_refuses_update_calls() {
     let pic_setup = BackendBuilder::default().deploy();
 
     for path in ["/status", "/metrics", "/does-not-exist"] {
+        // Not the anonymous principal: message inspection refuses that one before the guard runs.
         let response = pic_setup.update::<HttpResponse>(
-            Principal::anonymous(),
+            Principal::from_slice(&[1; 29]),
             "http_request",
             make_request(path),
         );

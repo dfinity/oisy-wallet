@@ -1,7 +1,10 @@
 #![warn(clippy::wildcard_imports)]
 
 use candid::Principal;
-use ic_cdk::{export_candid, init, post_upgrade};
+use ic_cdk::{
+    api::{accept_message, msg_arg_data, msg_caller, msg_method_name},
+    export_candid, init, inspect_message, post_upgrade,
+};
 use ic_cdk_management_canister::{HttpRequestResult, TransformArgs};
 use serde_bytes::ByteBuf;
 use shared::{
@@ -144,13 +147,88 @@ pub fn post_upgrade(arg: Option<Arg>) {
     user_profile::start_long_qualifier_cleanup();
 }
 
+/// Accepts an ingress message only if its method could accept it, so the canister does not pay
+/// for a message it would refuse; see [`shared::ingress`].
+#[inspect_message]
+fn inspect_message() {
+    if shared::ingress::accepts_ingress(&msg_method_name(), msg_caller(), msg_arg_data().len()) {
+        accept_message();
+    }
+}
+
 export_candid!();
 
 #[cfg(test)]
 mod tests {
-    use std::path::{Path, PathBuf};
+    use std::{
+        collections::BTreeSet,
+        path::{Path, PathBuf},
+    };
 
     use candid_parser::utils::{service_compatible, CandidSource};
+    use shared::ingress::{ANONYMOUS_METHODS, UNCAPPED_METHODS};
+
+    /// Every Rust source file under `dir`.
+    fn rust_sources(dir: &Path) -> Vec<PathBuf> {
+        let mut files = Vec::new();
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                files.extend(rust_sources(&path));
+            } else if path.extension().is_some_and(|extension| extension == "rs") {
+                files.push(path);
+            }
+        }
+        files
+    }
+
+    /// The name of the function a source line declares, if it declares one.
+    fn declared_fn(line: &str) -> Option<&str> {
+        let line = line.strip_prefix("pub ").unwrap_or(line);
+        let line = line.strip_prefix("async ").unwrap_or(line);
+        line.strip_prefix("fn ")?.split('(').next()
+    }
+
+    /// Message inspection refuses the anonymous principal on every method outside
+    /// `ANONYMOUS_METHODS`, so the list has to name exactly the endpoints without a caller guard.
+    /// This reads the endpoint attributes, so that a guard added or removed without updating the
+    /// list fails here rather than in production.
+    #[test]
+    fn anonymous_ingress_methods_are_the_unguarded_endpoints() {
+        let mut unguarded = BTreeSet::new();
+        for path in rust_sources(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src")) {
+            let source = std::fs::read_to_string(&path).unwrap();
+            let mut endpoint_is_guarded = None;
+            for line in source.lines().map(str::trim) {
+                if line.starts_with("#[update") || line.starts_with("#[query") {
+                    endpoint_is_guarded = Some(line.contains("guard"));
+                } else if let (Some(guarded), Some(name)) = (endpoint_is_guarded, declared_fn(line))
+                {
+                    if !guarded {
+                        unguarded.insert(name.to_string());
+                    }
+                    endpoint_is_guarded = None;
+                }
+            }
+        }
+        // It has no guard either, but the IC calls it itself, never over ingress.
+        unguarded.remove("http_request_transform");
+
+        let listed: BTreeSet<String> = ANONYMOUS_METHODS.iter().map(ToString::to_string).collect();
+        pretty_assertions::assert_eq!(unguarded, listed);
+    }
+
+    /// The ingress lists name methods by string, so a renamed method would drop out of them.
+    #[test]
+    fn ingress_lists_name_canister_methods() {
+        let interface = super::__export_service();
+        for method in ANONYMOUS_METHODS.iter().chain(&UNCAPPED_METHODS) {
+            assert!(
+                interface.contains(&format!("{method} : (")),
+                "{method} is not a method of the canister."
+            );
+        }
+    }
 
     /// Determines the workspace directory when running tests.
     fn workspace_dir() -> PathBuf {

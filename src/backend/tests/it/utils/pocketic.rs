@@ -435,6 +435,10 @@ impl BackendBuilder {
     }
 }
 
+/// Part of the error an update call gets when message inspection refuses it, before the canister
+/// runs. It refuses the anonymous principal on every method that has a caller guard.
+pub const REFUSED_BY_INSPECTION: &str = "Canister rejected the message";
+
 #[inline]
 pub fn controller() -> Principal {
     Principal::from_text(CONTROLLER)
