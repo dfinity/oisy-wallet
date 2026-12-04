@@ -443,6 +443,80 @@ describe('lifi-swap.services', () => {
 						});
 					});
 				});
+
+				describe('a source whose mint read does not succeed', () => {
+					const sourceToken: SplToken = {
+						...mockValidSplToken,
+						address: mockSolAddress3,
+						owner: TOKEN_2022_PROGRAM_ADDRESS
+					};
+
+					let spyGetMultipleAccountsInfo: MockInstance<typeof solanaApi.getMultipleAccountsInfo>;
+					let spyTimeout: MockInstance<typeof AbortSignal.timeout> | undefined;
+
+					beforeEach(() => {
+						splScaledUiAmountStore.reset();
+					});
+
+					afterEach(() => {
+						spyGetMultipleAccountsInfo.mockRestore();
+						spyTimeout?.mockRestore();
+						spyTimeout = undefined;
+					});
+
+					it('should settle without an offer at the deadline when the read does not answer, tracked as a timeout', async () => {
+						const deadline = new AbortController();
+						spyTimeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(deadline.signal);
+
+						const readStarted = new Promise<void>((resolve) => {
+							spyGetMultipleAccountsInfo = vi
+								.spyOn(solanaApi, 'getMultipleAccountsInfo')
+								.mockImplementation(() => {
+									resolve();
+
+									return new Promise(() => undefined);
+								});
+						});
+
+						const quote = fetchLifiSwapQuote({ ...solParams, sourceToken, amount: 10_000_000n });
+
+						await readStarted;
+
+						deadline.abort(new DOMException('The operation timed out.', 'TimeoutError'));
+
+						await expect(quote).resolves.toBeUndefined();
+
+						expect(trackEvent).toHaveBeenCalledWith(
+							expect.objectContaining({
+								metadata: expect.objectContaining({
+									result_error_type: PLAUSIBLE_EVENT_SWAP_OFFER_ERROR_TYPES.TIMEOUT,
+									event_severity: PLAUSIBLE_EVENT_SEVERITIES.WARN
+								})
+							})
+						);
+						expect(fetchLifiQuote).not.toHaveBeenCalled();
+					});
+
+					it('should not offer it when the read fails, tracked as a failed request', async () => {
+						spyGetMultipleAccountsInfo = vi
+							.spyOn(solanaApi, 'getMultipleAccountsInfo')
+							.mockRejectedValue(new Error('rpc down'));
+
+						await expect(
+							fetchLifiSwapQuote({ ...solParams, sourceToken, amount: 10_000_000n })
+						).resolves.toBeUndefined();
+
+						expect(trackEvent).toHaveBeenCalledWith(
+							expect.objectContaining({
+								metadata: expect.objectContaining({
+									result_error_type: PLAUSIBLE_EVENT_SWAP_OFFER_ERROR_TYPES.REQUEST_FAILED,
+									event_severity: PLAUSIBLE_EVENT_SEVERITIES.WARN
+								})
+							})
+						);
+						expect(fetchLifiQuote).not.toHaveBeenCalled();
+					});
+				});
 			});
 
 			it('should not read the ceiling of a quote that fails the trust checks', async () => {
@@ -490,14 +564,26 @@ describe('lifi-swap.services', () => {
 
 			describe('a ceiling read that outlasts the deadline', () => {
 				let deadline: AbortController;
+				let ceilingReadStarted: Promise<void>;
 
-				const timedOut = () =>
+				// The deadline passes while the ceiling is read: the source's own read comes before it.
+				const timedOut = async () => {
+					await ceilingReadStarted;
+
 					deadline.abort(new DOMException('The operation timed out.', 'TimeoutError'));
+				};
 
 				beforeEach(() => {
 					deadline = new AbortController();
 					vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(deadline.signal);
-					vi.mocked(loadLifiSolQuoteCeiling).mockReturnValueOnce(new Promise(() => undefined));
+
+					ceilingReadStarted = new Promise((resolve) => {
+						vi.mocked(loadLifiSolQuoteCeiling).mockImplementationOnce(() => {
+							resolve();
+
+							return new Promise(() => undefined);
+						});
+					});
 				});
 
 				afterEach(() => {
@@ -507,7 +593,7 @@ describe('lifi-swap.services', () => {
 				it('should settle without an offer at the deadline, tracked as a timeout', async () => {
 					const quote = fetchLifiSwapQuote(solParams);
 
-					timedOut();
+					await timedOut();
 
 					await expect(quote).resolves.toBeUndefined();
 
@@ -524,7 +610,7 @@ describe('lifi-swap.services', () => {
 				it('should not hold a later request for the same inputs', async () => {
 					const first = fetchLifiSwapQuote(solParams);
 
-					timedOut();
+					await timedOut();
 					await first;
 
 					vi.setSystemTime(now + LIFI_QUOTE_REFRESH_INTERVAL_MS);
