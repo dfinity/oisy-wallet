@@ -104,6 +104,7 @@
 		"ethers": "^6.16.0",
 		"idb-keyval": "6.3.0",
 		"marked": "^18.0.14",
+		"menese-shielded-icp": "0.2.1",
 		"onesec-bridge": "^0.13.0",
 		"qr-creator": "^1.0.0",
 		"ripple-address-codec": "^5.0.1",
