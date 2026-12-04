@@ -262,6 +262,8 @@ describe('alchemy.providers', () => {
 	});
 
 	describe('getNftsByOwner', () => {
+		const mockConsentedToken = { ...mockValidErc1155Token, allowExternalContentSource: true };
+
 		const mockApiResponse = {
 			ownedNfts: [
 				{
@@ -326,7 +328,7 @@ describe('alchemy.providers', () => {
 				imageUrl: 'https://download.com',
 				balance: 1,
 				collection: {
-					...mapTokenToCollection(mockValidErc1155Token),
+					...mapTokenToCollection(mockConsentedToken),
 					bannerImageUrl: 'https://download.com',
 					bannerMediaStatus: MediaStatusEnum.OK
 				},
@@ -342,7 +344,7 @@ describe('alchemy.providers', () => {
 				imageUrl: 'https://download2.com',
 				balance: 4,
 				collection: {
-					...mapTokenToCollection(mockValidErc1155Token),
+					...mapTokenToCollection(mockConsentedToken),
 					bannerImageUrl: 'https://download.com',
 					bannerMediaStatus: MediaStatusEnum.OK
 				},
@@ -358,7 +360,7 @@ describe('alchemy.providers', () => {
 				imageUrl: 'https://download3.com',
 				balance: 4,
 				collection: {
-					...mapTokenToCollection(mockValidErc1155Token),
+					...mapTokenToCollection(mockConsentedToken),
 					bannerImageUrl: 'https://download.com',
 					bannerMediaStatus: MediaStatusEnum.OK
 				},
@@ -374,7 +376,7 @@ describe('alchemy.providers', () => {
 				imageUrl: 'https://download4.com',
 				balance: 4,
 				collection: {
-					...mapTokenToCollection(mockValidErc1155Token),
+					...mapTokenToCollection(mockConsentedToken),
 					bannerImageUrl: 'https://download.com',
 					bannerMediaStatus: MediaStatusEnum.OK
 				},
@@ -433,12 +435,39 @@ describe('alchemy.providers', () => {
 
 			const nfts = await provider.getNftsByOwner({
 				address: mockEthAddress,
-				tokens: [mockValidErc1155Token]
+				tokens: [mockConsentedToken]
 			});
 
 			expect(global.fetch).toHaveBeenCalled();
 			expect(nfts).toStrictEqual(expectedTokenIds);
 		});
+
+		it.each([undefined, false])(
+			'should not check any media while media consent is %s',
+			async (allowExternalContentSource) => {
+				global.fetch = vi.fn().mockResolvedValueOnce({
+					ok: true,
+					json: () => Promise.resolve(mockApiResponse)
+				});
+
+				const provider = alchemyProviders(ETHEREUM_NETWORK.id);
+
+				const nfts = await provider.getNftsByOwner({
+					address: mockEthAddress,
+					tokens: [{ ...mockValidErc1155Token, allowExternalContentSource }]
+				});
+
+				// The NFT API call only: no request to a media host.
+				expect(global.fetch).toHaveBeenCalledOnce();
+
+				expect(nfts).toHaveLength(mockApiResponse.ownedNfts.length);
+
+				nfts.forEach(({ mediaStatus, collection: { bannerMediaStatus } }) => {
+					expect(mediaStatus.image).toBe(MediaStatusEnum.NOT_CHECKED);
+					expect(bannerMediaStatus).toBe(MediaStatusEnum.NOT_CHECKED);
+				});
+			}
+		);
 
 		it('should only map existing data', async () => {
 			mockFetchForNftsByOwner({
@@ -520,12 +549,14 @@ describe('alchemy.providers', () => {
 
 		const mockTokenId = parseNftId('1');
 
+		const mockConsentedToken = { ...mockValidErc1155Token, allowExternalContentSource: true };
+
 		const expectedNft: Nft = {
 			id: mockTokenId,
 			name: 'Name1',
 			imageUrl: 'https://download1.com',
 			collection: {
-				...mapTokenToCollection(mockValidErc1155Token),
+				...mapTokenToCollection(mockConsentedToken),
 				bannerImageUrl: 'https://download.com',
 				bannerMediaStatus: MediaStatusEnum.OK
 			},
@@ -562,7 +593,7 @@ describe('alchemy.providers', () => {
 			const provider = alchemyProviders(ETHEREUM_NETWORK.id);
 
 			const nft = await provider.getNftMetadata({
-				token: mockValidErc1155Token,
+				token: mockConsentedToken,
 				tokenId: mockTokenId
 			});
 
@@ -640,6 +671,53 @@ describe('alchemy.providers', () => {
 					thumbnail: MediaStatusEnum.INVALID_DATA
 				}
 			});
+
+			expect(global.fetch).not.toHaveBeenCalled();
+		});
+
+		it('should not check any media while the user has not enabled media for the collection', async () => {
+			mockFetchForNftMetadata(mockApiResponse);
+
+			const provider = alchemyProviders(ETHEREUM_NETWORK.id);
+
+			const nft = await provider.getNftMetadata({
+				token: mockValidErc1155Token,
+				tokenId: parseNftId('2')
+			});
+
+			// The NFT API call only: no request to a media host.
+			expect(global.fetch).toHaveBeenCalledOnce();
+
+			expect(nft.mediaStatus.image).toBe(MediaStatusEnum.NOT_CHECKED);
+			expect(nft.collection.bannerMediaStatus).toBe(MediaStatusEnum.NOT_CHECKED);
+		});
+
+		it('should map a cached NFT again once the user enables media for the collection', async () => {
+			vi.spyOn(SvelteMap.prototype, 'get').mockRestore();
+
+			const tokenId = parseNftId('3');
+
+			mockFetchForNftMetadata(mockApiResponse);
+
+			const provider = alchemyProviders(ETHEREUM_NETWORK.id);
+
+			const before = await provider.getNftMetadata({ token: mockValidErc1155Token, tokenId });
+
+			expect(before.mediaStatus.image).toBe(MediaStatusEnum.NOT_CHECKED);
+
+			mockFetchForNftMetadata(mockApiResponse);
+
+			const after = await provider.getNftMetadata({ token: mockConsentedToken, tokenId });
+
+			expect(after.collection.allowExternalContentSource).toBeTruthy();
+			expect(after.mediaStatus.image).toBe(MediaStatusEnum.OK);
+
+			// The consented entry is now the cached one.
+			global.fetch = vi.fn();
+
+			await expect(
+				provider.getNftMetadata({ token: mockConsentedToken, tokenId })
+			).resolves.toStrictEqual(after);
 
 			expect(global.fetch).not.toHaveBeenCalled();
 		});

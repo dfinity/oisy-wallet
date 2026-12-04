@@ -405,6 +405,10 @@ In ckSOL Activity, a mint reads **Converted from SOL** and a burn reads **Conver
 
 The Solana side of a conversion reads as one too, in the row and in the transaction details: SOL from the minter's main address reads **Converted from ckSOL**, and SOL sent to the user's own deposit address reads **Converted to ckSOL**. Where ckSOL is enabled, OISY loads both addresses once per session: the main address from the minter's info, and the deposit address with the same call the SOL → ckSOL quote uses. All four legs show the swap icon in the list, where ckBTC and ckETH mints and burns keep their diagonal arrows.
 
+### NFT media
+
+An NFT's image, its metadata and its collection's banner sit on hosts the collection chooses, and any request to such a host shares the user's IP address with it. So OISY contacts none of them until the user enables media for the collection: before that it neither shows the media nor checks its type and size, and it does not read the token's metadata from the address the contract names. This holds on every network, and for the collections OISY adds by itself because the user's address holds one of their NFTs. The checks run when the user enables media, and stop again when the user turns media off.
+
 ---
 
 ## Send
