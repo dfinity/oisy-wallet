@@ -2931,7 +2931,7 @@
 	},
 	"liquidium": {
 		"text": {
-			"description": "Suministra Bitcoin. Pide prestadas stablecoins. Mantente nativo.",
+			"description": "",
 			"health_factor": "Factor de salud",
 			"health_no_debt": "",
 			"health_healthy": "",

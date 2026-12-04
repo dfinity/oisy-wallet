@@ -2931,7 +2931,7 @@
 	},
 	"liquidium": {
 		"text": {
-			"description": "Fornisci Bitcoin. Prendi in prestito stablecoin. Resta nativo.",
+			"description": "",
 			"health_factor": "Fattore di salute",
 			"health_no_debt": "",
 			"health_healthy": "",

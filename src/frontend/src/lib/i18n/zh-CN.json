@@ -2931,7 +2931,7 @@
 	},
 	"liquidium": {
 		"text": {
-			"description": "提供 Bitcoin。借入稳定币。保持原生。",
+			"description": "",
 			"health_factor": "健康系数",
 			"health_no_debt": "",
 			"health_healthy": "",

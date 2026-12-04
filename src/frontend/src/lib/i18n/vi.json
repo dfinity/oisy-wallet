@@ -2931,7 +2931,7 @@
 	},
 	"liquidium": {
 		"text": {
-			"description": "Cung cấp Bitcoin. Vay stablecoin. Giữ nguyên bản địa.",
+			"description": "",
 			"health_factor": "Hệ số sức khỏe",
 			"health_no_debt": "",
 			"health_healthy": "",

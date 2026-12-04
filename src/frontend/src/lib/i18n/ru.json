@@ -2931,7 +2931,7 @@
 	},
 	"liquidium": {
 		"text": {
-			"description": "Предоставь Bitcoin. Займи стейблкоины. Оставайся нативным.",
+			"description": "",
 			"health_factor": "Коэффициент здоровья",
 			"health_no_debt": "",
 			"health_healthy": "",
