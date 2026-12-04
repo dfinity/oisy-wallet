@@ -76,6 +76,14 @@ ${svg({
 				{
 					description: 'an emoji written as a character reference',
 					content: svg({ inner: '<title>Token &#x1F600;</title><path d="M0 0h1v1z"/>' })
+				},
+				{
+					description: 'reference-like text in a CDATA section',
+					content: svg({ inner: '<text><![CDATA[&#1; &#160;]]></text><path d="M0 0h1v1z"/>' })
+				},
+				{
+					description: 'reference-like text in a comment',
+					content: svg({ inner: '<!-- &#1; &#160; --><path d="M0 0h1v1z"/>' })
 				}
 			])('writes one with $description unchanged', ({ content }) => {
 				expect(save({ content })).toBe('svg');
