@@ -439,8 +439,19 @@ const loadOlderFromEtherscan = async ({
 	}
 
 	const {
-		page: { transactions: olderTransactions, cursor: nextCursor }
+		page: { transactions: olderTransactions, cursor: nextCursor, newestBlock }
 	} = result;
+
+	// Read from the newest page, which a list the cache wrote empty lets older pages do before the
+	// first load: the first load then starts above that page's newest block. Reading the newest page
+	// again instead, it would keep only the rows above its cut, and set no cursor below it.
+	if (
+		isNullish(cursor) &&
+		isNullish(oldestLoadedBlockNumber) &&
+		isNullish(getEtherscanHistoryNewestBlock(tokenId))
+	) {
+		setEtherscanHistoryNewestBlock({ tokenId, newestBlock: newestBlock ?? 0 });
+	}
 
 	setEtherscanHistoryCursor({ tokenId, cursor: nextCursor });
 

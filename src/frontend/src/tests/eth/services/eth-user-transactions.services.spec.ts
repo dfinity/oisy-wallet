@@ -865,6 +865,29 @@ describe('eth-user-transactions.services', () => {
 				expect(mockTransactionsPage).not.toHaveBeenCalled();
 			});
 
+			// The first load starts above it, rather than reading the newest page again.
+			it('should keep the newest block of a history it reads from the newest page', async () => {
+				mockTransactionsPage.mockResolvedValue({ transactions: [], newestBlock: 120 });
+
+				await loadNextEthUserTransactions({ ...params, oldestLoadedBlockNumber: undefined });
+
+				expect(getEtherscanHistoryNewestBlock(mockTokenId)).toBe(120);
+			});
+
+			it('should keep block 0 as the newest of a history that held no row', async () => {
+				await loadNextEthUserTransactions({ ...params, oldestLoadedBlockNumber: undefined });
+
+				expect(getEtherscanHistoryNewestBlock(mockTokenId)).toBe(0);
+			});
+
+			it('should keep no newest block when it reads below the rows on screen', async () => {
+				mockTransactionsPage.mockResolvedValue({ transactions: [], newestBlock: 99 });
+
+				await loadNextEthUserTransactions(params);
+
+				expect(getEtherscanHistoryNewestBlock(mockTokenId)).toBeUndefined();
+			});
+
 			it('should leave the cursor where it was when a page fails', async () => {
 				setEtherscanHistoryCursor({ tokenId: mockTokenId, cursor: mockHistoryCursor });
 
@@ -1141,6 +1164,48 @@ describe('eth-user-transactions.services', () => {
 
 					expect(loadedHashes(ETHEREUM_TOKEN_ID)).toEqual(['0xnormal-105']);
 				});
+			});
+
+			// Over a list the cache wrote empty, the token page can read the history to its end before the
+			// first load, which then must not read the newest page again: it would keep only the rows above
+			// its cut, here a failed internal row at 100 above a new successful one at 99.
+			it('should load rows that come in after older pages read the history first', async () => {
+				const failed = normalRow({ block: 90, failed: true });
+
+				serveLists({ normal: [failed], internal: [] });
+
+				ethAddressStore.set({ data: mockEthAddress, certified: false });
+
+				ethTransactionsStore.set({ tokenId: ETHEREUM_TOKEN_ID, transactions: [] });
+
+				// As the token page does over the empty list.
+				const { hasMore } = await loadNextEthUserTransactions({
+					identity: mockIdentity,
+					address: mockEthAddress,
+					transactionTokenId: mockBackendTokenId,
+					tokenId: ETHEREUM_TOKEN_ID,
+					networkId: ETHEREUM_NETWORK_ID,
+					cursor: getEthBackendPaginationCursor(ETHEREUM_TOKEN_ID),
+					oldestLoadedBlockNumber: undefined,
+					beAtCapacity: true
+				});
+
+				expect(hasMore).toBeFalsy();
+
+				serveLists({
+					normal: [normalRow({ block: 99 }), failed],
+					internal: [internalRow({ block: 100, failed: true })]
+				});
+
+				await loadEthereumTransactions({
+					identity: mockIdentity,
+					networkId: ETHEREUM_NETWORK_ID,
+					tokenId: ETHEREUM_TOKEN_ID,
+					chainId: ETHEREUM_NETWORK.chainId,
+					standard: ETHEREUM_TOKEN.standard
+				});
+
+				expect(loadedHashes(ETHEREUM_TOKEN_ID)).toEqual(['0xnormal-99']);
 			});
 
 			// The cache can write the list while the first load reads the newest page, which reaches down to
