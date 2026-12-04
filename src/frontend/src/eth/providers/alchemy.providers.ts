@@ -487,7 +487,9 @@ export class AlchemyProvider {
 			gasLimit,
 			data,
 			to: to ?? undefined,
-			blockNumber: Number(blockNumber),
+			// A pending transaction has no block yet. `Number(null)` would make that block 0, which
+			// the Activity list and the details read as mined.
+			...(nonNullish(blockNumber) && { blockNumber: Number(blockNumber) }),
 			chainId: this.chainId
 		};
 	};
