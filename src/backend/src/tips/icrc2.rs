@@ -30,13 +30,19 @@
 //!   `withdraw`, `create_canister`. Tips points at whatever ledger the sender chose, and needs
 //!   three methods.
 //!
+//! Every reply is held to [`MAX_LEDGER_REPLY_BYTES`] before it is decoded, and a
+//! ledger that sends a larger one is not called again: see [`check_reply_size`].
+//!
 //! An earlier version of this comment claimed the existing client "speaks the
 //! cycles ledger's dialect — `icrc_2_approve`, with underscores". That was
 //! wrong: the underscore is in the Rust method name only, and the wire strings
 //! there are the standard `icrc2_*`. Recorded because it is the obvious thing to
 //! assume, and it is not a reason to write a second client.
 
-use std::cell::Cell;
+use std::{
+    cell::{Cell, RefCell},
+    collections::{BTreeSet, VecDeque},
+};
 
 use candid::{Nat, Principal};
 use ic_cdk::call::{Call, CallFailed, RejectCode};
@@ -180,17 +186,105 @@ impl Drop for LedgerCallSlot {
     }
 }
 
+/// The largest reply a call to a sender's ledger may bring back.
+///
+/// The system charges the backend for every byte of a reply as it arrives,
+/// before any of it can be read, and a reply may be as large as 2 MiB: over 5B
+/// cycles on a 34-node subnet, several hundred times what the same call costs
+/// with an ordinary answer. A ledger's answer to any of the three calls here is
+/// a few dozen bytes, and an error with a long message stays far below this.
+const MAX_LEDGER_REPLY_BYTES: usize = 4 * 1024;
+
+/// How many ledgers [`RefusedLedgers`] keeps before it drops the oldest.
+///
+/// Every entry is a canister of its own, and creating a canister costs at
+/// least 500B cycles, so whoever fills the list has spent over 25,000T cycles
+/// on it, while it takes a few MiB of heap here.
+const MAX_REFUSED_LEDGERS: usize = 50_000;
+
+thread_local! {
+    /// On the heap like the open-call count, so an upgrade empties it and each
+    /// ledger in it is called once more after one.
+    static REFUSED_LEDGERS: RefCell<RefusedLedgers> = const { RefCell::new(RefusedLedgers::new()) };
+}
+
+/// Ledgers that sent a reply over [`MAX_LEDGER_REPLY_BYTES`]. None of them is
+/// called again.
+///
+/// Held twice: as a set for the lookup every call makes, and in the order they
+/// were added, so the oldest can go once there are [`MAX_REFUSED_LEDGERS`].
+struct RefusedLedgers {
+    members: BTreeSet<Principal>,
+    oldest_first: VecDeque<Principal>,
+}
+
+impl RefusedLedgers {
+    const fn new() -> Self {
+        Self {
+            members: BTreeSet::new(),
+            oldest_first: VecDeque::new(),
+        }
+    }
+
+    fn contains(&self, ledger: &Principal) -> bool {
+        self.members.contains(ledger)
+    }
+
+    fn add(&mut self, ledger: Principal) {
+        if !self.members.insert(ledger) {
+            return;
+        }
+        self.oldest_first.push_back(ledger);
+        if self.oldest_first.len() > MAX_REFUSED_LEDGERS {
+            if let Some(oldest) = self.oldest_first.pop_front() {
+                self.members.remove(&oldest);
+            }
+        }
+    }
+}
+
+/// Turns a call away before it leaves the canister when its ledger has sent an
+/// oversized reply before, so nothing is paid for it.
+fn ensure_not_refused(ledger: Principal, method: &str) -> Result<(), String> {
+    if REFUSED_LEDGERS.with(|refused| refused.borrow().contains(&ledger)) {
+        return Err(format!(
+            "{method} not called: this ledger sent a reply over {MAX_LEDGER_REPLY_BYTES} bytes before"
+        ));
+    }
+    Ok(())
+}
+
+/// Lets a reply of up to [`MAX_LEDGER_REPLY_BYTES`] through to be decoded.
+///
+/// A larger one has already been paid for by the time it is here, so declining
+/// to decode it saves nothing. What does is not calling that ledger again,
+/// which is what this records.
+fn check_reply_size(ledger: Principal, method: &str, reply_bytes: usize) -> Result<(), String> {
+    if reply_bytes <= MAX_LEDGER_REPLY_BYTES {
+        return Ok(());
+    }
+    REFUSED_LEDGERS.with(|refused| refused.borrow_mut().add(ledger));
+    Err(format!(
+        "{method} reply of {reply_bytes} bytes is over the {MAX_LEDGER_REPLY_BYTES}-byte limit"
+    ))
+}
+
 /// The ledger's current transfer fee, needed to size the minimum tip and to
 /// check that an allowance covers a payout plus its fee.
 ///
 /// # Errors
-/// Returns the ledger's own message when the call fails or cannot be decoded.
+/// Returns the ledger's own message when the call fails or cannot be decoded,
+/// and a message of its own when the ledger is refused or its reply is over
+/// [`MAX_LEDGER_REPLY_BYTES`].
 pub async fn fee(ledger: Principal) -> Result<Nat, String> {
-    Call::bounded_wait(ledger, "icrc1_fee")
+    ensure_not_refused(ledger, "icrc1_fee")?;
+    let response = Call::bounded_wait(ledger, "icrc1_fee")
         .change_timeout(LEDGER_CALL_TIMEOUT_SECONDS)
         .with_args(&())
         .await
-        .map_err(|err| format!("icrc1_fee call failed: {err:?}"))?
+        .map_err(|err| format!("icrc1_fee call failed: {err:?}"))?;
+    check_reply_size(ledger, "icrc1_fee", response.len())?;
+    response
         .candid::<Nat>()
         .map_err(|err| format!("icrc1_fee decode failed: {err:?}"))
 }
@@ -198,13 +292,18 @@ pub async fn fee(ledger: Principal) -> Result<Nat, String> {
 /// The allowance an account has granted to a spender account.
 ///
 /// # Errors
-/// Returns the ledger's own message when the call fails or cannot be decoded.
+/// Returns the ledger's own message when the call fails or cannot be decoded,
+/// and a message of its own when the ledger is refused or its reply is over
+/// [`MAX_LEDGER_REPLY_BYTES`].
 pub async fn allowance(ledger: Principal, args: AllowanceArgs) -> Result<Allowance, String> {
-    Call::bounded_wait(ledger, "icrc2_allowance")
+    ensure_not_refused(ledger, "icrc2_allowance")?;
+    let response = Call::bounded_wait(ledger, "icrc2_allowance")
         .change_timeout(LEDGER_CALL_TIMEOUT_SECONDS)
         .with_args(&(args,))
         .await
-        .map_err(|err| format!("icrc2_allowance call failed: {err:?}"))?
+        .map_err(|err| format!("icrc2_allowance call failed: {err:?}"))?;
+    check_reply_size(ledger, "icrc2_allowance", response.len())?;
+    response
         .candid::<Allowance>()
         .map_err(|err| format!("icrc2_allowance decode failed: {err:?}"))
 }
@@ -242,11 +341,13 @@ const LEDGER_CALL_TIMEOUT_SECONDS: u32 = 30;
 /// unknown — see the module comment for why the claim state machine can take
 /// that answer; [`TransferFromCallError::TooOld`] when the stamp has aged out
 /// of the ledger's window; [`TransferFromCallError::Failed`] for any other
-/// ledger rejection or transport failure.
+/// ledger rejection or transport failure, and for a ledger that is refused or
+/// whose reply is over [`MAX_LEDGER_REPLY_BYTES`].
 pub async fn transfer_from(
     ledger: Principal,
     args: TransferFromArgs,
 ) -> Result<Nat, TransferFromCallError> {
+    ensure_not_refused(ledger, "icrc2_transfer_from").map_err(TransferFromCallError::Failed)?;
     let response = Call::bounded_wait(ledger, "icrc2_transfer_from")
         .change_timeout(LEDGER_CALL_TIMEOUT_SECONDS)
         .with_args(&(args,))
@@ -259,6 +360,10 @@ pub async fn transfer_from(
                 TransferFromCallError::Failed(msg)
             }
         })?;
+    // No ledger answers a payout with this much. `Failed` releases the claim, and
+    // no retry reaches this ledger while it is refused.
+    check_reply_size(ledger, "icrc2_transfer_from", response.len())
+        .map_err(TransferFromCallError::Failed)?;
 
     // `Result` is what candid's `variant { Ok; Err }` decodes into, so the named
     // wrapper enum this used to carry was a third copy of the same shape.
@@ -432,5 +537,50 @@ mod tests {
             LedgerCallSlot::acquire(caller).is_ok(),
             "a place handed back is free for the next request"
         );
+    }
+
+    /// A reply up to the limit goes on to be decoded. One byte more is turned
+    /// down, and from then on that ledger is not called for any of the three
+    /// methods, while other ledgers are not affected.
+    #[test]
+    fn an_oversized_reply_refuses_its_ledger_from_then_on() {
+        let ledger = Principal::from_slice(&[1]);
+        let other = Principal::from_slice(&[2]);
+
+        assert_eq!(
+            check_reply_size(ledger, "icrc1_fee", MAX_LEDGER_REPLY_BYTES),
+            Ok(())
+        );
+        assert_eq!(ensure_not_refused(ledger, "icrc1_fee"), Ok(()));
+
+        assert!(check_reply_size(ledger, "icrc1_fee", MAX_LEDGER_REPLY_BYTES + 1).is_err());
+
+        for method in ["icrc1_fee", "icrc2_allowance", "icrc2_transfer_from"] {
+            assert!(ensure_not_refused(ledger, method).is_err(), "{method}");
+        }
+        assert_eq!(ensure_not_refused(other, "icrc1_fee"), Ok(()));
+    }
+
+    /// Past the cap the oldest ledger goes, and a ledger added twice takes one
+    /// place.
+    #[test]
+    fn refused_ledgers_keep_the_latest_up_to_the_cap() {
+        let ledger = |i: usize| Principal::from_slice(&u32::try_from(i).unwrap().to_be_bytes());
+        let mut refused = RefusedLedgers::new();
+
+        refused.add(ledger(0));
+        refused.add(ledger(0));
+        for i in 1..=MAX_REFUSED_LEDGERS {
+            refused.add(ledger(i));
+        }
+
+        assert!(
+            !refused.contains(&ledger(0)),
+            "the oldest went once the list passed the cap"
+        );
+        assert!(refused.contains(&ledger(1)));
+        assert!(refused.contains(&ledger(MAX_REFUSED_LEDGERS)));
+        assert_eq!(refused.members.len(), MAX_REFUSED_LEDGERS);
+        assert_eq!(refused.oldest_first.len(), MAX_REFUSED_LEDGERS);
     }
 }
