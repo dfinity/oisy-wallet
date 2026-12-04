@@ -204,19 +204,42 @@ const findActiveSvgContent = (buffer: Buffer): string | undefined => {
 		}
 	}
 
-	// Each value is read from where its name is found, so text that only looks like an attribute
-	// cannot hide a real one inside its value. A name is matched only where it starts: trying every
-	// position inside long text would take quadratic time. For the same reason, only XML's own
-	// whitespace may surround `=`: `\s` also matches name characters such as U+FEFF.
-	for (const { 0: match, 1: name, 2: quote, index } of body.matchAll(
-		new RegExp(
-			`(?<!${XML_NAME_CHAR})(?:${XML_NAME}:)?(${XML_NAME})[ \\t\\r\\n]*=[ \\t\\r\\n]*(["'])`,
-			'g'
-		)
+	// The CSS of a `<style>` element is its child text joined together, so a comment, a CDATA marker
+	// or a child element can split a keyword in the markup. The checks read the markup, for attribute
+	// values, and the text as an XML parser joins it: text kept with its character references decoded,
+	// CDATA content kept as it is, comments and tags dropped. A tag ends at the first `>` outside its
+	// quoted attribute values. The text is collected in one scan: stripping the markup repeatedly
+	// would also remove text that the parser keeps. An unclosed comment or CDATA section runs to the
+	// end of the file, so its end is searched for once. The same scan collects the tags.
+	let joinedText = '';
+	const tags: string[] = [];
+
+	for (const [, cdata, tag, text] of body.matchAll(
+		/<!--[\s\S]*?(?:-->|$)|<!\[CDATA\[([\s\S]*?)(?:\]\]>|$)|<((?:[^"'<>]|"[^"]*"|'[^']*')*)>|([^<]+)/g
 	)) {
-		const start = index + match.length;
-		const end = body.indexOf(quote, start);
-		const value = decodeXmlReferences(body.slice(start, end === -1 ? undefined : end)).trim();
+		if (nonNullish(tag)) {
+			tags.push(tag);
+		}
+
+		joinedText += cdata ?? decodeXmlReferences(text ?? '');
+	}
+
+	// Attributes are read only inside tags, each quoted value as a whole, so text that only looks like
+	// an attribute, in a value or outside any tag, is not taken for one. A name is matched only where
+	// it starts: trying every position inside long text would take quadratic time. For the same
+	// reason, only XML's own whitespace may surround `=`: `\s` also matches name characters such as
+	// U+FEFF.
+	const attributePattern = new RegExp(
+		`"[^"]*"|'[^']*'|(?<!${XML_NAME_CHAR})(?:${XML_NAME}:)?(${XML_NAME})[ \\t\\r\\n]*=[ \\t\\r\\n]*(?:"([^"]*)"|'([^']*)')`,
+		'g'
+	);
+
+	const attributes = tags.flatMap((tag) =>
+		[...tag.matchAll(attributePattern)].filter(([, name]) => nonNullish(name))
+	);
+
+	for (const [, name, doubleQuoted, singleQuoted] of attributes) {
+		const value = decodeXmlReferences(doubleQuoted ?? singleQuoted ?? '').trim();
 
 		const attribute = name.toLowerCase();
 
@@ -231,21 +254,6 @@ const findActiveSvgContent = (buffer: Buffer): string | undefined => {
 		if (attribute === 'attributename' && /href|^on/i.test(value)) {
 			return 'an animation of a link or an event handler';
 		}
-	}
-
-	// The CSS of a `<style>` element is its child text joined together, so a comment, a CDATA marker
-	// or a child element can split a keyword in the markup. The checks read the markup, for attribute
-	// values, and the text as an XML parser joins it: text kept with its character references decoded,
-	// CDATA content kept as it is, comments and tags dropped. A tag ends at the first `>` outside its
-	// quoted attribute values. The text is collected in one scan: stripping the markup repeatedly
-	// would also remove text that the parser keeps. An unclosed comment or CDATA section runs to the
-	// end of the file, so its end is searched for once.
-	let joinedText = '';
-
-	for (const [, cdata, text] of body.matchAll(
-		/<!--[\s\S]*?(?:-->|$)|<!\[CDATA\[([\s\S]*?)(?:\]\]>|$)|<(?:[^"'<>]|"[^"]*"|'[^']*')*>|([^<]+)/g
-	)) {
-		joinedText += cdata ?? decodeXmlReferences(text ?? '');
 	}
 
 	for (const css of [decodeXmlReferences(body), joinedText]) {
