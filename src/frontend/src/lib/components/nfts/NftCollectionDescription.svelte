@@ -63,7 +63,7 @@
 			</div>
 
 			{#if nonNullish(collection.bannerImageUrl) && hasConsent && collection.bannerMediaStatus === MediaStatusEnum.OK}
-				<div class="flex h-32 min-w-32 overflow-hidden rounded-lg">
+				<div class="flex h-32 min-w-32 overflow-hidden rounded-lg contain-paint">
 					<BgImg imageUrl={collection.bannerImageUrl} size="cover" />
 				</div>
 			{/if}
