@@ -16,9 +16,11 @@
 	} from '$env/tokens/tokens-icrc/tokens.icrc.ck.btc.env';
 	import { getUtxosQuery } from '$icp/api/bitcoin.api';
 	import { getPendingTransactionUtxoOutpoints } from '$icp/utils/btc.utils';
+	import { WALLET_TIMER_INTERVAL_MILLIS } from '$lib/constants/app.constants';
 	import { authIdentity } from '$lib/derived/auth.derived';
 	import type { NetworkId } from '$lib/types/network';
 	import { mapNetworkIdToBitcoinNetwork } from '$lib/utils/network.utils';
+	import { randomWait } from '$lib/utils/time.utils';
 
 	interface Props {
 		source?: string;
@@ -86,30 +88,58 @@
 		const canFillStore = (): boolean =>
 			id === readId && (isNullish(reservedKey) || reservedKey === key);
 
+		// A page that fails to load is read again, after a wait that doubles with each failure up to the
+		// wallet's refresh interval, for as long as the read can still fill the store. A read that gave
+		// up would leave the list as it was until the reservations change again, so an output a send no
+		// longer reserves would not be offered.
+		const readPage = async ({
+			page,
+			maxWaitMs = 2_000
+		}: {
+			page: Uint8Array | undefined;
+			maxWaitMs?: number;
+		}): Promise<BitcoinDid.get_utxos_response | undefined> => {
+			try {
+				return await getUtxosQuery({
+					identity,
+					address,
+					network,
+					bitcoinCanisterId: BITCOIN_CANISTER_IDS[IC_CKBTC_MINTER_CANISTER_ID],
+					minConfirmations: CONFIRMED_BTC_TRANSACTION_MIN_CONFIRMATIONS,
+					page
+				});
+			} catch (_: unknown) {
+				await randomWait({ min: maxWaitMs / 2, max: maxWaitMs });
+
+				return canFillStore()
+					? await readPage({
+							page,
+							maxWaitMs: Math.min(2 * maxWaitMs, WALLET_TIMER_INTERVAL_MILLIS)
+						})
+					: undefined;
+			}
+		};
+
 		// Kept page by page, so an address with many UTXOs never has all of them in memory at once.
 		let largestUtxos: BitcoinDid.utxo[] = [];
-		let page: Uint8Array | undefined;
+		let nextPage: Uint8Array | undefined;
 
 		do {
-			const { utxos, next_page } = await getUtxosQuery({
-				identity,
-				address,
-				network,
-				bitcoinCanisterId: BITCOIN_CANISTER_IDS[IC_CKBTC_MINTER_CANISTER_ID],
-				minConfirmations: CONFIRMED_BTC_TRANSACTION_MIN_CONFIRMATIONS,
-				page
-			});
+			const response = await readPage({ page: nextPage });
 
-			if (!canFillStore()) {
+			if (isNullish(response) || !canFillStore()) {
 				return;
 			}
 
 			largestUtxos = pickLargestUtxos({
-				utxos: [...largestUtxos, ...filterLockedUtxos({ utxos, pendingUtxoOutpoints })],
+				utxos: [
+					...largestUtxos,
+					...filterLockedUtxos({ utxos: response.utxos, pendingUtxoOutpoints })
+				],
 				limit: BTC_LOADED_UTXOS_MAX
 			});
-			page = fromNullable(next_page);
-		} while (nonNullish(page));
+			nextPage = fromNullable(response.next_page);
+		} while (nonNullish(nextPage));
 
 		allUtxosStore.setAllUtxos({ allUtxos: largestUtxos, reservedOutpointsKey: key });
 	};

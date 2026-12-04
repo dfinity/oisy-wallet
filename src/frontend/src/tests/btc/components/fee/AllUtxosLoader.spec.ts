@@ -13,6 +13,7 @@ import {
 	IC_CKBTC_MINTER_CANISTER_ID
 } from '$env/tokens/tokens-icrc/tokens.icrc.ck.btc.env';
 import * as bitcoinApi from '$icp/api/bitcoin.api';
+import * as timeUtils from '$lib/utils/time.utils';
 import { mockAuthStore } from '$tests/mocks/auth.mock';
 import { mockBtcAddress, mockUtxo } from '$tests/mocks/btc.mock';
 import { mockIdentity } from '$tests/mocks/identity.mock';
@@ -577,6 +578,80 @@ describe('AllUtxosLoader', () => {
 
 				expect(getUtxosQuerySpy).toHaveBeenCalledTimes(2);
 				expect(get(allUtxosStore)?.allUtxos).toEqual([reserved, free]);
+			});
+
+			it('should read a page that fails again until it loads, so a released reservation is offered', async () => {
+				const randomWaitSpy = vi.spyOn(timeUtils, 'randomWait').mockResolvedValue(undefined);
+
+				const getUtxosQuerySpy = vi
+					.spyOn(bitcoinApi, 'getUtxosQuery')
+					.mockResolvedValue(pageOf([reserved, free]))
+					.mockResolvedValueOnce(pageOf([reserved, free]))
+					.mockRejectedValueOnce(new Error('unavailable'))
+					.mockRejectedValueOnce(new Error('unavailable'));
+
+				mockAuthStore();
+
+				render(AllUtxosLoader, { props });
+
+				await waitFor(() => {
+					expect(get(allUtxosStore)?.allUtxos).toEqual([free]);
+				});
+
+				btcPendingSentTransactionsStore.setPendingTransactions({
+					address: source,
+					pendingTransactions: []
+				});
+
+				await waitFor(() => {
+					expect(get(allUtxosStore)?.allUtxos).toEqual([reserved, free]);
+				});
+
+				expect(getUtxosQuerySpy).toHaveBeenCalledTimes(4);
+				expect(randomWaitSpy).toHaveBeenNthCalledWith(1, { min: 1_000, max: 2_000 });
+				expect(randomWaitSpy).toHaveBeenNthCalledWith(2, { min: 2_000, max: 4_000 });
+			});
+
+			it('should stop reading a page that fails once the loader is destroyed', async () => {
+				let endWait: (() => void) | undefined;
+
+				vi.spyOn(timeUtils, 'randomWait').mockImplementationOnce(
+					() =>
+						new Promise((resolve) => {
+							endWait = resolve;
+						})
+				);
+
+				const getUtxosQuerySpy = vi
+					.spyOn(bitcoinApi, 'getUtxosQuery')
+					.mockResolvedValue(pageOf([reserved, free]))
+					.mockResolvedValueOnce(pageOf([reserved, free]))
+					.mockRejectedValueOnce(new Error('unavailable'));
+
+				mockAuthStore();
+
+				const { unmount } = render(AllUtxosLoader, { props });
+
+				await waitFor(() => {
+					expect(get(allUtxosStore)?.allUtxos).toEqual([free]);
+				});
+
+				btcPendingSentTransactionsStore.setPendingTransactions({
+					address: source,
+					pendingTransactions: []
+				});
+
+				await waitFor(() => {
+					expect(endWait).toBeDefined();
+				});
+
+				unmount();
+				endWait?.();
+
+				await runResolvedPromises();
+
+				expect(getUtxosQuerySpy).toHaveBeenCalledTimes(2);
+				expect(get(allUtxosStore)?.allUtxos).toEqual([free]);
 			});
 		});
 	});
