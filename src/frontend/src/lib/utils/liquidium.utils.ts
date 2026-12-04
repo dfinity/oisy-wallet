@@ -15,9 +15,12 @@ import {
 	LIQUIDIUM_INFLOW_SUBACCOUNT_PURPOSES,
 	LIQUIDIUM_NETWORK_ORDER,
 	LIQUIDIUM_POOL_ORDER,
+	LIQUIDIUM_PROVIDER_ID,
 	LIQUIDIUM_SUPPORTED_ASSETS,
 	type LiquidiumHealthLevel
 } from '$lib/constants/liquidium.constants';
+import type { BalancesData } from '$lib/stores/balances.store';
+import type { CertifiedStoreData } from '$lib/stores/certified.store';
 import type { LiquidiumMarket, LiquidiumPortfolio, LiquidiumReserve } from '$lib/types/liquidium';
 import type { Token } from '$lib/types/token';
 import { parseToken } from '$lib/utils/parse.utils';
@@ -116,6 +119,77 @@ export const liquidiumEnabledRailToken = ({
 	const token = liquidiumMarketToken({ chain, asset, tokens: enabledTokens });
 
 	return nonNullish(token) && enabledTokens.some(({ id }) => id === token.id) ? token : undefined;
+};
+
+// The id of a Liquidium pool's top rate in `earningTopRates`.
+export const liquidiumTopRateId = (poolId: string): string => `${LIQUIDIUM_PROVIDER_ID}-${poolId}`;
+
+// The supply market of `asset` on the network where the user holds the most of it, among the tokens
+// they enabled; undefined when they hold none of it on any network.
+export const liquidiumHeldSupplyMarket = ({
+	markets,
+	asset,
+	enabledTokens,
+	balances
+}: {
+	markets: LiquidiumMarket[];
+	asset: string;
+	enabledTokens: Token[];
+	balances: CertifiedStoreData<BalancesData>;
+}): LiquidiumMarket | undefined => {
+	const held = markets.reduce<{ market: LiquidiumMarket; amount: number } | undefined>(
+		(acc, market) => {
+			if (market.asset !== asset) {
+				return acc;
+			}
+
+			const token = liquidiumEnabledRailToken({
+				chain: market.chain,
+				asset: market.asset,
+				enabledTokens
+			});
+			const balance = nonNullish(token) ? balances?.[token.id]?.data : undefined;
+
+			if (isNullish(token) || isNullish(balance) || balance <= ZERO) {
+				return acc;
+			}
+
+			// Rails of one asset can differ in decimals, so compare whole tokens.
+			const amount = Number(balance) / 10 ** token.decimals;
+
+			return isNullish(acc) || amount > acc.amount ? { market, amount } : acc;
+		},
+		undefined
+	);
+
+	return held?.market;
+};
+
+// The supply market a Liquidium top rate opens: in the rate's own pool, on the network where the user
+// holds the most of its asset, or on the pool's first network the user enabled when they hold none.
+// Undefined when they enabled none, so the supply dialog opens on its token picker: a rail whose
+// network is off can't be supplied from.
+export const liquidiumTopRateSupplyMarket = ({
+	markets,
+	topRateId,
+	asset,
+	enabledTokens,
+	balances
+}: {
+	markets: LiquidiumMarket[];
+	topRateId: string;
+	asset: string;
+	enabledTokens: Token[];
+	balances: CertifiedStoreData<BalancesData>;
+}): LiquidiumMarket | undefined => {
+	const poolMarkets = markets.filter(({ poolId }) => liquidiumTopRateId(poolId) === topRateId);
+
+	return (
+		liquidiumHeldSupplyMarket({ markets: poolMarkets, asset, enabledTokens, balances }) ??
+		poolMarkets.find(({ chain }) =>
+			nonNullish(liquidiumEnabledRailToken({ chain, asset, enabledTokens }))
+		)
+	);
 };
 
 // Scaled protocol rate → percentage.

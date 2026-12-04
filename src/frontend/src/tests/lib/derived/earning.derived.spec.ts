@@ -18,7 +18,8 @@ import {
 	earningUninvestedUsd,
 	highestApyEarning,
 	highestApyEarningData,
-	highestEarningPotentialUsd
+	highestEarningPotentialUsd,
+	liquidiumTopEarnRates
 } from '$lib/derived/earning.derived';
 import {
 	liquidiumAssetNetworkIcons,
@@ -565,6 +566,41 @@ describe('earning top rates', () => {
 			mockStore({ store: harvestAutopilots, value: [vault('5.75')] });
 
 			expect(get(earningTopRates).map(({ tokenIds }) => tokenIds)).toEqual([[BASE_USDC_TOKEN.id]]);
+		});
+	});
+
+	describe('liquidiumTopEarnRates', () => {
+		const pool = ({ asset, supplyApy }: { asset: string; supplyApy: number }): LiquidiumMarket => ({
+			...usdtMarket(asset === 'BTC' ? 'BTC' : 'ETH'),
+			poolId: `pool-${asset.toLowerCase()}`,
+			asset,
+			supplyApy
+		});
+
+		it("lists Liquidium's three best supply rates, below 3% too, best first", () => {
+			liquidiumStore.set({
+				markets: [
+					pool({ asset: 'USDT', supplyApy: 6.47 }),
+					pool({ asset: 'ETH', supplyApy: 1 }),
+					pool({ asset: 'USDC', supplyApy: 4 }),
+					pool({ asset: 'BTC', supplyApy: 2 })
+				],
+				portfolio: null,
+				assetPrices: {}
+			});
+			mockStore({ store: harvestAutopilots, value: [vault('9')] });
+
+			expect(
+				get(liquidiumTopEarnRates).map(({ symbol, apy, earningPotentialUsd }) => ({
+					symbol,
+					apy,
+					earningPotentialUsd
+				}))
+			).toEqual([
+				{ symbol: 'USDT', apy: 6.47, earningPotentialUsd: (800 * 6.47) / 100 },
+				{ symbol: 'USDC', apy: 4, earningPotentialUsd: (800 * 4) / 100 },
+				{ symbol: 'BTC', apy: 2, earningPotentialUsd: (800 * 2) / 100 }
+			]);
 		});
 	});
 
