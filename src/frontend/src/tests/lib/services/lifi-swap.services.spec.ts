@@ -308,6 +308,66 @@ describe('lifi-swap.services', () => {
 					});
 				});
 
+				describe('a cached offer of a destination whose multiplier changes', () => {
+					const destinationToken: SplToken = {
+						...solParams.destinationToken,
+						owner: TOKEN_2022_PROGRAM_ADDRESS
+					};
+
+					const statedAt = (multiplier: bigint) => ({
+						receiveAmount: BigInt(fixtureQuote.estimate.toAmount) * multiplier,
+						receiveOutMinimum: mockLifiSolSolToUsdc.toAmountMin * multiplier
+					});
+
+					const setDestination = (config: {
+						multiplier: number;
+						newMultiplier: number;
+						newMultiplierEffectiveTimestamp: number;
+					}) =>
+						splScaledUiAmountStore.set({
+							network: SolanaNetworks.mainnet,
+							configs: { [destinationToken.address]: { ...config, decimals: 8 } }
+						});
+
+					it('should state it with the multiplier switched to at its scheduled time', async () => {
+						setDestination({
+							multiplier: 10,
+							newMultiplier: 20,
+							newMultiplierEffectiveTimestamp: now / 1000 + 10
+						});
+
+						await expect(
+							fetchLifiSwapQuote({ ...solParams, destinationToken })
+						).resolves.toMatchObject(statedAt(10n));
+
+						vi.setSystemTime(now + 10_000);
+
+						await expect(
+							fetchLifiSwapQuote({ ...solParams, destinationToken })
+						).resolves.toMatchObject(statedAt(20n));
+
+						expect(fetchLifiQuote).toHaveBeenCalledOnce();
+					});
+
+					it('should state it with a multiplier read since', async () => {
+						await expect(
+							fetchLifiSwapQuote({ ...solParams, destinationToken })
+						).resolves.toMatchObject(statedAt(10n));
+
+						setDestination({
+							multiplier: 20,
+							newMultiplier: 20,
+							newMultiplierEffectiveTimestamp: 0
+						});
+
+						await expect(
+							fetchLifiSwapQuote({ ...solParams, destinationToken })
+						).resolves.toMatchObject(statedAt(20n));
+
+						expect(fetchLifiQuote).toHaveBeenCalledOnce();
+					});
+				});
+
 				describe('a destination whose mint read outlasts the deadline', () => {
 					const destinationToken: SplToken = {
 						...solParams.destinationToken,

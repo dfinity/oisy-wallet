@@ -186,3 +186,39 @@ export const toSplScaledAmount = async ({
 				decimals: config.decimals
 			});
 };
+
+/**
+ * A raw amount of a token as OISY shows it, with the multiplier the store holds for its mint now and
+ * without reading the mint: for an amount shown again after the read, as a cached quote is.
+ * `undefined` when the store holds nothing for a Token-2022 mint. Unchanged for every other token, and
+ * for a mint read without a scaled UI amount.
+ */
+export const toStoredSplScaledAmount = ({
+	token,
+	amount
+}: {
+	token: Token;
+	amount: bigint;
+}): bigint | undefined => {
+	if (!isTokenSpl(token) || token.owner !== TOKEN_2022_PROGRAM_ADDRESS) {
+		return amount;
+	}
+
+	const network = mapNetworkIdToNetwork(token.network.id);
+
+	const config = isNullish(network)
+		? undefined
+		: get(splScaledUiAmountStore)[network]?.[token.address];
+
+	if (config === undefined) {
+		return;
+	}
+
+	return isNullish(config)
+		? amount
+		: toScaledUiAmount({
+				amount,
+				multiplier: scaledUiAmountMultiplier({ config }),
+				decimals: config.decimals
+			});
+};

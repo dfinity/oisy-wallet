@@ -10,7 +10,8 @@ import {
 	isSplScaledUiAmountToken,
 	loadSplScaledUiAmounts,
 	toSplRawAmount,
-	toSplScaledAmount
+	toSplScaledAmount,
+	toStoredSplScaledAmount
 } from '$sol/services/spl-scaled-ui-amount.services';
 import { splScaledUiAmountStore } from '$sol/stores/spl-scaled-ui-amount.store';
 import type { SolAddress } from '$sol/types/address';
@@ -335,6 +336,46 @@ describe('spl-scaled-ui-amount.services', () => {
 
 		it('should keep an amount of any other token', async () => {
 			await expect(toSplScaledAmount({ token: USDC_TOKEN, amount: 7n })).resolves.toBe(7n);
+		});
+	});
+
+	describe('toStoredSplScaledAmount', () => {
+		it('should state an amount with the multiplier the store holds, without reading the mint', () => {
+			const mint = newMint();
+
+			splScaledUiAmountStore.set({
+				network,
+				configs: {
+					[mint]: {
+						multiplier: 10,
+						newMultiplier: 10,
+						newMultiplierEffectiveTimestamp: 0,
+						decimals: 6
+					}
+				}
+			});
+
+			expect(toStoredSplScaledAmount({ token: token2022(mint), amount: 7n })).toBe(70n);
+
+			expect(spyGetMultipleAccountsInfo).not.toHaveBeenCalled();
+		});
+
+		it('should keep an amount of a mint read without a scaled UI amount', () => {
+			const mint = newMint();
+
+			splScaledUiAmountStore.set({ network, configs: { [mint]: null } });
+
+			expect(toStoredSplScaledAmount({ token: token2022(mint), amount: 7n })).toBe(7n);
+		});
+
+		it('should give nothing for a Token-2022 mint the store does not hold', () => {
+			expect(toStoredSplScaledAmount({ token: token2022(newMint()), amount: 7n })).toBeUndefined();
+
+			expect(spyGetMultipleAccountsInfo).not.toHaveBeenCalled();
+		});
+
+		it('should keep an amount of any other token', () => {
+			expect(toStoredSplScaledAmount({ token: USDC_TOKEN, amount: 7n })).toBe(7n);
 		});
 	});
 
