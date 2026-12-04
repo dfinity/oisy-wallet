@@ -209,11 +209,12 @@ pub async fn create_tip(request: CreateTipRequest) -> Result<(), TipError> {
         return Err(TipError::DuplicateTipId);
     }
 
+    let ledger = request.ledger_canister_id;
+
     // Named rather than `_`, which would give the place back at once: it has to
     // stay taken until both reads below have answered.
-    let _slot = LedgerCallSlot::acquire(sender).map_err(TipError::RateLimited)?;
+    let _slot = LedgerCallSlot::acquire(sender, ledger).map_err(TipError::RateLimited)?;
 
-    let ledger = request.ledger_canister_id;
     let fee = icrc2::fee(ledger)
         .await
         .map_err(|msg| TipError::TransferFailed { msg })?;
@@ -387,12 +388,8 @@ pub async fn claim_tip(request: TipClaimRequest) -> Result<TipClaim, TipError> {
     let now = time();
     let key = TipId(tip_id.clone());
 
-    // Taken before the claim is reserved, so a claim turned away here leaves the
-    // tip exactly as it was. Kept until the payout has answered.
-    let _slot = LedgerCallSlot::acquire(claimer).map_err(TipError::RateLimited)?;
-
     // Reserve the claim, then release the state borrow before awaiting.
-    let (record, payout_created_at_ns) = mutate_state(|s| {
+    let (record, payout_created_at_ns, _slot) = mutate_state(|s| {
         let Some(Candid(record)) = s.tips.get(&key) else {
             return Err(TipError::NotFound);
         };
@@ -408,11 +405,17 @@ pub async fn claim_tip(request: TipClaimRequest) -> Result<TipClaim, TipError> {
             return Err(TipError::NotFound);
         }
 
+        // Taken once the tip's ledger is known, and before the claim is
+        // reserved, so a claim turned away here leaves the tip exactly as it
+        // was. Kept until the payout has answered.
+        let slot = LedgerCallSlot::acquire(claimer, record.ledger_canister_id)
+            .map_err(TipError::RateLimited)?;
+
         // Pinned here rather than at the call below, and committed with the
         // reservation: a stamp the retry cannot read back is no stamp at all.
         let (claiming, payout_created_at_ns) = record.start_claim(claimer, now);
         store_tip(s, &key, claiming.clone());
-        Ok((claiming, payout_created_at_ns))
+        Ok((claiming, payout_created_at_ns, slot))
     })?;
 
     let transfer = icrc2::transfer_from(

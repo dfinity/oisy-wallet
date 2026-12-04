@@ -31,6 +31,16 @@ pub const MAX_TIPS_PER_USER: usize = 100;
 /// leaves the canister. `u32` because [`RateLimitError::max_calls`] carries it.
 pub const MAX_OPEN_TIP_LEDGER_CALLS: u32 = 50;
 
+/// Most of the [`MAX_OPEN_TIP_LEDGER_CALLS`] that may be open to one ledger.
+///
+/// A ledger is no longer called once a reply from it was over the size the
+/// backend accepts, but every call already open to it by then still pays for
+/// its reply. This bounds how many those can be, while leaving room for the
+/// tips of several users on the same token at once. A create or claim over it
+/// is answered with [`TipError::RateLimited`] before anything leaves the
+/// canister.
+pub const MAX_OPEN_CALLS_PER_TIP_LEDGER: u32 = 5;
+
 /// Upper bound on the stored `tip_id`, in bytes. The client generates a
 /// 128-bit random id, base64url-encoded (22 ASCII characters); this is
 /// generous headroom rather than a protocol-locked length. `u32` because it

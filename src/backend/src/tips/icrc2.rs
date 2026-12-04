@@ -41,7 +41,7 @@
 
 use std::{
     cell::{Cell, RefCell},
-    collections::{BTreeSet, VecDeque},
+    collections::{BTreeMap, BTreeSet, VecDeque},
 };
 
 use candid::{Nat, Principal};
@@ -55,7 +55,10 @@ pub use icrc_ledger_types::{
         transfer_from::{TransferFromArgs, TransferFromError},
     },
 };
-use shared::types::{signer::RateLimitError, tip::MAX_OPEN_TIP_LEDGER_CALLS};
+use shared::types::{
+    signer::RateLimitError,
+    tip::{MAX_OPEN_CALLS_PER_TIP_LEDGER, MAX_OPEN_TIP_LEDGER_CALLS},
+};
 
 /// Why a payout did not happen.
 ///
@@ -142,40 +145,61 @@ thread_local! {
     /// production there is none, as Orbit stops the canister before installing
     /// and a canister stops only once every call it made has returned.
     static OPEN_LEDGER_CALLS: Cell<u32> = const { Cell::new(0) };
+
+    /// Places in use per ledger, among the [`MAX_OPEN_CALLS_PER_TIP_LEDGER`]
+    /// each one has; a ledger with none in use has no entry. On the heap for the
+    /// same reason as [`OPEN_LEDGER_CALLS`].
+    static OPEN_CALLS_PER_LEDGER: RefCell<BTreeMap<Principal, u32>> =
+        const { RefCell::new(BTreeMap::new()) };
 }
 
 /// One of the [`MAX_OPEN_TIP_LEDGER_CALLS`] places for calls to a sender's
+/// ledger, and one of the [`MAX_OPEN_CALLS_PER_TIP_LEDGER`] places for that
 /// ledger, held for as long as the value lives.
 ///
 /// The deadline bounds how long one call holds its reply reservation; this
 /// bounds how many calls hold one at the same time, which no deadline can,
-/// because the requests that open them may keep coming. A create or a claim
-/// takes a place before its first ledger call and keeps it until its last one
-/// has answered, and it makes one call at a time. Dropping the value gives the
-/// place back, and ic-cdk drops it too when a trap cancels the task holding it,
-/// so a place is never lost.
+/// because the requests that open them may keep coming. The cap per ledger also
+/// bounds how many calls are open to a ledger whose reply turns out oversized:
+/// each of them is paid for before [`check_reply_size`] can refuse the ledger.
+/// A create or a claim takes a place before its first ledger call and keeps it
+/// until its last one has answered, and it makes one call at a time. Dropping
+/// the value gives the place back, and ic-cdk drops it too when a trap cancels
+/// the task holding it, so a place is never lost.
 #[must_use = "the place is given back as soon as this value is dropped"]
-pub struct LedgerCallSlot(());
+pub struct LedgerCallSlot {
+    ledger: Principal,
+}
 
 impl LedgerCallSlot {
-    /// Takes a place for `caller`'s request.
+    /// Takes a place for `caller`'s request to `ledger`.
     ///
     /// # Errors
-    /// A [`RateLimitError`] when every place is taken, naming the cap and, as
-    /// the window, the longest a place can stay taken: two call deadlines,
-    /// because a create keeps its place across its fee and allowance reads.
-    pub fn acquire(caller: Principal) -> Result<Self, RateLimitError> {
+    /// A [`RateLimitError`] when every place is taken, or every place for
+    /// `ledger`, naming that cap and, as the window, the longest a place can
+    /// stay taken: two call deadlines, because a create keeps its place across
+    /// its fee and allowance reads.
+    pub fn acquire(caller: Principal, ledger: Principal) -> Result<Self, RateLimitError> {
+        let turned_away = |max_calls| RateLimitError {
+            max_calls,
+            window_ns: 2 * u64::from(LEDGER_CALL_TIMEOUT_SECONDS) * 1_000_000_000,
+            caller,
+        };
         OPEN_LEDGER_CALLS.with(|open| {
-            let taken = open.get();
-            if taken >= MAX_OPEN_TIP_LEDGER_CALLS {
-                return Err(RateLimitError {
-                    max_calls: MAX_OPEN_TIP_LEDGER_CALLS,
-                    window_ns: 2 * u64::from(LEDGER_CALL_TIMEOUT_SECONDS) * 1_000_000_000,
-                    caller,
-                });
-            }
-            open.set(taken + 1);
-            Ok(Self(()))
+            OPEN_CALLS_PER_LEDGER.with(|per_ledger| {
+                let mut per_ledger = per_ledger.borrow_mut();
+                let taken = open.get();
+                if taken >= MAX_OPEN_TIP_LEDGER_CALLS {
+                    return Err(turned_away(MAX_OPEN_TIP_LEDGER_CALLS));
+                }
+                let taken_for_ledger = per_ledger.get(&ledger).copied().unwrap_or(0);
+                if taken_for_ledger >= MAX_OPEN_CALLS_PER_TIP_LEDGER {
+                    return Err(turned_away(MAX_OPEN_CALLS_PER_TIP_LEDGER));
+                }
+                open.set(taken + 1);
+                per_ledger.insert(ledger, taken_for_ledger + 1);
+                Ok(Self { ledger })
+            })
         })
     }
 }
@@ -183,6 +207,15 @@ impl LedgerCallSlot {
 impl Drop for LedgerCallSlot {
     fn drop(&mut self) {
         OPEN_LEDGER_CALLS.with(|open| open.set(open.get().saturating_sub(1)));
+        OPEN_CALLS_PER_LEDGER.with(|per_ledger| {
+            let mut per_ledger = per_ledger.borrow_mut();
+            if let Some(taken) = per_ledger.get_mut(&self.ledger) {
+                *taken = taken.saturating_sub(1);
+                if *taken == 0 {
+                    per_ledger.remove(&self.ledger);
+                }
+            }
+        });
     }
 }
 
@@ -518,12 +551,14 @@ mod tests {
     #[test]
     fn open_ledger_calls_stop_at_the_cap_until_a_place_is_given_back() {
         let caller = Principal::from_slice(&[7]);
+        // A ledger of its own for every place, so the cap per ledger stays out of the way.
+        let ledger = |i: u32| Principal::from_slice(&(1_000 + i).to_be_bytes());
         let mut held: Vec<LedgerCallSlot> = (0..MAX_OPEN_TIP_LEDGER_CALLS)
-            .map(|_| LedgerCallSlot::acquire(caller).expect("a place below the cap"))
+            .map(|i| LedgerCallSlot::acquire(caller, ledger(i)).expect("a place below the cap"))
             .collect();
 
         assert_eq!(
-            LedgerCallSlot::acquire(caller).err(),
+            LedgerCallSlot::acquire(caller, ledger(MAX_OPEN_TIP_LEDGER_CALLS)).err(),
             Some(RateLimitError {
                 max_calls: MAX_OPEN_TIP_LEDGER_CALLS,
                 window_ns: 60_000_000_000,
@@ -534,8 +569,44 @@ mod tests {
         held.pop();
 
         assert!(
-            LedgerCallSlot::acquire(caller).is_ok(),
+            LedgerCallSlot::acquire(caller, ledger(MAX_OPEN_TIP_LEDGER_CALLS)).is_ok(),
             "a place handed back is free for the next request"
+        );
+    }
+
+    /// One ledger gets no more than its own places, whatever is left overall,
+    /// other ledgers keep theirs, and a place handed back for it is there again.
+    #[test]
+    fn open_calls_to_one_ledger_stop_at_its_own_cap() {
+        let caller = Principal::from_slice(&[8]);
+        let ledger = Principal::from_slice(&[9]);
+        let other = Principal::from_slice(&[10]);
+        let mut held: Vec<LedgerCallSlot> = (0..MAX_OPEN_CALLS_PER_TIP_LEDGER)
+            .map(|_| LedgerCallSlot::acquire(caller, ledger).expect("a place below its cap"))
+            .collect();
+
+        assert_eq!(
+            LedgerCallSlot::acquire(caller, ledger).err(),
+            Some(RateLimitError {
+                max_calls: MAX_OPEN_CALLS_PER_TIP_LEDGER,
+                window_ns: 60_000_000_000,
+                caller,
+            })
+        );
+        assert!(
+            LedgerCallSlot::acquire(caller, other).is_ok(),
+            "another ledger is not held back"
+        );
+
+        held.pop();
+        let again = LedgerCallSlot::acquire(caller, ledger);
+        assert!(again.is_ok(), "a place handed back is free again");
+
+        drop(again);
+        held.clear();
+        assert!(
+            OPEN_CALLS_PER_LEDGER.with(|per_ledger| per_ledger.borrow().is_empty()),
+            "a ledger with no place in use keeps no entry"
         );
     }
 

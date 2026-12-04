@@ -20,8 +20,8 @@ use shared::types::{
     signer::RateLimitError,
     tip::{
         CreateTipRequest, MyTip, PublicTip, SetTipSecretRequest, TipClaim, TipClaimRequest,
-        TipDetails, TipError, TipStatus, MAX_OPEN_TIP_LEDGER_CALLS, TIP_CLAIM_IN_FLIGHT_TIMEOUT_NS,
-        TIP_PAYOUT_DEDUP_WINDOW_NS,
+        TipDetails, TipError, TipStatus, MAX_OPEN_CALLS_PER_TIP_LEDGER, MAX_OPEN_TIP_LEDGER_CALLS,
+        TIP_CLAIM_IN_FLIGHT_TIMEOUT_NS, TIP_PAYOUT_DEDUP_WINDOW_NS,
     },
 };
 
@@ -189,6 +189,12 @@ impl TipEnv {
     /// backs it, so once it gets a place it reads the fee and the allowance and
     /// comes back `Uncovered`.
     fn submit_uncovered_create(&self, sender: Principal, tip_id: &str) -> RawMessageId {
+        self.submit_create_on(self.ledger, sender, tip_id)
+    }
+
+    /// Submits a `create_tip` on `ledger` from `sender` without waiting for it,
+    /// with the tip id as its claim code.
+    fn submit_create_on(&self, ledger: Principal, sender: Principal, tip_id: &str) -> RawMessageId {
         self.pic_setup
             .pic
             .submit_call(
@@ -197,7 +203,7 @@ impl TipEnv {
                 "create_tip",
                 encode_one(CreateTipRequest {
                     tip_id: tip_id.to_string(),
-                    ledger_canister_id: self.ledger,
+                    ledger_canister_id: ledger,
                     amount: Nat::from(TIP_AMOUNT),
                     expires_at_ns: now_ns(&self.pic_setup) + ONE_HOUR_NS,
                     message: None,
@@ -206,6 +212,51 @@ impl TipEnv {
                 .unwrap(),
             )
             .expect("create_tip should be accepted")
+    }
+
+    /// Deploys `count` ledgers that answer with a fee and no allowance, so a
+    /// create on one of them reads both and comes back `Uncovered`.
+    fn deploy_uncovered_ledgers(&self, count: usize) -> Vec<Principal> {
+        (0..count)
+            .map(|_| {
+                scripted_ledger::deploy(
+                    &self.pic_setup.pic,
+                    Answer::Bytes(encode_one(Nat::from(TRANSFER_FEE)).unwrap()),
+                    Answer::Bytes(
+                        encode_one(Allowance {
+                            allowance: Nat::from(0u64),
+                            expires_at: None,
+                        })
+                        .unwrap(),
+                    ),
+                    Answer::Zeros(0),
+                )
+            })
+            .collect()
+    }
+
+    /// Submits `count` creates together, taking `senders` and `ledgers` in
+    /// turn, and returns each one's sender and message.
+    fn submit_creates_spread(
+        &self,
+        senders: &[Principal],
+        ledgers: &[Principal],
+        count: usize,
+        tip_id_prefix: &str,
+    ) -> Vec<(Principal, RawMessageId)> {
+        senders
+            .iter()
+            .cycle()
+            .take(count)
+            .enumerate()
+            .map(|(i, &sender)| {
+                let ledger = ledgers[i % ledgers.len()];
+                (
+                    sender,
+                    self.submit_create_on(ledger, sender, &format!("{tip_id_prefix}-{i}")),
+                )
+            })
+            .collect()
     }
 
     /// A create on `ledger` rather than the env's own, with the tip id as its
@@ -1327,7 +1378,8 @@ fn ledger_calls_open_at_once_are_capped_for_creates_and_claims_together() {
     // its first ledger call and keeps it until the ledger has answered. One claim
     // and one create per place are submitted together; each runs up to its first
     // ledger call before any ledger answers, so exactly one of them finds every
-    // place taken, whichever one that is.
+    // place taken, whichever one that is. The creates are spread over ledgers
+    // that answer with no allowance, so none of them reaches the cap per ledger.
     let env = setup_tips();
     let tip_id = "tip-cap";
     let claim_code = "code-cap";
@@ -1349,19 +1401,10 @@ fn ledger_calls_open_at_once_are_capped_for_creates_and_claims_together() {
         })
         .collect();
     let places = usize::try_from(MAX_OPEN_TIP_LEDGER_CALLS).unwrap();
+    let places_per_ledger = usize::try_from(MAX_OPEN_CALLS_PER_TIP_LEDGER).unwrap();
+    let ledgers = env.deploy_uncovered_ledgers(places.div_ceil(places_per_ledger));
 
-    let creates: Vec<(Principal, RawMessageId)> = senders
-        .iter()
-        .cycle()
-        .take(places)
-        .enumerate()
-        .map(|(i, &sender)| {
-            (
-                sender,
-                env.submit_uncovered_create(sender, &format!("tip-cap-{i}")),
-            )
-        })
-        .collect();
+    let creates = env.submit_creates_spread(&senders, &ledgers, places, "tip-cap");
     let claim = env
         .pic_setup
         .pic
@@ -1421,14 +1464,8 @@ fn ledger_calls_open_at_once_are_capped_for_creates_and_claims_together() {
     // Every place came back: a minute later, past the per-caller limit, a full
     // set of creates submitted together all get one.
     env.pic_setup.pic.advance_time(Duration::from_secs(61));
-    let again: Vec<RawMessageId> = senders
-        .iter()
-        .cycle()
-        .take(places)
-        .enumerate()
-        .map(|(i, &sender)| env.submit_uncovered_create(sender, &format!("tip-cap-again-{i}")))
-        .collect();
-    for message in again {
+    let again = env.submit_creates_spread(&senders, &ledgers, places, "tip-cap-again");
+    for (_, message) in again {
         let reply = env.pic_setup.pic.await_call(message).unwrap();
         assert_eq!(
             decode_one::<Result<(), TipError>>(&reply).unwrap(),
@@ -1517,5 +1554,68 @@ fn a_ledger_that_sent_an_oversized_reply_is_not_called_again() {
     assert!(
         second_cost < first_cost / 10,
         "and pays for no reply: {second_cost} cycles"
+    );
+}
+
+/// A ledger is refused once an oversized reply from it arrives, but every call
+/// already open to it by then still pays for one. The cap per ledger bounds how
+/// many those are: of more creates submitted together than that cap, only the
+/// ones that get a place reach the ledger, and every create after the first
+/// reply makes no call at all.
+#[test]
+fn calls_open_at_once_to_one_ledger_are_capped() {
+    const OVERSIZED: u32 = 2_000_000;
+    const EXTRA: usize = 3;
+    let env = setup_tips();
+    let ledger = scripted_ledger::deploy(
+        &env.pic_setup.pic,
+        Answer::Zeros(OVERSIZED),
+        Answer::Zeros(0),
+        Answer::Zeros(0),
+    );
+    let places_per_ledger = usize::try_from(MAX_OPEN_CALLS_PER_TIP_LEDGER).unwrap();
+
+    let creates: Vec<RawMessageId> = (0..places_per_ledger + EXTRA)
+        .map(|i| env.submit_create_on(ledger, env.sender, &format!("tip-burst-{i}")))
+        .collect();
+
+    let mut reached_the_ledger = 0;
+    let mut turned_away = 0;
+    for message in creates {
+        let reply = env.pic_setup.pic.await_call(message).unwrap();
+        match decode_one::<Result<(), TipError>>(&reply).unwrap() {
+            Err(TipError::TransferFailed { msg })
+                if msg.starts_with("icrc1_fee reply of 2000000 bytes") =>
+            {
+                reached_the_ledger += 1;
+            }
+            Err(TipError::RateLimited(limit)) => {
+                assert_eq!(
+                    limit,
+                    RateLimitError {
+                        max_calls: MAX_OPEN_CALLS_PER_TIP_LEDGER,
+                        window_ns: 60 * 1_000_000_000,
+                        caller: env.sender,
+                    },
+                    "a create over the cap is told the cap per ledger"
+                );
+                turned_away += 1;
+            }
+            other => panic!("a create either reaches the ledger or is turned away: {other:?}"),
+        }
+    }
+    assert_eq!(
+        reached_the_ledger, places_per_ledger,
+        "only the creates with a place reach the ledger and pay for its reply"
+    );
+    assert_eq!(
+        turned_away, EXTRA,
+        "the others are turned away before any call"
+    );
+
+    let after = env.create_on(ledger, "tip-burst-after");
+    assert!(
+        matches!(&after, Err(TipError::TransferFailed { msg }) if msg.starts_with("icrc1_fee not called")),
+        "and from then on the ledger is not called at all: {after:?}"
     );
 }
