@@ -54,6 +54,10 @@ use crate::{
 /// spent UTXOs would never get reserved.
 const MIN_CONFIRMATIONS_ACCEPTED_BTC_TX: u32 = 4;
 
+/// Confirmation floor of the UTXOs at the chain tip, which tell whether a pending transaction is
+/// already in a block (see `BtcUserPendingTransactionsModel::prune_pending_transactions`).
+const TIP_MIN_CONFIRMATIONS: u32 = 1;
+
 /// Retrieves the current fee percentiles for Bitcoin transactions from the cache
 /// for the specified network. Fee percentiles are measured in millisatoshi per byte
 /// and are periodically updated in the background.
@@ -130,22 +134,17 @@ pub async fn btc_add_pending_transaction(
             .await
             .map_err(|msg| BtcAddPendingTransactionError::InternalError { msg })?;
 
-        let AllUtxos {
-            utxos: current_utxos,
-            read_started_ns: snapshot_started_ns,
-        } = api::get_all_utxos(
-            params.network,
-            source_address.clone(),
-            Some(MIN_CONFIRMATIONS_ACCEPTED_BTC_TX),
-            principal,
-        )
-        .await
-        .map_err(|err| match err {
-            GetAllUtxosError::RateLimited(e) => BtcAddPendingTransactionError::RateLimited(e),
-            GetAllUtxosError::InternalError(msg) => {
-                BtcAddPendingTransactionError::InternalError { msg }
-            }
-        })?;
+        let (snapshot_started_ns, current_utxos, tip_utxos) =
+            get_utxos_for_prune(params.network, principal, &source_address)
+                .await
+                .map_err(|err| match err {
+                    GetAllUtxosError::RateLimited(e) => {
+                        BtcAddPendingTransactionError::RateLimited(e)
+                    }
+                    GetAllUtxosError::InternalError(msg) => {
+                        BtcAddPendingTransactionError::InternalError { msg }
+                    }
+                })?;
 
         let current_keys: HashSet<(Txid, u32)> = current_utxos
             .iter()
@@ -174,6 +173,7 @@ pub async fn btc_add_pending_transaction(
                 principal,
                 &source_address,
                 &current_utxos,
+                tip_utxos.as_deref(),
                 snapshot_started_ns,
                 reserved_at_ns,
             );
@@ -324,22 +324,17 @@ pub async fn btc_broadcast_transaction(
             .map_err(|msg| BtcBroadcastTransactionError::InternalError { msg })?;
         let source_address = signer::btc_p2wpkh_address(&public_key, params.network);
 
-        let AllUtxos {
-            utxos: current_utxos,
-            read_started_ns: snapshot_started_ns,
-        } = api::get_all_utxos(
-            params.network,
-            source_address.clone(),
-            Some(MIN_CONFIRMATIONS_ACCEPTED_BTC_TX),
-            principal,
-        )
-        .await
-        .map_err(|err| match err {
-            GetAllUtxosError::RateLimited(e) => BtcBroadcastTransactionError::RateLimited(e),
-            GetAllUtxosError::InternalError(msg) => {
-                BtcBroadcastTransactionError::InternalError { msg }
-            }
-        })?;
+        let (snapshot_started_ns, current_utxos, tip_utxos) =
+            get_utxos_for_prune(params.network, principal, &source_address)
+                .await
+                .map_err(|err| match err {
+                    GetAllUtxosError::RateLimited(e) => {
+                        BtcBroadcastTransactionError::RateLimited(e)
+                    }
+                    GetAllUtxosError::InternalError(msg) => {
+                        BtcBroadcastTransactionError::InternalError { msg }
+                    }
+                })?;
 
         // Again after the awaits: a concurrent submission of the same bytes may have been sent
         // meanwhile, and its inputs may have left the fetched view.
@@ -368,6 +363,7 @@ pub async fn btc_broadcast_transaction(
                 principal,
                 &source_address,
                 &current_utxos,
+                tip_utxos.as_deref(),
                 snapshot_started_ns,
                 reserved_at_ns,
             );
@@ -536,16 +532,8 @@ async fn get_utxos_and_prune(
         .await
         .map_err(GetAllUtxosError::InternalError)?;
 
-    let AllUtxos {
-        utxos: current_utxos,
-        read_started_ns: snapshot_started_ns,
-    } = api::get_all_utxos(
-        network,
-        source_address.clone(),
-        Some(MIN_CONFIRMATIONS_ACCEPTED_BTC_TX),
-        principal,
-    )
-    .await?;
+    let (snapshot_started_ns, current_utxos, tip_utxos) =
+        get_utxos_for_prune(network, principal, &source_address).await?;
 
     mutate_state(|state| {
         let mut model = BtcUserPendingTransactionsModel::new(
@@ -557,6 +545,7 @@ async fn get_utxos_and_prune(
             principal,
             &source_address,
             &current_utxos,
+            tip_utxos.as_deref(),
             snapshot_started_ns,
             now_ns,
         );
@@ -564,4 +553,51 @@ async fn get_utxos_and_prune(
     });
 
     Ok((source_address, current_utxos))
+}
+
+/// Fetches the UTXOs a pruning of `address` reads: those with at least
+/// `MIN_CONFIRMATIONS_ACCEPTED_BTC_TX` confirmations, all pages, and the time that read started
+/// (see `BtcUserPendingTransactionsModel::prune_pending_transactions`). Also those at the chain
+/// tip, but only while the pruning needs them: a pending transaction there is older than an hour
+/// and still spends one of the first (see `BtcUserPendingTransactionsModel::needs_tip_utxos`), so
+/// the backend pays for the second read only in that window.
+///
+/// The tip UTXOs are `None` when not needed or when their read fails, as it does when the two reads
+/// together need more pages than `BTC_UTXO_PAGES_RATE_LIMITER` allows. The pruning then frees such
+/// a transaction after the hour, as without the tip: a failed read never keeps its inputs reserved.
+async fn get_utxos_for_prune(
+    network: BitcoinNetwork,
+    principal: Principal,
+    address: &str,
+) -> Result<(u64, Vec<Utxo>, Option<Vec<Utxo>>), GetAllUtxosError> {
+    let AllUtxos {
+        utxos: current_utxos,
+        read_started_ns: snapshot_started_ns,
+    } = api::get_all_utxos(
+        network,
+        address.to_string(),
+        Some(MIN_CONFIRMATIONS_ACCEPTED_BTC_TX),
+        principal,
+    )
+    .await?;
+
+    let needs_tip_utxos = mutate_state(|state| {
+        BtcUserPendingTransactionsModel::new(&mut state.btc_user_pending_transactions, None, None)
+            .needs_tip_utxos(&principal, address, &current_utxos, time())
+    });
+    let tip_utxos = if needs_tip_utxos {
+        api::get_all_utxos(
+            network,
+            address.to_string(),
+            Some(TIP_MIN_CONFIRMATIONS),
+            principal,
+        )
+        .await
+        .ok()
+        .map(|tip| tip.utxos)
+    } else {
+        None
+    };
+
+    Ok((snapshot_started_ns, current_utxos, tip_utxos))
 }

@@ -607,6 +607,9 @@ component uses. Never re-implement an icon that already exists.
   `escapeHtml` (`$lib/utils/html.utils`) first, so it shows as plain text.
   Sanitizing the result is not enough: even `sanitizeUntrusted` keeps the
   headings, paragraphs and links such a value could carry.
+- Media from a third party — e.g. an NFT image or collection banner shown
+  with `BgImg` — sits in a wrapper with `contain-paint`, so whatever the
+  element paints stays inside that box and below modals.
 - External links: `target="_blank"` requires `rel="noopener noreferrer"`.
 - Threshold-signature operations are routed through the chain-fusion
   signer canister — not implemented here. See
