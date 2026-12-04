@@ -1293,6 +1293,28 @@ describe('eth-user-transactions.services', () => {
 				expect(success).toBeTruthy();
 				expect(loadedHashes(ETHEREUM_TOKEN_ID)).toContain('0xnormal-50');
 			});
+
+			// The cache can show rows before the address is known, and Activity levels a token as soon as
+			// its first rows arrive.
+			it('should keep native ETH in the Activity list while the address is unknown', async () => {
+				ethAddressStore.reset();
+
+				ethTransactionsStore.set({
+					tokenId: ETHEREUM_TOKEN_ID,
+					transactions: [{ data: makeTx({ hash: '0xcached', blockNumber: 100 }), certified: false }]
+				});
+
+				const signalEnd = vi.fn();
+
+				const { success } = await loadNextEthTransactionsByOldest({
+					token: ETHEREUM_TOKEN,
+					identity: mockIdentity,
+					signalEnd
+				});
+
+				expect(success).toBeFalsy();
+				expect(signalEnd).not.toHaveBeenCalled();
+			});
 		});
 	});
 

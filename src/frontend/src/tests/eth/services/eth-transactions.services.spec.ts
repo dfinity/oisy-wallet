@@ -1603,6 +1603,31 @@ describe('eth-transactions.services', () => {
 			expect(loadNextEthUserTransactions).not.toHaveBeenCalled();
 		});
 
+		// The cache can show rows before the address is known, and the loaders' answer without one would
+		// retire the token from the Activity list until the page is left.
+		it.each([
+			{ kind: 'native', token: ETHEREUM_TOKEN },
+			{ kind: 'ERC20', token: USDC_TOKEN }
+		])(
+			'should neither page nor end a $kind history while the address is unknown',
+			async ({ token }) => {
+				ethAddressStore.reset();
+
+				storeTransactions({ token, blockNumbers: [300, 100] });
+
+				const result = await loadNextEthTransactionsByOldest({
+					token,
+					identity: mockIdentity,
+					signalEnd
+				});
+
+				expect(result).toEqual({ success: false });
+				expect(signalEnd).not.toHaveBeenCalled();
+				expect(loadNextEthUserTransactions).not.toHaveBeenCalled();
+				expect(loadNextErc20UserTransactions).not.toHaveBeenCalled();
+			}
+		);
+
 		// The newest rows can all be transactions that failed, and the native loader reaches the older
 		// ones from where Etherscan's lists stopped.
 		it('should page a native token whose first load wrote an empty list', async () => {

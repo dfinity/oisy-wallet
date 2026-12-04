@@ -716,6 +716,13 @@ export const loadNextEthTransactionsByOldest: LoadOlderTransactions = async ({
 
 	const address = get(addressStore);
 
+	// Without the address there is no page to ask for, and the loaders' `hasMore: false` would retire the
+	// token from the Activity list until the page is left. The cache can show rows before the address is
+	// known, and the list levels a token as soon as its first rows arrive.
+	if (isNullish(address)) {
+		return { success: false };
+	}
+
 	const { hasMore, err } = isTokenErc20(token)
 		? await loadNextErc20UserTransactions({
 				identity,
