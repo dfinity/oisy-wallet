@@ -271,6 +271,32 @@ describe('sol-listener.services', () => {
 			);
 		});
 
+		it('should keep a name the UI holds when the worker posts its mint as unnamed', () => {
+			const named = { name: 'Named Token', symbol: 'NAMED' };
+
+			splTokenMetadataStore.set({
+				network: SolanaNetworks.mainnet,
+				metadata: { [mockAtaAddress3]: named }
+			});
+
+			// What the worker holds for a mint whose read came back without its account.
+			const { wallet } = mockPostMessage({});
+
+			syncWallet({
+				data: {
+					wallet: {
+						...wallet,
+						transactionsTokenMetadata: { [mockAtaAddress3]: { name: '', symbol: '' } }
+					}
+				},
+				routing
+			});
+
+			expect(get(splTokenMetadataStore)[SolanaNetworks.mainnet]?.[mockAtaAddress3]).toStrictEqual(
+				named
+			);
+		});
+
 		// The balances leave out a mint whose account could not be read, so as not to report zero for a
 		// balance the user may well hold.
 		it('should keep the balance of an SPL token whose mint the balances leave out', async () => {
