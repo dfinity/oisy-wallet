@@ -50,7 +50,8 @@ import {
 	setTransactionMessageFeePayer,
 	setTransactionMessageLifetimeUsingBlockhash,
 	SOLANA_ERROR__JSON_RPC__SERVER_ERROR_MIN_CONTEXT_SLOT_NOT_REACHED,
-	SolanaError
+	SolanaError,
+	type Base58EncodedBytes
 } from '@solana/kit';
 
 vi.mock('$sol/api/solana.api', () => ({
@@ -182,6 +183,32 @@ describe('sol-simulation.services', () => {
 		const result = await simulateSolTransaction(params(message([])));
 
 		expect(result?.preview).toEqual({ solDelta: -6_000n, tokenDeltas: [], controlChanges: [] });
+	});
+
+	// What a program records of its own run, by calling itself, is only there.
+	it("should return the run's nested calls as the RPC gave them", async () => {
+		const innerInstructions = [
+			{
+				index: 0,
+				instructions: [
+					{
+						programId: address(mockSolAddress2),
+						accounts: [],
+						data: '3Bfod' as Base58EncodedBytes,
+						stackHeight: 2
+					}
+				]
+			}
+		] satisfies SolanaSimulatedInnerInstructions;
+
+		vi.mocked(getMultipleAccountsInfo).mockResolvedValue([systemAccount(1_000_000n)]);
+		vi.mocked(simulateTransactionAccounts).mockResolvedValue(
+			simulated({ accounts: [systemAccount(994_000n)], innerInstructions })
+		);
+
+		const result = await simulateSolTransaction(params(message([])));
+
+		expect(result?.innerInstructions).toBe(innerInstructions);
 	});
 
 	it('should issue the pre-state read and the simulation for the same bounded address list', async () => {

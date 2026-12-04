@@ -1,5 +1,6 @@
 import type { SolAddress } from '$sol/types/address';
 import type { SolInstructionSummary } from '$sol/types/sol-instruction-summary';
+import type { SolanaSimulatedInnerInstructions } from '$sol/types/sol-rpc';
 import type { SolTransferParties } from '$sol/types/sol-transaction';
 import type { SolTransactionSummary } from '$sol/types/sol-transaction-summary';
 import type { SplTokenAddress } from '$sol/types/spl';
@@ -138,6 +139,10 @@ export interface SolSimulationResult {
 	// known ones. Such a call can act on what the user holds in an application, which neither the
 	// preview nor the instructions describe. Empty when every nested call reaches a known program.
 	unreadPrograms: SolAddress[];
+	// The run's nested calls as the RPC returns them, grouped by the top-level instruction that made
+	// each: parsed where the RPC can, otherwise with their raw data. What a program records of its own
+	// run by calling itself, as Anchor emits events, is only there.
+	innerInstructions?: SolanaSimulatedInnerInstructions;
 	// The slot the run read the chain at: where a transaction simulated with its own blockhash found
 	// that blockhash valid.
 	slot?: bigint;
