@@ -102,7 +102,13 @@ describe('sol-scaled-ui-amount-display.utils', () => {
 						{ kind: 'receive', amount: 5n, tokenAddress: plain, decimals: 6 }
 					]
 				},
-				{ kind: 'closeTokenAccount', tokenAddress: scaled, wrapped: 20n, returned: 2_039_280n },
+				{
+					kind: 'closeTokenAccount',
+					tokenAddress: scaled,
+					wrapped: 20n,
+					returned: 2_039_280n,
+					decimals: 8
+				},
 				{ kind: 'send', amount: 1_000n }
 			]);
 		});
@@ -121,6 +127,37 @@ describe('sol-scaled-ui-amount-display.utils', () => {
 				{ ...approval, amount: SPL_TOKEN_MAX_AMOUNT, counterparty: mockSolAddress2 },
 				{ ...approval, amount: 50n, counterparty: mockSolAddress2 }
 			]);
+		});
+
+		// An unchecked transfer names no decimals, and the scaled amount is in base units of the
+		// mint's.
+		it("should give a scaled line without decimals its mint's decimals", () => {
+			const instructions: SolInstructionSummary[] = [
+				{ kind: 'send', amount: 3n, tokenAddress: scaled, counterparty: mockSolAddress2 },
+				{ kind: 'closeTokenAccount', tokenAddress: scaled, wrapped: 2n }
+			];
+
+			expect(toDisplayedSolInstructions({ instructions, scaledUiAmounts })).toStrictEqual([
+				{
+					kind: 'send',
+					amount: 30n,
+					tokenAddress: scaled,
+					decimals: 8,
+					counterparty: mockSolAddress2
+				},
+				{ kind: 'closeTokenAccount', tokenAddress: scaled, wrapped: 20n, decimals: 8 }
+			]);
+		});
+
+		it('should leave a line without decimals as it is when its mint does not scale', () => {
+			const instructions: SolInstructionSummary[] = [
+				{ kind: 'send', amount: 3n, tokenAddress: plain, counterparty: mockSolAddress2 },
+				{ kind: 'send', amount: 3n, tokenAddress: mockSolAddress, counterparty: mockSolAddress2 }
+			];
+
+			expect(toDisplayedSolInstructions({ instructions, scaledUiAmounts })).toStrictEqual(
+				instructions
+			);
 		});
 	});
 
