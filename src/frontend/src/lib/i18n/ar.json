@@ -2890,6 +2890,7 @@
 			"tab_title": "",
 			"tab_title_short": "",
 			"earning_opportunities": "",
+			"top_rates": "",
 			"header_title": "",
 			"header_description": "",
 			"go_to_earn": ""
@@ -3077,6 +3078,7 @@
 			"active_earning": "",
 			"active_earning_per_year": "",
 			"active_earning_per_year_short": "",
+			"potential_earning_per_year_short": "",
 			"unproductive_assets": "",
 			"invested_assets": "",
 			"visit_provider": "",

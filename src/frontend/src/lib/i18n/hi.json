@@ -2890,6 +2890,7 @@
 			"tab_title": "कमाई हो रही है",
 			"tab_title_short": "कमाई हो रही है",
 			"earning_opportunities": "कमाई के अवसर",
+			"top_rates": "",
 			"header_title": "कमाएं में आपका स्वागत है!",
 			"header_description": "अपने टोकन को कमाई के अवसरों में लगाकर अपना डिजिटल एसेट पोर्टफोलियो बढ़ाएं।",
 			"go_to_earn": "कमाएं पर जाएं"
@@ -3077,6 +3078,7 @@
 			"active_earning": "सक्रिय कमाई",
 			"active_earning_per_year": "$amount/वर्ष",
 			"active_earning_per_year_short": "$amount/वर्ष",
+			"potential_earning_per_year_short": "",
 			"unproductive_assets": "उपलब्ध",
 			"invested_assets": "आवंटित",
 			"visit_provider": "वेबसाइट देखें",

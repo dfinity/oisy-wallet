@@ -2890,6 +2890,7 @@
 			"tab_title": "稼ぎ中",
 			"tab_title_short": "収益",
 			"earning_opportunities": "稼ぐ機会",
+			"top_rates": "",
 			"header_title": "稼ぐへようこそ！",
 			"header_description": "トークンを稼ぐ機会に割り当てて、デジタル資産ポートフォリオを増やしましょう。",
 			"go_to_earn": "稼ぐへ移動"
@@ -3077,6 +3078,7 @@
 			"active_earning": "アクティブ収益",
 			"active_earning_per_year": "$amount/年",
 			"active_earning_per_year_short": "$amount/年",
+			"potential_earning_per_year_short": "",
 			"unproductive_assets": "利用可能",
 			"invested_assets": "割り当て済み",
 			"visit_provider": "ウェブサイトを訪問",

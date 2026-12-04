@@ -2890,6 +2890,7 @@
 			"tab_title": "Vydělávání",
 			"tab_title_short": "Vydělávat",
 			"earning_opportunities": "Příležitosti k výdělku",
+			"top_rates": "",
 			"header_title": "Vítejte v sekci Vydělávat!",
 			"header_description": "Rozšiřujte své portfolio digitálních aktiv přidělováním tokenů do výdělečných příležitostí.",
 			"go_to_earn": "Přejít na Vydělávat"
@@ -3077,6 +3078,7 @@
 			"active_earning": "Aktivní výdělek",
 			"active_earning_per_year": "$amount/rok",
 			"active_earning_per_year_short": "$amount/rok",
+			"potential_earning_per_year_short": "",
 			"unproductive_assets": "Dostupné",
 			"invested_assets": "Alokováno",
 			"visit_provider": "Navštívit web",

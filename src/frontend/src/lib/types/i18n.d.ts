@@ -2439,6 +2439,7 @@ interface I18nEarning {
 		tab_title: string;
 		tab_title_short: string;
 		earning_opportunities: string;
+		top_rates: string;
 		header_title: string;
 		header_description: string;
 		go_to_earn: string;
@@ -2612,6 +2613,7 @@ interface I18nStake {
 		active_earning: string;
 		active_earning_per_year: string;
 		active_earning_per_year_short: string;
+		potential_earning_per_year_short: string;
 		unproductive_assets: string;
 		invested_assets: string;
 		visit_provider: string;
