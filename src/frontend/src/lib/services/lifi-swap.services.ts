@@ -160,7 +160,7 @@ const toSwapOfferError = ({
 	}
 
 	// `LIFI_QUOTE_TIMEOUT_MS` aborts the fetch, and the SDK wraps that abort as it does any error; a
-	// Solana ceiling read that outlasts it rejects with the abort unwrapped.
+	// Solana read that outlasts it, of a ceiling or a mint, rejects with the abort unwrapped.
 	const abort = err instanceof SDKError ? err.cause : err;
 
 	if (abort instanceof DOMException && abort.name === 'TimeoutError') {
@@ -393,16 +393,43 @@ const restateLifiOffer = ({
 		: { ...offer, receiveAmount, receiveOutMinimum };
 };
 
-const loadLifiSwapQuote = async ({
+const trackLifiSwapOfferError = ({
+	err,
 	request,
 	sourceToken,
 	destinationToken,
 	amount
 }: Pick<LifiQuoteParams, 'sourceToken' | 'destinationToken' | 'amount'> & {
+	err: unknown;
 	request: QuoteRequestFromAmount;
+}) => {
+	const { type, status } = toSwapOfferError({ err, request });
+	const severity = SWAP_OFFER_ERROR_SEVERITIES[type];
+
+	trackSwapOffer({
+		sourceToken,
+		destinationToken,
+		amount,
+		metadata: {
+			result_status: PLAUSIBLE_EVENT_RESULT_STATUSES.ERROR,
+			result_error_type: type,
+			...(nonNullish(status) && { result_error_code: String(status) }),
+			...(nonNullish(severity) && { event_severity: severity })
+		}
+	});
+};
+
+const loadLifiSwapQuote = async ({
+	request,
+	sourceToken,
+	destinationToken,
+	amount,
+	signal
+}: Pick<LifiQuoteParams, 'sourceToken' | 'destinationToken' | 'amount'> & {
+	request: QuoteRequestFromAmount;
+	signal: AbortSignal;
 }): Promise<LifiQuoteOutcome> => {
 	const sourceNetworkId = sourceToken.network.id;
-	const signal = AbortSignal.timeout(LIFI_QUOTE_TIMEOUT_MS);
 
 	try {
 		const executable = await fetchExecutableLifiQuote({ request, sourceNetworkId, signal });
@@ -431,20 +458,7 @@ const loadLifiSwapQuote = async ({
 
 		return { offer };
 	} catch (err: unknown) {
-		const { type, status } = toSwapOfferError({ err, request });
-		const severity = SWAP_OFFER_ERROR_SEVERITIES[type];
-
-		trackSwapOffer({
-			sourceToken,
-			destinationToken,
-			amount,
-			metadata: {
-				result_status: PLAUSIBLE_EVENT_RESULT_STATUSES.ERROR,
-				result_error_type: type,
-				...(nonNullish(status) && { result_error_code: String(status) }),
-				...(nonNullish(severity) && { event_severity: severity })
-			}
-		});
+		trackLifiSwapOfferError({ err, request, sourceToken, destinationToken, amount });
 
 		return {
 			intermediateToken: await loadLifiIntermediateToken({
@@ -508,15 +522,29 @@ export const fetchLifiSwapQuote = async (
 
 	params.onProviderParticipating?.(SwapProvider.LIFI);
 
-	// LI.FI is asked for the raw amount: a source with a scaled UI amount is typed in its scaled terms.
-	const request: QuoteRequestFromAmount = {
-		...formRequest,
-		fromAmount: `${await toSplRawAmount({ token: params.sourceToken, amount: params.amount })}`
-	};
+	const { sourceToken, destinationToken, amount } = params;
+
+	// One deadline for the source's mint read and the quote that follows it.
+	const signal = AbortSignal.timeout(LIFI_QUOTE_TIMEOUT_MS);
+
+	let fromAmount: bigint;
+
+	try {
+		// LI.FI is asked for the raw amount: a source with a scaled UI amount is typed in its scaled
+		// terms. Its mint read cannot be handed the signal, so it is bounded from here.
+		fromAmount = await untilAborted({
+			operation: toSplRawAmount({ token: sourceToken, amount }),
+			signal
+		});
+	} catch (err: unknown) {
+		trackLifiSwapOfferError({ err, request: formRequest, sourceToken, destinationToken, amount });
+
+		return;
+	}
+
+	const request: QuoteRequestFromAmount = { ...formRequest, fromAmount: `${fromAmount}` };
 
 	const key = JSON.stringify(request);
-
-	const { sourceToken, destinationToken, amount } = params;
 
 	if (nonNullish(quoteCache) && quoteCache.key === key && isFresh(quoteCache)) {
 		return restateLifiOffer({
@@ -527,7 +555,7 @@ export const fetchLifiSwapQuote = async (
 
 	const entry: LifiQuoteCacheEntry = {
 		key,
-		result: loadLifiSwapQuote({ request, sourceToken, destinationToken, amount })
+		result: loadLifiSwapQuote({ request, sourceToken, destinationToken, amount, signal })
 	};
 
 	quoteCache = entry;
