@@ -16,6 +16,7 @@ import {
 	resolveSolSignatures
 } from '$sol/services/sol-resolve-signatures.services';
 import { getSolSignatures, mergeSignatureSources } from '$sol/services/sol-signatures.services';
+import { waitForSolTransactionMints } from '$sol/services/sol-transactions.services';
 import { saveSolFinalizedTransactions } from '$sol/services/sol-user-transactions.services';
 import { splScaledUiAmountStore } from '$sol/stores/spl-scaled-ui-amount.store';
 import { splTokenMetadataStore } from '$sol/stores/spl-token-metadata.store';
@@ -450,6 +451,15 @@ export class SolWalletScheduler implements Scheduler<PostMessageDataRequestSol> 
 				transactions: head.transactions
 			}).catch((err) => consoleError('Background save of finalized SOL transactions failed:', err));
 		}
+
+		// Resolving the records returns before the read of a mint the stores hold is done, and what that
+		// read brings goes out with the records that asked for it.
+		await waitForSolTransactionMints({
+			tokenAddresses: head.transactions.flatMap(({ transaction }) =>
+				solTransactionTokenAddresses(transaction)
+			),
+			network
+		});
 
 		const transactionsScaledUiAmounts = readForRecords({
 			transactions: head.transactions,

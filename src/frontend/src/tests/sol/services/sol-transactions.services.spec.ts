@@ -5,7 +5,8 @@ import * as solanaApi from '$sol/api/solana.api';
 import { SOLANA_MAX_MULTIPLE_ACCOUNTS } from '$sol/constants/sol.constants';
 import {
 	fetchSolTransactionsForSignature,
-	loadSolTransactionMints
+	loadSolTransactionMints,
+	waitForSolTransactionMints
 } from '$sol/services/sol-transactions.services';
 import * as splScaledUiAmountServices from '$sol/services/spl-scaled-ui-amount.services';
 import * as splTokenMetadataServices from '$sol/services/spl-token-metadata.services';
@@ -562,6 +563,36 @@ describe('sol-transactions.services', () => {
 			slow.finish();
 
 			await Promise.all([background, foreground]);
+		});
+
+		it('should wait for a read another call started, and start none', async () => {
+			const read = pendingRead();
+
+			spyLoadSplTokenMetadata.mockReturnValueOnce(read.promise);
+			spyLoadSplScaledUiAmounts.mockReturnValueOnce(read.promise);
+
+			const reading = loadSolTransactionMints({ tokenAddresses: [mockSplAddress], network });
+
+			let done = false;
+
+			const waiting = waitForSolTransactionMints({
+				tokenAddresses: [mockSplAddress, mockSolAddress3],
+				network
+			}).then(() => {
+				done = true;
+			});
+
+			await runResolvedPromises();
+
+			expect(done).toBeFalsy();
+
+			read.finish();
+
+			await Promise.all([reading, waiting]);
+
+			expect(done).toBeTruthy();
+			expect(spyLoadSplTokenMetadata).toHaveBeenCalledOnce();
+			expect(spyLoadSplScaledUiAmounts).toHaveBeenCalledOnce();
 		});
 
 		it('should read a mint again once its read is done', async () => {

@@ -86,6 +86,14 @@ const readSolTransactionMints = async ({
 // The read under way for each mint, keyed by network and mint, until the request reading it is done.
 const mintReads = new Map<string, Promise<void>>();
 
+const mintReadKey = ({
+	network,
+	tokenAddress
+}: {
+	network: SolanaNetworkType;
+	tokenAddress: SplTokenAddress;
+}): string => `${network}:${tokenAddress}`;
+
 /**
  * Names the mints records mention, and reads how each scales its amounts. Best effort: an unnamed
  * token still renders, and both loaders skip mints they have already asked about, so a busy wallet
@@ -106,7 +114,7 @@ export const loadSolTransactionMints = async ({
 	tokenAddresses: SplTokenAddress[];
 	network: SolanaNetworkType;
 }): Promise<void> => {
-	const keyOf = (tokenAddress: SplTokenAddress): string => `${network}:${tokenAddress}`;
+	const keyOf = (tokenAddress: SplTokenAddress): string => mintReadKey({ network, tokenAddress });
 
 	const addresses = [...new Set(tokenAddresses)];
 
@@ -134,6 +142,28 @@ export const loadSolTransactionMints = async ({
 			addresses
 				.filter((address) => !held(address))
 				.map((address) => mintReads.get(keyOf(address)))
+				.filter(nonNullish)
+		)
+	);
+};
+
+/**
+ * Waits for the reads under way of the given mints, and starts none. A read of a mint the stores hold
+ * goes on after the call that started it returns, and the worker, which reads its stores for what it
+ * posts right after it resolves its new records, waits for it so that what the read returns goes out
+ * with the record that asked for it.
+ */
+export const waitForSolTransactionMints = async ({
+	tokenAddresses,
+	network
+}: {
+	tokenAddresses: SplTokenAddress[];
+	network: SolanaNetworkType;
+}): Promise<void> => {
+	await Promise.all(
+		new Set(
+			tokenAddresses
+				.map((tokenAddress) => mintReads.get(mintReadKey({ network, tokenAddress })))
 				.filter(nonNullish)
 		)
 	);
