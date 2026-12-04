@@ -1106,8 +1106,16 @@ interface I18nPrivate_icp {
 		step_prove: string;
 		step_submit: string;
 		step_confirm: string;
+		send_privately: string;
+		send_title: string;
+		recipient: string;
+		recipient_placeholder: string;
+		they_receive: string;
+		claimable_note: string;
+		sent: string;
+		sent_claimable: string;
 	};
-	error: { open_failed: string; not_possible: string; failed: string };
+	error: { open_failed: string; not_possible: string; failed: string; invalid_recipient: string };
 }
 
 interface I18nActive_user_transactions {

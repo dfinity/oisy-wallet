@@ -24,17 +24,26 @@
 		quote?: Quote;
 		// The account's first deposit also makes a second, 1 e8s note.
 		firstDeposit?: boolean;
+		// Sending privately: who is paid.
+		recipient?: string;
 		onBack: () => void;
 		onConfirm: () => void;
 	}
 
-	let { amount, quote, firstDeposit = false, onBack, onConfirm }: Props = $props();
+	let { amount, quote, firstDeposit = false, recipient, onBack, onConfirm }: Props = $props();
 
 	// What arrives: the amount, less any fee taken from the private balance.
 	let youReceive = $derived(nonNullish(quote) ? amount : undefined);
 </script>
 
 <ContentWithToolbar testId={PRIVATE_ICP_REVIEW}>
+	{#if nonNullish(recipient)}
+		<ModalValue>
+			{#snippet label()}{$i18n.private_icp.text.recipient}{/snippet}
+			{#snippet mainValue()}<span class="break-all">{recipient}</span>{/snippet}
+		</ModalValue>
+	{/if}
+
 	<ModalValue>
 		{#snippet label()}{$i18n.private_icp.text.amount}{/snippet}
 		{#snippet mainValue()}{formatPrivateIcp(amount)} ICP{/snippet}
@@ -59,9 +68,17 @@
 
 		{#if nonNullish(youReceive)}
 			<ModalValue>
-				{#snippet label()}{$i18n.private_icp.text.you_receive}{/snippet}
+				{#snippet label()}{nonNullish(recipient)
+						? $i18n.private_icp.text.they_receive
+						: $i18n.private_icp.text.you_receive}{/snippet}
 				{#snippet mainValue()}{formatPrivateIcp(youReceive)} ICP{/snippet}
 			</ModalValue>
+		{/if}
+
+		{#if quote.claimable}
+			<div class="mt-4">
+				<MessageBox level="info">{$i18n.private_icp.text.claimable_note}</MessageBox>
+			</div>
 		{/if}
 
 		{#if firstDeposit}
