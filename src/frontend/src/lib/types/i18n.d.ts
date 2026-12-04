@@ -588,6 +588,8 @@ interface I18nInit {
 		load_token_list: string;
 		icrc_canister_loading_curated: string;
 		icrc_canister_loading_custom: string;
+		icrc_default_token_loading_curated: string;
+		icrc_default_token_loading_custom: string;
 		erc20_custom_tokens: string;
 		erc4626_custom_tokens: string;
 		erc721_custom_tokens: string;
@@ -598,6 +600,7 @@ interface I18nInit {
 		ext_custom_tokens: string;
 		icpunks_custom_tokens: string;
 		icrc7_custom_tokens: string;
+		icrc7_collection_loading: string;
 		custom_tokens: string;
 		loading_wallet_timeout: string;
 		allow_signing: string;
@@ -655,6 +658,13 @@ interface I18nHelp {
 		results_found: string;
 		balance_unused: string;
 		withdraw: string;
+		unavailable_tokens_title: string;
+		unavailable_tokens_description: string;
+		unavailable_tokens_checking: string;
+		unavailable_tokens_responding: string;
+		unavailable_tokens_missing: string;
+		unavailable_tokens_not_responding: string;
+		unavailable_tokens_error: string;
 	};
 	alt: {
 		network_explorer_link: string;

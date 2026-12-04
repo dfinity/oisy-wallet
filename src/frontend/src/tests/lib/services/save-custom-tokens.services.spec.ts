@@ -16,6 +16,7 @@ import { dip721CustomTokensStore } from '$icp/stores/dip721-custom-tokens.store'
 import { extCustomTokensStore } from '$icp/stores/ext-custom-tokens.store';
 import { icPunksCustomTokensStore } from '$icp/stores/icpunks-custom-tokens.store';
 import { icrcCustomTokensStore } from '$icp/stores/icrc-custom-tokens.store';
+import { icrcUnavailableCustomTokensStore } from '$icp/stores/icrc-unavailable-custom-tokens.store';
 import { setManyCustomTokens } from '$lib/api/backend.api';
 import { ProgressStepsAddToken } from '$lib/enums/progress-steps';
 import type { SaveTokensParams } from '$lib/services/manage-tokens.services';
@@ -44,6 +45,7 @@ import { mockExtV2TokenCanisterId } from '$tests/mocks/ext-v2-token.mock';
 import en from '$tests/mocks/i18n.mock';
 import { mockIndexCanisterId, mockLedgerCanisterId } from '$tests/mocks/ic-tokens.mock';
 import { mockIcPunksCanisterId } from '$tests/mocks/icpunks-tokens.mock';
+import { mockIcrc7CanisterId } from '$tests/mocks/icrc7-tokens.mock';
 import { mockIdentity } from '$tests/mocks/identity.mock';
 import { mockSplAddress } from '$tests/mocks/sol.mock';
 
@@ -232,6 +234,29 @@ describe('save-custom-tokens.services', () => {
 			expect(splCustomTokensStore.resetByIdentifier).toHaveBeenCalledExactlyOnceWith(
 				mockSplAddress
 			);
+		});
+
+		it('should let an ICRC token deleted earlier back into the token lists', async () => {
+			const deletedToken = { standard: 'icrc', canisterId: mockLedgerCanisterId } as const;
+
+			icrcUnavailableCustomTokensStore.remove(deletedToken);
+
+			await saveCustomTokens(mockParams);
+
+			expect(icrcUnavailableCustomTokensStore.isDeleted(deletedToken)).toBeFalsy();
+		});
+
+		it('should let an ICRC-7 collection deleted earlier back into the token lists', async () => {
+			const deletedCollection = { standard: 'icrc7', canisterId: mockIcrc7CanisterId } as const;
+
+			icrcUnavailableCustomTokensStore.remove(deletedCollection);
+
+			await saveCustomTokens({
+				...mockParams,
+				tokens: [{ canisterId: mockIcrc7CanisterId, networkKey: 'Icrc7', enabled: true }]
+			});
+
+			expect(icrcUnavailableCustomTokensStore.isDeleted(deletedCollection)).toBeFalsy();
 		});
 
 		it('should reload custom tokens on success', async () => {

@@ -35,6 +35,12 @@ export const getIdbAllCustomTokens = (
 ): Promise<SetIdbTokensParams['tokens'] | undefined> =>
 	get(principal.toText(), idbAllCustomTokensStore);
 
+// A saved-token list fetched before a delete still holds the deleted token. Counting the deletes
+// lets the loader tell, so it doesn't cache that token again.
+let customTokenDeletes = 0;
+
+export const getIdbCustomTokenDeletes = (): number => customTokenDeletes;
+
 // The backend keys an EVM custom token by address and chain id only, whatever its standard, so the
 // cached entry to drop is matched the same way.
 const toErcFungibleToken = (token: CustomToken['token']): ErcToken | undefined =>
@@ -55,6 +61,8 @@ export const deleteIdbEthToken = async ({
 	}
 
 	const { token_address: tokenToDeleteAddress, chain_id: tokenToDeleteChainId } = tokenToDelete;
+
+	customTokenDeletes++;
 
 	const currentTokens = await getIdbAllCustomTokens(identity.getPrincipal());
 
@@ -93,6 +101,8 @@ export const deleteIdbIcToken = async ({
 		Icrc: { ledger_id: tokenToDeleteLedgerId }
 	} = tokenToDelete;
 
+	customTokenDeletes++;
+
 	const currentTokens = await getIdbAllCustomTokens(identity.getPrincipal());
 
 	if (nonNullish(currentTokens)) {
@@ -101,6 +111,38 @@ export const deleteIdbIcToken = async ({
 			tokens: currentTokens.filter(({ token: savedToken }) =>
 				'Icrc' in savedToken
 					? Principal.from(savedToken.Icrc.ledger_id).toText() !== tokenToDeleteLedgerId.toText()
+					: true
+			)
+		});
+	}
+};
+
+export const deleteIdbIcrc7Token = async ({
+	identity,
+	token
+}: DeleteIdbTokenParams): Promise<void> => {
+	if (isNullish(identity)) {
+		return;
+	}
+
+	const { token: tokenToDelete } = token;
+
+	if (!('Icrc7' in tokenToDelete)) {
+		return;
+	}
+
+	const canisterIdToDelete = Principal.from(tokenToDelete.Icrc7.canister_id).toText();
+
+	customTokenDeletes++;
+
+	const currentTokens = await getIdbAllCustomTokens(identity.getPrincipal());
+
+	if (nonNullish(currentTokens)) {
+		await setIdbAllCustomTokens({
+			identity,
+			tokens: currentTokens.filter(({ token: savedToken }) =>
+				'Icrc7' in savedToken
+					? Principal.from(savedToken.Icrc7.canister_id).toText() !== canisterIdToDelete
 					: true
 			)
 		});
@@ -125,6 +167,8 @@ export const deleteIdbSolToken = async ({
 	} else {
 		return;
 	}
+
+	customTokenDeletes++;
 
 	const currentTokens = await getIdbAllCustomTokens(identity.getPrincipal());
 

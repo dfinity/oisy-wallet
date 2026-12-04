@@ -1,6 +1,10 @@
 import type { CustomToken } from '$declarations/backend/backend.did';
 import { listCustomTokens } from '$lib/api/backend.api';
-import { getIdbAllCustomTokens, setIdbAllCustomTokens } from '$lib/api/idb-tokens.api';
+import {
+	getIdbAllCustomTokens,
+	getIdbCustomTokenDeletes,
+	setIdbAllCustomTokens
+} from '$lib/api/idb-tokens.api';
 import { backendCustomTokens } from '$lib/stores/backend-custom-tokens.store';
 import { i18n } from '$lib/stores/i18n.store';
 import type { NullishIdentity } from '$lib/types/identity';
@@ -21,6 +25,8 @@ const loadCustomTokensFromBackend = async ({
 	identity,
 	certified
 }: LoadCustomTokensFromBackendParams): Promise<CustomToken[]> => {
+	const deletesBefore = getIdbCustomTokenDeletes();
+
 	const tokens = await listCustomTokens({
 		identity,
 		nullishIdentityErrorMessage: get(i18n).auth.error.no_internet_identity
@@ -28,8 +34,9 @@ const loadCustomTokensFromBackend = async ({
 
 	backendCustomTokens.set(tokens);
 
-	// Caching the custom tokens in the IDB if update call
-	if (certified && tokens.length > 0) {
+	// Caching the custom tokens in the IDB if update call, unless a token was deleted while the
+	// request ran: the list still holds it, and the next load would show it from the cache.
+	if (certified && tokens.length > 0 && deletesBefore === getIdbCustomTokenDeletes()) {
 		await setIdbAllCustomTokens({ identity, tokens });
 	}
 
