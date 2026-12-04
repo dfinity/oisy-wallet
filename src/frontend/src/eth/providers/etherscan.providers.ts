@@ -185,6 +185,21 @@ const etherscanFetcher = ({
 	}
 };
 
+// Etherscan also lists transactions that failed, with the value they would have moved, although
+// none of it did. Only the ones that succeeded belong in the history, which is also what the
+// backend copy of it is saved from. A row is dropped only on an explicit failure flag, so a field
+// that comes back empty, as the receipt status does for blocks before receipts had one, keeps it.
+const isSuccessfulTransaction = ({
+	isError,
+	txreceipt_status
+}: EtherscanProviderTransaction): boolean => isError !== '1' && txreceipt_status !== '0';
+
+// Etherscan documents `isError` on an internal transaction as whether the transaction it ran in
+// failed, so a transfer that went through inside a transaction that reverted later is dropped too.
+const isSuccessfulInternalTransaction = ({
+	isError
+}: EtherscanProviderInternalTransaction): boolean => isError !== '1';
+
 export class EtherscanProvider {
 	private readonly provider: EtherscanFetcher;
 
@@ -218,7 +233,9 @@ export class EtherscanProvider {
 			params
 		});
 
-		return result.map(
+		const succeeded = result.filter(isSuccessfulTransaction);
+
+		return succeeded.map(
 			({
 				blockNumber,
 				timeStamp,
@@ -268,7 +285,9 @@ export class EtherscanProvider {
 			params
 		});
 
-		return result.map(
+		const succeeded = result.filter(isSuccessfulInternalTransaction);
+
+		return succeeded.map(
 			({
 				blockNumber,
 				timeStamp,
