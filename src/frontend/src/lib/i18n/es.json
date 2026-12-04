@@ -2816,7 +2816,9 @@
 		"text": {
 			"next_slide": "Siguiente diapositiva",
 			"prev_slide": "Diapositiva anterior",
-			"indicator": "Saltar a la diapositiva $index"
+			"indicator": "Saltar a la diapositiva $index",
+			"liquidium_top_rate_title": "",
+			"liquidium_top_rate_cta": ""
 		}
 	},
 	"agreements": {

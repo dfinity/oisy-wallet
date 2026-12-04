@@ -2816,7 +2816,9 @@
 		"text": {
 			"next_slide": "Следующий слайд",
 			"prev_slide": "Предыдущий слайд",
-			"indicator": "Перейти к слайду $index"
+			"indicator": "Перейти к слайду $index",
+			"liquidium_top_rate_title": "",
+			"liquidium_top_rate_cta": ""
 		}
 	},
 	"agreements": {
