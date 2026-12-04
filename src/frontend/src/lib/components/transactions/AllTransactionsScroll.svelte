@@ -4,6 +4,7 @@
 	import { normalizeTimestampToSeconds } from '$icp/utils/date.utils';
 	import InfiniteScroll from '$lib/components/ui/InfiniteScroll.svelte';
 	import { WALLET_PAGINATION } from '$lib/constants/app.constants';
+	import { ethAddress } from '$lib/derived/address.derived';
 	import { transactionsFilterStore } from '$lib/stores/transactions-filter.store';
 	import type { AllTransactionUiWithCmp } from '$lib/types/transaction-ui';
 	import type { ResultSuccess } from '$lib/types/utils';
@@ -57,6 +58,16 @@
 	// rising floor shrank the list below the length it recorded.
 	$effect.pre(() => {
 		[floor];
+
+		dryAtLength = undefined;
+	});
+
+	// Tokens of Ethereum and the EVM networks ask nothing while the address is unknown, which the cache
+	// can show rows before, so a round that loaded nothing then says nothing about their history. Kept,
+	// it stopped the list until a new row arrived, even when the first load after the address brought
+	// none.
+	$effect.pre(() => {
+		[$ethAddress];
 
 		dryAtLength = undefined;
 	});

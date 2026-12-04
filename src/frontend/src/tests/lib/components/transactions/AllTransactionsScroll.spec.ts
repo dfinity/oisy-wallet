@@ -1,10 +1,12 @@
 import { BTC_MAINNET_TOKEN } from '$env/tokens/tokens.btc.env';
 import AllTransactionsScroll from '$lib/components/transactions/AllTransactionsScroll.svelte';
 import { WALLET_PAGINATION } from '$lib/constants/app.constants';
+import { ethAddressStore } from '$lib/stores/address.store';
 import type { AllTransactionUiWithCmp } from '$lib/types/transaction-ui';
 import type { ResultSuccess } from '$lib/types/utils';
 import AllTransactionsScrollTest from '$tests/lib/components/transactions/AllTransactionsScrollTest.svelte';
 import { createMockBtcTransactionsUi } from '$tests/mocks/blockchain-transactions.mock';
+import { mockEthAddress } from '$tests/mocks/eth.mock';
 import {
 	IntersectionObserverActive,
 	IntersectionObserverManual,
@@ -89,6 +91,37 @@ describe('AllTransactionsScroll', () => {
 
 		await waitFor(() => {
 			expect(onLoadMore).toHaveBeenCalledOnce();
+		});
+	});
+
+	// Native ETH and ERC-20 tokens ask nothing while the address is unknown, which the cache can show
+	// rows before, so a round can load nothing although their history goes on.
+	it('should ask again once the ETH address is known after a fetch that brought nothing back', async () => {
+		ethAddressStore.reset();
+
+		const onLoadMore = vi.fn().mockResolvedValue({ success: false });
+
+		render(AllTransactionsScroll, {
+			props: {
+				sortedTransactions: makeTransactions(pageSize),
+				transactionsToDisplay: makeTransactions(pageSize),
+				onLoadMore,
+				children: mockSnippet
+			}
+		});
+
+		await waitFor(() => {
+			expect(onLoadMore).toHaveBeenCalledOnce();
+		});
+
+		await runResolvedPromises();
+
+		expect(onLoadMore).toHaveBeenCalledOnce();
+
+		ethAddressStore.set({ data: mockEthAddress, certified: false });
+
+		await waitFor(() => {
+			expect(onLoadMore).toHaveBeenCalledTimes(2);
 		});
 	});
 
