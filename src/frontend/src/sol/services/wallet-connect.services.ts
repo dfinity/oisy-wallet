@@ -286,9 +286,9 @@ export const decode = async ({
 	// programs, which the message states none of; without one, the message's own top-level
 	// instructions are still worth listing, and the review says which of the two it got.
 	//
-	// The message carries its instructions as raw bytes, so none of them can be read into an
-	// effect and every line here is an unrecognised one naming its program. That is the whole
-	// point of listing them: without it this fallback produced nothing at all.
+	// Read from the message, the instructions of the programs OISY knows become effects, a token
+	// transfer with its amount among them, and every other one a line naming its program, which
+	// `includeUnrecognised` keeps: without it, this fallback listed nothing OISY cannot read.
 	const instructions = nonNullish(simulatedInstructions)
 		? namedInstructions
 		: await loadSolProgramNames({
@@ -311,6 +311,17 @@ export const decode = async ({
 				}),
 				network: solNetwork
 			});
+
+	// Such a list states amounts of mints no run named, so their scaled UI amounts are read as
+	// well, and for the same reason not best effort.
+	if (isNullish(simulatedInstructions)) {
+		await loadSplScaledUiAmounts({
+			tokenAddresses: flattenInstructions(instructions)
+				.map(({ tokenAddress }) => tokenAddress)
+				.filter(nonNullish),
+			network: solNetwork
+		});
+	}
 
 	return {
 		...mapped,
