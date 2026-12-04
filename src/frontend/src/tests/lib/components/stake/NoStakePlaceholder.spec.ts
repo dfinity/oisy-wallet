@@ -1,4 +1,5 @@
 import NoStakePlaceholder from '$lib/components/stake/NoStakePlaceholder.svelte';
+import { EARNING_NO_POSITION_PLACEHOLDER } from '$lib/constants/test-ids.constants';
 import * as earningDerived from '$lib/derived/earning.derived';
 import { Currency } from '$lib/enums/currency';
 import { Languages } from '$lib/enums/languages';
@@ -28,6 +29,25 @@ describe('NoStakePlaceholder', () => {
 	it('should hide the description if hideDescription is true', () => {
 		const { queryByText } = render(NoStakePlaceholder, { props: { hideDescription: true } });
 
+		expect(queryByText(en.stake.text.description_empty)).not.toBeInTheDocument();
+	});
+
+	it('shows its image with the usual room by default', () => {
+		const { getByAltText, getByTestId } = render(NoStakePlaceholder);
+
+		expect(getByAltText(en.stake.alt.placeholder_image)).toBeInTheDocument();
+		expect(getByTestId(EARNING_NO_POSITION_PLACEHOLDER)).toHaveClass('py-4', 'sm:py-10');
+	});
+
+	it('puts a small image beside the text and leaves out the description when compact', () => {
+		const { getByAltText, getByTestId, queryByText } = render(NoStakePlaceholder, {
+			props: { compact: true }
+		});
+
+		expect(getByAltText(en.stake.alt.placeholder_image)).toHaveClass('size-14', 'sm:size-16');
+		expect(getByTestId(EARNING_NO_POSITION_PLACEHOLDER)).toHaveClass('gap-8', 'py-2.5');
+		expect(getByTestId(EARNING_NO_POSITION_PLACEHOLDER)).not.toHaveClass('flex-col');
+		expect(getByTestId(EARNING_NO_POSITION_PLACEHOLDER)).not.toHaveClass('sm:py-10');
 		expect(queryByText(en.stake.text.description_empty)).not.toBeInTheDocument();
 	});
 

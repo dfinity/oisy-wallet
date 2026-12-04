@@ -4,7 +4,7 @@ import EarningTopRates from '$lib/components/earning/EarningTopRates.svelte';
 import * as earningDerived from '$lib/derived/earning.derived';
 import type { EarningTopRate } from '$lib/types/earning';
 import en from '$tests/mocks/i18n.mock';
-import { render } from '@testing-library/svelte';
+import { fireEvent, render } from '@testing-library/svelte';
 import { readable } from 'svelte/store';
 
 describe('EarningTopRates', () => {
@@ -17,6 +17,7 @@ describe('EarningTopRates', () => {
 		networkNames: [],
 		apy: 6.47,
 		earningPotentialUsd: 64.7,
+		hasPosition: false,
 		action: vi.fn(),
 		...overrides
 	});
@@ -97,5 +98,19 @@ describe('EarningTopRates', () => {
 		expect(getAllByRole('button')).toHaveLength(3);
 		expect(container).toHaveTextContent('BTC');
 		expect(container).not.toHaveTextContent('SOL');
+	});
+
+	it('opens a top rate when tapped', async () => {
+		const action = vi.fn().mockResolvedValue(undefined);
+
+		vi.spyOn(earningDerived, 'earningTopRates', 'get').mockReturnValue(
+			readable([topRate({ action })])
+		);
+
+		const { getByRole } = render(EarningTopRates);
+
+		await fireEvent.click(getByRole('button'));
+
+		expect(action).toHaveBeenCalledOnce();
 	});
 });

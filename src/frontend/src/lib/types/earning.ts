@@ -18,6 +18,8 @@ export interface EarningTopRate {
 	apy: number;
 	// What the user's balance outside any earning position would earn in a year at this rate, in USD.
 	earningPotentialUsd: number;
+	// Whether the user already has a position in it: a Liquidium supply in the pool, or the vault's tokens.
+	hasPosition: boolean;
 	// Opens the opportunity's page: the Liquidium page, or the Autopilot vault's.
 	action: () => Promise<void>;
 }
