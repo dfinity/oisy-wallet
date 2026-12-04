@@ -240,12 +240,15 @@ describe('export-data.services', () => {
 		it('hands Solana rows over in the scaled terms of a mint with a scaled UI amount', async () => {
 			splScaledUiAmountStore.set({
 				network: SolanaNetworks.mainnet,
-				configs: {
+				reads: {
 					[NFLXX_TOKEN.address]: {
-						multiplier: 1,
-						newMultiplier: 10,
-						newMultiplierEffectiveTimestamp: 0,
-						decimals: NFLXX_TOKEN.decimals
+						config: {
+							multiplier: 1,
+							newMultiplier: 10,
+							newMultiplierEffectiveTimestamp: 0,
+							decimals: NFLXX_TOKEN.decimals
+						},
+						slot: 1n
 					}
 				}
 			});
