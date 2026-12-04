@@ -131,8 +131,12 @@ const XML_NAMED_REFERENCES: Record<string, string> = {
 
 const decodeXmlReferences = (text: string): string =>
 	text.replace(
-		/&(?:#x([0-9a-f]+)|#(\d+)|([a-z]+));/gi,
+		/<!--[\s\S]*?(?:-->|$)|<!\[CDATA\[[\s\S]*?(?:\]\]>|$)|&(?:#x([0-9a-f]+)|#(\d+)|([a-z]+));/gi,
 		(reference: string, hex?: string, decimal?: string, named?: string) => {
+			if (reference.startsWith('<')) {
+				return reference;
+			}
+
 			if (nonNullish(named)) {
 				return XML_NAMED_REFERENCES[named.toLowerCase()] ?? reference;
 			}
