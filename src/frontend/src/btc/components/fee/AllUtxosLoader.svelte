@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { fromNullable, isNullish, nonNullish } from '@dfinity/utils';
 	import type { BitcoinDid } from '@icp-sdk/canisters/ckbtc';
-	import { type Snippet, untrack } from 'svelte';
+	import { onDestroy, type Snippet, untrack } from 'svelte';
 	import {
 		BTC_LOADED_UTXOS_MAX,
 		CONFIRMED_BTC_TRANSACTION_MIN_CONFIRMATIONS
@@ -51,10 +51,15 @@
 		return outpointsKey(getPendingTransactionUtxoOutpoints(source) ?? []);
 	});
 
-	// A read fills the store only if it is the newest and the UTXOs it left out are still the reserved
-	// ones, so a read started before the reservations changed never replaces the list for the current
-	// ones, even when they changed back without a read of their own.
+	// A read goes on only while it can still fill the store: it is the newest read of a loader that
+	// was not destroyed, and the UTXOs it leaves out are still the reserved ones. It checks after every
+	// page and stops there if not, so a read started before the reservations changed, or before a
+	// remount or a closed flow, never replaces the list after it, nor reads pages it cannot use.
 	let readId = 0;
+
+	onDestroy(() => {
+		readId++;
+	});
 
 	const loadAllUtxos = async () => {
 		if (isNullish(networkId) || isNullish(source)) {
@@ -76,6 +81,10 @@
 		// take the place of free ones. If the pending transactions failed to load, none is left out:
 		// a send stops on that error anyway.
 		const pendingUtxoOutpoints = getPendingTransactionUtxoOutpoints(address) ?? [];
+		const key = outpointsKey(pendingUtxoOutpoints);
+
+		const canFillStore = (): boolean =>
+			id === readId && (isNullish(reservedKey) || reservedKey === key);
 
 		// Kept page by page, so an address with many UTXOs never has all of them in memory at once.
 		let largestUtxos: BitcoinDid.utxo[] = [];
@@ -91,6 +100,10 @@
 				page
 			});
 
+			if (!canFillStore()) {
+				return;
+			}
+
 			largestUtxos = pickLargestUtxos({
 				utxos: [...largestUtxos, ...filterLockedUtxos({ utxos, pendingUtxoOutpoints })],
 				limit: BTC_LOADED_UTXOS_MAX
@@ -98,17 +111,7 @@
 			page = fromNullable(next_page);
 		} while (nonNullish(page));
 
-		if (
-			id !== readId ||
-			(nonNullish(reservedKey) && reservedKey !== outpointsKey(pendingUtxoOutpoints))
-		) {
-			return;
-		}
-
-		allUtxosStore.setAllUtxos({
-			allUtxos: largestUtxos,
-			reservedOutpointsKey: outpointsKey(pendingUtxoOutpoints)
-		});
+		allUtxosStore.setAllUtxos({ allUtxos: largestUtxos, reservedOutpointsKey: key });
 	};
 
 	$effect(() => {

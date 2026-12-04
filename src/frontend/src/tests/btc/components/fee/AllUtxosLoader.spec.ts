@@ -501,6 +501,83 @@ describe('AllUtxosLoader', () => {
 
 				expect(getUtxosQuerySpy).toHaveBeenCalledTimes(2);
 			});
+
+			it('should drop the read of a loader destroyed before the read ends', async () => {
+				const other = utxoOf({ value: 1_000n, txid: 3, vout: 0 });
+				let resolveFirstRead: ((response: UtxosPage) => void) | undefined;
+
+				const getUtxosQuerySpy = vi
+					.spyOn(bitcoinApi, 'getUtxosQuery')
+					.mockResolvedValue(pageOf([]))
+					.mockImplementationOnce(
+						() =>
+							new Promise((resolve) => {
+								resolveFirstRead = resolve;
+							})
+					)
+					.mockResolvedValueOnce(pageOf([reserved, free]));
+
+				mockAuthStore();
+
+				const { unmount } = render(AllUtxosLoader, { props });
+
+				await waitFor(() => {
+					expect(getUtxosQuerySpy).toHaveBeenCalledOnce();
+				});
+
+				unmount();
+
+				render(AllUtxosLoader, { props });
+
+				await waitFor(() => {
+					expect(get(allUtxosStore)?.allUtxos).toEqual([free]);
+				});
+
+				resolveFirstRead?.(pageOf([other]));
+
+				await runResolvedPromises();
+
+				expect(get(allUtxosStore)?.allUtxos).toEqual([free]);
+			});
+
+			it('should stop reading pages once the reservations change', async () => {
+				let resolveFirstPage: ((response: UtxosPage) => void) | undefined;
+
+				const getUtxosQuerySpy = vi
+					.spyOn(bitcoinApi, 'getUtxosQuery')
+					.mockResolvedValue(pageOf([]))
+					.mockImplementationOnce(
+						() =>
+							new Promise((resolve) => {
+								resolveFirstPage = resolve;
+							})
+					)
+					.mockResolvedValueOnce(pageOf([reserved, free]));
+
+				mockAuthStore();
+
+				render(AllUtxosLoader, { props });
+
+				await waitFor(() => {
+					expect(getUtxosQuerySpy).toHaveBeenCalledOnce();
+				});
+
+				btcPendingSentTransactionsStore.setPendingTransactions({
+					address: source,
+					pendingTransactions: []
+				});
+
+				await waitFor(() => {
+					expect(get(allUtxosStore)?.allUtxos).toEqual([reserved, free]);
+				});
+
+				resolveFirstPage?.({ ...pageOf([free]), next_page: [Uint8Array.from([9])] });
+
+				await runResolvedPromises();
+
+				expect(getUtxosQuerySpy).toHaveBeenCalledTimes(2);
+				expect(get(allUtxosStore)?.allUtxos).toEqual([reserved, free]);
+			});
 		});
 	});
 
