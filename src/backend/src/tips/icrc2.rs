@@ -130,10 +130,11 @@ fn classify(response: Result<Nat, TransferFromError>) -> Result<Nat, TransferFro
 
 thread_local! {
     /// Places in use among the [`MAX_OPEN_TIP_LEDGER_CALLS`]. On the heap, so an
-    /// upgrade starts again at zero. That is the right count: production
-    /// upgrades run on a stopped canister (Orbit stops it before installing),
-    /// and a canister stops only once every call it made has returned, so no
-    /// call is open across one.
+    /// upgrade starts again at zero. The count can then only be low, never high:
+    /// a call still open across an upgrade loses its callback and goes
+    /// uncounted until it reaches its deadline, so no place is ever lost. In
+    /// production there is none, as Orbit stops the canister before installing
+    /// and a canister stops only once every call it made has returned.
     static OPEN_LEDGER_CALLS: Cell<u32> = const { Cell::new(0) };
 }
 
