@@ -187,7 +187,7 @@ describe('sol-listener.services', () => {
 			expect(scaled?.[mint]).toStrictEqual(latest);
 		});
 
-		it('should leave a read of a later slot in place when the worker posts an older one', () => {
+		it('should leave a read of a later slot in place when the worker posts an older one, and state the balance with it', () => {
 			vi.useFakeTimers();
 
 			const later = {
@@ -209,17 +209,23 @@ describe('sol-listener.services', () => {
 
 			vi.advanceTimersByTime(30_000);
 
+			// 100,000,000 raw units of an 8-decimal mint, which the worker scaled tenfold.
 			const { wallet } = mockPostMessage({
 				balances: {
 					...mockBalances,
+					spl: { ...mockBalances.spl, [mint]: 1_000_000_000n },
 					scaledUiAmounts: {
 						[mint]: {
 							config: { ...later, multiplier: 10, newMultiplier: 10 },
 							slot: 100n
 						}
-					}
+					},
+					rawAmounts: { [mint]: 100_000_000n }
 				}
 			});
+
+			// What the listener writes: the store flushes its writes later, with another test's timers.
+			const spyBatchSet = vi.spyOn(balancesStore, 'batchSet');
 
 			syncWallet({
 				data: {
@@ -237,6 +243,14 @@ describe('sol-listener.services', () => {
 			expect(
 				splScaledUiAmountStore.receivedAt({ network: SolanaNetworks.mainnet, address: mint })
 			).toBe(receivedAt);
+
+			// Twentyfold, as the multiplier the UI keeps and converts what the user types with.
+			expect(spyBatchSet).toHaveBeenCalledWith({
+				id: splTokenId,
+				data: { data: 2_000_000_000n, certified: false }
+			});
+
+			spyBatchSet.mockRestore();
 		});
 
 		// The balances leave out a mint whose account could not be read, so as not to report zero for a

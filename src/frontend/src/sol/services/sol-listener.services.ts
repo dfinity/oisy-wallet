@@ -17,8 +17,11 @@ import type {
 	SolWalletRouting
 } from '$sol/types/sol-post-message';
 import type { SolResolvedTransaction, SolTransactionUi } from '$sol/types/sol-transaction';
+import type { SplScaledUiAmountConfig } from '$sol/types/spl';
 import { mapNetworkIdToNetwork } from '$sol/utils/network.utils';
+import { scaledUiAmountMultiplier, toScaledUiAmount } from '$sol/utils/spl-scaled-ui-amount.utils';
 import { isNullish, jsonReviver, nonNullish } from '@dfinity/utils';
+import type { Nullish } from '@dfinity/zod-schemas';
 import { get } from 'svelte/store';
 
 /**
@@ -63,6 +66,28 @@ const syncTokenTransactions = ({
 };
 
 /**
+ * A balance of the worker as the UI states it. A scaled one is stated again from its raw amount with
+ * the configuration the store keeps: the worker's own read, or a later read of the mint. The UI
+ * converts what the user types with that one, so the balance must state the same.
+ */
+const toStatedBalance = ({
+	balance,
+	raw,
+	config
+}: {
+	balance: bigint;
+	raw: bigint | undefined;
+	config: Nullish<SplScaledUiAmountConfig>;
+}): bigint =>
+	isNullish(raw) || isNullish(config)
+		? balance
+		: toScaledUiAmount({
+				amount: raw,
+				multiplier: scaledUiAmountMultiplier({ config }),
+				decimals: config.decimals
+			});
+
+/**
  * Writes one tick of a Solana network worker into the per-token stores: each balance to its token,
  * and each record to every token whose source returned its signature (the wallet to native SOL, an
  * associated token account to the token of its mint). A source the routing does not know, left from
@@ -78,7 +103,7 @@ export const syncWallet = ({
 }) => {
 	const {
 		wallet: {
-			balances: { sol, spl, scaledUiAmounts },
+			balances: { sol, spl, scaledUiAmounts, rawAmounts },
 			newTransactions,
 			transactionsScaledUiAmounts,
 			unreadableTransactions = [],
@@ -94,11 +119,12 @@ export const syncWallet = ({
 		splScaledUiAmountStore.set({ network: solanaNetwork, reads: transactionsScaledUiAmounts });
 	}
 
-	// Written before the balances they scaled: what the user types for one of these tokens is
-	// converted back with them, or with a later read of its mint.
+	// Written before the balances, which are stated with what the store then keeps.
 	if (nonNullish(solanaNetwork) && nonNullish(scaledUiAmounts)) {
 		splScaledUiAmountStore.set({ network: solanaNetwork, reads: scaledUiAmounts });
 	}
+
+	const kept = isNullish(solanaNetwork) ? undefined : get(splScaledUiAmountStore)[solanaNetwork];
 
 	balancesStore.batchSet({ id: nativeTokenId, data: { data: sol, certified: false } });
 
@@ -107,7 +133,13 @@ export const syncWallet = ({
 
 		// A balance the worker could not read is absent: the token keeps the balance it last had.
 		if (nonNullish(tokenId) && nonNullish(balance)) {
-			balancesStore.batchSet({ id: tokenId, data: { data: balance, certified: false } });
+			balancesStore.batchSet({
+				id: tokenId,
+				data: {
+					data: toStatedBalance({ balance, raw: rawAmounts?.[mint], config: kept?.[mint] }),
+					certified: false
+				}
+			});
 		}
 	});
 

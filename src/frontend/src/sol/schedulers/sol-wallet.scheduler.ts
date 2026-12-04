@@ -166,6 +166,16 @@ const dataKey = ({
 const scaledUiAmountConfigs = ({ scaledUiAmounts }: SolNetworkBalances): string =>
 	JSON.stringify(Object.entries(scaledUiAmounts ?? {}).map(([mint, read]) => [mint, read?.config]));
 
+const amountsEqual = ({
+	current = {},
+	next = {}
+}: {
+	current?: Partial<Record<SplTokenAddress, bigint>>;
+	next?: Partial<Record<SplTokenAddress, bigint>>;
+}): boolean =>
+	Object.keys(current).length === Object.keys(next).length &&
+	Object.entries(current).every(([mint, amount]) => next[mint] === amount);
+
 const balancesEqual = ({
 	current,
 	next
@@ -174,8 +184,10 @@ const balancesEqual = ({
 	next: SolNetworkBalances;
 }): boolean =>
 	current.sol === next.sol &&
-	Object.keys(current.spl).length === Object.keys(next.spl).length &&
-	Object.entries(current.spl).every(([mint, balance]) => next.spl[mint] === balance) &&
+	amountsEqual({ current: current.spl, next: next.spl }) &&
+	// The UI states a scaled balance from its raw amount, which can change while the scaled one, rounded
+	// down, stays the same.
+	amountsEqual({ current: current.rawAmounts, next: next.rawAmounts }) &&
 	// A new multiplier can be scheduled while every balance stays the same, and the UI converts what
 	// the user types with it. The slot of a read changes with every tick and is no news on its own.
 	scaledUiAmountConfigs(current) === scaledUiAmountConfigs(next);

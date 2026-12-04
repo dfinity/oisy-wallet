@@ -97,6 +97,9 @@ export const loadSolNetworkBalances = async ({
 		return acc;
 	}, new Map());
 
+	// The raw amount of each balance stated scaled, for the UI to state again with what it keeps.
+	const rawAmounts: Partial<Record<SplTokenAddress, bigint>> = {};
+
 	const spl = tokens.reduce<Partial<Record<SplTokenAddress, bigint>>>(
 		(acc, { address: tokenAddress, owner: tokenOwnerAddress }, index) => {
 			const account = ataAccounts[index];
@@ -142,13 +145,18 @@ export const loadSolNetworkBalances = async ({
 
 			const { config } = scale;
 
-			acc[tokenAddress] = isNullish(config)
-				? tokenAccount.amount
-				: toScaledUiAmount({
-						amount: tokenAccount.amount,
-						multiplier: scaledUiAmountMultiplier({ config }),
-						decimals: config.decimals
-					});
+			if (isNullish(config)) {
+				acc[tokenAddress] = tokenAccount.amount;
+				return acc;
+			}
+
+			rawAmounts[tokenAddress] = tokenAccount.amount;
+
+			acc[tokenAddress] = toScaledUiAmount({
+				amount: tokenAccount.amount,
+				multiplier: scaledUiAmountMultiplier({ config }),
+				decimals: config.decimals
+			});
 
 			return acc;
 		},
@@ -163,6 +171,7 @@ export const loadSolNetworkBalances = async ({
 	return {
 		sol: isNullish(wallet) ? ZERO : BigInt(wallet.lamports),
 		spl,
-		...(Object.keys(scaledUiAmounts).length > 0 && { scaledUiAmounts })
+		...(Object.keys(scaledUiAmounts).length > 0 && { scaledUiAmounts }),
+		...(Object.keys(rawAmounts).length > 0 && { rawAmounts })
 	};
 };

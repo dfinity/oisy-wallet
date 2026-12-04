@@ -203,7 +203,8 @@ describe('sol-balances.services', () => {
 							},
 							slot
 						}
-					}
+					},
+					rawAmounts: { [token2022.address]: 1_754_702_433n }
 				});
 			});
 

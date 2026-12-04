@@ -1026,6 +1026,37 @@ describe('sol-wallet.scheduler', () => {
 				expect.objectContaining({ msg: 'syncSolWalletError' })
 			);
 		});
+
+		it('should post the balances when only the raw amount of a scaled balance changed', async () => {
+			const config = {
+				multiplier: 0.5,
+				newMultiplier: 0.5,
+				newMultiplierEffectiveTimestamp: 0,
+				decimals: 0
+			};
+
+			// Three raw units and two both state one unit at half each, rounded down.
+			const tick = (raw: bigint) => ({
+				...mockBalances,
+				spl: { ...mockBalances.spl, [mint]: 1n },
+				scaledUiAmounts: { [mint]: { config, slot: 1n } },
+				rawAmounts: { [mint]: raw }
+			});
+
+			vi.mocked(loadSolNetworkBalances).mockResolvedValueOnce(tick(3n));
+
+			await scheduler.trigger(data);
+
+			vi.mocked(loadSolNetworkBalances).mockResolvedValueOnce(tick(2n));
+			postMessageMock.mockClear();
+
+			await scheduler.trigger(data);
+
+			const posts = walletPosts();
+
+			expect(posts).toHaveLength(1);
+			expect(posts[0].data.wallet.balances.rawAmounts).toEqual({ [mint]: 2n });
+		});
 	});
 
 	describe('backend', () => {
