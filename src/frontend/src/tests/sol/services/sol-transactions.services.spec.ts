@@ -2,6 +2,7 @@ import { WSOL_TOKEN } from '$env/tokens/tokens-spl/tokens.wsol.env';
 import { SOLANA_TOKEN_ID } from '$env/tokens/tokens.sol.env';
 import { ZERO } from '$lib/constants/app.constants';
 import * as solanaApi from '$sol/api/solana.api';
+import { SOLANA_MAX_MULTIPLE_ACCOUNTS } from '$sol/constants/sol.constants';
 import {
 	fetchSolTransactionsForSignature,
 	loadSolTransactionMints
@@ -9,6 +10,8 @@ import {
 import * as splScaledUiAmountServices from '$sol/services/spl-scaled-ui-amount.services';
 import * as splTokenMetadataServices from '$sol/services/spl-token-metadata.services';
 import { solTransactionsStore } from '$sol/stores/sol-transactions.store';
+import { splScaledUiAmountStore } from '$sol/stores/spl-scaled-ui-amount.store';
+import { splTokenMetadataStore } from '$sol/stores/spl-token-metadata.store';
 import type { SolanaNetworkType } from '$sol/types/network';
 import {
 	SolTransactionReadError,
@@ -416,6 +419,10 @@ describe('sol-transactions.services', () => {
 		>;
 
 		beforeEach(() => {
+			// A call waits only for the mints the stores do not hold yet.
+			splTokenMetadataStore.reset();
+			splScaledUiAmountStore.reset();
+
 			spyLoadSplTokenMetadata = vi
 				.spyOn(splTokenMetadataServices, 'loadSplTokenMetadata')
 				.mockResolvedValue(undefined);
@@ -427,6 +434,9 @@ describe('sol-transactions.services', () => {
 		afterEach(() => {
 			spyLoadSplTokenMetadata.mockRestore();
 			spyLoadSplScaledUiAmounts.mockRestore();
+
+			splTokenMetadataStore.reset();
+			splScaledUiAmountStore.reset();
 		});
 
 		it('should read a mint two overlapping calls share once, the second waiting for it', async () => {
@@ -476,6 +486,82 @@ describe('sol-transactions.services', () => {
 			await Promise.all([first, second]);
 
 			expect(secondDone).toBeTruthy();
+		});
+
+		it('should not wait for a read of other mints for a mint the stores hold', async () => {
+			const read = pendingRead();
+
+			spyLoadSplTokenMetadata.mockReturnValueOnce(read.promise);
+			spyLoadSplScaledUiAmounts.mockReturnValueOnce(read.promise);
+
+			splTokenMetadataStore.set({
+				network,
+				metadata: { [mockSplAddress]: { name: 'Held', symbol: 'HELD' } }
+			});
+			splScaledUiAmountStore.set({
+				network,
+				reads: { [mockSplAddress]: { config: null, slot: 1n } }
+			});
+
+			const background = loadSolTransactionMints({
+				tokenAddresses: [mockSplAddress, mockSolAddress3],
+				network
+			});
+
+			let done = false;
+
+			const foreground = loadSolTransactionMints({
+				tokenAddresses: [mockSplAddress],
+				network
+			}).then(() => {
+				done = true;
+			});
+
+			await runResolvedPromises();
+
+			expect(done).toBeTruthy();
+
+			read.finish();
+
+			await Promise.all([background, foreground]);
+		});
+
+		it('should wait for the request that reads its mint, not for the rest of the batch', async () => {
+			const slow = pendingRead();
+
+			const mints = Array.from(
+				{ length: SOLANA_MAX_MULTIPLE_ACCOUNTS + 1 },
+				(_, index) => `mint-${index}`
+			);
+			const first = 'mint-0';
+			const last = `mint-${SOLANA_MAX_MULTIPLE_ACCOUNTS}`;
+
+			// The request that reads the last mint stays under way; every other one answers at once.
+			const answer = ({ tokenAddresses }: { tokenAddresses: string[] }) =>
+				tokenAddresses.includes(last) ? slow.promise : Promise.resolve();
+
+			spyLoadSplTokenMetadata.mockImplementation(answer);
+			spyLoadSplScaledUiAmounts.mockImplementation(answer);
+
+			const background = loadSolTransactionMints({ tokenAddresses: mints, network });
+
+			let done = false;
+
+			const foreground = loadSolTransactionMints({
+				tokenAddresses: [first],
+				network
+			}).then(() => {
+				done = true;
+			});
+
+			await runResolvedPromises();
+
+			expect(done).toBeTruthy();
+			expect(spyLoadSplTokenMetadata).toHaveBeenCalledTimes(2);
+
+			slow.finish();
+
+			await Promise.all([background, foreground]);
 		});
 
 		it('should read a mint again once its read is done', async () => {
