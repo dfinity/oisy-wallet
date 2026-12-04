@@ -106,7 +106,7 @@ export default defineConfig((): UserConfig => ({
 				statements: 89.0,
 				branches: 84.2,
 				functions: 87.4,
-				lines: 89.5
+				lines: 89.6
 			}
 		}
 	}
