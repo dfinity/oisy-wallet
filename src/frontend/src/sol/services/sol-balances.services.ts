@@ -1,5 +1,5 @@
 import { ZERO } from '$lib/constants/app.constants';
-import { getMultipleAccountsInfo } from '$sol/api/solana.api';
+import { getMultipleAccountsInfoWithContext } from '$sol/api/solana.api';
 import {
 	SOLANA_MAX_MULTIPLE_ACCOUNTS,
 	TOKEN_2022_PROGRAM_ADDRESS
@@ -8,8 +8,8 @@ import { calculateAssociatedTokenAddress } from '$sol/services/spl-accounts.serv
 import type { SolAddress } from '$sol/types/address';
 import type { SolanaNetworkType } from '$sol/types/network';
 import type { SolNetworkBalances } from '$sol/types/sol-balance';
-import type { SolanaParsedAccountsInfo } from '$sol/types/sol-rpc';
-import type { SplScaledUiAmountConfig, SplToken, SplTokenAddress } from '$sol/types/spl';
+import type { SolanaParsedAccountInfo } from '$sol/types/sol-rpc';
+import type { SplScaledUiAmountRead, SplToken, SplTokenAddress } from '$sol/types/spl';
 import { parseTokenAccountState } from '$sol/utils/sol-simulation.utils';
 import {
 	parseScaledUiAmountConfig,
@@ -18,13 +18,14 @@ import {
 } from '$sol/utils/spl-scaled-ui-amount.utils';
 import { isNullish } from '@dfinity/utils';
 
+// Each account with the slot its request was read at.
 const loadAccountsInfo = async ({
 	addresses,
 	network
 }: {
 	addresses: SolAddress[];
 	network: SolanaNetworkType;
-}): Promise<SolanaParsedAccountsInfo> => {
+}): Promise<{ account: SolanaParsedAccountInfo; slot: bigint }[]> => {
 	const chunks: SolAddress[][] = [];
 
 	for (let i = 0; i < addresses.length; i += SOLANA_MAX_MULTIPLE_ACCOUNTS) {
@@ -32,10 +33,10 @@ const loadAccountsInfo = async ({
 	}
 
 	const results = await Promise.all(
-		chunks.map((chunk) => getMultipleAccountsInfo({ addresses: chunk, network }))
+		chunks.map((chunk) => getMultipleAccountsInfoWithContext({ addresses: chunk, network }))
 	);
 
-	return results.flat();
+	return results.flatMap(({ slot, value }) => value.map((account) => ({ account, slot })));
 };
 
 /**
@@ -69,33 +70,32 @@ export const loadSolNetworkBalances = async ({
 		.filter(({ owner }) => owner === TOKEN_2022_PROGRAM_ADDRESS)
 		.map(({ address: tokenAddress }) => tokenAddress);
 
-	const [wallet, ...accounts] = await loadAccountsInfo({
+	const [walletRead, ...reads] = await loadAccountsInfo({
 		addresses: [address, ...ataAddresses, ...mints],
 		network
 	});
 
-	const ataAccounts = accounts.slice(0, ataAddresses.length);
+	const wallet = walletRead?.account;
+
+	const ataAccounts = reads.slice(0, ataAddresses.length).map(({ account }) => account);
 
 	// `null` for a mint that does not scale. A mint that cannot be read has no entry: without its
 	// multiplier, a balance of it cannot be stated either way.
-	const scales = mints.reduce<Map<SplTokenAddress, SplScaledUiAmountConfig | null>>(
-		(acc, mint, index) => {
-			const account = accounts[ataAddresses.length + index];
+	const scales = mints.reduce<Map<SplTokenAddress, SplScaledUiAmountRead>>((acc, mint, index) => {
+		const read = reads[ataAddresses.length + index];
 
-			if (isNullish(account)) {
-				return acc;
-			}
-
-			try {
-				acc.set(mint, parseScaledUiAmountConfig(account) ?? null);
-			} catch (_: unknown) {
-				// Left out, as an account that cannot be read is.
-			}
-
+		if (isNullish(read) || isNullish(read.account)) {
 			return acc;
-		},
-		new Map()
-	);
+		}
+
+		try {
+			acc.set(mint, { config: parseScaledUiAmountConfig(read.account) ?? null, slot: read.slot });
+		} catch (_: unknown) {
+			// Left out, as an account that cannot be read is.
+		}
+
+		return acc;
+	}, new Map());
 
 	const spl = tokens.reduce<Partial<Record<SplTokenAddress, bigint>>>(
 		(acc, { address: tokenAddress, owner: tokenOwnerAddress }, index) => {
@@ -134,11 +134,13 @@ export const loadSolNetworkBalances = async ({
 				return acc;
 			}
 
-			if (!scales.has(tokenAddress)) {
+			const scale = scales.get(tokenAddress);
+
+			if (isNullish(scale)) {
 				return acc;
 			}
 
-			const config = scales.get(tokenAddress);
+			const { config } = scale;
 
 			acc[tokenAddress] = isNullish(config)
 				? tokenAccount.amount
@@ -154,8 +156,8 @@ export const loadSolNetworkBalances = async ({
 	);
 
 	const scaledUiAmounts = [...scales.entries()].reduce<
-		Partial<Record<SplTokenAddress, SplScaledUiAmountConfig>>
-	>((acc, [mint, config]) => (isNullish(config) ? acc : { ...acc, [mint]: config }), {});
+		Partial<Record<SplTokenAddress, SplScaledUiAmountRead>>
+	>((acc, [mint, read]) => (isNullish(read.config) ? acc : { ...acc, [mint]: read }), {});
 
 	// A wallet that never received anything has no account on chain.
 	return {

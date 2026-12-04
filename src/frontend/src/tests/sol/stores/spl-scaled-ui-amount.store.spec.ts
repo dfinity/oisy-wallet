@@ -1,6 +1,7 @@
 import { splScaledUiAmountStore } from '$sol/stores/spl-scaled-ui-amount.store';
 import { SolanaNetworks } from '$sol/types/network';
-import { mockSplAddress } from '$tests/mocks/sol.mock';
+import { mockSolAddress, mockSplAddress } from '$tests/mocks/sol.mock';
+import { get } from 'svelte/store';
 
 describe('spl-scaled-ui-amount.store', () => {
 	const network = SolanaNetworks.mainnet;
@@ -39,7 +40,10 @@ describe('spl-scaled-ui-amount.store', () => {
 
 	describe('a multiplier scheduled for later', () => {
 		it('should notify the readers at its effective time, without another write', () => {
-			splScaledUiAmountStore.set({ network, configs: { [mint]: scheduled(60_000) } });
+			splScaledUiAmountStore.set({
+				network,
+				reads: { [mint]: { config: scheduled(60_000), slot: 1n } }
+			});
 
 			const written = notifications;
 
@@ -53,7 +57,10 @@ describe('spl-scaled-ui-amount.store', () => {
 		});
 
 		it('should keep the time it received the configuration', () => {
-			splScaledUiAmountStore.set({ network, configs: { [mint]: scheduled(60_000) } });
+			splScaledUiAmountStore.set({
+				network,
+				reads: { [mint]: { config: scheduled(60_000), slot: 1n } }
+			});
 
 			vi.advanceTimersByTime(60_000);
 
@@ -63,7 +70,10 @@ describe('spl-scaled-ui-amount.store', () => {
 		it('should notify at an effective time further away than a timer reaches', () => {
 			const thirtyDays = 30 * 24 * 60 * 60 * 1_000;
 
-			splScaledUiAmountStore.set({ network, configs: { [mint]: scheduled(thirtyDays) } });
+			splScaledUiAmountStore.set({
+				network,
+				reads: { [mint]: { config: scheduled(thirtyDays), slot: 1n } }
+			});
 
 			const written = notifications;
 
@@ -77,15 +87,21 @@ describe('spl-scaled-ui-amount.store', () => {
 		});
 
 		it('should not notify for it once a new configuration replaces it', () => {
-			splScaledUiAmountStore.set({ network, configs: { [mint]: scheduled(60_000) } });
 			splScaledUiAmountStore.set({
 				network,
-				configs: {
+				reads: { [mint]: { config: scheduled(60_000), slot: 1n } }
+			});
+			splScaledUiAmountStore.set({
+				network,
+				reads: {
 					[mint]: {
-						multiplier: 10,
-						newMultiplier: 10,
-						newMultiplierEffectiveTimestamp: 0,
-						decimals: 8
+						config: {
+							multiplier: 10,
+							newMultiplier: 10,
+							newMultiplierEffectiveTimestamp: 0,
+							decimals: 8
+						},
+						slot: 1n
 					}
 				}
 			});
@@ -98,7 +114,10 @@ describe('spl-scaled-ui-amount.store', () => {
 		});
 
 		it('should not notify for it after a reset', () => {
-			splScaledUiAmountStore.set({ network, configs: { [mint]: scheduled(60_000) } });
+			splScaledUiAmountStore.set({
+				network,
+				reads: { [mint]: { config: scheduled(60_000), slot: 1n } }
+			});
 			splScaledUiAmountStore.reset();
 
 			const written = notifications;
@@ -106,6 +125,63 @@ describe('spl-scaled-ui-amount.store', () => {
 			vi.advanceTimersByTime(60_000);
 
 			expect(notifications).toBe(written);
+		});
+	});
+
+	describe('reads answered out of order', () => {
+		const fold = (multiplier: number) => ({
+			multiplier,
+			newMultiplier: multiplier,
+			newMultiplierEffectiveTimestamp: 0,
+			decimals: 8
+		});
+
+		const held = () => get(splScaledUiAmountStore)[network]?.[mint];
+
+		it('should keep the read of the later slot, and the time it received it', () => {
+			splScaledUiAmountStore.set({ network, reads: { [mint]: { config: fold(20), slot: 200n } } });
+
+			const written = notifications;
+
+			vi.advanceTimersByTime(30_000);
+
+			splScaledUiAmountStore.set({ network, reads: { [mint]: { config: fold(10), slot: 100n } } });
+
+			expect(held()).toStrictEqual(fold(20));
+			expect(splScaledUiAmountStore.receivedAt({ network, address: mint })).toBe(now);
+			expect(splScaledUiAmountStore.slotOf({ network, address: mint })).toBe(200n);
+			expect(notifications).toBe(written);
+		});
+
+		it('should take a read of the same slot or a later one', () => {
+			splScaledUiAmountStore.set({ network, reads: { [mint]: { config: fold(10), slot: 100n } } });
+
+			vi.advanceTimersByTime(30_000);
+
+			splScaledUiAmountStore.set({ network, reads: { [mint]: { config: fold(20), slot: 100n } } });
+
+			expect(held()).toStrictEqual(fold(20));
+			expect(splScaledUiAmountStore.receivedAt({ network, address: mint })).toBe(now + 30_000);
+
+			splScaledUiAmountStore.set({ network, reads: { [mint]: { config: fold(30), slot: 300n } } });
+
+			expect(held()).toStrictEqual(fold(30));
+			expect(splScaledUiAmountStore.slotOf({ network, address: mint })).toBe(300n);
+		});
+
+		it('should keep the other mints of a write that holds an older read of one', () => {
+			splScaledUiAmountStore.set({ network, reads: { [mint]: { config: fold(20), slot: 200n } } });
+
+			splScaledUiAmountStore.set({
+				network,
+				reads: {
+					[mint]: { config: fold(10), slot: 100n },
+					[mockSolAddress]: { config: null, slot: 100n }
+				}
+			});
+
+			expect(held()).toStrictEqual(fold(20));
+			expect(get(splScaledUiAmountStore)[network]?.[mockSolAddress]).toBeNull();
 		});
 	});
 });

@@ -298,11 +298,15 @@ describe('sol-signatures.services integration', () => {
 					ZERO
 				);
 
-				const { spl, scaledUiAmounts } = await loadSolNetworkBalances({
+				const { spl, scaledUiAmounts: reads } = await loadSolNetworkBalances({
 					address,
 					network: SolanaNetworks.mainnet,
 					tokens: walletTokens(address)
 				});
+
+				const scaledUiAmounts = Object.fromEntries(
+					Object.entries(reads ?? {}).map(([mint, read]) => [mint, read?.config])
+				);
 
 				const { [tokenAddress]: fetchedSplBalance } = spl;
 

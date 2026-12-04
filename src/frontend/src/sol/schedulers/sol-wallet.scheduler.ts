@@ -30,7 +30,7 @@ import type {
 	SolTransactionUi,
 	SolUnreadableTransaction
 } from '$sol/types/sol-transaction';
-import type { SplScaledUiAmountConfig, SplTokenAddress } from '$sol/types/spl';
+import type { SplScaledUiAmountRead, SplTokenAddress } from '$sol/types/spl';
 import { solTransactionTokenAddresses } from '$sol/utils/sol-transaction-summary.utils';
 import { solBackendTokenId } from '$sol/utils/user-transactions.utils';
 import { assertNonNullish, isNullish, jsonReplacer, nonNullish } from '@dfinity/utils';
@@ -163,6 +163,9 @@ const dataKey = ({
 		tokens.map(({ address: tokenAddress, owner }) => `${tokenAddress}:${owner}`).sort()
 	]);
 
+const scaledUiAmountConfigs = ({ scaledUiAmounts }: SolNetworkBalances): string =>
+	JSON.stringify(Object.entries(scaledUiAmounts ?? {}).map(([mint, read]) => [mint, read?.config]));
+
 const balancesEqual = ({
 	current,
 	next
@@ -174,12 +177,12 @@ const balancesEqual = ({
 	Object.keys(current.spl).length === Object.keys(next.spl).length &&
 	Object.entries(current.spl).every(([mint, balance]) => next.spl[mint] === balance) &&
 	// A new multiplier can be scheduled while every balance stays the same, and the UI converts what
-	// the user types with it.
-	JSON.stringify(current.scaledUiAmounts ?? {}) === JSON.stringify(next.scaledUiAmounts ?? {});
+	// the user types with it. The slot of a read changes with every tick and is no news on its own.
+	scaledUiAmountConfigs(current) === scaledUiAmountConfigs(next);
 
 /**
- * The scaled UI amounts this worker read for the mints `transactions` mention. Its store is its own,
- * so the UI holds them only once they are posted.
+ * The scaled UI amounts this worker read for the mints `transactions` mention, each with the slot it
+ * was read at. Its store is its own, so the UI holds them only once they are posted.
  */
 const readScaledUiAmounts = ({
 	transactions,
@@ -187,16 +190,17 @@ const readScaledUiAmounts = ({
 }: {
 	transactions: SolResolvedTransaction[];
 	network: SolanaNetworkType;
-}): Partial<Record<SplTokenAddress, SplScaledUiAmountConfig | null>> => {
+}): Partial<Record<SplTokenAddress, SplScaledUiAmountRead>> => {
 	const read = get(splScaledUiAmountStore)[network] ?? {};
 
 	return transactions
 		.flatMap(({ transaction }) => solTransactionTokenAddresses(transaction))
-		.reduce<Partial<Record<SplTokenAddress, SplScaledUiAmountConfig | null>>>((acc, mint) => {
+		.reduce<Partial<Record<SplTokenAddress, SplScaledUiAmountRead>>>((acc, mint) => {
 			const config = read[mint];
+			const slot = splScaledUiAmountStore.slotOf({ network, address: mint });
 
-			if (config !== undefined) {
-				acc[mint] = config;
+			if (config !== undefined && nonNullish(slot)) {
+				acc[mint] = { config, slot };
 			}
 
 			return acc;

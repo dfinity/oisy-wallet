@@ -114,7 +114,11 @@ describe('sol-balances.services', () => {
 		};
 
 		let accounts: Map<SolAddress, SolanaParsedAccountInfo>;
-		let spyGetMultipleAccountsInfo: MockInstance<typeof solanaApi.getMultipleAccountsInfo>;
+		let spyGetMultipleAccountsInfoWithContext: MockInstance<
+			typeof solanaApi.getMultipleAccountsInfoWithContext
+		>;
+
+		const slot = 300n;
 
 		beforeEach(() => {
 			vi.clearAllMocks();
@@ -129,10 +133,13 @@ describe('sol-balances.services', () => {
 				])
 			);
 
-			spyGetMultipleAccountsInfo = vi
-				.spyOn(solanaApi, 'getMultipleAccountsInfo')
+			spyGetMultipleAccountsInfoWithContext = vi
+				.spyOn(solanaApi, 'getMultipleAccountsInfoWithContext')
 				.mockImplementation(({ addresses }) =>
-					Promise.resolve(addresses.map((address) => accounts.get(address) ?? null))
+					Promise.resolve({
+						slot,
+						value: addresses.map((address) => accounts.get(address) ?? null)
+					})
 				);
 		});
 
@@ -152,7 +159,7 @@ describe('sol-balances.services', () => {
 				spl: { [usdc.address]: 42_000_000n, [token2022.address]: 7n }
 			});
 
-			expect(spyGetMultipleAccountsInfo).toHaveBeenCalledExactlyOnceWith({
+			expect(spyGetMultipleAccountsInfoWithContext).toHaveBeenCalledExactlyOnceWith({
 				addresses: [
 					mockSolAddress,
 					ataOf(usdc.address),
@@ -171,7 +178,7 @@ describe('sol-balances.services', () => {
 				accounts.set(mockSolAddress, walletAccount(1n));
 			});
 
-			it('should scale the balance by the multiplier in effect and return the configuration', async () => {
+			it('should scale the balance by the multiplier in effect and return the configuration with its slot', async () => {
 				const config = {
 					multiplier: '1',
 					newMultiplier: '10',
@@ -188,10 +195,13 @@ describe('sol-balances.services', () => {
 					spl: { [usdc.address]: ZERO, [token2022.address]: 17_547_024_330n },
 					scaledUiAmounts: {
 						[token2022.address]: {
-							multiplier: 1,
-							newMultiplier: 10,
-							newMultiplierEffectiveTimestamp: 1_763_337_300,
-							decimals: 6
+							config: {
+								multiplier: 1,
+								newMultiplier: 10,
+								newMultiplierEffectiveTimestamp: 1_763_337_300,
+								decimals: 6
+							},
+							slot
 						}
 					}
 				});
@@ -287,7 +297,7 @@ describe('sol-balances.services', () => {
 			it('should not read the mint of a legacy token', async () => {
 				await loadSolNetworkBalances({ address: mockSolAddress, network, tokens: [usdc] });
 
-				expect(spyGetMultipleAccountsInfo).toHaveBeenCalledExactlyOnceWith({
+				expect(spyGetMultipleAccountsInfoWithContext).toHaveBeenCalledExactlyOnceWith({
 					addresses: [mockSolAddress, ataOf(usdc.address)],
 					network
 				});
@@ -395,7 +405,7 @@ describe('sol-balances.services', () => {
 				loadSolNetworkBalances({ address: mockSolAddress, network, tokens: [] })
 			).resolves.toStrictEqual({ sol: 3n, spl: {} });
 
-			expect(spyGetMultipleAccountsInfo).toHaveBeenCalledExactlyOnceWith({
+			expect(spyGetMultipleAccountsInfoWithContext).toHaveBeenCalledExactlyOnceWith({
 				addresses: [mockSolAddress],
 				network
 			});
@@ -418,10 +428,10 @@ describe('sol-balances.services', () => {
 				tokens
 			});
 
-			expect(spyGetMultipleAccountsInfo).toHaveBeenCalledTimes(2);
+			expect(spyGetMultipleAccountsInfoWithContext).toHaveBeenCalledTimes(2);
 
 			const [[{ addresses: first }], [{ addresses: second }]] =
-				spyGetMultipleAccountsInfo.mock.calls;
+				spyGetMultipleAccountsInfoWithContext.mock.calls;
 
 			expect(first).toHaveLength(SOLANA_MAX_MULTIPLE_ACCOUNTS);
 			expect(first[0]).toBe(mockSolAddress);
@@ -439,8 +449,8 @@ describe('sol-balances.services', () => {
 				owner: TOKEN_PROGRAM_ADDRESS
 			}));
 
-			spyGetMultipleAccountsInfo
-				.mockResolvedValueOnce([])
+			spyGetMultipleAccountsInfoWithContext
+				.mockResolvedValueOnce({ slot, value: [] })
 				.mockRejectedValueOnce(new Error('RPC unavailable'));
 
 			await expect(
