@@ -565,6 +565,8 @@ async fn get_utxos_and_prune(
 /// The tip UTXOs are `None` when not needed or when their read fails, as it does when the two reads
 /// together need more pages than `BTC_UTXO_PAGES_RATE_LIMITER` allows. The pruning then frees such
 /// a transaction after the hour, as without the tip: a failed read never keeps its inputs reserved.
+/// The tip is read within this call alone, so it leaves the read the caller keeps at the other
+/// floor in place, which the read a send makes right after this one continues.
 async fn get_utxos_for_prune(
     network: BitcoinNetwork,
     principal: Principal,
@@ -586,7 +588,7 @@ async fn get_utxos_for_prune(
             .needs_tip_utxos(&principal, address, &current_utxos, time())
     });
     let tip_utxos = if needs_tip_utxos {
-        api::get_all_utxos(
+        api::get_all_utxos_in_one_call(
             network,
             address.to_string(),
             Some(TIP_MIN_CONFIRMATIONS),

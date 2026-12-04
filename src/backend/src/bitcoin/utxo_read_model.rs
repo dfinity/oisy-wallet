@@ -1,5 +1,7 @@
-//! Reads of an address's UTXOs that ran out of the caller's page budget, kept so that the caller's
-//! next read continues from the page it stopped at.
+//! Reads of an address's UTXOs kept for the caller's next reads: one that ran out of the caller's
+//! page budget, which the next read continues from the page it stopped at, and one of more than one
+//! page that has just finished, which the next reads continue by reading only its newest pages
+//! again.
 
 use std::collections::HashMap;
 
@@ -11,6 +13,13 @@ use ic_cdk_bitcoin_canister::{Network as BitcoinNetwork, Page, Utxo};
 /// far behind the chain a result can be. An hour of the per-caller page budget
 /// (`BTC_UTXO_PAGES_RATE_LIMITER`) reads about 1,200 pages. An older kept read starts over.
 pub const KEPT_UTXO_READ_TTL_NS: u64 = 60 * 60 * 1_000_000_000;
+
+/// How long after it finishes a read of more than one page stays kept (within
+/// `KEPT_UTXO_READ_TTL_NS`), so the caller's next reads read only its newest pages again. One call
+/// cannot read every page of a large address, so the read a send makes right after the check before
+/// it needs the check's read. Five minutes covers the signing between the two, and keeps short the
+/// time a UTXO spent since the first page is still listed.
+pub const FINISHED_UTXO_READ_TTL_NS: u64 = 5 * 60 * 1_000_000_000;
 
 /// The most UTXOs the kept reads of all callers hold together, at 48 bytes each about 48 MB.
 /// A read that would hold more is not kept, and the caller's next read starts over.
@@ -28,6 +37,9 @@ pub struct UtxoRead {
     /// began. The read lists every UTXO at or below that height already and none above it, so the
     /// refresh adds only the UTXOs above it and ends at the first page that reaches it.
     pub refresh_down_to: Option<u32>,
+    /// Set once a read of more than one page has finished: when it did. It then stays kept until
+    /// `FINISHED_UTXO_READ_TTL_NS` after that, and refreshing it does not move that time.
+    pub finished_at_ns: Option<u64>,
 }
 
 struct KeptUtxoRead {
@@ -42,6 +54,9 @@ impl KeptUtxoRead {
             .started_at_ns
             .saturating_add(KEPT_UTXO_READ_TTL_NS)
             <= now_ns
+            || self.read.finished_at_ns.is_some_and(|finished_at_ns| {
+                finished_at_ns.saturating_add(FINISHED_UTXO_READ_TTL_NS) <= now_ns
+            })
     }
 }
 
@@ -149,7 +164,7 @@ mod tests {
     use pretty_assertions::assert_eq;
     use serde_bytes::ByteBuf;
 
-    use super::{KeptUtxoReads, UtxoRead, KEPT_UTXO_READ_TTL_NS};
+    use super::{KeptUtxoReads, UtxoRead, FINISHED_UTXO_READ_TTL_NS, KEPT_UTXO_READ_TTL_NS};
 
     const ADDRESS: &str = "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq";
     const MIN_CONFIRMATIONS: Option<u32> = Some(4);
@@ -175,6 +190,7 @@ mod tests {
                 .collect(),
             next_page: Some(ByteBuf::from(vec![next])),
             refresh_down_to: None,
+            finished_at_ns: None,
         }
     }
 
@@ -287,6 +303,48 @@ mod tests {
         );
 
         assert_eq!(reads.held_utxos(), 0);
+    }
+
+    /// A read started at `started_at_ns` and finished at `finished_at_ns`, holding 3 UTXOs.
+    fn finished_read(started_at_ns: u64, finished_at_ns: u64) -> UtxoRead {
+        UtxoRead {
+            next_page: None,
+            finished_at_ns: Some(finished_at_ns),
+            ..read(started_at_ns, 3, 0)
+        }
+    }
+
+    #[test]
+    fn a_finished_read_stays_kept_for_its_own_time_to_live_only() {
+        let mut reads = KeptUtxoReads::default();
+        let finished_at_ns = STARTED_AT_NS + 1_000;
+        let last_ns = finished_at_ns + FINISHED_UTXO_READ_TTL_NS - 1;
+
+        keep(
+            &mut reads,
+            1,
+            finished_read(STARTED_AT_NS, finished_at_ns),
+            finished_at_ns,
+        );
+        assert!(take(&mut reads, 1, last_ns).is_some());
+
+        keep(
+            &mut reads,
+            1,
+            finished_read(STARTED_AT_NS, finished_at_ns),
+            finished_at_ns,
+        );
+        assert_eq!(take(&mut reads, 1, last_ns + 1), None);
+
+        // Nor past the time to live of a read after its first page.
+        let late_ns = STARTED_AT_NS + KEPT_UTXO_READ_TTL_NS - 1;
+        keep(
+            &mut reads,
+            1,
+            finished_read(STARTED_AT_NS, late_ns),
+            late_ns,
+        );
+        assert_eq!(take(&mut reads, 1, late_ns + 1), None);
     }
 
     #[test]
