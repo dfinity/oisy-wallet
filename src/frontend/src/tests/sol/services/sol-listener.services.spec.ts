@@ -421,5 +421,41 @@ describe('sol-listener.services', () => {
 				{ data: derivedRecord, certified: false }
 			]);
 		});
+
+		// Earlier versions read a self-transfer of a token without its decimals, and the row states
+		// its amount in the wrong ones. Deriving it again reads them from the token balances.
+		it('should leave out cached self-transfers of a token without its decimals', async () => {
+			const [scaled, unscaled, native] = createMockSolTransactionsUi(3);
+			const scaledRecord = {
+				...scaled,
+				summary: {
+					kind: 'self' as const,
+					spent: { delta: -1_000_000_000n, tokenAddress: mockSplAddress, decimals: 6 }
+				}
+			};
+			const nativeRecord = {
+				...native,
+				summary: { kind: 'self' as const, spent: { delta: -2_000_000_000n } }
+			};
+
+			vi.mocked(getIdbSolTransactions).mockResolvedValue([
+				scaledRecord,
+				{
+					...unscaled,
+					summary: {
+						kind: 'self' as const,
+						spent: { delta: -1_000_000_000n, tokenAddress: mockSplAddress }
+					}
+				},
+				nativeRecord
+			]);
+
+			await syncWalletFromCache({ tokenId: nativeTokenId, networkId: SOLANA_MAINNET_NETWORK_ID });
+
+			expect(storedTransactions(nativeTokenId)).toEqual([
+				{ data: scaledRecord, certified: false },
+				{ data: nativeRecord, certified: false }
+			]);
+		});
 	});
 });
