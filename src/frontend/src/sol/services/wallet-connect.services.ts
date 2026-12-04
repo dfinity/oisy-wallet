@@ -20,7 +20,11 @@ import type { OptionWalletConnectListener } from '$lib/types/wallet-connect';
 import { consoleWarn } from '$lib/utils/console.utils';
 import { replacePlaceholders } from '$lib/utils/i18n.utils';
 import { waitForMilliseconds } from '$lib/utils/timeout.utils';
-import { estimatePriorityFee, getAccountInfo, getSolCreateAccountFee } from '$sol/api/solana.api';
+import {
+	estimatePriorityFee,
+	getMultipleAccountsInfo,
+	getSolCreateAccountFee
+} from '$sol/api/solana.api';
 import {
 	SOLANA_SIMULATION_TIMEOUT_MILLISECONDS,
 	TOKEN_2022_PROGRAM_ADDRESS,
@@ -434,7 +438,10 @@ const resolveSplTokenAddress = async ({
 	}
 
 	try {
-		const { value } = await getAccountInfo({ address, network });
+		// Read afresh, not through `getAccountInfo`, which keeps an account it found for the rest of
+		// the session: this is the source as it stands before the message, and an account closed
+		// since a previous read would still count as in place.
+		const [value] = await getMultipleAccountsInfo({ addresses: [address], network });
 
 		if (nonNullish(value) && 'parsed' in value.data) {
 			const { mint } = value.data.parsed.info as { mint?: SplTokenAddress };

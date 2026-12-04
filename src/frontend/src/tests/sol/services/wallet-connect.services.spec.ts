@@ -14,6 +14,7 @@ import { replacePlaceholders } from '$lib/utils/i18n.utils';
 import {
 	estimatePriorityFee,
 	getAccountInfo,
+	getMultipleAccountsInfo,
 	getSolCreateAccountFee,
 	getSplTokenMetadata
 } from '$sol/api/solana.api';
@@ -201,6 +202,8 @@ describe('wallet-connect.services', () => {
 			value: null
 		} as unknown as Awaited<ReturnType<typeof getAccountInfo>>);
 
+		vi.mocked(getMultipleAccountsInfo).mockResolvedValue([null]);
+
 		vi.mocked(getSolCreateAccountFee).mockResolvedValue(mockRentExemptMinimum);
 
 		vi.mocked(isTransactionMessageWithBlockhashLifetime).mockReturnValue(true);
@@ -289,9 +292,9 @@ describe('wallet-connect.services', () => {
 				destination: mockSolAddress2
 			});
 
-			vi.mocked(getAccountInfo).mockResolvedValue({
-				value: { data: { parsed: { info: { mint: mockSplAddress } } } }
-			} as unknown as Awaited<ReturnType<typeof getAccountInfo>>);
+			vi.mocked(getMultipleAccountsInfo).mockResolvedValue([
+				{ data: { parsed: { info: { mint: mockSplAddress } } } }
+			] as unknown as Awaited<ReturnType<typeof getMultipleAccountsInfo>>);
 
 			const result = await decode({
 				base64EncodedTransactionMessage,
@@ -299,8 +302,8 @@ describe('wallet-connect.services', () => {
 				address: mockSolAddress
 			});
 
-			expect(getAccountInfo).toHaveBeenCalledWith(
-				expect.objectContaining({ address: mockAtaAddress })
+			expect(getMultipleAccountsInfo).toHaveBeenCalledWith(
+				expect.objectContaining({ addresses: [mockAtaAddress] })
 			);
 			expect(result).toEqual({
 				amount: 123n,
@@ -326,9 +329,9 @@ describe('wallet-connect.services', () => {
 				destination: mockAtaAddress
 			});
 
-			vi.mocked(getAccountInfo).mockResolvedValue({
-				value: { data: ['', 'base64'] }
-			} as unknown as Awaited<ReturnType<typeof getAccountInfo>>);
+			vi.mocked(getMultipleAccountsInfo).mockResolvedValue([
+				{ data: ['', 'base64'] }
+			] as unknown as Awaited<ReturnType<typeof getMultipleAccountsInfo>>);
 
 			const result = await decode({
 				base64EncodedTransactionMessage,
@@ -336,8 +339,8 @@ describe('wallet-connect.services', () => {
 				address: mockSolAddress
 			});
 
-			expect(getAccountInfo).toHaveBeenCalledExactlyOnceWith(
-				expect.objectContaining({ address: mockSolAddress })
+			expect(getMultipleAccountsInfo).toHaveBeenCalledExactlyOnceWith(
+				expect.objectContaining({ addresses: [mockSolAddress] })
 			);
 			expect(result).toEqual({
 				amount: 5n,
@@ -359,7 +362,7 @@ describe('wallet-connect.services', () => {
 				destination: mockSolAddress2
 			});
 
-			vi.mocked(getAccountInfo).mockRejectedValue(new Error('RPC down'));
+			vi.mocked(getMultipleAccountsInfo).mockRejectedValue(new Error('RPC down'));
 
 			const result = await decode({
 				base64EncodedTransactionMessage,
@@ -770,6 +773,13 @@ describe('wallet-connect.services', () => {
 					amount: 1_000_000_000n
 				});
 
+				const creation = getCreateAssociatedTokenIdempotentInstruction({
+					payer: createNoopSigner(address(mockSolAddress)),
+					ata: address(mockAtaAddress),
+					owner: address(mockSolAddress),
+					mint: address(mockSplAddress)
+				});
+
 				const sent: SolInstructionSummary = {
 					kind: 'send',
 					amount: 1_000_000_000n,
@@ -777,6 +787,12 @@ describe('wallet-connect.services', () => {
 					counterparty: mockSolAddress3,
 					own: false
 				};
+
+				beforeEach(() => {
+					vi.mocked(getMultipleAccountsInfo).mockResolvedValue([
+						{ data: { parsed: { info: { mint: mockSplAddress } } } }
+					] as unknown as Awaited<ReturnType<typeof getMultipleAccountsInfo>>);
+				});
 
 				const decodeWithoutRun = async (
 					instructions: Parameters<typeof appendTransactionMessageInstructions>[0]
@@ -788,10 +804,6 @@ describe('wallet-connect.services', () => {
 					vi.spyOn(solTransactionsUtils, 'mapSolTransactionMessage').mockImplementation(mapper);
 
 					vi.mocked(simulateSolTransaction).mockResolvedValue(undefined);
-
-					vi.mocked(getAccountInfo).mockResolvedValue({
-						value: { data: { parsed: { info: { mint: mockSplAddress } } } }
-					} as unknown as Awaited<ReturnType<typeof getAccountInfo>>);
 
 					vi.spyOn(solTransactionsUtils, 'parseSolBase64TransactionMessage').mockResolvedValue(
 						pipe(
@@ -847,17 +859,22 @@ describe('wallet-connect.services', () => {
 
 				// An idempotent creation of an account that is already there does nothing on chain.
 				it('should leave out an idempotent creation of the source', async () => {
-					await expect(
-						decodeWithoutRun([
-							getCreateAssociatedTokenIdempotentInstruction({
-								payer: createNoopSigner(address(mockSolAddress)),
-								ata: address(mockAtaAddress),
-								owner: address(mockSolAddress),
-								mint: address(mockSplAddress)
-							}),
-							transfer
-						])
-					).resolves.toStrictEqual([sent]);
+					await expect(decodeWithoutRun([creation, transfer])).resolves.toStrictEqual([sent]);
+				});
+
+				// `getAccountInfo` keeps an account it found for the rest of the session, so a source read
+				// through it would still be in place after a close, and its creation would do nothing.
+				it('should list the creation of a source closed since a previous read', async () => {
+					vi.mocked(getAccountInfo).mockResolvedValue({
+						value: { data: { parsed: { info: { mint: mockSplAddress } } } }
+					} as unknown as Awaited<ReturnType<typeof getAccountInfo>>);
+
+					vi.mocked(getMultipleAccountsInfo).mockResolvedValue([null]);
+
+					await expect(decodeWithoutRun([creation, transfer])).resolves.toEqual([
+						expect.objectContaining({ kind: 'createTokenAccount', account: mockAtaAddress }),
+						sent
+					]);
 				});
 			});
 
