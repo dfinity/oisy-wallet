@@ -1,7 +1,7 @@
-//! Reads of an address's UTXOs kept for the caller's next reads: one that ran out of the caller's
-//! page budget, which the next read continues from the page it stopped at, and one of more than one
-//! page that has just finished, which the next reads continue by reading only its newest pages
-//! again.
+//! Reads of an address's UTXOs kept for the caller's next reads at the same confirmation floor: one
+//! that ran out of the caller's page budget, which the next read continues from the page it stopped
+//! at, and one of more than one page that has just finished, which the next reads continue by
+//! reading only its newest pages again.
 
 use std::collections::HashMap;
 
@@ -44,7 +44,6 @@ pub struct UtxoRead {
 
 struct KeptUtxoRead {
     address: String,
-    min_confirmations: Option<u32>,
     read: UtxoRead,
 }
 
@@ -60,9 +59,10 @@ impl KeptUtxoRead {
     }
 }
 
-/// The callers' kept reads, one per caller and network.
+/// The callers' kept reads, one per caller, network and confirmation floor, so a pruning's read at
+/// the chain tip and the read at the floor a send waits for go on side by side.
 pub struct KeptUtxoReads {
-    reads: HashMap<(Principal, BitcoinNetwork), KeptUtxoRead>,
+    reads: HashMap<(Principal, BitcoinNetwork, Option<u32>), KeptUtxoRead>,
     max_utxos: usize,
 }
 
@@ -82,7 +82,7 @@ impl KeptUtxoReads {
     }
 
     /// Takes out the caller's kept read of `address` at `min_confirmations`, if it can still
-    /// be continued. Any other read the caller left on `network` is dropped.
+    /// be continued. A read of another address the caller left at that floor is dropped.
     pub fn take(
         &mut self,
         caller: Principal,
@@ -91,20 +91,33 @@ impl KeptUtxoReads {
         min_confirmations: Option<u32>,
         now_ns: u64,
     ) -> Option<UtxoRead> {
-        let kept = self.reads.remove(&(caller, network))?;
+        let kept = self.reads.remove(&(caller, network, min_confirmations))?;
 
-        (kept.address == address
-            && kept.min_confirmations == min_confirmations
-            && !kept.has_expired(now_ns))
-        .then_some(kept.read)
+        (kept.address == address && !kept.has_expired(now_ns)).then_some(kept.read)
+    }
+
+    /// Whether the caller has a kept read of `address` at `min_confirmations` that can still be
+    /// continued.
+    #[must_use]
+    pub fn holds(
+        &self,
+        caller: Principal,
+        network: BitcoinNetwork,
+        address: &str,
+        min_confirmations: Option<u32>,
+        now_ns: u64,
+    ) -> bool {
+        self.reads
+            .get(&(caller, network, min_confirmations))
+            .is_some_and(|kept| kept.address == address && !kept.has_expired(now_ns))
     }
 
     /// Keeps the caller's `read` of `address` for its next read, after dropping the
     /// reads that can no longer be continued.
     ///
-    /// Two calls of one caller can read at the same time: the read that got further is kept. A read
-    /// is not kept if it can no longer be continued, or if the reads kept would then hold more than
-    /// `max_utxos` UTXOs.
+    /// Two calls of one caller can read at the same floor at the same time: the read that got
+    /// further is kept. A read is not kept if it can no longer be continued, or if the reads kept,
+    /// the caller's at other floors included, would then hold more than `max_utxos` UTXOs.
     pub fn keep(
         &mut self,
         caller: Principal,
@@ -116,17 +129,13 @@ impl KeptUtxoReads {
     ) {
         self.reads.retain(|_, kept| !kept.has_expired(now_ns));
 
-        let mut entry = KeptUtxoRead {
-            address,
-            min_confirmations,
-            read,
-        };
+        let mut entry = KeptUtxoRead { address, read };
 
         if entry.has_expired(now_ns) {
             return;
         }
 
-        let key = (caller, network);
+        let key = (caller, network, min_confirmations);
 
         if self
             .reads
@@ -249,7 +258,7 @@ mod tests {
     }
 
     #[test]
-    fn a_read_of_another_address_or_floor_starts_over_and_is_dropped() {
+    fn a_read_of_another_address_starts_over_and_is_dropped() {
         let mut reads = KeptUtxoReads::default();
 
         keep(&mut reads, 1, read(STARTED_AT_NS, 3, 4), STARTED_AT_NS);
@@ -264,19 +273,73 @@ mod tests {
             None
         );
         assert_eq!(take(&mut reads, 1, STARTED_AT_NS), None);
+    }
 
-        keep(&mut reads, 1, read(STARTED_AT_NS, 3, 4), STARTED_AT_NS);
-        assert_eq!(
+    #[test]
+    fn reads_at_two_floors_are_kept_side_by_side() {
+        let mut reads = KeptUtxoReads::default();
+        let take_at_the_tip = |reads: &mut KeptUtxoReads| {
             reads.take(
                 caller(1),
                 BitcoinNetwork::Mainnet,
                 ADDRESS,
                 Some(1),
-                STARTED_AT_NS
-            ),
-            None
+                STARTED_AT_NS,
+            )
+        };
+
+        keep(&mut reads, 1, read(STARTED_AT_NS, 3, 4), STARTED_AT_NS);
+        assert_eq!(take_at_the_tip(&mut reads), None);
+
+        reads.keep(
+            caller(1),
+            BitcoinNetwork::Mainnet,
+            ADDRESS.to_string(),
+            Some(1),
+            read(STARTED_AT_NS, 5, 6),
+            STARTED_AT_NS,
         );
-        assert_eq!(take(&mut reads, 1, STARTED_AT_NS), None);
+        assert_eq!(reads.held_utxos(), 8);
+        assert_eq!(take_at_the_tip(&mut reads), Some(read(STARTED_AT_NS, 5, 6)));
+        assert_eq!(
+            take(&mut reads, 1, STARTED_AT_NS),
+            Some(read(STARTED_AT_NS, 3, 4))
+        );
+    }
+
+    #[test]
+    fn a_read_is_held_while_it_can_be_continued() {
+        let mut reads = KeptUtxoReads::default();
+        let holds = |reads: &KeptUtxoReads, address: &str, min_confirmations, now_ns| {
+            reads.holds(
+                caller(1),
+                BitcoinNetwork::Mainnet,
+                address,
+                min_confirmations,
+                now_ns,
+            )
+        };
+
+        assert!(!holds(&reads, ADDRESS, MIN_CONFIRMATIONS, STARTED_AT_NS));
+
+        keep(&mut reads, 1, read(STARTED_AT_NS, 3, 4), STARTED_AT_NS);
+
+        assert!(holds(&reads, ADDRESS, MIN_CONFIRMATIONS, STARTED_AT_NS));
+        assert!(!holds(&reads, ADDRESS, Some(1), STARTED_AT_NS));
+        assert!(!holds(
+            &reads,
+            "bc1qother",
+            MIN_CONFIRMATIONS,
+            STARTED_AT_NS
+        ));
+        assert!(!holds(
+            &reads,
+            ADDRESS,
+            MIN_CONFIRMATIONS,
+            STARTED_AT_NS + KEPT_UTXO_READ_TTL_NS
+        ));
+        // Holding a read leaves it kept.
+        assert!(take(&mut reads, 1, STARTED_AT_NS).is_some());
     }
 
     #[test]
@@ -387,6 +450,23 @@ mod tests {
 
         keep(&mut reads, 2, read(STARTED_AT_NS, 4, 5), STARTED_AT_NS);
         assert_eq!(reads.held_utxos(), 10);
+    }
+
+    #[test]
+    fn a_callers_read_at_another_floor_counts_against_the_cap() {
+        let mut reads = KeptUtxoReads::new(10);
+
+        keep(&mut reads, 1, read(STARTED_AT_NS, 6, 7), STARTED_AT_NS);
+        reads.keep(
+            caller(1),
+            BitcoinNetwork::Mainnet,
+            ADDRESS.to_string(),
+            Some(1),
+            read(STARTED_AT_NS, 5, 6),
+            STARTED_AT_NS,
+        );
+
+        assert_eq!(reads.held_utxos(), 6);
     }
 
     #[test]

@@ -107,10 +107,10 @@ pub struct AllUtxos {
 /// the read stops with `RateLimited` and returns none of the UTXOs: a part of the list would make
 /// `prune_pending_transactions` drop reservations whose UTXOs are on a page not read.
 ///
-/// The pages read are kept for the caller (`KeptUtxoReads`), and the caller's next read
-/// continues from the page it stopped at. So an address with more UTXOs than one minute of the
-/// budget reads is read over several calls. Its pages list the UTXOs as of the call that read the
-/// first page (`AllUtxos::read_started_ns`). The call that completes it reads the newest pages
+/// The pages read are kept for the caller (`KeptUtxoReads`), and the caller's next read at the same
+/// floor continues from the page it stopped at. So an address with more UTXOs than one minute of
+/// the budget reads is read over several calls. Its pages list the UTXOs as of the call that read
+/// the first page (`AllUtxos::read_started_ns`). The call that completes it reads the newest pages
 /// again, down to the newest UTXO listed, so every UTXO that has cleared `min_confirmations` since
 /// is listed too. That refresh takes its pages from the budget like any other, and one the budget
 /// stops is continued like any read.
@@ -131,44 +131,12 @@ pub async fn get_all_utxos(
     min_confirmations: Option<u32>,
     caller: Principal,
 ) -> Result<AllUtxos, GetAllUtxosError> {
-    read_utxos(network, address, min_confirmations, caller, true).await
-}
-
-/// [`get_all_utxos`] within this call alone: it neither continues the caller's kept read nor keeps
-/// one, so it stops with `RateLimited` for an address the caller's budget cannot read in one call.
-/// For a read at another confirmation floor than the caller's kept read, such as a pruning's read
-/// at the chain tip, which would otherwise drop it (see `KeptUtxoReads::take`).
-pub async fn get_all_utxos_in_one_call(
-    network: BitcoinNetwork,
-    address: String,
-    min_confirmations: Option<u32>,
-    caller: Principal,
-) -> Result<AllUtxos, GetAllUtxosError> {
-    read_utxos(network, address, min_confirmations, caller, false).await
-}
-
-async fn read_utxos(
-    network: BitcoinNetwork,
-    address: String,
-    min_confirmations: Option<u32>,
-    caller: Principal,
-    use_kept_reads: bool,
-) -> Result<AllUtxos, GetAllUtxosError> {
-    let final_min_confirmations = if network == BitcoinNetwork::Regtest {
-        // Tests with Regtest fail if min_confirmations is higher than 1.
-        Some(1)
-    } else {
-        min_confirmations
-    };
+    let final_min_confirmations = read_floor(network, min_confirmations);
 
     let now_ns = ic_cdk::api::time();
-    let kept = if use_kept_reads {
-        KEPT_UTXO_READS.with_borrow_mut(|reads| {
-            reads.take(caller, network, &address, final_min_confirmations, now_ns)
-        })
-    } else {
-        None
-    };
+    let kept = KEPT_UTXO_READS.with_borrow_mut(|reads| {
+        reads.take(caller, network, &address, final_min_confirmations, now_ns)
+    });
 
     read_all_utxos(
         kept,
@@ -189,9 +157,6 @@ async fn read_utxos(
             )
         },
         |read| {
-            if !use_kept_reads {
-                return;
-            }
             KEPT_UTXO_READS.with_borrow_mut(|reads| {
                 reads.keep(
                     caller,
@@ -205,6 +170,37 @@ async fn read_utxos(
         },
     )
     .await
+}
+
+/// Whether the caller's next [`get_all_utxos`] of `address` at `min_confirmations` goes on with a
+/// read the caller left, as one the page budget stopped, rather than starting over. A read the
+/// budget stopped is not left when `KeptUtxoReads` has no room for it.
+#[must_use]
+pub fn has_kept_read(
+    network: BitcoinNetwork,
+    address: &str,
+    min_confirmations: Option<u32>,
+    caller: Principal,
+) -> bool {
+    KEPT_UTXO_READS.with_borrow(|reads| {
+        reads.holds(
+            caller,
+            network,
+            address,
+            read_floor(network, min_confirmations),
+            ic_cdk::api::time(),
+        )
+    })
+}
+
+/// The confirmation floor a read at `min_confirmations` asks the Bitcoin canister for.
+fn read_floor(network: BitcoinNetwork, min_confirmations: Option<u32>) -> Option<u32> {
+    if network == BitcoinNetwork::Regtest {
+        // Tests with Regtest fail if min_confirmations is higher than 1.
+        Some(1)
+    } else {
+        min_confirmations
+    }
 }
 
 /// [`get_all_utxos`] from the caller's `kept` read, if any, with the calls and the budget as
