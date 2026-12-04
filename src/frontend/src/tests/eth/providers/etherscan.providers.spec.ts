@@ -446,6 +446,78 @@ describe('etherscan.providers', () => {
 				await expect(provider.transactions({ address })).rejects.toThrow('Network error');
 			});
 
+			describe('a transaction that failed', () => {
+				const [failedNormalTransaction] = createMockEtherscanTransactions(1);
+				const [failedInternalTransaction] = createMockEtherscanInternalTransactions(1);
+
+				const mockHistory = ({
+					normal,
+					internal
+				}: {
+					normal: EtherscanProviderTransaction[];
+					internal: EtherscanProviderInternalTransaction[];
+				}) =>
+					// eslint-disable-next-line local-rules/prefer-object-params
+					mockFetch.mockImplementation((_, { action }) =>
+						action === 'txlist' ? normal : action === 'txlistinternal' ? internal : []
+					);
+
+				it.each([
+					{ isError: '1', txreceipt_status: '0' },
+					{ isError: '1', txreceipt_status: '' },
+					{ isError: '0', txreceipt_status: '0' }
+				])(
+					'should leave out a normal transaction with isError $isError and receipt status $txreceipt_status',
+					async (status) => {
+						mockHistory({
+							normal: [...normalTransactions, { ...failedNormalTransaction, ...status }],
+							internal: internalTransactions
+						});
+
+						const provider = new EtherscanProvider(network, chainId);
+
+						await expect(provider.transactions({ address })).resolves.toStrictEqual(
+							expectedTransactions
+						);
+					}
+				);
+
+				it.each(['Reverted', ''])(
+					'should leave out an internal transaction of a failed transaction with error code "%s"',
+					async (errCode) => {
+						mockHistory({
+							normal: normalTransactions,
+							internal: [
+								...internalTransactions,
+								{ ...failedInternalTransaction, isError: '1', errCode }
+							]
+						});
+
+						const provider = new EtherscanProvider(network, chainId);
+
+						await expect(provider.transactions({ address })).resolves.toStrictEqual(
+							expectedTransactions
+						);
+					}
+				);
+
+				it('should keep a transaction from a block before receipts had a status', async () => {
+					const [olderTransaction] = createMockEtherscanTransactions(1);
+
+					mockHistory({
+						normal: [{ ...olderTransaction, isError: '0', txreceipt_status: '' }],
+						internal: []
+					});
+
+					const provider = new EtherscanProvider(network, chainId);
+
+					const result = await provider.transactions({ address });
+
+					expect(result).toHaveLength(1);
+					expect(result[0].hash).toBe(olderTransaction.hash);
+				});
+			});
+
 			describe('erc20Transactions', () => {
 				const mockApiResponse: EtherscanProviderTokenTransferTransaction[] = [
 					{

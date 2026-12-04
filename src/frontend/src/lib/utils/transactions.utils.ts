@@ -50,6 +50,7 @@ import {
 	isNetworkIdSolana,
 	isNetworkIdXRPMainnet
 } from '$lib/utils/network.utils';
+import { isTokenFungible } from '$lib/utils/nft.utils';
 import type { SolCertifiedTransactionsData } from '$sol/stores/sol-transactions.store';
 import type { SolTransactionUi } from '$sol/types/sol-transaction';
 import { isTokenSpl } from '$sol/utils/spl.utils';
@@ -547,6 +548,10 @@ export const getKnownDestinations = (
 /**
  * The known destinations of the loaded Ethereum and EVM transactions on one network.
  *
+ * Only sends of the network's coin and of fungible tokens count, not NFT transfers: collections
+ * are added to the wallet without the user picking them, and a collection's contract writes its
+ * own transfer history, so it can list a transfer from the user that the user never made.
+ *
  * Without the ckETH minter info, which tells the minter's own transfers apart, the history is not
  * read, and every destination counts as unknown.
  */
@@ -575,7 +580,7 @@ export const getEthKnownDestinations = ({
 	Object.getOwnPropertySymbols(transactions ?? {}).forEach((tokenId) => {
 		const token = tokenById.get(tokenId as TokenId);
 
-		if (nonNullish(token) && token.network.id === networkId) {
+		if (nonNullish(token) && token.network.id === networkId && isTokenFungible(token)) {
 			(transactions?.[tokenId as TokenId] ?? []).forEach(({ data: transaction }) => {
 				mappedTransactions.push({
 					...mapEthTransactionUi({

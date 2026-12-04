@@ -221,6 +221,10 @@ describe('nft.services', () => {
 					contractAddress: mockErc721NftWithoutImage.collection.address,
 					tokenId: mockErc721NftWithoutImage.id
 				});
+				expect(getMediaStatusOrCache).toHaveBeenCalledExactlyOnceWith({
+					mediaUrl: 'https://arweave.net/on-chain-image',
+					allowExternalContentSource: true
+				});
 				expect(result).toStrictEqual([
 					{
 						...mockErc721NftWithoutImage,
@@ -281,6 +285,57 @@ describe('nft.services', () => {
 				expect(mockInfuraErc721Provider.getNftMetadata).not.toHaveBeenCalled();
 				expect(result).toStrictEqual([mockNft1]);
 				expect(trackEvent).not.toHaveBeenCalled();
+			});
+
+			it.each([undefined, false])(
+				'does not read the token URI while media consent is %s',
+				async (allowExternalContentSource) => {
+					const nftWithoutConsent: Nft = {
+						...mockErc721NftWithoutImage,
+						collection: { ...mockErc721NftWithoutImage.collection, allowExternalContentSource }
+					};
+
+					vi.mocked(mockAlchemyProvider.getNftsByOwner).mockResolvedValueOnce([nftWithoutConsent]);
+
+					const result = await loadNftsByNetwork({
+						...mockParams,
+						tokens: [erc721AzukiToken],
+						networkId: erc721AzukiToken.network.id
+					});
+
+					expect(mockInfuraErc721Provider.getNftMetadata).not.toHaveBeenCalled();
+					expect(getMediaStatusOrCache).not.toHaveBeenCalled();
+					expect(trackEvent).not.toHaveBeenCalled();
+					expect(result).toStrictEqual([nftWithoutConsent]);
+				}
+			);
+
+			it('resolves on-chain media once the user enables media for the collection', async () => {
+				const nftWithoutConsent: Nft = {
+					...mockErc721NftWithoutImage,
+					collection: { ...mockErc721NftWithoutImage.collection, allowExternalContentSource: false }
+				};
+
+				vi.mocked(mockAlchemyProvider.getNftsByOwner)
+					.mockResolvedValueOnce([nftWithoutConsent])
+					.mockResolvedValueOnce([mockErc721NftWithoutImage]);
+				vi.mocked(mockInfuraErc721Provider.getNftMetadata).mockResolvedValueOnce({
+					id: mockErc721NftWithoutImage.id,
+					imageUrl: 'https://arweave.net/on-chain-image'
+				});
+
+				const params = {
+					...mockParams,
+					tokens: [erc721AzukiToken],
+					networkId: erc721AzukiToken.network.id
+				};
+
+				const beforeConsent = await loadNftsByNetwork(params);
+				const afterConsent = await loadNftsByNetwork(params);
+
+				expect(mockInfuraErc721Provider.getNftMetadata).toHaveBeenCalledOnce();
+				expect(beforeConsent[0].imageUrl).toBeUndefined();
+				expect(afterConsent[0].imageUrl).toBe('https://arweave.net/on-chain-image');
 			});
 
 			it('leaves the NFT without media when the contract has none either', async () => {

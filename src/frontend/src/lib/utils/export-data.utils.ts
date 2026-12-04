@@ -863,6 +863,8 @@ const finalizeRow = ({
 	const counterparty = formatCounterparty({ address: counterpartyAddress, contacts });
 
 	const fee = userPaidFee ? row.fee : '';
+	// What the Extended export writes under Fee, so it goes with the fee.
+	const fee_raw = userPaidFee ? row.fee_raw : undefined;
 	const fee_token = userPaidFee ? row.fee_token : '';
 
 	// Basic-export accounting columns. Credit/Debit/Fee Token Debit are signed; Amount and
@@ -913,6 +915,7 @@ const finalizeRow = ({
 	return {
 		...row,
 		fee,
+		fee_raw,
 		fee_token,
 		counterparty,
 		credit,

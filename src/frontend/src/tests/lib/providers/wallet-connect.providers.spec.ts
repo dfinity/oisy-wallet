@@ -5,6 +5,7 @@ import {
 	SESSION_REQUEST_BTC_SIGN_PSBT
 } from '$btc/constants/wallet-connect.constants';
 import { BIP122_MAINNET_CHAINS_KEYS } from '$env/bip122-chains.env';
+import { SOLANA_MAINNET_NETWORK } from '$env/networks/networks.sol.env';
 import * as signerEnv from '$env/signer.env';
 import * as signerConstants from '$lib/constants/signer.constants';
 import {
@@ -193,6 +194,15 @@ describe('wallet-connect.providers', () => {
 				}
 			};
 
+			const mockGrantedBip122: SessionTypes.Namespaces = {
+				bip122: {
+					chains: BIP122_MAINNET_CHAINS_KEYS,
+					methods: [SESSION_REQUEST_BTC_GET_ACCOUNT_ADDRESSES],
+					events: [],
+					accounts: BIP122_MAINNET_CHAINS_KEYS.map((chain) => `${chain}:${mockBtcAddress}`)
+				}
+			};
+
 			beforeEach(() => {
 				buildApprovedNamespacesMock.mockReturnValue({});
 
@@ -282,11 +292,64 @@ describe('wallet-connect.providers', () => {
 				expect(id).toBe(mockProposal.id);
 				expect(namespaces).toEqual({});
 
-				// A BTC mainnet address is present, so the account addresses are exposed as a session property.
+				// A BTC mainnet address is loaded, but no bip122 namespace is granted, so the Bitcoin
+				// account is not exposed.
+				expect(sessionProperties).toBeUndefined();
+			});
+
+			it('should expose bip122_getAccountAddresses when the bip122 namespace is granted', async () => {
+				buildApprovedNamespacesMock.mockReturnValue(mockGrantedBip122);
+
+				const listener = await WalletConnectClient.init(mockParams);
+
+				await listener.approveSession(mockProposal);
+
+				const [[{ sessionProperties }]] = mockApproveSession.mock.calls;
+
 				expect(JSON.parse(sessionProperties.bip122_getAccountAddresses)).toEqual([
 					expect.objectContaining({ address: mockBtcAddress, intention: 'payment' })
 				]);
 			});
+
+			// The review lists the granted networks only, so a session granted other networks must not
+			// carry the Bitcoin account.
+			it.each<{ granted: string; namespaces: SessionTypes.Namespaces }>([
+				{
+					granted: 'Ethereum only',
+					namespaces: {
+						eip155: {
+							chains: ['eip155:1'],
+							methods: [],
+							events: [],
+							accounts: [`eip155:1:${mockEthAddress}`]
+						}
+					}
+				},
+				{
+					granted: 'Solana only',
+					namespaces: {
+						solana: {
+							chains: [`solana:${SOLANA_MAINNET_NETWORK.chainId}`],
+							methods: [],
+							events: [],
+							accounts: [`solana:${SOLANA_MAINNET_NETWORK.chainId}:${mockSolAddress}`]
+						}
+					}
+				}
+			])(
+				'should not expose bip122_getAccountAddresses when the session is granted $granted',
+				async ({ namespaces }) => {
+					buildApprovedNamespacesMock.mockReturnValue(namespaces);
+
+					const listener = await WalletConnectClient.init(mockParams);
+
+					await listener.approveSession(mockProposal);
+
+					const [[{ sessionProperties }]] = mockApproveSession.mock.calls;
+
+					expect(sessionProperties).toBeUndefined();
+				}
+			);
 
 			// The review states these before the user approves, so they must be what approving sends.
 			it('should approve the session with the namespaces it states before approving', async () => {
@@ -318,6 +381,9 @@ describe('wallet-connect.providers', () => {
 			});
 
 			it('should not expose bip122_getAccountAddresses when only testnet/regtest addresses are present', async () => {
+				// Granted anyway, so only the missing mainnet address keeps the property out.
+				buildApprovedNamespacesMock.mockReturnValue(mockGrantedBip122);
+
 				const listener = await WalletConnectClient.init({
 					...mockParams,
 					btcAddressMainnet: undefined,
@@ -665,9 +731,10 @@ describe('wallet-connect.providers', () => {
 				const { WalletKit } = await import('@reown/walletkit');
 				const walletKitInit = vi.spyOn(WalletKit, 'init').mockResolvedValue(walletKitSpy);
 
-				const { WalletConnectClient } = await import('$lib/providers/wallet-connect.providers');
+				const { WalletConnectClient, disconnectSavedSessions } =
+					await import('$lib/providers/wallet-connect.providers');
 
-				return { WalletConnectClient, walletKitInit };
+				return { WalletConnectClient, disconnectSavedSessions, walletKitInit };
 			};
 
 			const savedOwner = (): string | null =>
@@ -948,6 +1015,82 @@ describe('wallet-connect.providers', () => {
 				await expect(hasSavedSessions()).resolves.toBeTruthy();
 
 				expect(savedOwner()).toBe(JSON.stringify(mockPrincipalText));
+			});
+
+			describe('disconnectSavedSessions', () => {
+				beforeEach(() => {
+					mockGetActiveSessions.mockReturnValue({
+						topic1: { topic: 'topic1' },
+						topic2: { topic: 'topic2' }
+					});
+				});
+
+				it('should start WalletKit for their owner and end every saved session where WalletKit does not run', async () => {
+					localStorage.setItem(
+						WALLET_CONNECT_SESSIONS_OWNER_KEY,
+						JSON.stringify(mockPrincipalText)
+					);
+
+					const { disconnectSavedSessions, walletKitInit } = await loadProvider();
+
+					await disconnectSavedSessions();
+
+					expect(walletKitInit).toHaveBeenCalledOnce();
+
+					await expect(hasSavedSessions()).resolves.toBeTruthy();
+
+					expect(mockDisconnectSession).toHaveBeenCalledTimes(2);
+
+					['topic1', 'topic2'].forEach((topic) =>
+						expect(mockDisconnectSession).toHaveBeenCalledWith({
+							topic,
+							reason: getSdkError('USER_DISCONNECTED')
+						})
+					);
+
+					expect(savedOwner()).toBe(JSON.stringify(mockPrincipalText));
+				});
+
+				it('should end the other saved sessions when one cannot be ended', async () => {
+					localStorage.setItem(
+						WALLET_CONNECT_SESSIONS_OWNER_KEY,
+						JSON.stringify(mockPrincipalText)
+					);
+
+					mockDisconnectSession.mockRejectedValueOnce(new Error('Offline'));
+
+					const { disconnectSavedSessions } = await loadProvider();
+
+					await expect(disconnectSavedSessions()).resolves.toBeUndefined();
+
+					expect(mockDisconnectSession).toHaveBeenCalledTimes(2);
+				});
+
+				it('should not start WalletKit when no owner of the saved sessions is recorded', async () => {
+					const { disconnectSavedSessions, walletKitInit } = await loadProvider();
+
+					await disconnectSavedSessions();
+
+					expect(walletKitInit).not.toHaveBeenCalled();
+					expect(mockDisconnectSession).not.toHaveBeenCalled();
+				});
+
+				it('should leave the saved sessions to the listener where WalletKit runs', async () => {
+					localStorage.setItem(
+						WALLET_CONNECT_SESSIONS_OWNER_KEY,
+						JSON.stringify(mockPrincipalText)
+					);
+
+					const { WalletConnectClient, disconnectSavedSessions, walletKitInit } =
+						await loadProvider();
+
+					await WalletConnectClient.init({ ...mockParams, cleanSlate: false });
+
+					await disconnectSavedSessions();
+
+					expect(walletKitInit).toHaveBeenCalledOnce();
+					expect(mockDisconnectSession).not.toHaveBeenCalled();
+				});
 			});
 		});
 
