@@ -1261,6 +1261,8 @@ A **fill-or-kill** order is the exception to all of this: it can only execute by
 
 ## Lend and borrow (Liquidium)
 
+Liquidium's supply and borrow rates show as APYs, like Harvest's, so the two compare like for like. Liquidium reports APRs; OISY shows the APYs Liquidium's SDK estimates from them, compounded as the protocol does (a supply every 15 seconds, a debt every second, over a 365-day year). A 4.81% supply APR shows as 4.93% APY. Every Liquidium rate in OISY is one of these and is labelled APY, including the Borrow page's "Borrow APY from", its Active loans card and the borrowed positions, which used to say APR. Every yearly amount is worked out from them.
+
 ### SOL (staging)
 
 On staging builds, Liquidium's SOL pool is offered on both of its rails: native SOL from and to the user's Solana address, and ckSOL from and to their Internet Computer account, like the other ck assets. Its markets show as SOL and ckSOL, native first, last in the Markets list. A picker lists native SOL only with the Solana network enabled, and ckSOL only with ckSOL enabled. Local builds have no ckSOL and offer no SOL; beta and production don't offer it yet.

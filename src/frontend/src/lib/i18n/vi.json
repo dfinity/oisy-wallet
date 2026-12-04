@@ -11,8 +11,7 @@
 			"active_loans": "Khoản vay đang hoạt động",
 			"no_active_loans": "không có khoản vay đang hoạt động",
 			"amount_borrowed": "",
-			"apr": "APR",
-			"borrow_apr_from": "APR vay từ"
+			"borrow_apy_from": ""
 		},
 		"cards": {
 			"liquidium": {

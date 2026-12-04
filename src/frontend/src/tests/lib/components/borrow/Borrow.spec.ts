@@ -69,7 +69,7 @@ describe('Borrow', () => {
 		expect(container).toHaveTextContent(en.borrow.text.header_title);
 		expect(container).toHaveTextContent(en.borrow.text.borrowing_options);
 		expect(container).toHaveTextContent(en.borrow.cards.liquidium.title);
-		expect(container).toHaveTextContent(en.borrow.text.borrow_apr_from);
+		expect(container).toHaveTextContent(en.borrow.text.borrow_apy_from);
 	});
 
 	it('shows the cost rows only when there is open debt', () => {
