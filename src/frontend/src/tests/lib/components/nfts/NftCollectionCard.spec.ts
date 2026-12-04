@@ -40,6 +40,19 @@ describe('NftCollectionCard', () => {
 		).toBeInTheDocument();
 	});
 
+	it('should contain the painting of each image within its box', async () => {
+		const { findByTestId } = render(NftCollectionCard, {
+			props: {
+				collection: mockNftCollectionUi,
+				testId
+			}
+		});
+
+		const image = await findByTestId(`${testId}-image-0`);
+
+		expect(image.closest('.contain-paint')).toBeInTheDocument();
+	});
+
 	it('should render the small copy of an SVG image', async () => {
 		const mockThumbnail = 'data:image/png;base64,dGh1bWJuYWls';
 

@@ -438,12 +438,20 @@ export class AlchemyProvider {
 	}): Promise<Nft> => {
 		const mappedAttributes = mapNftAttributes(attributes);
 
+		const { allowExternalContentSource } = token;
+
 		const mediaStatus = {
-			image: await getMediaStatusOrCache(image?.originalUrl),
+			image: await getMediaStatusOrCache({
+				mediaUrl: image?.originalUrl,
+				allowExternalContentSource
+			}),
 			thumbnail: MediaStatusEnum.INVALID_DATA
 		};
 
-		const bannerMediaStatus = await getMediaStatusOrCache(openSeaMetadata?.bannerImageUrl);
+		const bannerMediaStatus = await getMediaStatusOrCache({
+			mediaUrl: openSeaMetadata?.bannerImageUrl,
+			allowExternalContentSource
+		});
 
 		return {
 			id: parseNftId(tokenId),
@@ -487,7 +495,9 @@ export class AlchemyProvider {
 			gasLimit,
 			data,
 			to: to ?? undefined,
-			blockNumber: Number(blockNumber),
+			// A pending transaction has no block yet. `Number(null)` would make that block 0, which
+			// the Activity list and the details read as mined.
+			...(nonNullish(blockNumber) && { blockNumber: Number(blockNumber) }),
 			chainId: this.chainId
 		};
 	};
@@ -546,7 +556,11 @@ export class AlchemyProvider {
 			tokenId
 		});
 
-		if (nonNullish(cachedMetadata)) {
+		// The media checks depend on the collection's media consent, so an entry mapped under another setting is mapped again.
+		if (
+			nonNullish(cachedMetadata) &&
+			cachedMetadata.collection.allowExternalContentSource === token.allowExternalContentSource
+		) {
 			return cachedMetadata;
 		}
 

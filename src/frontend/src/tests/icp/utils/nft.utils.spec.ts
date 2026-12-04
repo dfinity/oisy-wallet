@@ -53,6 +53,8 @@ describe('nft.utils', () => {
 			thumbnailUrl: 'https://example.com/thumbnail.png'
 		};
 
+		const mockConsentedToken = { ...mockValidExtV2Token, allowExternalContentSource: true };
+
 		beforeEach(() => {
 			vi.clearAllMocks();
 
@@ -70,11 +72,11 @@ describe('nft.utils', () => {
 		it('should map correctly an EXT NFT', async () => {
 			const result = await mapExtNft({
 				index: mockIndex,
-				token: mockValidExtV2Token,
+				token: mockConsentedToken,
 				identity: mockIdentity
 			});
 
-			const { canisterId: _, ...rest } = mockValidExtV2Token;
+			const { canisterId: _, ...rest } = mockConsentedToken;
 
 			expect(result).toStrictEqual({
 				id: result.id,
@@ -97,11 +99,11 @@ describe('nft.utils', () => {
 
 			const result = await mapExtNft({
 				index: mockIndex,
-				token: mockValidExtV2Token,
+				token: mockConsentedToken,
 				identity: mockIdentity
 			});
 
-			const { canisterId: _, ...rest } = mockValidExtV2Token;
+			const { canisterId: _, ...rest } = mockConsentedToken;
 
 			expect(result).toStrictEqual({
 				id: result.id,
@@ -118,6 +120,23 @@ describe('nft.utils', () => {
 				}
 			});
 		});
+
+		it.each([undefined, false])(
+			'should not check the media while media consent is %s',
+			async (allowExternalContentSource) => {
+				const result = await mapExtNft({
+					index: mockIndex,
+					token: { ...mockValidExtV2Token, allowExternalContentSource },
+					identity: mockIdentity
+				});
+
+				expect(result.mediaStatus).toStrictEqual({
+					image: MediaStatusEnum.NOT_CHECKED,
+					thumbnail: MediaStatusEnum.NOT_CHECKED
+				});
+				expect(global.fetch).not.toHaveBeenCalled();
+			}
+		);
 
 		it('should raise an error if the index is negative', async () => {
 			await expect(
@@ -154,6 +173,8 @@ describe('nft.utils', () => {
 	describe('mapIcPunksNft', () => {
 		const mockIndex = 123n;
 
+		const mockConsentedToken = { ...mockValidIcPunksToken, allowExternalContentSource: true };
+
 		beforeEach(() => {
 			vi.clearAllMocks();
 
@@ -171,11 +192,11 @@ describe('nft.utils', () => {
 		it('should map correctly an ICPunks NFT', async () => {
 			const result = await mapIcPunksNft({
 				index: mockIndex,
-				token: mockValidIcPunksToken,
+				token: mockConsentedToken,
 				identity: mockIdentity
 			});
 
-			const { canisterId: _, ...rest } = mockValidIcPunksToken;
+			const { canisterId: _, ...rest } = mockConsentedToken;
 
 			expect(result).toStrictEqual({
 				id: result.id,
@@ -204,11 +225,11 @@ describe('nft.utils', () => {
 
 			const result = await mapIcPunksNft({
 				index: mockIndex,
-				token: mockValidIcPunksToken,
+				token: mockConsentedToken,
 				identity: mockIdentity
 			});
 
-			const { canisterId: _, ...rest } = mockValidIcPunksToken;
+			const { canisterId: _, ...rest } = mockConsentedToken;
 
 			expect(result).toStrictEqual({
 				id: result.id,
@@ -230,6 +251,23 @@ describe('nft.utils', () => {
 				}
 			});
 		});
+
+		it.each([undefined, false])(
+			'should not check the media while media consent is %s',
+			async (allowExternalContentSource) => {
+				const result = await mapIcPunksNft({
+					index: mockIndex,
+					token: { ...mockValidIcPunksToken, allowExternalContentSource },
+					identity: mockIdentity
+				});
+
+				expect(result.mediaStatus).toStrictEqual({
+					image: MediaStatusEnum.NOT_CHECKED,
+					thumbnail: MediaStatusEnum.INVALID_DATA
+				});
+				expect(global.fetch).not.toHaveBeenCalled();
+			}
+		);
 	});
 
 	describe('mapIcrc7Nft', () => {
@@ -241,6 +279,8 @@ describe('nft.utils', () => {
 				'https://blob.caffeine.ai/v1/blob/?blob_hash=sha256%3A3dafe45&owner_id=ipchn-lqaaa-aaaam-qizkq-cai',
 			attributes: [{ traitType: 'Level', value: '50' }]
 		};
+
+		const mockConsentedToken = { ...mockValidIcrc7Token, allowExternalContentSource: true };
 
 		beforeEach(() => {
 			vi.clearAllMocks();
@@ -259,11 +299,11 @@ describe('nft.utils', () => {
 		it('should map correctly an ICRC-7 NFT', async () => {
 			const result = await mapIcrc7Nft({
 				index: mockIndex,
-				token: mockValidIcrc7Token,
+				token: mockConsentedToken,
 				identity: mockIdentity
 			});
 
-			const { canisterId: _, ...rest } = mockValidIcrc7Token;
+			const { canisterId: _, ...rest } = mockConsentedToken;
 
 			expect(result).toStrictEqual({
 				id: result.id,
@@ -285,6 +325,24 @@ describe('nft.utils', () => {
 				certified: undefined
 			});
 		});
+
+		it.each([undefined, false])(
+			'should not check the media while media consent is %s',
+			async (allowExternalContentSource) => {
+				const result = await mapIcrc7Nft({
+					index: mockIndex,
+					token: { ...mockValidIcrc7Token, allowExternalContentSource },
+					identity: mockIdentity
+				});
+
+				expect(result.imageUrl).toBe(mockMetadata.imageUrl);
+				expect(result.mediaStatus).toStrictEqual({
+					image: MediaStatusEnum.NOT_CHECKED,
+					thumbnail: MediaStatusEnum.INVALID_DATA
+				});
+				expect(global.fetch).not.toHaveBeenCalled();
+			}
+		);
 
 		it('should use invalid media statuses when metadata has no image URLs', async () => {
 			vi.mocked(getIcrc7Metadata).mockResolvedValue({
@@ -312,7 +370,7 @@ describe('nft.utils', () => {
 
 			const result = await mapIcrc7Nft({
 				index: mockIndex,
-				token: mockValidIcrc7Token,
+				token: mockConsentedToken,
 				identity: mockIdentity
 			});
 

@@ -22,7 +22,6 @@
 	import { tokenListStore } from '$lib/stores/token-list.store';
 	import type { Network } from '$lib/types/network';
 	import type { Token, TokenId } from '$lib/types/token';
-	import type { TokenUi } from '$lib/types/token-ui';
 	import type { TokenUiGroup, TokenUiOrGroupUi } from '$lib/types/token-ui-group';
 	import { replacePlaceholders } from '$lib/utils/i18n.utils';
 	import { transactionsUrl } from '$lib/utils/nav.utils';
@@ -121,13 +120,10 @@
 		modifiedTokens.set(id, { id, ...rest });
 	};
 
-	const tokenKey = ({ id: tokenId, network: { id: networkId } }: TokenUi): string =>
-		`token:${tokenId.description}:${networkId.description}`;
-
 	const groupKey = ({ id }: TokenUiGroup): string => `group:${id.description}`;
 
-	const getUiKey = (tokenOrGroup: TokenUiOrGroupUi): string =>
-		isTokenUiGroup(tokenOrGroup) ? groupKey(tokenOrGroup.group) : tokenKey(tokenOrGroup.token);
+	const getUiKey = (tokenOrGroup: TokenUiOrGroupUi): string | TokenId =>
+		isTokenUiGroup(tokenOrGroup) ? groupKey(tokenOrGroup.group) : tokenOrGroup.token.id;
 
 	let tokensWithKey = $derived(
 		filteredTokens.map((tokenOrGroup) => ({ tokenOrGroup, key: getUiKey(tokenOrGroup) }))

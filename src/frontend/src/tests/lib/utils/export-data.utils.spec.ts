@@ -869,6 +869,7 @@ describe('export-data.utils', () => {
 			expect(row.amount).toBe('0.5');
 			// Sender paid the fee — blank on incoming rows.
 			expect(row.fee).toBe('');
+			expect(row.fee_raw).toBeUndefined();
 			expect(row.fee_token).toBe('');
 			expect(row.status).toBe('executed');
 			expect(row.tx_id).toBe('42');
@@ -894,6 +895,7 @@ describe('export-data.utils', () => {
 
 			expect(rows[0].direction).toBe('in');
 			expect(rows[0].fee).toBe('');
+			expect(rows[0].fee_raw).toBeUndefined();
 			expect(rows[0].fee_token).toBe('');
 			// Fee + asset share ckBTC, so the columns merge: effective_token carries the
 			// received amount and effective_fee_token stays blank.
@@ -902,6 +904,7 @@ describe('export-data.utils', () => {
 
 			expect(rows[1].direction).toBe('out');
 			expect(rows[1].fee).toBe('0.0000001');
+			expect(rows[1].fee_raw).toBe(10n);
 			expect(rows[1].fee_token).toBe('ckBTC');
 			// Merged: -amount + -fee = -0.5000001.
 			expect(rows[1].effective_token).toBe('-0.5000001');
@@ -968,10 +971,12 @@ describe('export-data.utils', () => {
 
 			expect(rows[0].direction).toBe('out');
 			expect(rows[0].fee).toBe('0.0000001');
+			expect(rows[0].fee_raw).toBe(10n);
 			expect(rows[0].effective_token).toBe('-0.0000001');
 
 			expect(rows[1].direction).toBe('in');
 			expect(rows[1].fee).toBe('');
+			expect(rows[1].fee_raw).toBeUndefined();
 			expect(rows[1].fee_token).toBe('');
 			// Sum of effective_token across both duplicates is the fee, charged once.
 			expect(rows[1].effective_token).toBe('0');
@@ -1131,6 +1136,7 @@ describe('export-data.utils', () => {
 
 			expect(row.direction).toBe('in');
 			expect(row.fee).toBe('');
+			expect(row.fee_raw).toBeUndefined();
 			expect(row.fee_token).toBe('');
 			expect(row.effective_fee_token).toBe('');
 			// Basic accounting: Credit carries the received amount; Debit / fee_token_debit empty.

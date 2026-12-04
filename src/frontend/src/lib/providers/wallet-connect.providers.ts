@@ -45,7 +45,7 @@ import {
 } from '$sol/constants/wallet-connect.constants';
 import type { OptionSolAddress } from '$sol/types/address';
 import { isNullish, nonNullish } from '@dfinity/utils';
-import type { Principal } from '@icp-sdk/core/principal';
+import { Principal } from '@icp-sdk/core/principal';
 import { WalletKit, type WalletKitTypes } from '@reown/walletkit';
 import { Core } from '@walletconnect/core';
 import {
@@ -157,6 +157,29 @@ const getWalletKit = async ({ principal }: { principal: Principal | undefined })
 	}
 
 	return globalWalletKit;
+};
+
+// Signing out asks the dApps of the saved sessions to disconnect. Where WalletKit runs in the page, its
+// listener does it. Where it does not, as on the lock page, WalletKit is started for the owner of the
+// saved sessions only to end them.
+export const disconnectSavedSessions = async () => {
+	if (nonNullish(globalWalletKit)) {
+		return;
+	}
+
+	const owner = getStorage<string>({ key: WALLET_CONNECT_SESSIONS_OWNER_KEY });
+
+	if (isNullish(owner)) {
+		return;
+	}
+
+	const walletKit = await getWalletKit({ principal: Principal.fromText(owner) });
+
+	await Promise.allSettled(
+		Object.values(walletKit.getActiveSessions()).map(({ topic }) =>
+			walletKit.disconnectSession({ topic, reason: getSdkError('USER_DISCONNECTED') })
+		)
+	);
 };
 
 export class WalletConnectClient extends WalletConnectListener {
@@ -434,8 +457,10 @@ export class WalletConnectClient extends WalletConnectListener {
 			id: proposal.id,
 			namespaces,
 			// Per the Reown bitcoin spec, expose the account addresses as a session property so dApps
-			// can consume them without a `getAccountAddresses` round-trip.
-			...(btcAccountAddresses.length > 0
+			// can consume them without a `getAccountAddresses` round-trip. Only a session granted the
+			// `bip122` namespace gets them: the connection review lists the granted networks only, so a
+			// dApp approved for other networks must not receive the Bitcoin account.
+			...(nonNullish(namespaces.bip122) && btcAccountAddresses.length > 0
 				? {
 						sessionProperties: {
 							bip122_getAccountAddresses: JSON.stringify(btcAccountAddresses)
