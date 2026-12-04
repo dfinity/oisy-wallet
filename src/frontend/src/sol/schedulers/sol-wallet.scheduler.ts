@@ -189,8 +189,12 @@ const balancesEqual = ({
 	// down, stays the same.
 	amountsEqual({ current: current.rawAmounts, next: next.rawAmounts }) &&
 	// A new multiplier can be scheduled while every balance stays the same, and the UI converts what
-	// the user types with it. The slot of a read changes with every tick and is no news on its own.
-	scaledUiAmountConfigs(current) === scaledUiAmountConfigs(next);
+	// the user types with it. The UI may also hold an intervening read that this worker has never
+	// seen, so a newer slot must reach it even when the worker's configuration is unchanged.
+	scaledUiAmountConfigs(current) === scaledUiAmountConfigs(next) &&
+	Object.entries(current.scaledUiAmounts ?? {}).every(
+		([mint, read]) => read?.slot === next.scaledUiAmounts?.[mint]?.slot
+	);
 
 /**
  * The scaled UI amounts this worker read for the mints `transactions` mention, each with the slot it
