@@ -26,8 +26,9 @@ use shared::types::{
 };
 
 use crate::utils::{
-    icrc1_ledger::{self, TRANSFER_FEE},
+    icrc1_ledger::{self, Allowance, TRANSFER_FEE},
     pocketic::{controller, setup, PicBackend, PicCanisterTrait},
+    scripted_ledger::{self, Answer},
 };
 
 // -------------------------------------------------------------------------------------------------
@@ -205,6 +206,36 @@ impl TipEnv {
                 .unwrap(),
             )
             .expect("create_tip should be accepted")
+    }
+
+    /// A create on `ledger` rather than the env's own, with the tip id as its
+    /// claim code.
+    fn create_on(&self, ledger: Principal, tip_id: &str) -> Result<(), TipError> {
+        self.pic_setup
+            .update::<Result<(), TipError>>(
+                self.sender,
+                "create_tip",
+                CreateTipRequest {
+                    tip_id: tip_id.to_string(),
+                    ledger_canister_id: ledger,
+                    amount: Nat::from(TIP_AMOUNT),
+                    expires_at_ns: now_ns(&self.pic_setup) + ONE_HOUR_NS,
+                    message: None,
+                    claim_code_hash: claim_code_hash(tip_id),
+                },
+            )
+            .expect("create_tip should reach the handler")
+    }
+
+    /// The backend's cycles spent while `run` runs.
+    fn cycles_spent<T>(&self, run: impl FnOnce() -> T) -> (T, u128) {
+        let backend = self.pic_setup.canister_id();
+        let before = self.pic_setup.pic.cycle_balance(backend);
+        let result = run();
+        let spent = before
+            .checked_sub(self.pic_setup.pic.cycle_balance(backend))
+            .expect("nothing tops the backend up here");
+        (result, spent)
     }
 
     fn tip_allowance(&self, tip_id: &str) -> Nat {
@@ -1405,4 +1436,86 @@ fn ledger_calls_open_at_once_are_capped_for_creates_and_claims_together() {
             "no place was lost"
         );
     }
+}
+
+/// A ledger's reply is paid for in full when it arrives, before the backend can
+/// read any of it. One over the limit is turned down and its ledger is not
+/// called again, so the cost is paid once, for a fee read at creation and for a
+/// payout at claim time alike.
+#[test]
+fn a_ledger_that_sent_an_oversized_reply_is_not_called_again() {
+    const OVERSIZED: u32 = 2_000_000;
+    // What the system charges per reply byte on the smallest subnets; larger
+    // subnets charge more. A call that costs more than this per byte of its reply
+    // can only have paid for the reply.
+    const REPLY_FEE_PER_BYTE: u128 = 1_000;
+    let env = setup_tips();
+    let oversized_reply_fee = u128::from(OVERSIZED) * REPLY_FEE_PER_BYTE;
+
+    // At creation: the fee read comes back oversized.
+    let ledger = scripted_ledger::deploy(
+        &env.pic_setup.pic,
+        Answer::Zeros(OVERSIZED),
+        Answer::Zeros(0),
+        Answer::Zeros(0),
+    );
+
+    let (first, first_cost) = env.cycles_spent(|| env.create_on(ledger, "tip-oversized-fee-1"));
+    assert!(
+        matches!(&first, Err(TipError::TransferFailed { msg }) if msg.starts_with("icrc1_fee reply of 2000000 bytes")),
+        "the reply is turned down: {first:?}"
+    );
+    assert!(
+        first_cost > oversized_reply_fee,
+        "once the backend has paid for it: {first_cost} cycles"
+    );
+
+    let (second, second_cost) = env.cycles_spent(|| env.create_on(ledger, "tip-oversized-fee-2"));
+    assert!(
+        matches!(&second, Err(TipError::TransferFailed { msg }) if msg.starts_with("icrc1_fee not called")),
+        "the next create on that ledger makes no call: {second:?}"
+    );
+    assert!(
+        second_cost < first_cost / 10,
+        "and pays for no reply: {second_cost} cycles"
+    );
+
+    // At claim time: small answers at creation store the tip, then the payout
+    // comes back oversized.
+    let ledger = scripted_ledger::deploy(
+        &env.pic_setup.pic,
+        Answer::Bytes(encode_one(Nat::from(TRANSFER_FEE)).unwrap()),
+        Answer::Bytes(
+            encode_one(Allowance {
+                allowance: Nat::from(TIP_AMOUNT + TRANSFER_FEE),
+                expires_at: None,
+            })
+            .unwrap(),
+        ),
+        Answer::Zeros(OVERSIZED),
+    );
+    let tip_id = "tip-oversized-payout";
+    assert_eq!(env.create_on(ledger, tip_id), Ok(()));
+    let claimer = Principal::self_authenticating("oversized-payout-claimer");
+
+    let (first, first_cost) = env.cycles_spent(|| env.claim(claimer, tip_id, tip_id));
+    assert!(
+        matches!(&first, Err(TipError::TransferFailed { msg }) if msg.starts_with("icrc2_transfer_from reply of 2000000 bytes")),
+        "the payout's reply is turned down: {first:?}"
+    );
+    assert!(
+        first_cost > oversized_reply_fee,
+        "once the backend has paid for it: {first_cost} cycles"
+    );
+
+    // The failed payout put the tip back, so it can be claimed again at once.
+    let (second, second_cost) = env.cycles_spent(|| env.claim(claimer, tip_id, tip_id));
+    assert!(
+        matches!(&second, Err(TipError::TransferFailed { msg }) if msg.starts_with("icrc2_transfer_from not called")),
+        "the next claim makes no call: {second:?}"
+    );
+    assert!(
+        second_cost < first_cost / 10,
+        "and pays for no reply: {second_cost} cycles"
+    );
 }
