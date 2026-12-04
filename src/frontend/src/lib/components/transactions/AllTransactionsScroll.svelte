@@ -115,6 +115,7 @@
 
 		const lengthBeforeFetch = revealable.length;
 		const floorBeforeFetch = floor;
+		const addressBeforeFetch = $ethAddress;
 
 		loading = true;
 
@@ -144,6 +145,12 @@
 		if (result.success) {
 			pages++;
 
+			return true;
+		}
+
+		// The address came in during the round, which asked those tokens nothing, and the reset above
+		// already ran: going dry now would stop the list until a new row arrived. Ask again at once.
+		if ($ethAddress !== addressBeforeFetch) {
 			return true;
 		}
 
