@@ -53,14 +53,21 @@ const displayedChange = <T extends SolNetBalanceChange>({
 }: {
 	change: T;
 	scaledUiAmounts: SplScaledUiAmounts | undefined;
-}): T => ({
-	...change,
-	delta: toDisplayedSplAmount({
-		amount: change.delta,
-		tokenAddress: change.tokenAddress,
-		scaledUiAmounts
-	})
-});
+}): T => {
+	const config = isNullish(change.tokenAddress)
+		? undefined
+		: scaledUiAmounts?.[change.tokenAddress];
+
+	return {
+		...change,
+		...(nonNullish(config) && isNullish(change.decimals) && { decimals: config.decimals }),
+		delta: toDisplayedSplAmount({
+			amount: change.delta,
+			tokenAddress: change.tokenAddress,
+			scaledUiAmounts
+		})
+	};
+};
 
 export const toDisplayedSolInstructions = ({
 	instructions,

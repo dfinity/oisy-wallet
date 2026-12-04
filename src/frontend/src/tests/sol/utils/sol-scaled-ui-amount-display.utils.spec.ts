@@ -221,6 +221,42 @@ describe('sol-scaled-ui-amount-display.utils', () => {
 			).toBe(3n);
 		});
 
+		// A transfer to self is summarised from its instruction, and an unchecked one states no
+		// decimals, while the scaled amount is in base units of the mint's.
+		it("should give a scaled change without decimals its mint's decimals", () => {
+			const transaction: SolTransactionUi = {
+				...base,
+				summary: {
+					kind: 'self',
+					spent: { tokenAddress: scaled, delta: -100_000_000n },
+					counterparty: mockSolAddress2
+				}
+			};
+
+			expect(
+				toDisplayedSolTransaction({ transaction, tokenAddress: scaled, scaledUiAmounts }).summary
+			).toStrictEqual({
+				kind: 'self',
+				spent: { tokenAddress: scaled, decimals: 8, delta: -1_000_000_000n },
+				counterparty: mockSolAddress2
+			});
+		});
+
+		it('should leave a change without decimals as it is when its mint does not scale', () => {
+			const transaction: SolTransactionUi = {
+				...base,
+				summary: {
+					kind: 'self',
+					spent: { tokenAddress: plain, delta: -100_000_000n },
+					counterparty: mockSolAddress2
+				}
+			};
+
+			expect(
+				toDisplayedSolTransaction({ transaction, tokenAddress: plain, scaledUiAmounts }).summary
+			).toStrictEqual(transaction.summary);
+		});
+
 		it('should leave the record it is given as it is', () => {
 			const transaction: SolTransactionUi = {
 				...base,

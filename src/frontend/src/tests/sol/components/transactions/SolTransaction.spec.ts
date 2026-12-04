@@ -472,6 +472,47 @@ describe('SolTransaction', () => {
 		expect(amount?.textContent).not.toContain('-2');
 	});
 
+	describe('a transfer to self of a mint that scales its amounts', () => {
+		beforeEach(() => {
+			splScaledUiAmountStore.set({
+				network: SolanaNetworks.mainnet,
+				configs: {
+					[NFLXX_TOKEN.address]: {
+						multiplier: 10,
+						newMultiplier: 10,
+						newMultiplierEffectiveTimestamp: 0,
+						decimals: NFLXX_TOKEN.decimals
+					}
+				}
+			});
+		});
+
+		afterEach(() => {
+			splScaledUiAmountStore.reset();
+		});
+
+		// An unchecked transfer states no decimals, and the scaled amount is in base units of the
+		// mint's: 1 raw token, 10 in the scaled terms.
+		it('should state its amount in the scaled terms of the mint', () => {
+			const { getByText } = render(SolTransaction, {
+				props: {
+					transaction: {
+						...mockTrx,
+						type: 'send',
+						summary: {
+							kind: 'self' as const,
+							spent: { tokenAddress: NFLXX_TOKEN.address, delta: -100_000_000n },
+							counterparty: 'my-other-account'
+						}
+					},
+					token: NFLXX_TOKEN
+				}
+			});
+
+			expect(getByText(/^Self-transfer 10 /)).toBeInTheDocument();
+		});
+	});
+
 	describe('the Solana legs of a ckSOL conversion', () => {
 		const minterAddress = mockSolAddress2;
 		const depositAddress = mockSolAddress3;
