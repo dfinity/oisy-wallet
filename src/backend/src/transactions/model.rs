@@ -42,14 +42,6 @@ impl UserTransactionStore {
     pub fn history_count(&self) -> u64 {
         self.histories.len()
     }
-
-    /// Empties every history at once, so that the four still agree.
-    pub fn clear(&mut self) {
-        self.rows.clear_new();
-        self.histories.clear_new();
-        self.saves.clear_new();
-        self.total.set(0);
-    }
 }
 
 /// Read one page of a user's saved history for a token, newest first, without mutating state.
@@ -492,43 +484,6 @@ mod tests {
         assert!(result.oldest_block_index.is_none());
         assert_eq!(result.total_stored, 0);
         assert!(result.next_start.is_none());
-    }
-
-    #[test]
-    fn test_clear_empties_every_history_and_keeps_the_store_usable() {
-        let (mut store, _mm) = setup();
-        let principal = Principal::from_text(PRINCIPAL_TEXT).unwrap();
-
-        save_at(
-            &mut store,
-            principal,
-            &eth_native_token(),
-            &[make_tx("0xa", 1, 1_000)],
-            0,
-        );
-
-        store.clear();
-
-        assert_eq!(store.history_count(), 0);
-        assert_eq!(
-            newest_ids(&store, principal, &eth_native_token()),
-            Vec::<String>::new()
-        );
-        assert_consistent(&store);
-
-        save_at(
-            &mut store,
-            principal,
-            &eth_native_token(),
-            &[make_tx("0xb", 2, 2_000)],
-            1,
-        );
-
-        assert_eq!(
-            newest_ids(&store, principal, &eth_native_token()),
-            vec!["0xb".to_string()]
-        );
-        assert_consistent(&store);
     }
 
     #[test]
