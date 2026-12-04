@@ -466,6 +466,41 @@ describe('AllUtxosLoader', () => {
 				expect(getUtxosQuerySpy).toHaveBeenCalledTimes(2);
 				expect(get(allUtxosStore)?.allUtxos).toEqual([free]);
 			});
+
+			it('should read again when mounted again over its list and the reservations change', async () => {
+				const getUtxosQuerySpy = vi
+					.spyOn(bitcoinApi, 'getUtxosQuery')
+					.mockResolvedValue(pageOf([reserved, free]));
+
+				mockAuthStore();
+
+				const { unmount } = render(AllUtxosLoader, { props });
+
+				await waitFor(() => {
+					expect(get(allUtxosStore)?.allUtxos).toEqual([free]);
+				});
+
+				// As the swap flow does when its source token switches away from Bitcoin and back: the
+				// list stays in the store.
+				unmount();
+
+				render(AllUtxosLoader, { props });
+
+				await runResolvedPromises();
+
+				expect(getUtxosQuerySpy).toHaveBeenCalledOnce();
+
+				btcPendingSentTransactionsStore.setPendingTransactions({
+					address: source,
+					pendingTransactions: []
+				});
+
+				await waitFor(() => {
+					expect(get(allUtxosStore)?.allUtxos).toEqual([reserved, free]);
+				});
+
+				expect(getUtxosQuerySpy).toHaveBeenCalledTimes(2);
+			});
 		});
 	});
 

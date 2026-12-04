@@ -51,9 +51,6 @@
 		return outpointsKey(getPendingTransactionUtxoOutpoints(source) ?? []);
 	});
 
-	// The key of the UTXOs the list in the store leaves out, if this loader read it.
-	let listReservedKey: string | undefined;
-
 	// A read fills the store only if it is the newest and the UTXOs it left out are still the reserved
 	// ones, so a read started before the reservations changed never replaces the list for the current
 	// ones, even when they changed back without a read of their own.
@@ -108,8 +105,10 @@
 			return;
 		}
 
-		listReservedKey = outpointsKey(pendingUtxoOutpoints);
-		allUtxosStore.setAllUtxos({ allUtxos: largestUtxos });
+		allUtxosStore.setAllUtxos({
+			allUtxos: largestUtxos,
+			reservedOutpointsKey: outpointsKey(pendingUtxoOutpoints)
+		});
 	};
 
 	$effect(() => {
@@ -126,9 +125,13 @@
 				return;
 			}
 
-			// A list is read again only if this loader read it while other UTXOs were reserved: one
-			// released (a send that expired) is offered again, and one reserved since does not take
-			// the place of a free one. A failed reload of the pending transactions changes nothing.
+			// A list is read again only if its key, kept with it in the store, says it was read while
+			// other UTXOs were reserved: one released (a send that expired) is offered again, and one
+			// reserved since does not take the place of a free one. That holds for a loader mounted again
+			// over a list it read before, as the swap flow does. A list filled another way is left as is,
+			// and a failed reload of the pending transactions changes nothing.
+			const listReservedKey = $allUtxosStore?.reservedOutpointsKey;
+
 			if (
 				nonNullish($allUtxosStore?.allUtxos) &&
 				(reservedKey === null || isNullish(listReservedKey) || reservedKey === listReservedKey)
