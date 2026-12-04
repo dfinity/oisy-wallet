@@ -122,10 +122,12 @@ thread_local! {
     /// a flood spread across many principals.
     ///
     /// The global numbers are generous on purpose. Each call makes two ledger
-    /// *queries* — a few million cycles, three orders of magnitude below a vetKD
-    /// derivation — so the ceiling is here to stop a runaway, not to ration
-    /// ordinary use. Any value is stricter than what this had before, which was
-    /// no global ceiling at all.
+    /// *queries* — a few million cycles when the ledger's reply is small, three
+    /// orders of magnitude below a vetKD derivation — so the ceiling is here to
+    /// stop a runaway, not to ration ordinary use. A ledger whose reply is
+    /// oversized is paid for at most five times before `tips::icrc2` stops
+    /// calling it. Any value is stricter than what this had before, which was no
+    /// global ceiling at all.
     pub(crate) static CREATE_TIP_RATE_LIMITER: TieredRateLimiter =
         TieredRateLimiter::with_tiers(20, 200, 300, 3000);
 
