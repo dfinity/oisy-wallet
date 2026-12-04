@@ -219,6 +219,7 @@ export const VIP_STATE_BUTTON = 'vip-state-button';
 export const REFERRAL_CODE_COPY_BUTTON = 'referral-code-copy-button';
 export const REFERRAL_CODE_SHARE_BUTTON = 'referral-code-share-button';
 export const REFERRAL_CODE_LEARN_MORE = 'referral-code-learn-more';
+export const REFERRAL_CODE_TRY_AGAIN_LATER = 'referral-code-try-again-later';
 
 export const SOL_TRANSACTION_SKELETON_PREFIX = 'sol-txn';
 

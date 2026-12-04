@@ -2642,7 +2642,8 @@
 				"information": "¡Recomienda amigos y obtén sprinkles de bonificación!",
 				"not_referred_yet": "Aún no has recomendado a nadie",
 				"referred_amount": "Ya has recomendado a $amount personas",
-				"learn_more": "Saber más"
+				"learn_more": "Saber más",
+				"try_again_later": ""
 			},
 			"error": {
 				"loading_referrer_info": "Error al cargar la información del referido",

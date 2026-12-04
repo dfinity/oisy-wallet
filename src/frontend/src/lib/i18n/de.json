@@ -2642,7 +2642,8 @@
 				"information": "Erhalte Bonus-Sprinkles, jedes Mal wenn deine Freunde einen erhalten!",
 				"not_referred_yet": "Du hast noch niemanden eingeladen",
 				"referred_amount": "Du hast bereits $amount Personen eingeladen",
-				"learn_more": "Mehr erfahren"
+				"learn_more": "Mehr erfahren",
+				"try_again_later": ""
 			},
 			"error": {
 				"loading_referrer_info": "Fehler beim Laden der Einladungs-Info",

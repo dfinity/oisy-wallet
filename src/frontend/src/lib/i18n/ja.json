@@ -2642,7 +2642,8 @@
 				"information": "友達がSprinklesを受け取るたびに、ボーナススプリンクルを獲得できます！",
 				"not_referred_yet": "まだ誰も紹介していません。",
 				"referred_amount": "すでに$amount人を紹介しました。",
-				"learn_more": "詳細を見る"
+				"learn_more": "詳細を見る",
+				"try_again_later": ""
 			},
 			"error": {
 				"loading_referrer_info": "紹介情報の読み込み中にエラーが発生しました。",

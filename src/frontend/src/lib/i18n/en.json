@@ -2642,7 +2642,8 @@
 				"information": "Refer friends and get bonus sprinkles!",
 				"not_referred_yet": "You haven't referred anyone yet",
 				"referred_amount": "You already referred $amount people",
-				"learn_more": "Learn more"
+				"learn_more": "Learn more",
+				"try_again_later": "Your referral link isn't available right now. Try again later."
 			},
 			"error": {
 				"loading_referrer_info": "Error while loading referral info",

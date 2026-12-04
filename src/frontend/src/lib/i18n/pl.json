@@ -2642,7 +2642,8 @@
 				"information": "Polecaj znajomych i zdobywaj bonusowe sprinkles!",
 				"not_referred_yet": "Nie poleciłeś jeszcze nikogo",
 				"referred_amount": "Poleciłeś już $amount osób",
-				"learn_more": "Dowiedz się więcej"
+				"learn_more": "Dowiedz się więcej",
+				"try_again_later": ""
 			},
 			"error": {
 				"loading_referrer_info": "Błąd podczas ładowania informacji o polecającym",

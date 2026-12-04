@@ -2642,7 +2642,8 @@
 				"information": "दोस्तों को रेफर करें और बोनस स्प्रिंकल्स प्राप्त करें!",
 				"not_referred_yet": "आपने अभी तक किसी को रेफर नहीं किया है",
 				"referred_amount": "आपने पहले ही $amount लोगों को रेफर किया है",
-				"learn_more": "अधिक जानें"
+				"learn_more": "अधिक जानें",
+				"try_again_later": ""
 			},
 			"error": {
 				"loading_referrer_info": "रेफरल जानकारी लोड करते समय त्रुटि",

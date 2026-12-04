@@ -2642,7 +2642,8 @@
 				"information": "Invita amici e ottieni bonus sprinkles!",
 				"not_referred_yet": "Non hai ancora invitato nessuno",
 				"referred_amount": "Hai già invitato $amount persone",
-				"learn_more": "Scopri di più"
+				"learn_more": "Scopri di più",
+				"try_again_later": ""
 			},
 			"error": {
 				"loading_referrer_info": "Errore durante il caricamento delle informazioni di referral.",

@@ -2642,7 +2642,8 @@
 				"information": "Doporučte přátele a získejte bonusové sprinkles!",
 				"not_referred_yet": "Zatím jste nikoho nedoporučili",
 				"referred_amount": "Už jste doporučili $amount lidí",
-				"learn_more": "Zjistit více"
+				"learn_more": "Zjistit více",
+				"try_again_later": ""
 			},
 			"error": {
 				"loading_referrer_info": "Chyba při načítání informací o doporučení",

@@ -5,9 +5,11 @@ import { OISY_REFERRAL_URL } from '$lib/constants/oisy.constants';
 import {
 	REFERRAL_CODE_COPY_BUTTON,
 	REFERRAL_CODE_LEARN_MORE,
-	REFERRAL_CODE_SHARE_BUTTON
+	REFERRAL_CODE_SHARE_BUTTON,
+	REFERRAL_CODE_TRY_AGAIN_LATER
 } from '$lib/constants/test-ids.constants';
 import { i18n } from '$lib/stores/i18n.store';
+import * as toastsStore from '$lib/stores/toasts.store';
 import { replacePlaceholders } from '$lib/utils/i18n.utils';
 import { mockAuthStore } from '$tests/mocks/auth.mock';
 import { render, waitFor } from '@testing-library/svelte';
@@ -80,5 +82,25 @@ describe('ReferralCodeModal', () => {
 				)
 			).toBeInTheDocument();
 		});
+	});
+
+	it('should ask to try again later without an error toast if the rewards canister rate limits the call', async () => {
+		mockAuthStore();
+		vi.spyOn(rewardApi, 'getReferrerInfo').mockRejectedValue(
+			new Error('Rate limited: too many calls; try again later')
+		);
+		const toastsErrorSpy = vi.spyOn(toastsStore, 'toastsError');
+
+		const { container } = render(ReferralCodeModal);
+
+		await waitFor(() => {
+			const message = container.querySelector(`[data-tid=${REFERRAL_CODE_TRY_AGAIN_LATER}]`);
+
+			expect(message).toBeInTheDocument();
+			expect(message?.textContent).toContain(get(i18n).referral.invitation.text.try_again_later);
+		});
+
+		expect(container.querySelector(qrCodeSelector)).not.toBeInTheDocument();
+		expect(toastsErrorSpy).not.toHaveBeenCalled();
 	});
 });
