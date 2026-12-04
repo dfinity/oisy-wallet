@@ -8,7 +8,11 @@
 	} from '$btc/constants/btc.constants';
 	import { allUtxosStore } from '$btc/stores/all-utxos.store';
 	import { btcPendingSentTransactionsStore } from '$btc/stores/btc-pending-sent-transactions.store';
-	import { filterLockedUtxos, pickLargestUtxos } from '$btc/utils/btc-utxos.utils';
+	import {
+		filterLockedUtxos,
+		isUtxosPageRefusedError,
+		pickLargestUtxos
+	} from '$btc/utils/btc-utxos.utils';
 	import { BTC_SEND_VIA_BACKEND_ENABLED } from '$env/btc.env';
 	import {
 		BITCOIN_CANISTER_IDS,
@@ -108,15 +112,24 @@
 					minConfirmations: CONFIRMED_BTC_TRANSACTION_MIN_CONFIRMATIONS,
 					page
 				});
-			} catch (_: unknown) {
+			} catch (err: unknown) {
 				await randomWait({ min: maxWaitMs / 2, max: maxWaitMs });
 
-				return canFillStore()
-					? await readPage({
-							page,
-							maxWaitMs: Math.min(2 * maxWaitMs, WALLET_TIMER_INTERVAL_MILLIS)
-						})
-					: undefined;
+				if (!canFillStore()) {
+					return undefined;
+				}
+
+				// A page token the canister refuses for good cannot be read again: the read starts over
+				// from the first page, as a new read, without the UTXOs kept so far.
+				if (nonNullish(page) && isUtxosPageRefusedError(err)) {
+					await loadAllUtxos();
+					return undefined;
+				}
+
+				return await readPage({
+					page,
+					maxWaitMs: Math.min(2 * maxWaitMs, WALLET_TIMER_INTERVAL_MILLIS)
+				});
 			}
 		};
 

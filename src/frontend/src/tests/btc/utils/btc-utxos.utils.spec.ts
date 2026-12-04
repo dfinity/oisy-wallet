@@ -19,6 +19,7 @@ import {
 	extractUtxoOutpoints,
 	filterAvailableUtxos,
 	filterLockedUtxos,
+	isUtxosPageRefusedError,
 	pickLargestUtxos,
 	resetUtxosDataStores,
 	type UtxoSelectionResult
@@ -1262,6 +1263,38 @@ describe('btc-utxos.utils', () => {
 					feeRateMiliSatoshisPerVByte: rate
 				})
 			).toBe(BigInt(BTC_SEND_MAX_INPUTS) * 10_000n + 50n * 1_000n - fee(all.length));
+		});
+	});
+
+	describe('isUtxosPageRefusedError', () => {
+		// The reject of `bitcoin_get_utxos_query`, as the agent's error message carries it.
+		const rejected = (variant: string): Error =>
+			new Error(
+				`The replica returned a rejection error:\n  Reject code: 5\n  Reject text: get_utxos_query failed: ${variant}\n`
+			);
+
+		it('should be true for a page token whose snapshot the canister no longer keeps', () => {
+			expect(
+				isUtxosPageRefusedError(rejected('UnknownTipBlockHash { tip_block_hash: [1, 2] }'))
+			).toBeTruthy();
+		});
+
+		it('should be true for a page token the canister cannot read', () => {
+			expect(
+				isUtxosPageRefusedError(rejected('MalformedPage { err: "Could not parse page" }'))
+			).toBeTruthy();
+		});
+
+		it('should be false for any other failure', () => {
+			expect(
+				isUtxosPageRefusedError(rejected('MinConfirmationsTooLarge { given: 7, max: 6 }'))
+			).toBeFalsy();
+			expect(isUtxosPageRefusedError(new Error('Failed to fetch'))).toBeFalsy();
+		});
+
+		it('should be false for a value that is not an error', () => {
+			expect(isUtxosPageRefusedError('UnknownTipBlockHash')).toBeFalsy();
+			expect(isUtxosPageRefusedError(undefined)).toBeFalsy();
 		});
 	});
 

@@ -653,6 +653,67 @@ describe('AllUtxosLoader', () => {
 				expect(getUtxosQuerySpy).toHaveBeenCalledTimes(2);
 				expect(get(allUtxosStore)?.allUtxos).toEqual([free]);
 			});
+
+			describe('with a page token', () => {
+				const token = Uint8Array.from([9]);
+				const other = utxoOf({ value: 1_000n, txid: 3, vout: 0 });
+
+				it('should start the read over from the first page when the canister refuses the token', async () => {
+					vi.spyOn(timeUtils, 'randomWait').mockResolvedValue(undefined);
+
+					const getUtxosQuerySpy = vi
+						.spyOn(bitcoinApi, 'getUtxosQuery')
+						.mockResolvedValue(pageOf([reserved, free]))
+						.mockResolvedValueOnce({ ...pageOf([other]), next_page: [token] })
+						.mockRejectedValueOnce(
+							new Error(
+								'Reject text: get_utxos_query failed: UnknownTipBlockHash { tip_block_hash: [1] }'
+							)
+						);
+
+					mockAuthStore();
+
+					render(AllUtxosLoader, { props });
+
+					await waitFor(() => {
+						expect(get(allUtxosStore)?.allUtxos).toEqual([free]);
+					});
+
+					expect(getUtxosQuerySpy).toHaveBeenCalledTimes(3);
+					expect(getUtxosQuerySpy).toHaveBeenNthCalledWith(
+						2,
+						expect.objectContaining({ page: token })
+					);
+					expect(getUtxosQuerySpy).toHaveBeenNthCalledWith(
+						3,
+						expect.objectContaining({ page: undefined })
+					);
+				});
+
+				it('should read the same page again after any other failure', async () => {
+					vi.spyOn(timeUtils, 'randomWait').mockResolvedValue(undefined);
+
+					const getUtxosQuerySpy = vi
+						.spyOn(bitcoinApi, 'getUtxosQuery')
+						.mockResolvedValue(pageOf([free]))
+						.mockResolvedValueOnce({ ...pageOf([other]), next_page: [token] })
+						.mockRejectedValueOnce(new Error('Failed to fetch'));
+
+					mockAuthStore();
+
+					render(AllUtxosLoader, { props });
+
+					await waitFor(() => {
+						expect(get(allUtxosStore)?.allUtxos).toEqual([other, free]);
+					});
+
+					expect(getUtxosQuerySpy).toHaveBeenCalledTimes(3);
+					expect(getUtxosQuerySpy).toHaveBeenNthCalledWith(
+						3,
+						expect.objectContaining({ page: token })
+					);
+				});
+			});
 		});
 	});
 
