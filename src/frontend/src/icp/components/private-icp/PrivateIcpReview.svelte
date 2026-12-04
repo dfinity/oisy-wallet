@@ -26,13 +26,27 @@
 		firstDeposit?: boolean;
 		// Sending privately: who is paid.
 		recipient?: string;
+		// Claiming or taking back a payment: the fee comes out of the payment, and `amount` is what
+		// arrives (the engine reports payments net of it).
+		feeFromAmount?: boolean;
 		onBack: () => void;
 		onConfirm: () => void;
 	}
 
-	let { amount, quote, firstDeposit = false, recipient, onBack, onConfirm }: Props = $props();
+	let {
+		amount,
+		quote,
+		firstDeposit = false,
+		recipient,
+		feeFromAmount = false,
+		onBack,
+		onConfirm
+	}: Props = $props();
 
-	// What arrives: the amount, less any fee taken from the private balance.
+	// Every other action takes its fees on top of the amount, so the amount is also what arrives.
+	let shownAmount = $derived(
+		!feeFromAmount ? amount : nonNullish(quote) ? amount + quote.privateFeesE8s : undefined
+	);
 	let youReceive = $derived(nonNullish(quote) ? amount : undefined);
 </script>
 
@@ -44,10 +58,14 @@
 		</ModalValue>
 	{/if}
 
-	<ModalValue>
-		{#snippet label()}{$i18n.private_icp.text.amount}{/snippet}
-		{#snippet mainValue()}{formatPrivateIcp(amount)} ICP{/snippet}
-	</ModalValue>
+	{#if nonNullish(shownAmount)}
+		<ModalValue>
+			{#snippet label()}{feeFromAmount
+					? $i18n.private_icp.text.payment
+					: $i18n.private_icp.text.amount}{/snippet}
+			{#snippet mainValue()}{formatPrivateIcp(shownAmount)} ICP{/snippet}
+		</ModalValue>
+	{/if}
 
 	{#if isNullish(quote)}
 		<div class="mt-4 flex items-center gap-2 text-sm text-tertiary"><Spinner inline /></div>

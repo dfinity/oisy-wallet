@@ -1388,7 +1388,18 @@
 			"they_receive": "",
 			"claimable_note": "",
 			"sent": "",
-			"sent_claimable": ""
+			"sent_claimable": "",
+			"payments_to_you": "",
+			"your_unclaimed_sends": "",
+			"reference": "",
+			"sent_to": "",
+			"claim": "",
+			"take_back": "",
+			"claim_title": "",
+			"take_back_title": "",
+			"payment": "",
+			"claimed": "",
+			"taken_back": ""
 		},
 		"error": {
 			"open_failed": "",

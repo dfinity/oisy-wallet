@@ -1114,6 +1114,17 @@ interface I18nPrivate_icp {
 		claimable_note: string;
 		sent: string;
 		sent_claimable: string;
+		payments_to_you: string;
+		your_unclaimed_sends: string;
+		reference: string;
+		sent_to: string;
+		claim: string;
+		take_back: string;
+		claim_title: string;
+		take_back_title: string;
+		payment: string;
+		claimed: string;
+		taken_back: string;
 	};
 	error: { open_failed: string; not_possible: string; failed: string; invalid_recipient: string };
 }
