@@ -797,12 +797,15 @@ export const formatSolInstructionSummary = ({
 		});
 
 	// A token amount and what it is counted in. Without decimals to scale by, the figure stays in the
-	// units the instruction states it in and says so, rather than posing as an amount of the token.
+	// units the instruction states it in and says so, rather than posing as an amount of the token,
+	// and still names the mint wherever one is known: two unlisted mints would otherwise read alike.
 	const statedAmount = (raw: bigint): { $amount: string; $symbol: string } =>
 		isNullish(scale)
 			? {
 					$amount: `${raw < ZERO ? -raw : raw}`,
-					$symbol: i18n.wallet_connect.text.token_units
+					$symbol: nonNullish(tokenAddress)
+						? `${i18n.wallet_connect.text.token_units} · ${symbolOf(tokenAddress)}`
+						: i18n.wallet_connect.text.token_units
 				}
 			: { $amount: amount(raw), $symbol: symbolOf(tokenAddress) };
 

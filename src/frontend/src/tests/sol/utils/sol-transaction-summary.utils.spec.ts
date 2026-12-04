@@ -1448,6 +1448,13 @@ describe('sol-transaction-summary.utils', () => {
 					$symbol: en.wallet_connect.text.token_units
 				});
 
+			// The mint is known, so the line still names it after the unit.
+			const inTokenUnitsOfBonk = (template: string): string =>
+				replacePlaceholders(template, {
+					$amount: '1000000000',
+					$symbol: `${en.wallet_connect.text.token_units} · BONK`
+				});
+
 			const unread: SolInstructionSummary = {
 				kind: 'send',
 				amount: 1_000_000_000n,
@@ -1463,17 +1470,17 @@ describe('sol-transaction-summary.utils', () => {
 				);
 			});
 
-			it('should state a transfer of a token without known decimals in token units', () => {
+			it('should state a transfer of a token without known decimals in token units of it', () => {
 				const { mintUnread: _, ...unlisted } = { ...unread, tokenAddress: mockSplAddress };
 
-				expect(textOf(unlisted)).toBe(inTokenUnits(en.transaction.text.instruction_send));
+				expect(textOf(unlisted)).toBe(inTokenUnitsOfBonk(en.transaction.text.instruction_send));
 			});
 
 			it.each([
 				{ kind: 'burn' as const, template: en.transaction.text.instruction_burn },
 				{ kind: 'mint' as const, template: en.transaction.text.instruction_mint }
 			])(
-				'should state a $kind of a token without known decimals in token units',
+				'should state a $kind of a token without known decimals in token units of it',
 				({ kind, template }) => {
 					expect(
 						textOf({
@@ -1482,7 +1489,7 @@ describe('sol-transaction-summary.utils', () => {
 							tokenAddress: mockSplAddress,
 							account: mockAtaAddress
 						})
-					).toBe(inTokenUnits(template));
+					).toBe(inTokenUnitsOfBonk(template));
 				}
 			);
 
