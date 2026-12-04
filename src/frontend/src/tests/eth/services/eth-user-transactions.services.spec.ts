@@ -1208,6 +1208,83 @@ describe('eth-user-transactions.services', () => {
 				expect(loadedHashes(ETHEREUM_TOKEN_ID)).toEqual(['0xnormal-99']);
 			});
 
+			// Over a list the cache restored empty, the token page can read the history to its end while the
+			// first load waits for its newest page. Rows that came in between the two reads, below the cut of
+			// the first load's page, are read by neither: here a new normal row at 99 below a new internal one
+			// at 100.
+			it('should load the rows below the cut of the first page when older pages read the history to its end meanwhile', async () => {
+				const failed = normalRow({ block: 90, failed: true });
+
+				serveLists({ normal: [failed], internal: [] });
+
+				const servedBefore = vi.mocked(EtherscanProviderLib).prototype.fetch;
+
+				serveLists({
+					normal: [normalRow({ block: 99 }), failed],
+					internal: [internalRow({ block: 100 })]
+				});
+
+				const servedAfter = vi.mocked(EtherscanProviderLib).prototype.fetch;
+
+				let rowsCameIn = false;
+				let requests = 0;
+				let answerFirstLoad = () => {};
+
+				const firstLoadAnswered = new Promise<void>((resolve) => {
+					answerFirstLoad = resolve;
+				});
+
+				// The first load's two requests are answered once the rows came in, the others straight away.
+				vi.mocked(EtherscanProviderLib).prototype.fetch = vi.fn(
+					// eslint-disable-next-line local-rules/prefer-object-params
+					(module: string, params: Record<string, unknown>) => {
+						requests++;
+
+						if (requests <= 2) {
+							return firstLoadAnswered.then(() => servedAfter(module, params));
+						}
+
+						return (rowsCameIn ? servedAfter : servedBefore)(module, params);
+					}
+				);
+
+				ethAddressStore.set({ data: mockEthAddress, certified: false });
+
+				ethTransactionsStore.set({ tokenId: ETHEREUM_TOKEN_ID, transactions: [] });
+
+				const loading = loadEthereumTransactions({
+					identity: mockIdentity,
+					networkId: ETHEREUM_NETWORK_ID,
+					tokenId: ETHEREUM_TOKEN_ID,
+					chainId: ETHEREUM_NETWORK.chainId,
+					standard: ETHEREUM_TOKEN.standard
+				});
+
+				await vi.waitFor(() => expect(requests).toBe(2));
+
+				// As the token page does over the empty list.
+				const { hasMore } = await loadNextEthUserTransactions({
+					identity: mockIdentity,
+					address: mockEthAddress,
+					transactionTokenId: mockBackendTokenId,
+					tokenId: ETHEREUM_TOKEN_ID,
+					networkId: ETHEREUM_NETWORK_ID,
+					cursor: getEthBackendPaginationCursor(ETHEREUM_TOKEN_ID),
+					oldestLoadedBlockNumber: undefined,
+					beAtCapacity: true
+				});
+
+				expect(hasMore).toBeFalsy();
+
+				rowsCameIn = true;
+
+				answerFirstLoad();
+
+				await loading;
+
+				expect(loadedHashes(ETHEREUM_TOKEN_ID)).toEqual(['0xinternal-100', '0xnormal-99']);
+			});
+
 			// The cache can write the list while the first load reads the newest page, which reaches down to
 			// its cut only, and older pages start below the rows on screen.
 			it('should load the rows between the newest page and the rows the cache wrote meanwhile', async () => {

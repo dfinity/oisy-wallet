@@ -398,6 +398,12 @@ const loadEthTransactions = async ({
 			firstLoad: !isEtherscanHistoryCursorSet(tokenId)
 		});
 
+		// Older pages can read the history from its newest page while this load does, over a list the
+		// cache wrote empty, and carry on below the newest block they saw. Taken before this page's newest
+		// block replaces it.
+		const newestBlockReadMeanwhile =
+			startBlock === 0 ? getEtherscanHistoryNewestBlock(tokenId) : undefined;
+
 		// Read from block 0, the history was read from its newest page. An incremental load sets neither:
 		// older pages start below the rows on screen.
 		if (startBlock === 0) {
@@ -416,19 +422,23 @@ const loadEthTransactions = async ({
 		}
 
 		// Rows the cache wrote while the newest page was read can stop short of its cut, and older pages
-		// start below the rows on screen. What is newer than them is read too, as when the cache comes
-		// first, and the rows the page did not bring are added: those between its cut and the cache.
-		const cachedHead =
-			startBlock === 0 && nonNullish(cursor) ? maxEthBlockNumberInStore(tokenId) : undefined;
+		// start below the rows on screen. Older pages that read the newest page meanwhile carry on below
+		// the newest block they saw, and rows that came in after it can sit below this page's cut. What is
+		// newer than either is read too, as when the cache comes first, and the rows the page did not
+		// bring are added.
+		const readAbove =
+			startBlock === 0 && nonNullish(cursor)
+				? (maxEthBlockNumberInStore(tokenId) ?? newestBlockReadMeanwhile)
+				: undefined;
 
 		const pageHashes = new Set(pageTransactions.map(({ hash }) => hash));
-		const belowCut = isNullish(cachedHead)
+		const belowCut = isNullish(readAbove)
 			? []
 			: (
 					await loadNewEthNativeTransactionsAfterStartBlock({
 						networkId,
 						address,
-						startBlock: cachedHead + 1,
+						startBlock: readAbove + 1,
 						firstLoad: false
 					})
 				).transactions.filter(({ hash }) => !pageHashes.has(hash));
