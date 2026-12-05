@@ -1,4 +1,4 @@
-use std::{cell::RefCell, collections::HashMap, future::Future};
+use std::{cell::RefCell, collections::HashMap, future::Future, thread::LocalKey};
 
 use candid::Principal;
 use ic_cdk::call::{CallResult, Error as CallError, RejectCode};
@@ -20,7 +20,9 @@ use super::{
     broadcast_state_model::BroadcastOutcome,
     utxo_read_model::{KeptUtxoReads, UtxoRead},
 };
-use crate::utils::rate_limiter::BTC_UTXO_PAGES_RATE_LIMITER;
+use crate::utils::rate_limiter::{
+    RateLimiter, BTC_UTXO_PAGES_RATE_LIMITER, BTC_UTXO_TIP_PAGES_RATE_LIMITER,
+};
 
 /// The start of the reject message the Bitcoin canister sends when its `send_transaction` returns
 /// an error, which it does only before queueing the transaction (a transaction it cannot decode).
@@ -131,6 +133,42 @@ pub async fn get_all_utxos(
     min_confirmations: Option<u32>,
     caller: Principal,
 ) -> Result<AllUtxos, GetAllUtxosError> {
+    read_utxos(
+        network,
+        address,
+        min_confirmations,
+        caller,
+        &BTC_UTXO_PAGES_RATE_LIMITER,
+    )
+    .await
+}
+
+/// [`get_all_utxos`] for a pruning's read at the chain tip, which takes its further pages from
+/// its own budget (`BTC_UTXO_TIP_PAGES_RATE_LIMITER`), so the read at the other floor never takes
+/// them.
+pub async fn get_all_tip_utxos(
+    network: BitcoinNetwork,
+    address: String,
+    min_confirmations: Option<u32>,
+    caller: Principal,
+) -> Result<AllUtxos, GetAllUtxosError> {
+    read_utxos(
+        network,
+        address,
+        min_confirmations,
+        caller,
+        &BTC_UTXO_TIP_PAGES_RATE_LIMITER,
+    )
+    .await
+}
+
+async fn read_utxos(
+    network: BitcoinNetwork,
+    address: String,
+    min_confirmations: Option<u32>,
+    caller: Principal,
+    page_budget: &'static LocalKey<RateLimiter>,
+) -> Result<AllUtxos, GetAllUtxosError> {
     let final_min_confirmations = read_floor(network, min_confirmations);
 
     let now_ns = ic_cdk::api::time();
@@ -148,7 +186,7 @@ pub async fn get_all_utxos(
                 final_min_confirmations.map(UtxosFilterInRequest::MinConfirmations),
             )
         },
-        || BTC_UTXO_PAGES_RATE_LIMITER.with(|limiter| limiter.check_principal(caller)),
+        || page_budget.with(|limiter| limiter.check_principal(caller)),
         |page| {
             get_utxos(
                 network,
