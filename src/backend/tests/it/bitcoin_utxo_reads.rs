@@ -215,6 +215,22 @@ impl Wallet {
             )
             .expect("btc_broadcast_transaction failed")
     }
+
+    /// Reserves UTXO 1 in a pending transaction, then lets an hour and a minute pass: the
+    /// reservation is past its hour and still spends a listed UTXO, so the pruning reads the tip.
+    fn reserve_utxo_an_hour_ago(&self) {
+        let started = self.pending_transactions();
+        assert!(
+            matches!(started, Err(BtcGetPendingTransactionsError::RateLimited(_))),
+            "{started:?}"
+        );
+        self.wait(NEXT_MINUTE);
+        self.pending_transactions()
+            .expect("the next call must finish the read");
+        assert_eq!(self.add_pending_transaction(vec![utxo(1)]), Ok(()));
+
+        self.wait(Duration::from_mins(61));
+    }
 }
 
 fn assert_spendable_utxos_rate_limited(result: &SpendableUtxosResult) {
@@ -327,6 +343,74 @@ fn test_a_reservation_after_the_check_reads_only_the_newest_page_for_five_minute
         .requests_during(|| wallet.pending_transactions());
     assert_pending_transactions_rate_limited(&pending);
     assert_eq!(requests, started_read());
+}
+
+#[test]
+fn test_a_reservation_past_its_hour_stays_while_the_tip_read_goes_on() {
+    let wallet = Wallet::new();
+    wallet.reserve_utxo_an_hour_ago();
+
+    // The read at 4 confirmations starts over, and the page budget stops it: nothing is pruned.
+    let (pruned, requests) = wallet
+        .stub
+        .requests_during(|| wallet.pending_transactions());
+    assert_pending_transactions_rate_limited(&pruned);
+    assert_eq!(requests, started_read());
+
+    // It finishes a minute later, still listing UTXO 1, so the pruning reads the tip, which its own
+    // page budget stops. The reservation stays while that read goes on.
+    wallet.wait(NEXT_MINUTE);
+    let (pruned, requests) = wallet
+        .stub
+        .requests_during(|| wallet.pending_transactions());
+    let pruned = pruned.expect("the read at 4 confirmations must finish");
+    assert_eq!(pruned.transactions.len(), 1);
+    assert_eq!(requests, [completed_read(), started_read()].concat());
+
+    // The tip read finishes a minute later. It lists UTXO 1, so the transaction is in no block and
+    // the reservation is freed.
+    wallet.wait(NEXT_MINUTE);
+    let (pruned, requests) = wallet
+        .stub
+        .requests_during(|| wallet.pending_transactions());
+    let pruned = pruned.expect("both reads must finish");
+    assert_eq!(pruned.transactions.len(), 0);
+    assert_eq!(requests, [vec![first_page()], completed_read()].concat());
+}
+
+#[test]
+fn test_the_pruning_reads_the_tip_apart_from_its_read_at_four_confirmations() {
+    let wallet = Wallet::new();
+    wallet.reserve_utxo_an_hour_ago();
+
+    let pruned = wallet.pending_transactions();
+    assert_pending_transactions_rate_limited(&pruned);
+    wallet.wait(NEXT_MINUTE);
+    let (pruned, requests) = wallet
+        .stub
+        .requests_during(|| wallet.pending_transactions());
+    let pruned = pruned.expect("the read at 4 confirmations must finish");
+    assert_eq!(pruned.transactions.len(), 1);
+    assert_eq!(requests, [completed_read(), started_read()].concat());
+
+    // Five minutes after it finished, the read at 4 confirmations starts over, and the page budget
+    // stops it. The tip read still goes on in that call, from the page it stopped at, and finishes.
+    wallet.wait(Duration::from_mins(6));
+    let (pruned, requests) = wallet
+        .stub
+        .requests_during(|| wallet.pending_transactions());
+    assert_pending_transactions_rate_limited(&pruned);
+    assert_eq!(requests, [started_read(), completed_read()].concat());
+
+    // The read at 4 confirmations finishes a minute later. The finished tip read is still kept, so
+    // the pruning reads only its newest page again, and frees the reservation.
+    wallet.wait(NEXT_MINUTE);
+    let (pruned, requests) = wallet
+        .stub
+        .requests_during(|| wallet.pending_transactions());
+    let pruned = pruned.expect("both reads must finish");
+    assert_eq!(pruned.transactions.len(), 0);
+    assert_eq!(requests, [completed_read(), vec![first_page()]].concat());
 }
 
 #[test]
