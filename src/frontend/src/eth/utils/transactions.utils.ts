@@ -37,6 +37,11 @@ import { dataSlice, getBytes, hexlify, isHexString, toBigInt } from 'ethers/util
 export const isTransactionPending = ({ blockNumber }: EthTransactionUi): boolean =>
 	isNullish(blockNumber);
 
+// A row the send flow added carries a `pendingTimestamp` until the history's row replaces it, and can
+// carry the block it was already mined in, but not the rows below it.
+export const isEthHistoryRow = ({ data: { pendingTimestamp } }: { data: Transaction }): boolean =>
+	isNullish(pendingTimestamp);
+
 // `0x` and the four bytes of a function selector, as hex.
 const SELECTOR_LENGTH = 10;
 
