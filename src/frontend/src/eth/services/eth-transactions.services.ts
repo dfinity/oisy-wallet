@@ -725,7 +725,11 @@ export const loadNextEthTransactionsByOldest: LoadOlderTransactions = async ({
 		return { success: false };
 	}
 
-	const oldestLoadedBlockNumber = oldest?.blockNumber;
+	// Native ETH pages below the rows from the history only: a row the send flow added can carry the
+	// block it was already mined in, but not the rows below it.
+	const oldestLoadedBlockNumber = nativeEthereum
+		? last(transactions.filter(isEthHistoryRow))?.data.blockNumber
+		: oldest?.blockNumber;
 
 	if (isNullish(oldestLoadedBlockNumber) && !nativeEthereum) {
 		return { success: false };

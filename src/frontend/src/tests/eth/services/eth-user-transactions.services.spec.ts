@@ -1606,6 +1606,60 @@ describe('eth-user-transactions.services', () => {
 				await vi.waitFor(() => expect(mockSaveUserTransactions).toHaveBeenCalledTimes(3));
 			});
 
+			// A send can add its row before the first load reads the history, with the block it was already
+			// mined in but not the rows below it. Started below it, older pages would end a history that
+			// holds nothing older, and the first load would then keep none of its page's cursor.
+			it('should load every row when Activity pages a list that holds only a send before the first load', async () => {
+				serveLists({
+					normal: [102, 100].map((block) => normalRow({ block })),
+					internal: [105, 104, 103].map((block) => internalRow({ block }))
+				});
+
+				ethAddressStore.set({ data: mockEthAddress, certified: false });
+
+				ethTransactionsStore.set({
+					tokenId: ETHEREUM_TOKEN_ID,
+					transactions: [sentRow({ block: 100 })]
+				});
+
+				const loadOlder = () =>
+					loadNextEthTransactionsByOldest({
+						token: ETHEREUM_TOKEN,
+						identity: mockIdentity,
+						signalEnd: vi.fn()
+					});
+
+				const { success } = await loadOlder();
+
+				expect(success).toBeTruthy();
+
+				await loadEthereumTransactions({
+					identity: mockIdentity,
+					networkId: ETHEREUM_NETWORK_ID,
+					tokenId: ETHEREUM_TOKEN_ID,
+					chainId: ETHEREUM_NETWORK.chainId,
+					standard: ETHEREUM_TOKEN.standard
+				});
+
+				let movedOn = true;
+
+				for (let page = 0; movedOn && page < 5; page++) {
+					({ success: movedOn } = await loadOlder());
+				}
+
+				expect(movedOn).toBeFalsy();
+
+				expect(loadedHashes(ETHEREUM_TOKEN_ID)).toEqual([
+					'0xinternal-103',
+					'0xinternal-104',
+					'0xinternal-105',
+					'0xnormal-100',
+					'0xnormal-102'
+				]);
+
+				expect(sentRowsLeft(ETHEREUM_TOKEN_ID)).toEqual([]);
+			});
+
 			// The cache can write the list while the first load reads the newest page, which reaches down to
 			// its cut only, and older pages start below the rows on screen.
 			it('should load the rows between the newest page and the rows the cache wrote meanwhile', async () => {

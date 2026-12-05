@@ -152,6 +152,25 @@ describe('EthTransactionsScroll', () => {
 		);
 	});
 
+	// A row the send flow added can carry the block it was already mined in, but not the rows below it.
+	it('should page the native history from the newest page when its list holds only a send', () => {
+		ethTransactionsStore.set({
+			tokenId: mockToken.id,
+			transactions: [
+				{ data: { ...mockTransactions[2], pendingTimestamp: Date.now() }, certified: false }
+			]
+		});
+
+		render(EthTransactionsScroll, { token: mockToken, children: mockSnippet });
+
+		expect(loadNextSpy).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({
+				tokenId: mockToken.id,
+				oldestLoadedBlockNumber: undefined
+			})
+		);
+	});
+
 	// Neither a page that brought no row nor rows the micro-transaction filter hides move the end of
 	// the list, and over an empty list there is nothing to scroll away and back.
 	it('should ask again after a page that moved the history on, even when the list stays empty', async () => {
