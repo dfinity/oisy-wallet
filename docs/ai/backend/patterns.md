@@ -241,23 +241,27 @@ one-shot approval, which should preserve their transaction identity.
   [`shared::types::api_keys::ApiKeys`](../../../src/shared/src/types/api_keys.rs).
   - `get_exchange_rates` is the per-caller fetch endpoint: it returns the
     USD price for each of the caller's priceable tokens (native + custom,
-    minus testnets / NFTs / ERC-4626), records the custom ones as active so
-    the timer keeps them warm, and starts a background refresh for any token
-    whose cache is older than `PRICE_STALENESS_THRESHOLD_SEC` (2 min) or
-    missing. Entries that are stale or missing at the time of the call are
-    returned as `None`, so returned prices never exceed the freshness window.
-    It's an `update` (writes `token_activity`, may issue HTTP outcalls).
+    minus testnets / NFTs / ERC-4626) and records the custom ones as active so
+    the recurring refresh keeps them warm. A price older than
+    `PRICE_STALENESS_THRESHOLD_SEC` (2 min) for a native token or
+    `CUSTOM_PRICE_STALENESS_THRESHOLD_SEC` (10 min) for a custom one, or
+    missing, is returned as `None`. It never sends a lookup itself. It's an
+    `update` (writes `token_activity` and the refresh queue).
+  - **Only the recurring refresh sends price lookups**, once a minute. Each
+    refresh asks for at most 500 custom tokens
+    (`MAX_CUSTOM_TOKENS_PER_REFRESH`, about 10 lookups); when more are active
+    or queued, they take turns (`take_in_turn`), so the number of lookups does
+    not grow with the number of accounts or tokens. The natives are outside
+    that budget. Keep any outcall a caller can cause behind such a budget.
   - **Token activity** is recorded only through
     `exchange::record_token_activity`: only while the refresh is on, only for
     priceable custom tokens (the natives are refreshed while callers ask for
     rates), at most 3 times a minute per caller
-    (`TOKEN_ACTIVITY_RATE_LIMITER`, which also gates the refresh that
-    `get_exchange_rates` starts), and for at most 2,000 tokens at a time
+    (`TOKEN_ACTIVITY_RATE_LIMITER`), and for at most 2,000 tokens at a time
     (`MAX_TOKEN_ACTIVITY_ENTRIES`). Housekeeping evicts inactive entries in
     budgeted timer batches. A caller's stale tokens the map did not take are
-    fetched by the refresh `get_exchange_rates` starts or, while another
-    refresh holds the lock, queued for the next one (at most 500,
-    `QUEUED_FOR_REFRESH`).
+    queued for the refresh (at most 500, `QUEUED_FOR_REFRESH`); the ones a
+    refresh leaves out keep their place for the next.
   - A refresh fetches the native tokens and the custom tokens as two groups
     and caches each as soon as its own lookups return.
   - `get_exchange_rate(TokenId)` is a legacy cache-only query for callers
