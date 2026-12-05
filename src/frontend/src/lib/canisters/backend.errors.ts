@@ -13,6 +13,7 @@ import type {
 } from '$declarations/backend/backend.did';
 import {
 	BtcBroadcastTransactionCanisterError,
+	BtcSpendableUtxosRateLimitedError,
 	CanisterInternalError,
 	OnramperRateLimitedError,
 	OnramperSecretNotConfiguredError,
@@ -137,7 +138,7 @@ export const mapBtcGetSpendableUtxosError = (
 	}
 
 	if ('RateLimited' in err) {
-		return mapRateLimitError(err.RateLimited);
+		return new BtcSpendableUtxosRateLimitedError(mapRateLimitError(err.RateLimited).message);
 	}
 
 	if ('InvalidDelegationChain' in err) {
