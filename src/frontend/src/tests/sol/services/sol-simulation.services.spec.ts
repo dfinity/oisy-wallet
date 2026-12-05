@@ -598,6 +598,50 @@ describe('sol-simulation.services', () => {
 
 			expect(result?.rescaledMints).toStrictEqual([mockSplAddress]);
 		});
+
+		// Read side by side, the state before and the run can see different slots, and a multiplier the
+		// issuer changed in between would read as one the run changes.
+		describe('read at one slot', () => {
+			const snapshotParams = () => ({
+				...params(message([mockSplAddress])),
+				consistentSnapshot: true
+			});
+
+			it('should not return a mint whose multiplier changed between two reads on different slots', async () => {
+				vi.mocked(getMultipleAccountsInfoWithContext)
+					.mockResolvedValueOnce({
+						slot: 100n,
+						value: [systemAccount(1_000_000n), mintAccount('1')]
+					})
+					.mockResolvedValueOnce({
+						slot: 101n,
+						value: [systemAccount(1_000_000n), mintAccount('2')]
+					});
+				vi.mocked(simulateTransactionAccounts).mockResolvedValue(
+					simulated({ accounts: [systemAccount(994_000n), mintAccount('2')], slot: 101n })
+				);
+
+				const result = await simulateSolTransaction(snapshotParams());
+
+				expect(simulateTransactionAccounts).toHaveBeenCalledTimes(2);
+				expect(result?.slot).toBe(101n);
+				expect(result).not.toHaveProperty('rescaledMints');
+			});
+
+			it('should return a mint whose multiplier the run changes', async () => {
+				vi.mocked(getMultipleAccountsInfoWithContext).mockResolvedValue({
+					slot: 100n,
+					value: [systemAccount(1_000_000n), mintAccount('1')]
+				});
+				vi.mocked(simulateTransactionAccounts).mockResolvedValue(
+					simulated({ accounts: [systemAccount(994_000n), mintAccount('0.001')], slot: 100n })
+				);
+
+				const result = await simulateSolTransaction(snapshotParams());
+
+				expect(result?.rescaledMints).toStrictEqual([mockSplAddress]);
+			});
+		});
 	});
 
 	describe('accounts opened inside an instruction', () => {

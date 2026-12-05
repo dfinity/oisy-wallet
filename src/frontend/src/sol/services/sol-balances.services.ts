@@ -97,7 +97,8 @@ export const loadSolNetworkBalances = async ({
 		return acc;
 	}, new Map());
 
-	// The raw amount of each balance stated scaled, for the UI to state again with what it keeps.
+	// The raw amount of each Token-2022 balance, scaled or not, for the UI to state again with what it
+	// keeps: a later read of the mint can bring a multiplier this one did not see.
 	const rawAmounts: Partial<Record<SplTokenAddress, bigint>> = {};
 
 	const spl = tokens.reduce<Partial<Record<SplTokenAddress, bigint>>>(
@@ -145,12 +146,12 @@ export const loadSolNetworkBalances = async ({
 
 			const { config } = scale;
 
+			rawAmounts[tokenAddress] = tokenAccount.amount;
+
 			if (isNullish(config)) {
 				acc[tokenAddress] = tokenAccount.amount;
 				return acc;
 			}
-
-			rawAmounts[tokenAddress] = tokenAccount.amount;
 
 			acc[tokenAddress] = toScaledUiAmount({
 				amount: tokenAccount.amount,
@@ -163,9 +164,10 @@ export const loadSolNetworkBalances = async ({
 		{}
 	);
 
+	// Every read, `null` included, so that the UI drops a multiplier the mint no longer has.
 	const scaledUiAmounts = [...scales.entries()].reduce<
 		Partial<Record<SplTokenAddress, SplScaledUiAmountRead>>
-	>((acc, [mint, read]) => (isNullish(read.config) ? acc : { ...acc, [mint]: read }), {});
+	>((acc, [mint, read]) => ({ ...acc, [mint]: read }), {});
 
 	// A wallet that never received anything has no account on chain.
 	return {

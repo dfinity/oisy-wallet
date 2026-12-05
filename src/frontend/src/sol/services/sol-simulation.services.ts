@@ -584,8 +584,9 @@ const simulate = async ({
  * A caller that signs exactly the bytes it simulates passes `replaceRecentBlockhash: false`, so
  * that a blockhash that has expired fails the run instead of being replaced, and
  * `consistentSnapshot: true`, so that the deltas are only what the transaction does (see
- * `readSnapshotAtOneSlot`), at the cost of one more round trip. Both default to what the
- * WalletConnect review needs.
+ * `readSnapshotAtOneSlot`), at the cost of one more round trip. The WalletConnect review takes
+ * the default blockhash replacement, and reads at one slot too, since it compares each mint's
+ * scaled UI amount before and after the run.
  */
 export const simulateSolTransaction = async (params: {
 	base64EncodedTransactionMessage: string;

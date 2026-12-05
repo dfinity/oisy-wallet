@@ -250,18 +250,38 @@ describe('spl-scaled-ui-amount.services', () => {
 				expect(spyGetMultipleAccountsInfoWithContext).toHaveBeenCalledOnce();
 			});
 
-			it('should not read a mint without one again, however long ago it was read', async () => {
+			it('should read a mint without one again once it is older than the max age', async () => {
 				const plain = newMint();
 
 				accounts.set(plain, mintAccount());
 
 				await loadSplScaledUiAmounts({ tokenAddresses: [plain], network });
 
-				vi.advanceTimersByTime(10 * SPL_SCALED_UI_AMOUNT_MAX_AGE_MILLIS);
+				vi.advanceTimersByTime(SPL_SCALED_UI_AMOUNT_MAX_AGE_MILLIS);
 
 				await loadSplScaledUiAmounts({ tokenAddresses: [plain], network });
 
-				expect(spyGetMultipleAccountsInfoWithContext).toHaveBeenCalledOnce();
+				expect(spyGetMultipleAccountsInfoWithContext).toHaveBeenCalledTimes(2);
+			});
+
+			// Token-2022 lets a mint be removed at zero supply, and a new mint at its address can scale.
+			it('should scale a mint created again with a multiplier on a read that allows no age', async () => {
+				const recreated = newMint();
+
+				accounts.set(recreated, mintAccount());
+
+				await loadSplScaledUiAmounts({ tokenAddresses: [recreated], network });
+
+				accounts.set(recreated, mintAccount(tenfold));
+
+				await loadSplScaledUiAmounts({ tokenAddresses: [recreated], network, maxAgeMillis: 0 });
+
+				expect(get(splScaledUiAmountStore)[network]?.[recreated]).toStrictEqual({
+					multiplier: 1,
+					newMultiplier: 10,
+					newMultiplierEffectiveTimestamp: 0,
+					decimals: 6
+				});
 			});
 
 			it('should keep the read of the later slot when an older read is answered after it', async () => {

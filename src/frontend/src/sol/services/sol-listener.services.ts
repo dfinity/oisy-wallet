@@ -69,9 +69,10 @@ const syncTokenTransactions = ({
 };
 
 /**
- * A balance of the worker as the UI states it. A scaled one is stated again from its raw amount with
- * the configuration the store keeps: the worker's own read, or a later read of the mint. The UI
- * converts what the user types with that one, so the balance must state the same.
+ * A balance of the worker as the UI states it. One with a raw amount is stated again from it with
+ * what the store keeps for the mint, the worker's own read or a later one: scaled with its
+ * configuration, or as the raw amount for `null`. The UI converts what the user types with that one,
+ * so the balance must state the same.
  */
 const toStatedBalance = ({
 	balance,
@@ -82,13 +83,15 @@ const toStatedBalance = ({
 	raw: bigint | undefined;
 	config: Nullish<SplScaledUiAmountConfig>;
 }): bigint =>
-	isNullish(raw) || isNullish(config)
+	isNullish(raw) || config === undefined
 		? balance
-		: toScaledUiAmount({
-				amount: raw,
-				multiplier: scaledUiAmountMultiplier({ config }),
-				decimals: config.decimals
-			});
+		: isNullish(config)
+			? raw
+			: toScaledUiAmount({
+					amount: raw,
+					multiplier: scaledUiAmountMultiplier({ config }),
+					decimals: config.decimals
+				});
 
 /**
  * Writes one tick of a Solana network worker into the per-token stores: each balance to its token,

@@ -297,6 +297,99 @@ describe('sol-listener.services', () => {
 			);
 		});
 
+		// A mint can be removed at zero supply and created again at its address with the other
+		// configuration, so a read without a multiplier and a read with one can follow each other.
+		describe('a mint created again with the other configuration', () => {
+			const tenfold = {
+				multiplier: 10,
+				newMultiplier: 10,
+				newMultiplierEffectiveTimestamp: 0,
+				decimals: 8
+			};
+
+			const syncPlainBalance = (slot: bigint) =>
+				syncWallet({
+					data: mockPostMessage({
+						balances: {
+							...mockBalances,
+							spl: { ...mockBalances.spl, [mint]: 100_000_000n },
+							scaledUiAmounts: { [mint]: { config: null, slot } },
+							rawAmounts: { [mint]: 100_000_000n }
+						}
+					}),
+					routing
+				});
+
+			it('should drop an older multiplier for a later read without one, and state the balance as posted', () => {
+				splScaledUiAmountStore.set({
+					network: SolanaNetworks.mainnet,
+					reads: { [mint]: { config: tenfold, slot: 100n } }
+				});
+
+				const spyBatchSet = vi.spyOn(balancesStore, 'batchSet');
+
+				syncPlainBalance(200n);
+
+				expect(get(splScaledUiAmountStore)[SolanaNetworks.mainnet]?.[mint]).toBeNull();
+				expect(spyBatchSet).toHaveBeenCalledWith({
+					id: splTokenId,
+					data: { data: 100_000_000n, certified: false }
+				});
+
+				spyBatchSet.mockRestore();
+			});
+
+			it('should state a balance read without a multiplier with a later one, from its raw amount', () => {
+				splScaledUiAmountStore.set({
+					network: SolanaNetworks.mainnet,
+					reads: { [mint]: { config: tenfold, slot: 200n } }
+				});
+
+				const spyBatchSet = vi.spyOn(balancesStore, 'batchSet');
+
+				syncPlainBalance(100n);
+
+				expect(get(splScaledUiAmountStore)[SolanaNetworks.mainnet]?.[mint]).toStrictEqual(tenfold);
+				// Tenfold, as the multiplier the UI keeps and converts what the user types with.
+				expect(spyBatchSet).toHaveBeenCalledWith({
+					id: splTokenId,
+					data: { data: 1_000_000_000n, certified: false }
+				});
+
+				spyBatchSet.mockRestore();
+			});
+
+			it('should state an older scaled balance unscaled after a later read without a multiplier', () => {
+				splScaledUiAmountStore.set({
+					network: SolanaNetworks.mainnet,
+					reads: { [mint]: { config: null, slot: 200n } }
+				});
+
+				const spyBatchSet = vi.spyOn(balancesStore, 'batchSet');
+
+				// Read at slot 100, while the mint still scaled tenfold.
+				syncWallet({
+					data: mockPostMessage({
+						balances: {
+							...mockBalances,
+							spl: { ...mockBalances.spl, [mint]: 1_000_000_000n },
+							scaledUiAmounts: { [mint]: { config: tenfold, slot: 100n } },
+							rawAmounts: { [mint]: 100_000_000n }
+						}
+					}),
+					routing
+				});
+
+				expect(get(splScaledUiAmountStore)[SolanaNetworks.mainnet]?.[mint]).toBeNull();
+				expect(spyBatchSet).toHaveBeenCalledWith({
+					id: splTokenId,
+					data: { data: 100_000_000n, certified: false }
+				});
+
+				spyBatchSet.mockRestore();
+			});
+		});
+
 		// The balances leave out a mint whose account could not be read, so as not to report zero for a
 		// balance the user may well hold.
 		it('should keep the balance of an SPL token whose mint the balances leave out', async () => {

@@ -96,16 +96,16 @@ const mintReadKey = ({
 
 /**
  * Names the mints records mention, and reads how each scales its amounts. Best effort: an unnamed
- * token still renders, and both loaders skip mints they have already asked about, so a busy wallet
- * does not re-ask per page.
+ * token still renders, and each loader skips the mints it holds, names for the session and
+ * multipliers for a minute, so a busy wallet does not re-ask per page.
  *
  * A mint another call is reading is waited for rather than asked about again: the loaders know a
  * mint only once its read returns, and the worker reads the cached records of every token at once
  * when it starts, a record cached under several tokens naming the same mints in each.
  *
  * A call waits only for the mints the stores do not hold yet, each for the request that reads it,
- * not for the rest of its batch. A mint they hold is still read again where its multiplier is due,
- * without holding the call up.
+ * not for the rest of its batch. A mint they hold is still read again where its scaled UI amount is
+ * due, without holding the call up.
  */
 export const loadSolTransactionMints = async ({
 	tokenAddresses,
