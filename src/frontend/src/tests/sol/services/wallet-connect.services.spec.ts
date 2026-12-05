@@ -61,6 +61,7 @@ import {
 } from '$sol/utils/sol-transactions.utils';
 import en from '$tests/mocks/i18n.mock';
 import { mockIdentity } from '$tests/mocks/identity.mock';
+import { mockParsedMintAccount } from '$tests/mocks/sol-rpc.mock';
 import { mockSolSignature } from '$tests/mocks/sol-signatures.mock';
 import {
 	createMockSolCompiledTransactionMessageBytes,
@@ -566,11 +567,7 @@ describe('wallet-connect.services', () => {
 			};
 
 			// What the network answers for a mint without a scaled UI amount.
-			const plainMint = {
-				data: { parsed: { type: 'mint', info: { decimals: 6 } } }
-			} as unknown as Awaited<
-				ReturnType<typeof getMultipleAccountsInfoWithContext>
-			>['value'][number];
+			const plainMint = mockParsedMintAccount();
 
 			it('should attach the preview to the decoded review', async () => {
 				vi.mocked(simulateSolTransaction).mockResolvedValue({
@@ -810,26 +807,13 @@ describe('wallet-connect.services', () => {
 
 					await decode({ base64EncodedTransactionMessage, networkId, address: mockSolAddress });
 
-					const tenfold = {
-						data: {
-							parsed: {
-								type: 'mint',
-								info: {
-									decimals: 6,
-									extensions: [
-										{
-											extension: 'scaledUiAmountConfig',
-											state: {
-												multiplier: '10',
-												newMultiplier: '10',
-												newMultiplierEffectiveTimestamp: 0
-											}
-										}
-									]
-								}
-							}
+					const tenfold = mockParsedMintAccount({
+						scaledUiAmountConfig: {
+							multiplier: '10',
+							newMultiplier: '10',
+							newMultiplierEffectiveTimestamp: 0
 						}
-					} as unknown as typeof plainMint;
+					});
 
 					vi.mocked(getMultipleAccountsInfoWithContext).mockResolvedValueOnce({
 						slot: 400n,
@@ -1009,11 +993,7 @@ describe('wallet-connect.services', () => {
 				};
 
 				// What the network answers for a mint without a scaled UI amount.
-				const plainMint = {
-					data: { parsed: { type: 'mint', info: { decimals: 6 } } }
-				} as unknown as Awaited<
-					ReturnType<typeof getMultipleAccountsInfoWithContext>
-				>['value'][number];
+				const plainMint = mockParsedMintAccount();
 
 				beforeEach(() => {
 					vi.mocked(getMultipleAccountsInfo).mockResolvedValue([
@@ -1148,11 +1128,7 @@ describe('wallet-connect.services', () => {
 				];
 
 				// What the network answers for a mint without a scaled UI amount.
-				const plainMint = {
-					data: { parsed: { type: 'mint', info: { decimals: 6 } } }
-				} as unknown as Awaited<
-					ReturnType<typeof getMultipleAccountsInfoWithContext>
-				>['value'][number];
+				const plainMint = mockParsedMintAccount();
 
 				let spyMapSolInstructionSummaries: MockInstance<
 					typeof solInstructionSummaryUtils.mapSolInstructionSummaries

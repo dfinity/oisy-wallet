@@ -19,6 +19,7 @@ import type { SolAddress } from '$sol/types/address';
 import { SolanaNetworks } from '$sol/types/network';
 import type { SolanaParsedAccountInfo } from '$sol/types/sol-rpc';
 import type { SplToken } from '$sol/types/spl';
+import { mockBase64Account, mockParsedMintAccount } from '$tests/mocks/sol-rpc.mock';
 import { assertNonNullish } from '@dfinity/utils';
 import { getAddressDecoder } from '@solana/kit';
 import { get } from 'svelte/store';
@@ -40,22 +41,8 @@ describe('spl-scaled-ui-amount.services', () => {
 		return getAddressDecoder().decode(bytes);
 	};
 
-	const mintAccount = (
-		scaledUiAmountConfig?: Record<string, unknown>
-	): NonNullable<SolanaParsedAccountInfo> =>
-		({
-			data: {
-				parsed: {
-					type: 'mint',
-					info: {
-						decimals: 6,
-						...(scaledUiAmountConfig !== undefined && {
-							extensions: [{ extension: 'scaledUiAmountConfig', state: scaledUiAmountConfig }]
-						})
-					}
-				}
-			}
-		}) as unknown as NonNullable<SolanaParsedAccountInfo>;
+	const mintAccount = (scaledUiAmountConfig?: Record<string, unknown>) =>
+		mockParsedMintAccount({ scaledUiAmountConfig });
 
 	const tenfold = { multiplier: '1', newMultiplier: '10', newMultiplierEffectiveTimestamp: 0 };
 
@@ -144,9 +131,7 @@ describe('spl-scaled-ui-amount.services', () => {
 			const unparsed = newMint();
 			const parsed = newMint();
 
-			accounts.set(unparsed, {
-				data: ['', 'base64']
-			} as unknown as NonNullable<SolanaParsedAccountInfo>);
+			accounts.set(unparsed, mockBase64Account);
 			accounts.set(parsed, mintAccount(tenfold));
 
 			await expect(
