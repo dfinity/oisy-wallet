@@ -114,7 +114,9 @@ pub struct AllUtxos {
 ///
 /// The pages read are kept for the caller (`KeptUtxoReads`), and the caller's next read at the same
 /// floor continues from the page it stopped at. So an address with more UTXOs than one minute of
-/// the budget reads is read over several calls. Its pages list the UTXOs as of the call that read
+/// the budget reads is read over several calls, unless its pages come slowly: the budget's window
+/// moves on while a call waits for them, so at 3 seconds a page or more one call reads every page,
+/// and can take minutes. Its pages list the UTXOs as of the call that read
 /// the first page (`AllUtxos::read_started_ns`). The call that completes it reads the newest pages
 /// again, down to the newest UTXO listed, so every UTXO that has cleared `min_confirmations` since
 /// is listed too. That refresh takes its pages from the budget like any other, and one the budget
@@ -186,7 +188,7 @@ async fn read_utxos(
 
     read_all_utxos(
         kept,
-        now_ns,
+        ic_cdk::api::time,
         || {
             get_utxos(
                 network,
@@ -252,13 +254,13 @@ fn read_floor(network: BitcoinNetwork, min_confirmations: Option<u32>) -> Option
     }
 }
 
-/// [`get_all_utxos`] from the caller's `kept` read, if any, with the calls and the budget as
-/// closures, so unit tests can drive it: `fetch_first_page` reads the address's first page, and
-/// `keep` keeps a read for the caller's next reads, one that ran out of budget or one of more than
-/// one page that finished (`UtxoRead::finished_at_ns`).
+/// [`get_all_utxos`] from the caller's `kept` read, if any, with the clock, the calls and the
+/// budget as closures, so unit tests can drive it: `now` tells the time, `fetch_first_page` reads
+/// the address's first page, and `keep` keeps a read for the caller's next reads, one that ran out
+/// of budget or one of more than one page that finished (`UtxoRead::finished_at_ns`).
 async fn read_all_utxos<FirstPageFut, PageFut>(
     kept: Option<UtxoRead>,
-    now_ns: u64,
+    now: impl Fn() -> u64,
     mut fetch_first_page: impl FnMut() -> FirstPageFut,
     mut take_page: impl FnMut() -> Result<(), RateLimitError>,
     mut fetch_page: impl FnMut(Page) -> PageFut,
@@ -273,12 +275,13 @@ where
     let mut read = if let Some(read) = kept {
         read
     } else {
+        let started_at_ns = now();
         let first_page = fetch_first_page()
             .await
             .map_err(GetAllUtxosError::InternalError)?;
 
         UtxoRead {
-            started_at_ns: now_ns,
+            started_at_ns,
             utxos: first_page.utxos,
             next_page: first_page.next_page,
             refresh_down_to: None,
@@ -305,7 +308,9 @@ where
                     utxos: read.utxos.clone(),
                     next_page: None,
                     refresh_down_to: None,
-                    finished_at_ns: read.finished_at_ns.or(Some(now_ns)),
+                    // When it finished, not when the call began: one call can read pages for
+                    // minutes. A refresh keeps the time the read first finished.
+                    finished_at_ns: read.finished_at_ns.or_else(|| Some(now())),
                 });
             }
             return Ok(AllUtxos {
@@ -618,7 +623,10 @@ fn initialize_default_fee_percentiles(network: BitcoinNetwork) -> Vec<u64> {
 
 #[cfg(test)]
 mod tests {
-    use std::{cell::RefCell, future::ready};
+    use std::{
+        cell::{Cell, RefCell},
+        future::ready,
+    };
 
     use candid::Principal;
     use futures::executor::block_on;
@@ -818,7 +826,7 @@ mod tests {
 
         block_on(read_all_utxos(
             kept,
-            now_ns,
+            || now_ns,
             || ready(Ok(first_page.clone())),
             || {
                 if left == 0 {
@@ -916,7 +924,7 @@ mod tests {
     fn a_read_of_one_page_is_not_kept() {
         let result = block_on(read_all_utxos(
             None,
-            10,
+            || 10,
             || ready(Ok(page(1, None))),
             || panic!("a single page must not take from the budget"),
             |_| ready(Err("a single page must not fetch another".to_string())),
@@ -934,7 +942,7 @@ mod tests {
 
         let result = block_on(read_all_utxos(
             None,
-            10,
+            || 10,
             || {
                 *first_pages.borrow_mut() += 1;
                 ready(Ok(page(1, Some(2))))
@@ -967,6 +975,58 @@ mod tests {
     }
 
     #[test]
+    fn a_read_finished_in_one_long_call_is_kept_from_the_time_it_finished() {
+        // At 3 seconds a page or more, the budget's window moves on as fast as the call takes
+        // pages, so one call can read every page and take minutes: here its two further pages
+        // take 6.
+        const PAGE_NS: u64 = 3 * 60 * 1_000_000_000;
+        let reads = RefCell::new(KeptUtxoReads::default());
+        let caller = Principal::from_slice(&[1]);
+        let clock = Cell::new(10);
+        let fetched = RefCell::new(vec![]);
+        let mut fetch_page = fetch_from_three_pages(&fetched);
+
+        let result = block_on(read_all_utxos(
+            None,
+            || clock.get(),
+            || ready(Ok(page(1, Some(2)))),
+            || Ok(()),
+            |token| {
+                clock.set(clock.get() + PAGE_NS);
+                fetch_page(token)
+            },
+            |read| {
+                reads.borrow_mut().keep(
+                    caller,
+                    BitcoinNetwork::Mainnet,
+                    Some(4),
+                    KeptUtxoRead {
+                        address: ADDRESS.to_string(),
+                        read,
+                        finished_read_ttl_ns: FINISHED_UTXO_READ_TTL_NS,
+                    },
+                    clock.get(),
+                );
+            },
+        ));
+
+        assert!(result.is_ok());
+        let finished_ns = 10 + 2 * PAGE_NS;
+        assert_eq!(clock.get(), finished_ns);
+        let kept = reads.borrow_mut().take(
+            caller,
+            BitcoinNetwork::Mainnet,
+            ADDRESS,
+            Some(4),
+            finished_ns + FINISHED_UTXO_READ_TTL_NS - 1,
+        );
+        assert_eq!(
+            kept.map(|read| (read.started_at_ns, read.finished_at_ns)),
+            Some((10, Some(finished_ns)))
+        );
+    }
+
+    #[test]
     fn a_read_stopped_by_a_failed_page_is_not_kept() {
         let kept = RefCell::new(false);
 
@@ -978,7 +1038,7 @@ mod tests {
                 refresh_down_to: None,
                 finished_at_ns: None,
             }),
-            70,
+            || 70,
             || ready(Ok(page(1, Some(2)))),
             || Ok(()),
             |_| ready(Err("page unavailable".to_string())),
@@ -1037,7 +1097,7 @@ mod tests {
 
         let result = block_on(read_all_utxos(
             Some(continued_read()),
-            70,
+            || 70,
             || ready(Ok(newest_first_page())),
             || {
                 taken += 1;
@@ -1072,7 +1132,7 @@ mod tests {
 
         let first = block_on(read_all_utxos(
             Some(continued_read()),
-            70,
+            || 70,
             || ready(Ok(newest_first_page())),
             || {
                 if left == 0 {
@@ -1101,7 +1161,7 @@ mod tests {
         // By the next call, UTXO 13 has cleared the floor too.
         let second = block_on(read_all_utxos(
             kept,
-            130,
+            || 130,
             || {
                 ready(Ok(GetUtxosResponse {
                     utxos: vec![utxo_at(13, 103), utxo_at(12, 102)],
