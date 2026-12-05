@@ -1627,8 +1627,8 @@ export const solWrappedSolOpeningsReturnedToWallet = ({
 /**
  * The stake account a Stake `Initialize` or `InitializeChecked` sets up.
  *
- * Read on its own rather than in the shape the RPC reports, which leaves the Stake program out (see
- * `vocabularyOf`). An instruction the decoder cannot read sets nothing up.
+ * Read on its own rather than through `asSolParsedRpcInstruction`, which leaves the Stake program out
+ * (see `vocabularyOf`). An instruction the decoder cannot read sets nothing up.
  */
 const solStakeAccountInitialised = (instruction: unknown): SolAddress | undefined => {
 	if (!isKitInstruction(instruction) || instruction.programAddress !== STAKE_PROGRAM_ADDRESS) {
