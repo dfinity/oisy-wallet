@@ -307,3 +307,6 @@ export const NFT_THUMBNAIL_TIMEOUT_MILLIS = 20_000;
 
 // ZERO ETH address
 export const ZERO_ETH_ADDRESS = '0x0000000000000000000000000000000000000000';
+
+// The longest delay a timer holds: a longer one fires at once.
+export const MAX_TIMER_DELAY_MILLIS = 2 ** 31 - 1;

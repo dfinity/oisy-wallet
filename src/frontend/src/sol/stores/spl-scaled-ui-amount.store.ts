@@ -1,3 +1,4 @@
+import { MAX_TIMER_DELAY_MILLIS } from '$lib/constants/app.constants';
 import type { SolanaNetworkType } from '$sol/types/network';
 import type {
 	SplScaledUiAmountConfig,
@@ -6,9 +7,6 @@ import type {
 } from '$sol/types/spl';
 import { isNullish, nonNullish } from '@dfinity/utils';
 import { writable, type Readable } from 'svelte/store';
-
-// The longest delay a timer holds: a longer one fires at once.
-const MAX_TIMER_DELAY_MILLIS = 2 ** 31 - 1;
 
 /**
  * Per network and then per mint: the scaled UI amount of the mint, or `null` when it has none. A
