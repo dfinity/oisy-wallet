@@ -1,5 +1,6 @@
 import { ZERO } from '$lib/constants/app.constants';
 import { ProgressStepsSendSol } from '$lib/enums/progress-steps';
+import { i18n } from '$lib/stores/i18n.store';
 import type { NullishIdentity } from '$lib/types/identity';
 import type { Token } from '$lib/types/token';
 import { getMultipleAccountsInfo, loadTokenAccount } from '$sol/api/solana.api';
@@ -62,6 +63,7 @@ import {
 	createRecentSignatureConfirmationPromiseFactory,
 	waitForRecentTransactionConfirmation
 } from '@solana/transaction-confirmation';
+import { get } from 'svelte/store';
 
 const setFeePayerToTransaction = ({
 	transactionMessage,
@@ -190,8 +192,9 @@ const toTransferAmount = async ({
 
 	const transferAmount = fromScaledUiAmount({ amount, multiplier, decimals });
 
+	// A check on what the user typed rather than a failure, so the user reads it, in their language.
 	if (transferAmount === ZERO && amount > ZERO) {
-		throw new Error(`The amount ${amount} is below one raw unit of ${tokenAddress}.`);
+		throw new Error(get(i18n).send.assertion.amount_invalid);
 	}
 
 	return transferAmount;

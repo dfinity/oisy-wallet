@@ -429,7 +429,7 @@ describe('sol-send.services', () => {
 
 				// One raw unit is 10 scaled units, so 1 scaled unit converts to none of the token.
 				await expect(sendSol({ ...mockParams, amount: 1n, token: token2022 })).rejects.toThrow(
-					`The amount 1 is below one raw unit of ${token2022.address}.`
+					en.send.assertion.amount_invalid
 				);
 
 				expect(getTransferCheckedInstruction).not.toHaveBeenCalled();
