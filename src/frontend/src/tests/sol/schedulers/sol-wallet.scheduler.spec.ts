@@ -18,8 +18,12 @@ import {
 	resolveSolSignatures
 } from '$sol/services/sol-resolve-signatures.services';
 import { getSolSignatures } from '$sol/services/sol-signatures.services';
+import { loadSolTransactionMints } from '$sol/services/sol-transactions.services';
 import { saveSolFinalizedTransactions } from '$sol/services/sol-user-transactions.services';
+import * as splScaledUiAmountServices from '$sol/services/spl-scaled-ui-amount.services';
+import * as splTokenMetadataServices from '$sol/services/spl-token-metadata.services';
 import { splScaledUiAmountStore } from '$sol/stores/spl-scaled-ui-amount.store';
+import { splTokenMetadataStore } from '$sol/stores/spl-token-metadata.store';
 import type { SolAddress } from '$sol/types/address';
 import { SolanaNetworks } from '$sol/types/network';
 import type { SolSignaturesCursor } from '$sol/types/sol-api';
@@ -42,6 +46,7 @@ import {
 	mockSolAddress2,
 	mockSplAddress
 } from '$tests/mocks/sol.mock';
+import { runResolvedPromises } from '$tests/utils/timers.test-utils';
 import { isNullish, jsonReviver, nonNullish } from '@dfinity/utils';
 import { SOLANA_ERROR__JSON_RPC__SERVER_ERROR_UNSUPPORTED_TRANSACTION_VERSION } from '@solana/kit';
 import { get } from 'svelte/store';
@@ -228,6 +233,7 @@ describe('sol-wallet.scheduler', () => {
 
 		// What the history read is kept for the session, so each test starts without it.
 		splScaledUiAmountStore.reset();
+		splTokenMetadataStore.reset();
 
 		mockAuthStore();
 
@@ -955,6 +961,73 @@ describe('sol-wallet.scheduler', () => {
 			});
 		});
 
+		it('should post the multiplier a read under way for a mint of its new records returns', async () => {
+			const held = {
+				multiplier: 1,
+				newMultiplier: 1,
+				newMultiplierEffectiveTimestamp: 0,
+				decimals: 8
+			};
+			const read = { ...held, newMultiplier: 10 };
+
+			splScaledUiAmountStore.set({
+				network: SolanaNetworks.mainnet,
+				reads: { [mint2]: { config: held, slot: 1n } }
+			});
+
+			let finishRead: () => void = () => undefined;
+
+			const spyLoadSplScaledUiAmounts = vi
+				.spyOn(splScaledUiAmountServices, 'loadSplScaledUiAmounts')
+				.mockImplementation(
+					() =>
+						new Promise((resolve) => {
+							finishRead = () => {
+								splScaledUiAmountStore.set({
+									network: SolanaNetworks.mainnet,
+									reads: { [mint2]: { config: read, slot: 2n } }
+								});
+
+								resolve();
+							};
+						})
+				);
+			const spyLoadSplTokenMetadata = vi
+				.spyOn(splTokenMetadataServices, 'loadSplTokenMetadata')
+				.mockResolvedValue(undefined);
+
+			// The read resolving a record of the mint starts, still under way when resolving returns.
+			const reading = loadSolTransactionMints({
+				tokenAddresses: [mint2],
+				network: SolanaNetworks.mainnet
+			});
+
+			vi.mocked(resolveSolSignatures).mockImplementation(({ signatures }) =>
+				Promise.resolve({
+					transactions: toResolved(signatures).map(({ transaction, sources }) => ({
+						transaction: { ...transaction, netChanges: [{ tokenAddress: mint2, delta: 7n }] },
+						sources
+					})),
+					unreadable: []
+				})
+			);
+
+			const tick = scheduler.trigger(data);
+
+			await runResolvedPromises();
+
+			finishRead();
+
+			await Promise.all([tick, reading]);
+
+			expect(walletPosts()[0].data.wallet.transactionsScaledUiAmounts).toStrictEqual({
+				[mint2]: { config: read, slot: 2n }
+			});
+
+			spyLoadSplScaledUiAmounts.mockRestore();
+			spyLoadSplTokenMetadata.mockRestore();
+		});
+
 		it('should post no scaled UI amounts for records that mention no mint it read', async () => {
 			splScaledUiAmountStore.set({
 				network: SolanaNetworks.mainnet,
@@ -974,6 +1047,44 @@ describe('sol-wallet.scheduler', () => {
 			await scheduler.trigger(data);
 
 			expect(walletPosts()[0].data.wallet).not.toHaveProperty('transactionsScaledUiAmounts');
+		});
+
+		it('should post the names it read for the mints its new records mention', async () => {
+			const named = { name: 'Named Token', symbol: 'NAMED' };
+
+			// What reading the history left in the worker's store: a mint the records mention, and one
+			// they do not.
+			splTokenMetadataStore.set({
+				network: SolanaNetworks.mainnet,
+				metadata: { [mint2]: named, [mint]: { name: 'Other Token', symbol: 'OTHER' } }
+			});
+
+			vi.mocked(resolveSolSignatures).mockImplementation(({ signatures }) =>
+				Promise.resolve({
+					transactions: toResolved(signatures).map(({ transaction, sources }) => ({
+						transaction: { ...transaction, netChanges: [{ tokenAddress: mint2, delta: 7n }] },
+						sources
+					})),
+					unreadable: []
+				})
+			);
+
+			await scheduler.trigger(data);
+
+			expect(walletPosts()[0].data.wallet.transactionsTokenMetadata).toStrictEqual({
+				[mint2]: named
+			});
+		});
+
+		it('should post no names for records that mention no mint it named', async () => {
+			splTokenMetadataStore.set({
+				network: SolanaNetworks.mainnet,
+				metadata: { [mint2]: { name: 'Named Token', symbol: 'NAMED' } }
+			});
+
+			await scheduler.trigger(data);
+
+			expect(walletPosts()[0].data.wallet).not.toHaveProperty('transactionsTokenMetadata');
 		});
 
 		it('should not post when the same scaled UI amounts come again', async () => {

@@ -2,8 +2,11 @@ import { ZERO } from '$lib/constants/app.constants';
 import { absBigInt } from '$lib/utils/bigint.utils';
 import { consoleWarn } from '$lib/utils/console.utils';
 import { fetchTransactionDetailForSignature, getAccountOwner } from '$sol/api/solana.api';
+import { SOLANA_MAX_MULTIPLE_ACCOUNTS } from '$sol/constants/sol.constants';
 import { loadSplScaledUiAmounts } from '$sol/services/spl-scaled-ui-amount.services';
 import { loadSplTokenMetadata } from '$sol/services/spl-token-metadata.services';
+import { splScaledUiAmountStore } from '$sol/stores/spl-scaled-ui-amount.store';
+import { splTokenMetadataStore } from '$sol/stores/spl-token-metadata.store';
 import type { SolAddress } from '$sol/types/address';
 import type { SolanaNetworkType } from '$sol/types/network';
 import {
@@ -21,6 +24,7 @@ import {
 	solTransactionTokenAddresses
 } from '$sol/utils/sol-transaction-summary.utils';
 import { isNullish, nonNullish } from '@dfinity/utils';
+import { get } from 'svelte/store';
 
 // The fee payer is always the first signer
 // https://solana.com/docs/core/fees#base-transaction-fee
@@ -64,6 +68,107 @@ const extractTokenBalanceMetadata = ({
 		emptySolTokenAccountMetadata
 	);
 
+const readSolTransactionMints = async ({
+	tokenAddresses,
+	network
+}: {
+	tokenAddresses: SplTokenAddress[];
+	network: SolanaNetworkType;
+}): Promise<void> => {
+	await Promise.all([
+		loadSplTokenMetadata({ tokenAddresses, network }),
+		loadSplScaledUiAmounts({ tokenAddresses, network }).catch((err: unknown) =>
+			consoleWarn('Could not read how Solana tokens scale their amounts', err)
+		)
+	]);
+};
+
+// The read under way for each mint, keyed by network and mint, until the request reading it is done.
+const mintReads = new Map<string, Promise<void>>();
+
+const mintReadKey = ({
+	network,
+	tokenAddress
+}: {
+	network: SolanaNetworkType;
+	tokenAddress: SplTokenAddress;
+}): string => `${network}:${tokenAddress}`;
+
+/**
+ * Names the mints records mention, and reads how each scales its amounts. Best effort: an unnamed
+ * token still renders, and each loader skips the mints it holds, names for the session and
+ * multipliers for a minute, so a busy wallet does not re-ask per page.
+ *
+ * A mint another call is reading is waited for rather than asked about again: the loaders know a
+ * mint only once its read returns, and the worker reads the cached records of every token at once
+ * when it starts, a record cached under several tokens naming the same mints in each.
+ *
+ * A call waits only for the mints the stores do not hold yet, each for the request that reads it,
+ * not for the rest of its batch. A mint they hold is still read again where its scaled UI amount is
+ * due, without holding the call up.
+ */
+export const loadSolTransactionMints = async ({
+	tokenAddresses,
+	network
+}: {
+	tokenAddresses: SplTokenAddress[];
+	network: SolanaNetworkType;
+}): Promise<void> => {
+	const keyOf = (tokenAddress: SplTokenAddress): string => mintReadKey({ network, tokenAddress });
+
+	const addresses = [...new Set(tokenAddresses)];
+
+	const unread = addresses.filter((address) => !mintReads.has(keyOf(address)));
+
+	for (let i = 0; i < unread.length; i += SOLANA_MAX_MULTIPLE_ACCOUNTS) {
+		const chunk = unread.slice(i, i + SOLANA_MAX_MULTIPLE_ACCOUNTS);
+
+		// Never rejects, so that a read no call waits for is not left unhandled.
+		const read = readSolTransactionMints({ tokenAddresses: chunk, network })
+			.catch((err: unknown) => consoleWarn('Could not read the mints of Solana records', err))
+			.finally(() => chunk.forEach((address) => mintReads.delete(keyOf(address))));
+
+		chunk.forEach((address) => mintReads.set(keyOf(address), read));
+	}
+
+	const names = get(splTokenMetadataStore)[network] ?? {};
+	const scales = get(splScaledUiAmountStore)[network] ?? {};
+
+	const held = (address: SplTokenAddress): boolean =>
+		address in names && scales[address] !== undefined;
+
+	await Promise.all(
+		new Set(
+			addresses
+				.filter((address) => !held(address))
+				.map((address) => mintReads.get(keyOf(address)))
+				.filter(nonNullish)
+		)
+	);
+};
+
+/**
+ * Waits for the reads under way of the given mints, and starts none. A read of a mint the stores hold
+ * goes on after the call that started it returns, and the worker, which reads its stores for what it
+ * posts right after it resolves its new records, waits for it so that what the read returns goes out
+ * with the record that asked for it.
+ */
+export const waitForSolTransactionMints = async ({
+	tokenAddresses,
+	network
+}: {
+	tokenAddresses: SplTokenAddress[];
+	network: SolanaNetworkType;
+}): Promise<void> => {
+	await Promise.all(
+		new Set(
+			tokenAddresses
+				.map((tokenAddress) => mintReads.get(mintReadKey({ network, tokenAddress })))
+				.filter(nonNullish)
+		)
+	);
+};
+
 export const fetchSolTransactionsForSignature = async ({
 	signature,
 	network,
@@ -94,15 +199,7 @@ export const fetchSolTransactionsForSignature = async ({
 
 	const { record, counterparty, knownOwners, tokenAddresses } = reading;
 
-	// Name the mints this record mentions, and read how each scales its amounts. Best effort: an
-	// unnamed token still renders, and each loader skips the mints it holds, names for the session and
-	// multipliers for a minute, so a busy wallet does not re-ask per page.
-	await Promise.all([
-		loadSplTokenMetadata({ tokenAddresses, network }),
-		loadSplScaledUiAmounts({ tokenAddresses, network }).catch((err: unknown) =>
-			consoleWarn('Could not read how Solana tokens scale their amounts', err)
-		)
-	]);
+	await loadSolTransactionMints({ tokenAddresses, network });
 
 	const counterpartyOwner = nonNullish(counterparty)
 		? (knownOwners[counterparty] ?? (await getAccountOwner({ address: counterparty, network })))
