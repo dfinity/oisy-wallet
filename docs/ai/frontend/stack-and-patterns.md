@@ -16,6 +16,22 @@ Incremental `startBlock` comes from backend `newestBlockIndex + 1` when user-tra
 
 Solana history is loaded from the chain only, per network: `getSolSignatures` pages through one merged list of the signatures of every source (the wallet and the associated token account of each enabled token), and `resolveSolSignatures` fetches and derives each signature once, however many sources returned it; the sources that returned a signature decide which tokens its record belongs to. `SolWalletScheduler` runs one worker per network; each tick, its head check asks every source for its newest page and resolves only the signatures newer than the newest one it has already resolved, so when no source has anything newer a tick costs one `getSignaturesForAddress` call per source and no `getTransaction`. Older history comes from the pagers in `sol-history-pagers.services.ts`: one per network for the Activity list, one per token for the token's own page, each keeping its own cursor. The backend user-transaction cache is written per token but never read for Solana, because its copy cannot carry what a row is shown from (see "Solana history" in `docs/ai/PRODUCT.md`). `fetchTransactionDetailForSignature` caches finalized details per network, so a signature already derived is not fetched again once finalized.
 
+## Solana amounts — raw on chain, scaled on screen
+
+A Token-2022 mint with a scaled UI amount counts in raw units on chain, and in raw units times its
+multiplier wherever OISY shows or takes an amount of it (see "Solana tokens with a scaled amount" in
+`docs/ai/PRODUCT.md`).
+
+- Balances are scaled where they are read (`loadSolNetworkBalances`), so every reader of
+  `balancesStore` already works in the scaled terms. The multiplier of each mint read so far is in
+  `splScaledUiAmountStore`.
+- An amount returns to raw units where it leaves OISY: `sendSol` reads the mint again and converts,
+  and a swap provider is asked with `toSplRawAmount` and shown with `toSplScaledAmount`
+  (`$sol/services/spl-scaled-ui-amount.services.ts`).
+- Records and simulations keep the raw amounts the chain states: they are cached, and checks read
+  them. Render them through the `toDisplayed*` helpers
+  (`$sol/utils/sol-scaled-ui-amount-display.utils.ts`), and never feed the displayed copies to a check.
+
 ## Token identity — key by `TokenId`
 
 Whenever a `TokenId` is in scope, identify, compare and key tokens by it.

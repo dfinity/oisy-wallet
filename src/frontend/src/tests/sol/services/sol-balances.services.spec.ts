@@ -81,6 +81,28 @@ describe('sol-balances.services', () => {
 			}
 		});
 
+		const mintAccount = (
+			scaledUiAmountConfig?: Record<string, unknown>
+		): NonNullable<SolanaParsedAccountInfo> => ({
+			executable: false,
+			lamports: lamports(1_461_600n),
+			owner: address(TOKEN_2022_PROGRAM_ADDRESS),
+			space: 82n,
+			data: {
+				program: 'spl-token-2022',
+				space: 82n,
+				parsed: {
+					type: 'mint',
+					info: {
+						decimals: 6,
+						...(scaledUiAmountConfig !== undefined && {
+							extensions: [{ extension: 'scaledUiAmountConfig', state: scaledUiAmountConfig }]
+						})
+					}
+				}
+			}
+		});
+
 		const usdc: Pick<SplToken, 'address' | 'owner'> = {
 			address: USDC_TOKEN.address,
 			owner: TOKEN_PROGRAM_ADDRESS
@@ -92,7 +114,11 @@ describe('sol-balances.services', () => {
 		};
 
 		let accounts: Map<SolAddress, SolanaParsedAccountInfo>;
-		let spyGetMultipleAccountsInfo: MockInstance<typeof solanaApi.getMultipleAccountsInfo>;
+		let spyGetMultipleAccountsInfoWithContext: MockInstance<
+			typeof solanaApi.getMultipleAccountsInfoWithContext
+		>;
+
+		const slot = 300n;
 
 		beforeEach(() => {
 			vi.clearAllMocks();
@@ -107,10 +133,13 @@ describe('sol-balances.services', () => {
 				])
 			);
 
-			spyGetMultipleAccountsInfo = vi
-				.spyOn(solanaApi, 'getMultipleAccountsInfo')
+			spyGetMultipleAccountsInfoWithContext = vi
+				.spyOn(solanaApi, 'getMultipleAccountsInfoWithContext')
 				.mockImplementation(({ addresses }) =>
-					Promise.resolve(addresses.map((address) => accounts.get(address) ?? null))
+					Promise.resolve({
+						slot,
+						value: addresses.map((address) => accounts.get(address) ?? null)
+					})
 				);
 		});
 
@@ -121,6 +150,7 @@ describe('sol-balances.services', () => {
 				ataOf(token2022.address),
 				tokenAccount({ mint: token2022.address, amount: 7n, program: TOKEN_2022_PROGRAM_ADDRESS })
 			);
+			accounts.set(token2022.address, mintAccount());
 
 			await expect(
 				loadSolNetworkBalances({ address: mockSolAddress, network, tokens: [usdc, token2022] })
@@ -129,9 +159,149 @@ describe('sol-balances.services', () => {
 				spl: { [usdc.address]: 42_000_000n, [token2022.address]: 7n }
 			});
 
-			expect(spyGetMultipleAccountsInfo).toHaveBeenCalledExactlyOnceWith({
-				addresses: [mockSolAddress, ataOf(usdc.address), ataOf(token2022.address)],
+			expect(spyGetMultipleAccountsInfoWithContext).toHaveBeenCalledExactlyOnceWith({
+				addresses: [
+					mockSolAddress,
+					ataOf(usdc.address),
+					ataOf(token2022.address),
+					token2022.address
+				],
 				network
+			});
+		});
+
+		describe('with a scaled UI amount', () => {
+			const scaled = (amount: bigint) =>
+				tokenAccount({ mint: token2022.address, amount, program: TOKEN_2022_PROGRAM_ADDRESS });
+
+			beforeEach(() => {
+				accounts.set(mockSolAddress, walletAccount(1n));
+			});
+
+			it('should scale the balance by the multiplier in effect and return the configuration with its slot', async () => {
+				const config = {
+					multiplier: '1',
+					newMultiplier: '10',
+					newMultiplierEffectiveTimestamp: 1_763_337_300
+				};
+
+				accounts.set(ataOf(token2022.address), scaled(1_754_702_433n));
+				accounts.set(token2022.address, mintAccount(config));
+
+				await expect(
+					loadSolNetworkBalances({ address: mockSolAddress, network, tokens: [usdc, token2022] })
+				).resolves.toStrictEqual({
+					sol: 1n,
+					spl: { [usdc.address]: ZERO, [token2022.address]: 17_547_024_330n },
+					scaledUiAmounts: {
+						[token2022.address]: {
+							config: {
+								multiplier: 1,
+								newMultiplier: 10,
+								newMultiplierEffectiveTimestamp: 1_763_337_300,
+								decimals: 6
+							},
+							slot
+						}
+					},
+					rawAmounts: { [token2022.address]: 1_754_702_433n }
+				});
+			});
+
+			it('should keep the current multiplier until the new one takes effect', async () => {
+				accounts.set(ataOf(token2022.address), scaled(100n));
+				accounts.set(
+					token2022.address,
+					mintAccount({
+						multiplier: '2',
+						newMultiplier: '4',
+						newMultiplierEffectiveTimestamp: Date.now() / 1000 + 3_600
+					})
+				);
+
+				const { spl } = await loadSolNetworkBalances({
+					address: mockSolAddress,
+					network,
+					tokens: [token2022]
+				});
+
+				expect(spl).toStrictEqual({ [token2022.address]: 200n });
+			});
+
+			it('should scale down for a multiplier below one, rounding down', async () => {
+				accounts.set(ataOf(token2022.address), scaled(3n));
+				accounts.set(
+					token2022.address,
+					mintAccount({
+						multiplier: '0.5111362527152737',
+						newMultiplier: '0.5111362527152737',
+						newMultiplierEffectiveTimestamp: 0
+					})
+				);
+
+				const { spl } = await loadSolNetworkBalances({
+					address: mockSolAddress,
+					network,
+					tokens: [token2022]
+				});
+
+				expect(spl).toStrictEqual({ [token2022.address]: 1n });
+			});
+
+			it('should leave out a balance whose mint cannot be read', async () => {
+				accounts.set(ataOf(token2022.address), scaled(7n));
+
+				await expect(
+					loadSolNetworkBalances({ address: mockSolAddress, network, tokens: [usdc, token2022] })
+				).resolves.toStrictEqual({ sol: 1n, spl: { [usdc.address]: ZERO } });
+			});
+
+			it('should leave out a balance whose scaled UI amount cannot be read', async () => {
+				accounts.set(ataOf(token2022.address), scaled(7n));
+				accounts.set(
+					token2022.address,
+					mintAccount({ multiplier: '0', newMultiplier: '0', newMultiplierEffectiveTimestamp: 0 })
+				);
+
+				await expect(
+					loadSolNetworkBalances({ address: mockSolAddress, network, tokens: [usdc, token2022] })
+				).resolves.toStrictEqual({ sol: 1n, spl: { [usdc.address]: ZERO } });
+			});
+
+			// The token program takes such a multiplier and states the balance as `inf`.
+			it('should leave out a balance whose multiplier overflows it, keeping the others', async () => {
+				accounts.set(ataOf(token2022.address), scaled(7n));
+				accounts.set(
+					token2022.address,
+					mintAccount({
+						multiplier: `${Number.MAX_VALUE}`,
+						newMultiplier: `${Number.MAX_VALUE}`,
+						newMultiplierEffectiveTimestamp: 0
+					})
+				);
+
+				await expect(
+					loadSolNetworkBalances({ address: mockSolAddress, network, tokens: [usdc, token2022] })
+				).resolves.toStrictEqual({ sol: 1n, spl: { [usdc.address]: ZERO } });
+			});
+
+			it('should return zero for an ATA that does not exist, whatever the mint', async () => {
+				const { spl } = await loadSolNetworkBalances({
+					address: mockSolAddress,
+					network,
+					tokens: [token2022]
+				});
+
+				expect(spl).toStrictEqual({ [token2022.address]: ZERO });
+			});
+
+			it('should not read the mint of a legacy token', async () => {
+				await loadSolNetworkBalances({ address: mockSolAddress, network, tokens: [usdc] });
+
+				expect(spyGetMultipleAccountsInfoWithContext).toHaveBeenCalledExactlyOnceWith({
+					addresses: [mockSolAddress, ataOf(usdc.address)],
+					network
+				});
 			});
 		});
 
@@ -236,7 +406,7 @@ describe('sol-balances.services', () => {
 				loadSolNetworkBalances({ address: mockSolAddress, network, tokens: [] })
 			).resolves.toStrictEqual({ sol: 3n, spl: {} });
 
-			expect(spyGetMultipleAccountsInfo).toHaveBeenCalledExactlyOnceWith({
+			expect(spyGetMultipleAccountsInfoWithContext).toHaveBeenCalledExactlyOnceWith({
 				addresses: [mockSolAddress],
 				network
 			});
@@ -259,10 +429,10 @@ describe('sol-balances.services', () => {
 				tokens
 			});
 
-			expect(spyGetMultipleAccountsInfo).toHaveBeenCalledTimes(2);
+			expect(spyGetMultipleAccountsInfoWithContext).toHaveBeenCalledTimes(2);
 
 			const [[{ addresses: first }], [{ addresses: second }]] =
-				spyGetMultipleAccountsInfo.mock.calls;
+				spyGetMultipleAccountsInfoWithContext.mock.calls;
 
 			expect(first).toHaveLength(SOLANA_MAX_MULTIPLE_ACCOUNTS);
 			expect(first[0]).toBe(mockSolAddress);
@@ -280,8 +450,8 @@ describe('sol-balances.services', () => {
 				owner: TOKEN_PROGRAM_ADDRESS
 			}));
 
-			spyGetMultipleAccountsInfo
-				.mockResolvedValueOnce([])
+			spyGetMultipleAccountsInfoWithContext
+				.mockResolvedValueOnce({ slot, value: [] })
 				.mockRejectedValueOnce(new Error('RPC unavailable'));
 
 			await expect(

@@ -1,8 +1,9 @@
 import { ZERO } from '$lib/constants/app.constants';
 import { ProgressStepsSendSol } from '$lib/enums/progress-steps';
+import { i18n } from '$lib/stores/i18n.store';
 import type { NullishIdentity } from '$lib/types/identity';
 import type { Token } from '$lib/types/token';
-import { loadTokenAccount } from '$sol/api/solana.api';
+import { getMultipleAccountsInfo, loadTokenAccount } from '$sol/api/solana.api';
 import { TOKEN_2022_PROGRAM_ADDRESS } from '$sol/constants/sol.constants';
 import { solanaHttpRpc, solanaWebSocketRpc } from '$sol/providers/sol-rpc.providers';
 import { signTransaction } from '$sol/services/sol-sign.services';
@@ -18,6 +19,13 @@ import type { SplToken } from '$sol/types/spl';
 import { safeMapNetworkIdToNetwork } from '$sol/utils/safe-network.utils';
 import { isAtaAddress } from '$sol/utils/sol-address.utils';
 import { createSigner } from '$sol/utils/sol-sign.utils';
+import { parseTokenAccountState } from '$sol/utils/sol-simulation.utils';
+import {
+	fromScaledUiAmount,
+	parseScaledUiAmountConfig,
+	scaledUiAmountMultiplier,
+	toScaledUiAmount
+} from '$sol/utils/spl-scaled-ui-amount.utils';
 import { isTokenSpl } from '$sol/utils/spl.utils';
 import { isNullish, nonNullish } from '@dfinity/utils';
 import {
@@ -55,6 +63,7 @@ import {
 	createRecentSignatureConfirmationPromiseFactory,
 	waitForRecentTransactionConfirmation
 } from '@solana/transaction-confirmation';
+import { get } from 'svelte/store';
 
 const setFeePayerToTransaction = ({
 	transactionMessage,
@@ -126,6 +135,71 @@ const createSolTransactionMessage = async ({
 	);
 };
 
+/**
+ * The raw amount a transfer of `amount` moves.
+ *
+ * A Token-2022 mint with a scaled UI amount is shown and typed in its scaled terms, so the amount is
+ * converted with the multiplier read from the mint now, never with one held from earlier. The whole
+ * balance shown, when above zero, is sent as the whole raw balance: converted back, it could leave a
+ * unit behind. A positive amount below what one raw unit is worth is refused: it would move none of
+ * the token, for the fee and maybe the rent of the recipient's token account.
+ */
+const toTransferAmount = async ({
+	token: { address: tokenAddress, owner: tokenOwnerAddress },
+	amount,
+	sourceTokenAccountAddress,
+	network
+}: {
+	token: SplToken;
+	amount: bigint;
+	sourceTokenAccountAddress: SolAddress;
+	network: SolanaNetworkType;
+}): Promise<bigint> => {
+	if (tokenOwnerAddress !== TOKEN_2022_PROGRAM_ADDRESS) {
+		return amount;
+	}
+
+	const [mint, sourceAccount] = await getMultipleAccountsInfo({
+		addresses: [tokenAddress, sourceTokenAccountAddress],
+		network
+	});
+
+	if (isNullish(mint)) {
+		throw new Error(`The mint ${tokenAddress} could not be read.`);
+	}
+
+	const config = parseScaledUiAmountConfig(mint);
+
+	if (isNullish(config)) {
+		return amount;
+	}
+
+	const multiplier = scaledUiAmountMultiplier({ config });
+	const { decimals } = config;
+
+	const sourceTokenAccount = isNullish(sourceAccount)
+		? undefined
+		: parseTokenAccountState(sourceAccount);
+
+	if (
+		amount > ZERO &&
+		nonNullish(sourceTokenAccount) &&
+		sourceTokenAccount.tokenAddress === tokenAddress &&
+		amount === toScaledUiAmount({ amount: sourceTokenAccount.amount, multiplier, decimals })
+	) {
+		return sourceTokenAccount.amount;
+	}
+
+	const transferAmount = fromScaledUiAmount({ amount, multiplier, decimals });
+
+	// A check on what the user typed rather than a failure, so the user reads it, in their language.
+	if (transferAmount === ZERO && amount > ZERO) {
+		throw new Error(get(i18n).send.assertion.amount_invalid);
+	}
+
+	return transferAmount;
+};
+
 const createSplTokenTransactionMessage = async ({
 	signer,
 	destination,
@@ -187,6 +261,13 @@ const createSplTokenTransactionMessage = async ({
 		);
 	}
 
+	const transferAmount = await toTransferAmount({
+		token,
+		amount,
+		sourceTokenAccountAddress,
+		network
+	});
+
 	const ataInstruction = await createAtaInstruction({
 		signer,
 		destination,
@@ -204,7 +285,7 @@ const createSplTokenTransactionMessage = async ({
 					: destinationTokenAccountAddress
 		),
 		authority: signer,
-		amount
+		amount: transferAmount
 	};
 
 	const config = { programAddress: solAddress(tokenOwnerAddress) };
