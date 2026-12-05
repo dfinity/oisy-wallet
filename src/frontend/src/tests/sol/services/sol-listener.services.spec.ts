@@ -314,6 +314,36 @@ describe('sol-listener.services', () => {
 
 				spyBatchSet.mockRestore();
 			});
+
+			it('should state an older scaled balance unscaled after a later read without a multiplier', () => {
+				splScaledUiAmountStore.set({
+					network: SolanaNetworks.mainnet,
+					reads: { [mint]: { config: null, slot: 200n } }
+				});
+
+				const spyBatchSet = vi.spyOn(balancesStore, 'batchSet');
+
+				// Read at slot 100, while the mint still scaled tenfold.
+				syncWallet({
+					data: mockPostMessage({
+						balances: {
+							...mockBalances,
+							spl: { ...mockBalances.spl, [mint]: 1_000_000_000n },
+							scaledUiAmounts: { [mint]: { config: tenfold, slot: 100n } },
+							rawAmounts: { [mint]: 100_000_000n }
+						}
+					}),
+					routing
+				});
+
+				expect(get(splScaledUiAmountStore)[SolanaNetworks.mainnet]?.[mint]).toBeNull();
+				expect(spyBatchSet).toHaveBeenCalledWith({
+					id: splTokenId,
+					data: { data: 100_000_000n, certified: false }
+				});
+
+				spyBatchSet.mockRestore();
+			});
 		});
 
 		// The balances leave out a mint whose account could not be read, so as not to report zero for a
