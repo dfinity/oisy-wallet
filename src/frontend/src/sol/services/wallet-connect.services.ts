@@ -179,7 +179,11 @@ export const decode = async ({
 		transactionMessage: parsedTransactionMessage,
 		address,
 		network: solNetwork,
-		rentExemptMinimumRequest
+		rentExemptMinimumRequest,
+		// Read at one slot. Across two, a multiplier the issuer changed in between would read as one
+		// the request changes, which the review refuses, and whatever else reached the user's
+		// accounts would be folded into the deltas.
+		consistentSnapshot: true
 	});
 
 	const rentExemptMinimum = await rentExemptMinimumRequest;

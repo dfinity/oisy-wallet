@@ -587,7 +587,8 @@ describe('wallet-connect.services', () => {
 					transactionMessage: mockParsedTransaction,
 					address: mockSolAddress,
 					network: 'mainnet',
-					rentExemptMinimumRequest: expect.any(Promise)
+					rentExemptMinimumRequest: expect.any(Promise),
+					consistentSnapshot: true
 				});
 				expect(result).toEqual(expect.objectContaining({ preview: mockPreview }));
 			});
