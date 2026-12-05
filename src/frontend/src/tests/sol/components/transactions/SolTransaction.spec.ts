@@ -6,7 +6,10 @@ import { authStore } from '$lib/stores/auth.store';
 import { formatToken, shortenWithMiddleEllipsis } from '$lib/utils/format.utils';
 import { replacePlaceholders } from '$lib/utils/i18n.utils';
 import { getTokenDisplaySymbol } from '$lib/utils/token.utils';
+import * as solanaApi from '$sol/api/solana.api';
 import SolTransaction from '$sol/components/transactions/SolTransaction.svelte';
+import { fetchSolTransactionsForSignature } from '$sol/services/sol-transactions.services';
+import { splDefaultTokensStore } from '$sol/stores/spl-default-tokens.store';
 import { splTokenMetadataStore } from '$sol/stores/spl-token-metadata.store';
 import { SolanaNetworks } from '$sol/types/network';
 import type { SolInstructionSummary } from '$sol/types/sol-instruction-summary';
@@ -15,12 +18,18 @@ import type { SolNetBalanceChange } from '$sol/types/sol-transaction-summary';
 import { deriveSolTransactionSummary } from '$sol/utils/sol-transaction-summary.utils';
 import en from '$tests/mocks/i18n.mock';
 import { mockIdentity } from '$tests/mocks/identity.mock';
-import { createMockSolTransactionsUi } from '$tests/mocks/sol-transactions.mock';
+import { mockSolSignatureResponse } from '$tests/mocks/sol-signatures.mock';
+import {
+	createMockSolTransactionsUi,
+	createMockSolTransferToOwnAccountDetail,
+	mockSolTransactionDetail
+} from '$tests/mocks/sol-transactions.mock';
 import {
 	mockAtaAddress,
 	mockSolAddress,
 	mockSolAddress2,
-	mockSolAddress3
+	mockSolAddress3,
+	mockSplAddress
 } from '$tests/mocks/sol.mock';
 import { assertNonNullish } from '@dfinity/utils';
 import { render } from '@testing-library/svelte';
@@ -395,6 +404,61 @@ describe('SolTransaction', () => {
 		const amount = container.querySelector('div.leading-5>span.justify-end');
 
 		expect(amount?.textContent).not.toContain('-2');
+	});
+
+	// An unchecked transfer states no decimals, and one to another account of the user's own moves
+	// nothing on balance, so the row reads the record the service makes of it from the chain.
+	describe('an unchecked transfer to another token account of the user', () => {
+		const transferToOwnAccount = async ({
+			mint,
+			decimals
+		}: {
+			mint: string;
+			decimals: number;
+		}): Promise<SolTransactionUi> => {
+			vi.spyOn(solanaApi, 'fetchTransactionDetailForSignature').mockResolvedValueOnce(
+				createMockSolTransferToOwnAccountDetail({ mint, decimals, amount: 1_000_000_000n })
+			);
+
+			const [transaction] = await fetchSolTransactionsForSignature({
+				signature: { ...mockSolSignatureResponse(), signature: mockSolTransactionDetail.signature },
+				network: 'mainnet',
+				address: mockSolAddress
+			});
+
+			return transaction;
+		};
+
+		afterEach(() => {
+			splDefaultTokensStore.reset();
+		});
+
+		it('should state the amount in the decimals of a listed token', async () => {
+			splDefaultTokensStore.set([USDC_TOKEN]);
+
+			const transaction = await transferToOwnAccount({
+				mint: USDC_TOKEN.address,
+				decimals: USDC_DECIMALS
+			});
+
+			const { getByText } = render(SolTransaction, {
+				props: { transaction, token: USDC_TOKEN }
+			});
+
+			expect(getByText('Self-transfer 1000 USDC')).toBeInTheDocument();
+		});
+
+		it('should state the amount in the decimals of a token the wallet does not list', async () => {
+			const transaction = await transferToOwnAccount({ mint: mockSplAddress, decimals: 6 });
+
+			const { getByText } = render(SolTransaction, {
+				props: { transaction, token: SOLANA_TOKEN }
+			});
+
+			expect(
+				getByText(`Self-transfer 1000 ${en.transaction.text.unknown_token}`)
+			).toBeInTheDocument();
+		});
 	});
 
 	describe('the Solana legs of a ckSOL conversion', () => {
