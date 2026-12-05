@@ -391,6 +391,22 @@ describe('sol-send.services', () => {
 				expect(transferredAmount()).toBe(balance);
 			});
 
+			it('should transfer no raw units for an amount of zero, also when the balance shows as zero', async () => {
+				// One raw unit at half each is stated as zero, as the amount of zero is.
+				spyGetMultipleAccountsInfo.mockResolvedValue([
+					mintAccount({
+						multiplier: '0.5',
+						newMultiplier: '0.5',
+						newMultiplierEffectiveTimestamp: 0
+					}),
+					tokenAccount(1n)
+				]);
+
+				await sendSol({ ...mockParams, amount: ZERO, token: token2022 });
+
+				expect(transferredAmount()).toBe(ZERO);
+			});
+
 			it('should transfer the smallest raw amount that states the scaled amount typed', async () => {
 				spyGetMultipleAccountsInfo.mockResolvedValue([
 					mintAccount({
