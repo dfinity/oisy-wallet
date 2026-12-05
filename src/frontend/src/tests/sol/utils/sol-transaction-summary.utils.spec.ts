@@ -21,6 +21,7 @@ import {
 	solAppAccountCost,
 	solAtaFee,
 	solClosesPayOthers,
+	solTransactionTokenAddresses,
 	solWalletLamportsStated
 } from '$sol/utils/sol-transaction-summary.utils';
 import en from '$tests/mocks/i18n.mock';
@@ -429,6 +430,60 @@ describe('sol-transaction-summary.utils', () => {
 			});
 
 			expect(result.kind).toBe('send');
+		});
+	});
+
+	describe('solTransactionTokenAddresses', () => {
+		it('should list the mints whose balance changed', () => {
+			expect(
+				solTransactionTokenAddresses({
+					netChanges: [{ delta: -5_000n }, { tokenAddress: mockSplAddress, delta: 7n }]
+				})
+			).toStrictEqual([mockSplAddress]);
+		});
+
+		it('should list the mint a transfer to self moved, which changed no balance', () => {
+			expect(
+				solTransactionTokenAddresses({
+					netChanges: [{ delta: -5_000n }],
+					summary: { kind: 'self', spent: { tokenAddress: mockSplAddress, delta: -7n } }
+				})
+			).toStrictEqual([mockSplAddress]);
+		});
+
+		it('should list the mint of an approval, made inside another instruction too', () => {
+			expect(
+				solTransactionTokenAddresses({
+					netChanges: [{ delta: -5_000n }],
+					instructions: [
+						{
+							kind: 'route',
+							program: mockSolAddress2,
+							children: [
+								{
+									kind: 'approve',
+									account: mockAtaAddress,
+									amount: 1n,
+									tokenAddress: mockSplAddress
+								}
+							]
+						}
+					]
+				})
+			).toStrictEqual([mockSplAddress]);
+		});
+
+		it('should list each mint once', () => {
+			expect(
+				solTransactionTokenAddresses({
+					netChanges: [{ tokenAddress: mockSplAddress, delta: 7n }],
+					summary: { kind: 'receive', received: { tokenAddress: mockSplAddress, delta: 7n } },
+					instructions: [
+						{ kind: 'receive', amount: 7n, tokenAddress: mockSplAddress },
+						{ kind: 'approve', account: mockAtaAddress, amount: 1n, tokenAddress: mockAtaAddress2 }
+					]
+				})
+			).toStrictEqual([mockSplAddress, mockAtaAddress2]);
 		});
 	});
 

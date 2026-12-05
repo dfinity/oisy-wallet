@@ -37,7 +37,11 @@
 	import type { OptionSolAddress } from '$sol/types/address';
 	import type { SolanaNetwork } from '$sol/types/network';
 	import type { SolInstructionSummary } from '$sol/types/sol-instruction-summary';
-	import type { SolSimulationPreview, SolUnreadProgram } from '$sol/types/sol-simulation';
+	import type {
+		SolSimulationPreview,
+		SolSimulationResult,
+		SolUnreadProgram
+	} from '$sol/types/sol-simulation';
 	import type { SolTransferParties } from '$sol/types/sol-transaction';
 	import type { SolTransactionSummary } from '$sol/types/sol-transaction-summary';
 	import {
@@ -95,6 +99,7 @@
 	let prioritizationFeeEstimate = $state<bigint | undefined>();
 	let requiredSignatures = $state<number | undefined>();
 	let preview = $state<SolSimulationPreview | undefined>();
+	let createdMints = $state<SolSimulationResult['createdMints']>();
 	let instructions = $state<SolInstructionSummary[] | undefined>();
 
 	let simulatedInstructions = $state<boolean | undefined>();
@@ -188,6 +193,7 @@
 				prioritizationFeeEstimate,
 				requiredSignatures,
 				preview,
+				createdMints,
 				instructions,
 				simulatedInstructions,
 				messageSummary,
@@ -341,6 +347,7 @@
 					approvalWithoutSimulation ||
 					unreviewedNotDescribed}
 				{closesPayOthers}
+				{createdMints}
 				{data}
 				{decoded}
 				destination={destination ?? ''}

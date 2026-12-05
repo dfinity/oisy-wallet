@@ -12,10 +12,13 @@
 	import { absBigInt } from '$lib/utils/bigint.utils';
 	import { formatToken } from '$lib/utils/format.utils';
 	import { splTokens } from '$sol/derived/spl.derived';
+	import { splScaledUiAmountStore } from '$sol/stores/spl-scaled-ui-amount.store';
 	import { splTokenMetadataStore } from '$sol/stores/spl-token-metadata.store';
 	import type { SolTransactionUi } from '$sol/types/sol-transaction';
 	import type { SolNetBalanceChange } from '$sol/types/sol-transaction-summary';
+	import { mapNetworkIdToNetwork } from '$sol/utils/network.utils';
 	import { isSolNetBalanceChangeSol } from '$sol/utils/sol-net-changes.utils';
+	import { toDisplayedSolTransaction } from '$sol/utils/sol-scaled-ui-amount-display.utils';
 	import { solTokenSymbol, solUnknownTokenAddresses } from '$sol/utils/sol-token-name.utils';
 	import {
 		flattenInstructions,
@@ -35,8 +38,23 @@
 
 	let { transaction, token, iconType = 'transaction', singleToken = false }: Props = $props();
 
+	// What the row shows: the record with each amount of a mint with a scaled UI amount in its
+	// scaled terms. The record itself keeps the raw amounts the chain states. Its details get the
+	// record and scale it themselves, so they follow the multiplier while open.
+	let solanaNetwork = $derived(mapNetworkIdToNetwork(token.network.id));
+
+	let displayedTransaction = $derived(
+		toDisplayedSolTransaction({
+			transaction,
+			tokenAddress: isTokenSpl(token) ? token.address : undefined,
+			scaledUiAmounts: nonNullish(solanaNetwork)
+				? $splScaledUiAmountStore[solanaNetwork]
+				: undefined
+		})
+	);
+
 	let { type, value, timestamp, status, to, from, toOwner, fromOwner, summary, netChanges, fee } =
-		$derived(transaction);
+		$derived(displayedTransaction);
 
 	// The programs the transaction ran through, in the order it reached them and each named once.
 	// A swap routed across two pools touches two, and an aggregator more; naming one of them would
