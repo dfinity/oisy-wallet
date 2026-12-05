@@ -16,8 +16,10 @@ import {
 	resolveSolSignatures
 } from '$sol/services/sol-resolve-signatures.services';
 import { getSolSignatures, mergeSignatureSources } from '$sol/services/sol-signatures.services';
+import { waitForSolTransactionMints } from '$sol/services/sol-transactions.services';
 import { saveSolFinalizedTransactions } from '$sol/services/sol-user-transactions.services';
 import { splScaledUiAmountStore } from '$sol/stores/spl-scaled-ui-amount.store';
+import { splTokenMetadataStore } from '$sol/stores/spl-token-metadata.store';
 import type { SolAddress } from '$sol/types/address';
 import type { SolanaNetworkType } from '$sol/types/network';
 import type { GetSolSignaturesParams, SolSignaturesCursor } from '$sol/types/sol-api';
@@ -197,31 +199,46 @@ const balancesEqual = ({
 	);
 
 /**
- * The scaled UI amounts this worker read for the mints `transactions` mention, each with the slot it
- * was read at. Its store is its own, so the UI holds them only once they are posted.
+ * What this worker read about the mints `transactions` mention, taken from one of its stores. The
+ * stores are its own, so the UI holds what they read only once it is posted.
  */
-const readScaledUiAmounts = ({
+const readForRecords = <T>({
 	transactions,
-	network
+	read
 }: {
 	transactions: SolResolvedTransaction[];
-	network: SolanaNetworkType;
-}): Partial<Record<SplTokenAddress, SplScaledUiAmountRead>> => {
-	const read = get(splScaledUiAmountStore)[network] ?? {};
-
-	return transactions
+	read: Partial<Record<SplTokenAddress, T>>;
+}): Partial<Record<SplTokenAddress, T>> =>
+	transactions
 		.flatMap(({ transaction }) => solTransactionTokenAddresses(transaction))
-		.reduce<Partial<Record<SplTokenAddress, SplScaledUiAmountRead>>>((acc, mint) => {
-			const config = read[mint];
-			const slot = splScaledUiAmountStore.slotOf({ network, address: mint });
+		.reduce<Partial<Record<SplTokenAddress, T>>>((acc, mint) => {
+			const entry = read[mint];
 
-			if (config !== undefined && nonNullish(slot)) {
-				acc[mint] = { config, slot };
+			if (entry !== undefined) {
+				acc[mint] = entry;
 			}
 
 			return acc;
 		}, {});
-};
+
+/**
+ * The scaled UI amounts this worker's store holds, each with the slot it was read at, which the
+ * UI's store needs to keep the latest read of each mint.
+ */
+const scaledUiAmountReads = (
+	network: SolanaNetworkType
+): Partial<Record<SplTokenAddress, SplScaledUiAmountRead>> =>
+	Object.entries(get(splScaledUiAmountStore)[network] ?? {}).reduce<
+		Partial<Record<SplTokenAddress, SplScaledUiAmountRead>>
+	>((acc, [mint, config]) => {
+		const slot = splScaledUiAmountStore.slotOf({ network, address: mint });
+
+		if (config !== undefined && nonNullish(slot)) {
+			acc[mint] = { config, slot };
+		}
+
+		return acc;
+	}, {});
 
 /**
  * Syncs every balance and the newest history of one Solana network: the wallet and the associated
@@ -435,9 +452,23 @@ export class SolWalletScheduler implements Scheduler<PostMessageDataRequestSol> 
 			}).catch((err) => consoleError('Background save of finalized SOL transactions failed:', err));
 		}
 
-		const transactionsScaledUiAmounts = readScaledUiAmounts({
-			transactions: head.transactions,
+		// Resolving the records returns before the read of a mint the stores hold is done, and what that
+		// read brings goes out with the records that asked for it.
+		await waitForSolTransactionMints({
+			tokenAddresses: head.transactions.flatMap(({ transaction }) =>
+				solTransactionTokenAddresses(transaction)
+			),
 			network
+		});
+
+		const transactionsScaledUiAmounts = readForRecords({
+			transactions: head.transactions,
+			read: scaledUiAmountReads(network)
+		});
+
+		const transactionsTokenMetadata = readForRecords({
+			transactions: head.transactions,
+			read: get(splTokenMetadataStore)[network] ?? {}
 		});
 
 		this.postMessageWallet({
@@ -445,6 +476,7 @@ export class SolWalletScheduler implements Scheduler<PostMessageDataRequestSol> 
 				balances,
 				newTransactions: JSON.stringify(head.transactions, jsonReplacer),
 				...(Object.keys(transactionsScaledUiAmounts).length > 0 && { transactionsScaledUiAmounts }),
+				...(Object.keys(transactionsTokenMetadata).length > 0 && { transactionsTokenMetadata }),
 				...(head.unreadable.length > 0 && { unreadableTransactions: head.unreadable })
 			}
 		});

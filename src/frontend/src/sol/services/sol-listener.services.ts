@@ -6,12 +6,14 @@ import { toastsError } from '$lib/stores/toasts.store';
 import type { GetIdbTransactionsParams } from '$lib/types/idb-transactions';
 import type { TokenId } from '$lib/types/token';
 import { consoleWarn } from '$lib/utils/console.utils';
+import { loadSolTransactionMints } from '$sol/services/sol-transactions.services';
 import { reportUnreadableSolTransactions } from '$sol/services/sol-unreadable-transactions.services';
 import {
 	solTransactionsStore,
 	type SolCertifiedTransaction
 } from '$sol/stores/sol-transactions.store';
 import { splScaledUiAmountStore } from '$sol/stores/spl-scaled-ui-amount.store';
+import { splTokenMetadataStore } from '$sol/stores/spl-token-metadata.store';
 import type {
 	SolPostMessageDataResponseWallet,
 	SolWalletRouting
@@ -19,6 +21,7 @@ import type {
 import type { SolResolvedTransaction, SolTransactionUi } from '$sol/types/sol-transaction';
 import type { SplScaledUiAmountConfig } from '$sol/types/spl';
 import { mapNetworkIdToNetwork } from '$sol/utils/network.utils';
+import { solTransactionTokenAddresses } from '$sol/utils/sol-transaction-summary.utils';
 import { scaledUiAmountMultiplier, toScaledUiAmount } from '$sol/utils/spl-scaled-ui-amount.utils';
 import { isNullish, jsonReviver, nonNullish } from '@dfinity/utils';
 import type { Nullish } from '@dfinity/zod-schemas';
@@ -106,12 +109,18 @@ export const syncWallet = ({
 			balances: { sol, spl, scaledUiAmounts, rawAmounts },
 			newTransactions,
 			transactionsScaledUiAmounts,
+			transactionsTokenMetadata,
 			unreadableTransactions = [],
 			transactionsUnavailable
 		}
 	} = data;
 
 	const solanaNetwork = mapNetworkIdToNetwork(network.id);
+
+	// The names the worker read for the mints its records mention, which only its own store holds.
+	if (nonNullish(solanaNetwork) && nonNullish(transactionsTokenMetadata)) {
+		splTokenMetadataStore.set({ network: solanaNetwork, metadata: transactionsTokenMetadata });
+	}
 
 	// What the worker read for the mints its records mention, which only its own store holds. As for
 	// every read, the store keeps it only where it holds none of a later slot.
@@ -218,8 +227,28 @@ export const syncWalletError = ({
 // A record without a summary was not derived from chain data: earlier versions cached the backend
 // copy, which cannot carry what a row is shown from. It is left out, and the next load that reaches
 // its signature derives it again.
-const getIdbDerivedSolTransactions = async (params: GetIdbTransactionsParams) =>
-	(await getIdbSolTransactions(params))?.filter(({ summary }) => nonNullish(summary));
+//
+// The records kept reach the activity without the main thread reading their mints, so their names
+// and scaled UI amounts are read here too, in the background: the cache is not held up for them.
+const getIdbDerivedSolTransactions = async (params: GetIdbTransactionsParams) => {
+	const transactions = (await getIdbSolTransactions(params))?.filter(({ summary }) =>
+		nonNullish(summary)
+	);
+
+	const network = mapNetworkIdToNetwork(params.networkId);
+
+	const tokenAddresses = (transactions ?? []).flatMap((transaction) =>
+		solTransactionTokenAddresses(transaction)
+	);
+
+	if (nonNullish(network) && tokenAddresses.length > 0) {
+		loadSolTransactionMints({ tokenAddresses, network }).catch((err: unknown) =>
+			consoleWarn('Could not read the Solana tokens of cached records', err)
+		);
+	}
+
+	return transactions;
+};
 
 export const syncWalletFromCache = (params: Omit<GetIdbTransactionsParams, 'principal'>) =>
 	syncWalletFromIdbCache({
