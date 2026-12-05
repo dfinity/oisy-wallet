@@ -44,6 +44,7 @@ import type { GetUserTransactionsResponse } from '$lib/types/api';
 import type { TokenId } from '$lib/types/token';
 import type { Transaction } from '$lib/types/transaction';
 import { parseTokenId } from '$lib/validation/token.validation';
+import { createMockEthTransactions } from '$tests/mocks/eth-transactions.mock';
 import { mockEthAddress, mockEthAddress2 } from '$tests/mocks/eth.mock';
 import {
 	createMockEtherscanInternalTransactions,
@@ -1352,6 +1353,95 @@ describe('eth-user-transactions.services', () => {
 				await paging;
 
 				expect(loadedHashes(ETHEREUM_TOKEN_ID)).toEqual(['0xinternal-100', '0xnormal-99']);
+			});
+
+			// A send adds its row once its transaction is mined, also while the first load waits. Above the
+			// newest block older pages saw, the newest row on screen says nothing about the rows below it.
+			it('should load the rows below the cut of the first page when a send adds its row meanwhile', async () => {
+				const failed = normalRow({ block: 90, failed: true });
+
+				serveLists({ normal: [failed], internal: [] });
+
+				const servedBefore = vi.mocked(EtherscanProviderLib).prototype.fetch;
+
+				serveLists({
+					normal: [normalRow({ block: 100 }), normalRow({ block: 99 }), failed],
+					internal: [internalRow({ block: 102 })]
+				});
+
+				const servedAfter = vi.mocked(EtherscanProviderLib).prototype.fetch;
+
+				let rowsCameIn = false;
+				let requests = 0;
+				let answerFirstLoad = () => {};
+
+				const firstLoadAnswered = new Promise<void>((resolve) => {
+					answerFirstLoad = resolve;
+				});
+
+				// The first load's two requests are answered once the rows came in, the others straight away.
+				vi.mocked(EtherscanProviderLib).prototype.fetch = vi.fn(
+					// eslint-disable-next-line local-rules/prefer-object-params
+					(module: string, params: Record<string, unknown>) => {
+						requests++;
+
+						if (requests <= 2) {
+							return firstLoadAnswered.then(() => servedAfter(module, params));
+						}
+
+						return (rowsCameIn ? servedAfter : servedBefore)(module, params);
+					}
+				);
+
+				ethAddressStore.set({ data: mockEthAddress, certified: false });
+
+				ethTransactionsStore.set({ tokenId: ETHEREUM_TOKEN_ID, transactions: [] });
+
+				const loading = loadEthereumTransactions({
+					identity: mockIdentity,
+					networkId: ETHEREUM_NETWORK_ID,
+					tokenId: ETHEREUM_TOKEN_ID,
+					chainId: ETHEREUM_NETWORK.chainId,
+					standard: ETHEREUM_TOKEN.standard
+				});
+
+				await vi.waitFor(() => expect(requests).toBe(2));
+
+				// As the token page does over the empty list.
+				const { hasMore } = await loadNextEthUserTransactions({
+					identity: mockIdentity,
+					address: mockEthAddress,
+					transactionTokenId: mockBackendTokenId,
+					tokenId: ETHEREUM_TOKEN_ID,
+					networkId: ETHEREUM_NETWORK_ID,
+					cursor: getEthBackendPaginationCursor(ETHEREUM_TOKEN_ID),
+					oldestLoadedBlockNumber: undefined,
+					beAtCapacity: true
+				});
+
+				expect(hasMore).toBeFalsy();
+
+				rowsCameIn = true;
+
+				ethTransactionsStore.add({
+					tokenId: ETHEREUM_TOKEN_ID,
+					transactions: [
+						{
+							data: { ...createMockEthTransactions(1)[0], hash: '0xnormal-100', blockNumber: 100 },
+							certified: false
+						}
+					]
+				});
+
+				answerFirstLoad();
+
+				await loading;
+
+				expect(loadedHashes(ETHEREUM_TOKEN_ID)).toEqual([
+					'0xinternal-102',
+					'0xnormal-100',
+					'0xnormal-99'
+				]);
 			});
 
 			// The cache can write the list while the first load reads the newest page, which reaches down to

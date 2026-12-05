@@ -423,12 +423,18 @@ const loadEthTransactions = async ({
 
 		// Rows the cache wrote while the newest page was read can stop short of its cut, and older pages
 		// start below the rows on screen. Older pages that read the newest page meanwhile carry on below
-		// the newest block they saw, and rows that came in after it can sit below this page's cut. What is
-		// newer than either is read too, as when the cache comes first, and the rows the page did not
+		// the newest block they saw, and rows that came in after it can sit below this page's cut, also
+		// under the row a send added meanwhile. What is newer than the newest row on screen or that block,
+		// whichever is lower, is read too, as when the cache comes first, and the rows the page did not
 		// bring are added.
 		const readAbove =
 			startBlock === 0 && nonNullish(cursor)
-				? (maxEthBlockNumberInStore(tokenId) ?? newestBlockReadMeanwhile)
+				? nonNullish(newestBlockReadMeanwhile)
+					? Math.min(
+							maxEthBlockNumberInStore(tokenId) ?? newestBlockReadMeanwhile,
+							newestBlockReadMeanwhile
+						)
+					: maxEthBlockNumberInStore(tokenId)
 				: undefined;
 
 		const pageHashes = new Set(pageTransactions.map(({ hash }) => hash));
