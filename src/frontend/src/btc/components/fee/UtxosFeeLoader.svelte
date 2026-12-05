@@ -63,7 +63,8 @@
 		// pricing it again cannot change a send under way.
 		// Kept only while every input it selected is still in the list too: an input a send has
 		// reserved since is gone from it, and a selection that still holds it would fail every check.
-		// A send under way keeps its inputs, as its check reloads a list that still holds them.
+		// A send under way is not changed by it: each flow takes the fee once when the user confirms,
+		// and checks and sends that one.
 		const keepFee =
 			nonNullish($store?.utxosFee) &&
 			isNullish($store.utxosFee.error) &&
