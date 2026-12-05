@@ -3,7 +3,7 @@ import type { SolInstructionSummary } from '$sol/types/sol-instruction-summary';
 import type { SolanaSimulatedInnerInstructions } from '$sol/types/sol-rpc';
 import type { SolTransferParties } from '$sol/types/sol-transaction';
 import type { SolTransactionSummary } from '$sol/types/sol-transaction-summary';
-import type { SplTokenAddress } from '$sol/types/spl';
+import type { SplScaledUiAmountRead, SplTokenAddress } from '$sol/types/spl';
 
 /**
  * Which control field of an account the user owns changed.
@@ -146,4 +146,8 @@ export interface SolSimulationResult {
 	// The slot the run read the chain at: where a transaction simulated with its own blockhash found
 	// that blockhash valid.
 	slot?: bigint;
+	// The scaled UI amount of each mint the run creates, `null` for one without the extension, read
+	// from its state after the run at the run's slot: the network has no account of such a mint to
+	// read until the request runs.
+	createdMints?: Partial<Record<SplTokenAddress, SplScaledUiAmountRead>>;
 }

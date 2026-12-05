@@ -13,9 +13,10 @@ import {
 } from '$sol/constants/sol.constants';
 import type { OptionSolAddress, SolAddress } from '$sol/types/address';
 import type { SolanaNetworkType } from '$sol/types/network';
+import type { SolanaParsedAccountsInfo } from '$sol/types/sol-rpc';
 import type { SolClosedAccount, SolSimulationResult } from '$sol/types/sol-simulation';
 import type { CompilableTransactionMessage } from '$sol/types/sol-transaction-message';
-import type { SplTokenAddress } from '$sol/types/spl';
+import type { SplScaledUiAmountRead, SplTokenAddress } from '$sol/types/spl';
 import {
 	findSolProgramsPayingOthers,
 	mapSolInstructionSummaries,
@@ -44,6 +45,7 @@ import {
 	deriveSolTransferParties,
 	mapSolSimulatedTransferLegs
 } from '$sol/utils/sol-transfer-parties.utils';
+import { parseScaledUiAmountConfig } from '$sol/utils/spl-scaled-ui-amount.utils';
 import { isNullish, nonNullish } from '@dfinity/utils';
 import {
 	compileTransaction,
@@ -166,6 +168,11 @@ const attributeClosedAccounts = async ({
 			: closed;
 	});
 };
+
+const isMintAccount = (
+	account: SolanaParsedAccountsInfo[number]
+): account is NonNullable<SolanaParsedAccountsInfo[number]> =>
+	nonNullish(account) && 'parsed' in account.data && account.data.parsed.type === 'mint';
 
 type SolSimulationSnapshot = {
 	preAccounts: Awaited<ReturnType<typeof getMultipleAccountsInfo>>;
@@ -464,6 +471,30 @@ const simulate = async ({
 		userAddress: address
 	});
 
+	// The mints the run creates: no account before it, a mint after. A configuration that does not
+	// parse is left out, so the review reads the mint and stops, as for any mint it cannot read.
+	const createdMints = addresses.reduce<Partial<Record<SplTokenAddress, SplScaledUiAmountRead>>>(
+		(acc, account, index) => {
+			const postAccount = postAccounts[index];
+
+			if (nonNullish(preAccounts[index]) || !isMintAccount(postAccount)) {
+				return acc;
+			}
+
+			try {
+				acc[account] = {
+					config: parseScaledUiAmountConfig(postAccount) ?? null,
+					slot: snapshot.slot
+				};
+			} catch (_: unknown) {
+				// Left out, as said above.
+			}
+
+			return acc;
+		},
+		{}
+	);
+
 	return {
 		...(!isEmptySolSimulationPreview(preview) && { preview }),
 		// Empty included: a run with nothing to list has answered, and leaving the list out made the
@@ -511,7 +542,8 @@ const simulate = async ({
 			innerInstructions
 		}),
 		innerInstructions,
-		slot: snapshot.slot
+		slot: snapshot.slot,
+		...(Object.keys(createdMints).length > 0 && { createdMints })
 	};
 };
 

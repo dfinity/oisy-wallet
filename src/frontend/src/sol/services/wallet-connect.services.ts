@@ -45,6 +45,7 @@ import { simulateSolTransaction } from '$sol/services/sol-simulation.services';
 import { calculateAssociatedTokenAddress } from '$sol/services/spl-accounts.services';
 import { loadSplScaledUiAmounts } from '$sol/services/spl-scaled-ui-amount.services';
 import { loadSplTokenMetadata } from '$sol/services/spl-token-metadata.services';
+import { splScaledUiAmountStore } from '$sol/stores/spl-scaled-ui-amount.store';
 import type { OptionSolAddress, SolAddress } from '$sol/types/address';
 import type { SolanaNetworkType } from '$sol/types/network';
 import type { SolUnreadProgram } from '$sol/types/sol-simulation';
@@ -206,8 +207,13 @@ export const decode = async ({
 		unreadPrograms,
 		opensAccountBeyondRent,
 		keepsBatchWhole,
-		signsForMultisig
+		signsForMultisig,
+		createdMints = {}
 	} = simulation ?? {};
+
+	// A mint the request creates has no account to read until it runs, so the run's read of it after
+	// it ran is kept instead, as any read: a read of a later slot, once the mint exists, replaces it.
+	splScaledUiAmountStore.set({ network: solNetwork, reads: createdMints });
 
 	const previewTokenAddresses = [
 		...(preview?.tokenDeltas ?? []).map(({ tokenAddress }) => tokenAddress),
@@ -233,14 +239,14 @@ export const decode = async ({
 		loadSplTokenMetadata({ tokenAddresses: previewTokenAddresses, network: solNetwork }),
 		// The review shows each amount of a mint that scales its amounts in its scaled terms. Not best
 		// effort: a mint left unread would show its raw amount as a scaled one, so without them the
-		// review is not computed and cannot be approved.
+		// review is not computed and cannot be approved. The mints the request creates are kept above.
 		loadSplScaledUiAmounts({
 			tokenAddresses: [
 				...previewTokenAddresses,
 				...flattenInstructions(simulatedInstructions ?? [])
 					.map(({ tokenAddress }) => tokenAddress)
 					.filter(nonNullish)
-			],
+			].filter((tokenAddress) => !(tokenAddress in createdMints)),
 			network: solNetwork
 		})
 	]);

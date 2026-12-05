@@ -13,6 +13,7 @@ import {
 	SPL_TOKEN_MAX_AMOUNT,
 	STAKE_PROGRAM_ADDRESS,
 	SYSTEM_PROGRAM_ADDRESS,
+	TOKEN_2022_PROGRAM_ADDRESS,
 	TOKEN_PROGRAM_ADDRESS
 } from '$sol/constants/sol.constants';
 import { simulateSolTransaction } from '$sol/services/sol-simulation.services';
@@ -454,6 +455,86 @@ describe('sol-simulation.services', () => {
 	// was there and listed the creation as one.
 	// An account a program opens inside its own instruction reaches the review through the run alone,
 	// so it is the run that says whether one was funded above its rent.
+	// The network has no account of a mint the request creates until it runs, so the run is what
+	// reads it.
+	describe('mints the run creates', () => {
+		const mintAccount = (extensions?: unknown[]) =>
+			({
+				executable: false,
+				lamports: 1_461_600n,
+				owner: TOKEN_2022_PROGRAM_ADDRESS,
+				space: 82n,
+				data: {
+					parsed: {
+						type: 'mint',
+						info: { decimals: 6, ...(extensions !== undefined && { extensions }) }
+					}
+				}
+			}) as unknown as SolanaParsedAccountsInfo[number];
+
+		const scaledUiAmountConfig = {
+			extension: 'scaledUiAmountConfig',
+			state: { multiplier: '2', newMultiplier: '2', newMultiplierEffectiveTimestamp: 0 }
+		};
+
+		it('should return the scaled UI amount of each mint the run creates, at its slot', async () => {
+			vi.mocked(getMultipleAccountsInfo).mockResolvedValue([systemAccount(1_000_000n), null, null]);
+			vi.mocked(simulateTransactionAccounts).mockResolvedValue(
+				simulated({
+					accounts: [systemAccount(994_000n), mintAccount([scaledUiAmountConfig]), mintAccount()],
+					slot: 300n
+				})
+			);
+
+			const result = await simulateSolTransaction(
+				params(message([mockSplAddress, mockSolAddress2]))
+			);
+
+			expect(result?.createdMints).toEqual({
+				[mockSplAddress]: {
+					config: {
+						multiplier: 2,
+						newMultiplier: 2,
+						newMultiplierEffectiveTimestamp: 0,
+						decimals: 6
+					},
+					slot: 300n
+				},
+				[mockSolAddress2]: { config: null, slot: 300n }
+			});
+		});
+
+		it('should not count a mint that existed before the run', async () => {
+			vi.mocked(getMultipleAccountsInfo).mockResolvedValue([
+				systemAccount(1_000_000n),
+				mintAccount()
+			]);
+			vi.mocked(simulateTransactionAccounts).mockResolvedValue(
+				simulated({ accounts: [systemAccount(994_000n), mintAccount()] })
+			);
+
+			const result = await simulateSolTransaction(params(message([mockSplAddress])));
+
+			expect(result).not.toHaveProperty('createdMints');
+		});
+
+		it('should leave out a created mint whose configuration does not parse', async () => {
+			vi.mocked(getMultipleAccountsInfo).mockResolvedValue([systemAccount(1_000_000n), null]);
+			vi.mocked(simulateTransactionAccounts).mockResolvedValue(
+				simulated({
+					accounts: [
+						systemAccount(994_000n),
+						mintAccount([{ extension: 'scaledUiAmountConfig', state: { multiplier: 'x' } }])
+					]
+				})
+			);
+
+			const result = await simulateSolTransaction(params(message([mockSplAddress])));
+
+			expect(result).not.toHaveProperty('createdMints');
+		});
+	});
+
 	describe('accounts opened inside an instruction', () => {
 		const innerOpening = (lamports: number): SolanaSimulatedInnerInstructions =>
 			[
