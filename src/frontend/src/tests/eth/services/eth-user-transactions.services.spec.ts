@@ -984,6 +984,11 @@ describe('eth-user-transactions.services', () => {
 			const loadedHashes = (tokenId: TokenId): Transaction['hash'][] =>
 				(get(ethTransactionsStore)?.[tokenId] ?? []).map(({ data: { hash } }) => hash).toSorted();
 
+			const sentRowsLeft = (tokenId: TokenId): Transaction['hash'][] =>
+				(get(ethTransactionsStore)?.[tokenId] ?? [])
+					.filter(({ data: { pendingTimestamp } }) => nonNullish(pendingTimestamp))
+					.map(({ data: { hash } }) => hash);
+
 			beforeEach(async () => {
 				libFetch = vi.mocked(EtherscanProviderLib).prototype.fetch;
 
@@ -1536,6 +1541,69 @@ describe('eth-user-transactions.services', () => {
 					'0xnormal-101',
 					'0xnormal-102'
 				]);
+
+				// On a page with other rows, the history's row replaced the one the send flow added.
+				expect(sentRowsLeft(ETHEREUM_TOKEN_ID)).toEqual([]);
+			});
+
+			// An older page can bring nothing but the history's row for a send. The row replaces the one the
+			// send flow added and the page is saved, but it adds no row, so the call reads on past it.
+			it('should replace the row of a send that an older page brings alone, save the page and read on past it', async () => {
+				serveLists({
+					normal: [100, 50].map((block) => normalRow({ block })),
+					internal: [103, 102, 101].map((block) => internalRow({ block }))
+				});
+
+				ethAddressStore.set({ data: mockEthAddress, certified: false });
+
+				ethTransactionsStore.set({
+					tokenId: ETHEREUM_TOKEN_ID,
+					transactions: [sentRow({ block: 100 })]
+				});
+
+				await loadEthereumTransactions({
+					identity: mockIdentity,
+					networkId: ETHEREUM_NETWORK_ID,
+					tokenId: ETHEREUM_TOKEN_ID,
+					chainId: ETHEREUM_NETWORK.chainId,
+					standard: ETHEREUM_TOKEN.standard
+				});
+
+				const loadOlder = () =>
+					loadNextEthUserTransactions({
+						identity: mockIdentity,
+						address: mockEthAddress,
+						transactionTokenId: mockBackendTokenId,
+						tokenId: ETHEREUM_TOKEN_ID,
+						networkId: ETHEREUM_NETWORK_ID,
+						cursor: getEthBackendPaginationCursor(ETHEREUM_TOKEN_ID),
+						oldestLoadedBlockNumber: 100,
+						beAtCapacity: false
+					});
+
+				// The page with internal 101.
+				await loadOlder();
+
+				await vi.waitFor(() => expect(mockSaveUserTransactions).toHaveBeenCalledOnce());
+
+				expect(sentRowsLeft(ETHEREUM_TOKEN_ID)).toEqual(['0xnormal-100']);
+
+				// The page with the send's row alone, then the one with normal 50.
+				const { hasMore } = await loadOlder();
+
+				expect(hasMore).toBeTruthy();
+
+				expect(loadedHashes(ETHEREUM_TOKEN_ID)).toEqual([
+					'0xinternal-101',
+					'0xinternal-102',
+					'0xinternal-103',
+					'0xnormal-100',
+					'0xnormal-50'
+				]);
+
+				expect(sentRowsLeft(ETHEREUM_TOKEN_ID)).toEqual([]);
+
+				await vi.waitFor(() => expect(mockSaveUserTransactions).toHaveBeenCalledTimes(3));
 			});
 
 			// The cache can write the list while the first load reads the newest page, which reaches down to

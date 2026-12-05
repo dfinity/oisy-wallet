@@ -8,6 +8,7 @@ import { infuraProviders } from '$eth/providers/infura.providers';
 import { ethTransactionsStore } from '$eth/stores/eth-transactions.store';
 import type { EthAddress, OptionEthAddress } from '$eth/types/address';
 import type { EtherscanHistoryCursor } from '$eth/types/etherscan-transaction';
+import { isEthHistoryRow } from '$eth/utils/transactions.utils';
 import {
 	isTransactionFinalized,
 	mapTransactionToUserTransaction,
@@ -474,15 +475,50 @@ const loadOlderFromEtherscan = async ({
 	// while the lists go on, for instance past rows that all failed.
 	const hasMore = nonNullish(nextCursor);
 
-	const held = new Set(
-		(get(ethTransactionsStore)?.[tokenId] ?? []).map(({ data: { hash } }) => hash)
+	const rows = get(ethTransactionsStore)?.[tokenId] ?? [];
+
+	const held = new Set(rows.filter(isEthHistoryRow).map(({ data: { hash } }) => hash));
+
+	const sent = new Set(
+		rows.filter((row) => !isEthHistoryRow(row)).map(({ data: { hash } }) => hash)
 	);
+
+	const fresh = olderTransactions.filter(({ hash }) => !held.has(hash));
+
+	if (fresh.length > 0) {
+		// The history's row replaces the one the send flow added, which `append` would keep as a row the
+		// list holds.
+		const replaced = fresh.filter(({ hash }) => sent.has(hash)).map(({ hash }) => hash);
+
+		if (replaced.length > 0) {
+			ethTransactionsStore.cleanUp({ tokenId, transactionIds: replaced });
+		}
+
+		ethTransactionsStore.append({
+			tokenId,
+			transactions: fresh.map((transaction) => ({ data: transaction, certified: false }))
+		});
+
+		if (!skipSave) {
+			// Not awaited: the page is already on screen, and a save the canister's rate limit refuses
+			// waits out the limit's window before it is sent again, which would hold the next page.
+			saveOlderEtherscanPage({
+				identity,
+				transactionTokenId,
+				networkId,
+				transactions: olderTransactions
+			}).catch(() => {
+				// We silently ignore the saving errors since it is just useful for the next time, and not necessary for the user experience
+			});
+		}
+	}
 
 	// Such a page is read on past in the same call, until one adds a row, the history ends or a page
 	// fails: the Activity list tells whether a round moved on by the rows it added. A page of rows the
 	// list already holds adds none either, for instance below rows the cache wrote right after the
-	// first load kept its cursor. Every page moves the cursor on, so this ends.
-	if (olderTransactions.every(({ hash }) => held.has(hash))) {
+	// first load kept its cursor, nor does one that only replaces rows the send flow added. Every page
+	// moves the cursor on, so this ends.
+	if (fresh.every(({ hash }) => sent.has(hash))) {
 		return hasMore
 			? await loadOlderFromEtherscan({
 					identity,
@@ -494,26 +530,6 @@ const loadOlderFromEtherscan = async ({
 					skipSave
 				})
 			: { hasMore };
-	}
-
-	const certifiedTransactions = olderTransactions.map((transaction) => ({
-		data: transaction,
-		certified: false
-	}));
-
-	ethTransactionsStore.append({ tokenId, transactions: certifiedTransactions });
-
-	if (!skipSave) {
-		// Not awaited: the page is already on screen, and a save the canister's rate limit refuses
-		// waits out the limit's window before it is sent again, which would hold the next page.
-		saveOlderEtherscanPage({
-			identity,
-			transactionTokenId,
-			networkId,
-			transactions: olderTransactions
-		}).catch(() => {
-			// We silently ignore the saving errors since it is just useful for the next time, and not necessary for the user experience
-		});
 	}
 
 	return { hasMore };

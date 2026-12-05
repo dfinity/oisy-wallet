@@ -44,6 +44,7 @@ import { isTokenErc4626 } from '$eth/utils/erc4626.utils';
 import { isTokenErc721 } from '$eth/utils/erc721.utils';
 import { isSupportedEthTokenId } from '$eth/utils/eth.utils';
 import { isTokenEthereumNative } from '$eth/utils/native-token.utils';
+import { isEthHistoryRow } from '$eth/utils/transactions.utils';
 import { erc20BackendTokenId } from '$eth/utils/user-transactions.utils';
 import { isSupportedEvmNativeTokenId } from '$evm/utils/native-token.utils';
 import { normalizeTimestampToSeconds } from '$icp/utils/date.utils';
@@ -102,13 +103,8 @@ export const reloadEthereumTransactions = (params: {
 	silent?: boolean;
 }): Promise<ResultSuccess> => loadEthereumTransactions({ ...params, updateOnly: true });
 
-// A row the send flow added carries a `pendingTimestamp` until the history's row replaces it, and can
-// carry the block it was already mined in, but not the rows below it. Counted as read from the
-// history, it would start every refresh above rows that came in just before the send, and keep a
-// first load over it from carrying on from its own page.
-const isEthHistoryRow = ({ data: { pendingTimestamp } }: { data: Transaction }): boolean =>
-	isNullish(pendingTimestamp);
-
+// Counted as read from the history, a row the send flow added would start every refresh above rows
+// that came in just before the send, and keep a first load over it from carrying on from its own page.
 const hasStoredEthTransactions = (tokenId: TokenId): boolean =>
 	(get(ethTransactionsStore)?.[tokenId] ?? []).some(isEthHistoryRow);
 
