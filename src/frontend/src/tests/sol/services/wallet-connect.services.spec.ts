@@ -37,6 +37,7 @@ import { sendSignedTransaction } from '$sol/services/sol-send.services';
 import * as solSignServices from '$sol/services/sol-sign.services';
 import { signTransaction as executeSign } from '$sol/services/sol-sign.services';
 import { simulateSolTransaction } from '$sol/services/sol-simulation.services';
+import { loadSplScaledUiAmounts } from '$sol/services/spl-scaled-ui-amount.services';
 import { decode, decodeMessage, sign, signMessage } from '$sol/services/wallet-connect.services';
 import { solProgramNameStore } from '$sol/stores/sol-program-name.store';
 import { splScaledUiAmountStore } from '$sol/stores/spl-scaled-ui-amount.store';
@@ -759,7 +760,7 @@ describe('wallet-connect.services', () => {
 							controlChanges: []
 						},
 						instructions: [],
-						createdMints: { [createdMint]: { config, slot: 300n } },
+						createdMints: { [createdMint]: config },
 						parties: mockParties,
 						unreadPrograms: []
 					});
@@ -771,15 +772,18 @@ describe('wallet-connect.services', () => {
 				it('should review a request that creates a mint without the extension, reading no mint', async () => {
 					runCreatingMint({ config: null });
 
-					await expect(
-						decode({ base64EncodedTransactionMessage, networkId, address: mockSolAddress })
-					).resolves.toBeDefined();
+					const result = await decode({
+						base64EncodedTransactionMessage,
+						networkId,
+						address: mockSolAddress
+					});
 
+					expect(result.createdMints).toStrictEqual({ [createdMint]: null });
 					expect(getMultipleAccountsInfoWithContext).not.toHaveBeenCalled();
-					expect(get(splScaledUiAmountStore).mainnet?.[createdMint]).toBeNull();
 				});
 
-				it('should state the amounts of a created mint with the scaled UI amount the run left', async () => {
+				// The request may never run, and the store keeps only what the network answered.
+				it("should hand the run's read of a created mint to the review alone", async () => {
 					const config = {
 						multiplier: 2,
 						newMultiplier: 2,
@@ -789,9 +793,65 @@ describe('wallet-connect.services', () => {
 
 					runCreatingMint({ config });
 
+					const result = await decode({
+						base64EncodedTransactionMessage,
+						networkId,
+						address: mockSolAddress
+					});
+
+					expect(result.createdMints).toStrictEqual({ [createdMint]: config });
+					expect(get(splScaledUiAmountStore).mainnet?.[createdMint]).toBeUndefined();
+				});
+
+				// Rejected, the request never creates the mint, and the same address may be created later
+				// with the extension.
+				it('should leave a fresh read of a mint it saw created to the network', async () => {
+					runCreatingMint({ config: null });
+
 					await decode({ base64EncodedTransactionMessage, networkId, address: mockSolAddress });
 
-					expect(get(splScaledUiAmountStore).mainnet?.[createdMint]).toEqual(config);
+					const tenfold = {
+						data: {
+							parsed: {
+								type: 'mint',
+								info: {
+									decimals: 6,
+									extensions: [
+										{
+											extension: 'scaledUiAmountConfig',
+											state: {
+												multiplier: '10',
+												newMultiplier: '10',
+												newMultiplierEffectiveTimestamp: 0
+											}
+										}
+									]
+								}
+							}
+						}
+					} as unknown as typeof plainMint;
+
+					vi.mocked(getMultipleAccountsInfoWithContext).mockResolvedValueOnce({
+						slot: 400n,
+						value: [tenfold]
+					});
+
+					await loadSplScaledUiAmounts({
+						tokenAddresses: [createdMint],
+						network: 'mainnet',
+						maxAgeMillis: 0
+					});
+
+					expect(getMultipleAccountsInfoWithContext).toHaveBeenCalledExactlyOnceWith({
+						addresses: [createdMint],
+						network: 'mainnet'
+					});
+					expect(get(splScaledUiAmountStore).mainnet?.[createdMint]).toStrictEqual({
+						multiplier: 10,
+						newMultiplier: 10,
+						newMultiplierEffectiveTimestamp: 0,
+						decimals: 6
+					});
 				});
 
 				it('should still not review when a mint that existed before cannot be read', async () => {

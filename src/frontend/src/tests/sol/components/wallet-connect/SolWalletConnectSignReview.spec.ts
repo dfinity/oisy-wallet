@@ -10,7 +10,12 @@ import { splScaledUiAmountStore } from '$sol/stores/spl-scaled-ui-amount.store';
 import { splTokenMetadataStore } from '$sol/stores/spl-token-metadata.store';
 import { SolanaNetworks } from '$sol/types/network';
 import en from '$tests/mocks/i18n.mock';
-import { mockAtaAddress, mockSolAddress, mockSolAddress2 } from '$tests/mocks/sol.mock';
+import {
+	mockAtaAddress,
+	mockAtaAddress3,
+	mockSolAddress,
+	mockSolAddress2
+} from '$tests/mocks/sol.mock';
 import { fireEvent, render } from '@testing-library/svelte';
 
 describe('SolWalletConnectSignReview', () => {
@@ -80,6 +85,36 @@ describe('SolWalletConnectSignReview', () => {
 
 			// 1.5 raw tokens, 15 in the scaled terms. The test lists no tokens, so the mint goes unnamed.
 			expect(getByTestId('simulated-token-delta')).toHaveTextContent(/^-15 /);
+		});
+
+		// The network has no account of a mint the request creates, and the store holds nothing for it.
+		it("should show a change of a mint the request creates with the run's read of it", () => {
+			const createdMint = mockAtaAddress3;
+
+			const { getByTestId } = render(SolWalletConnectSignReview, {
+				props: {
+					...props,
+					parties: { sources: [], destinations: [], partial: false },
+					preview: {
+						solDelta: -5_000n,
+						tokenDeltas: [
+							{ account: mockAtaAddress, tokenAddress: createdMint, decimals: 6, delta: 1_500_000n }
+						],
+						controlChanges: []
+					},
+					createdMints: {
+						[createdMint]: {
+							multiplier: 10,
+							newMultiplier: 10,
+							newMultiplierEffectiveTimestamp: 0,
+							decimals: 6
+						}
+					}
+				}
+			});
+
+			// 1.5 raw tokens, 15 in the scaled terms.
+			expect(getByTestId('simulated-token-delta')).toHaveTextContent(/^\+15 /);
 		});
 
 		it('should state that it could not determine them when there is no simulation', () => {

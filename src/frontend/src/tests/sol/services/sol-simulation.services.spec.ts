@@ -477,12 +477,11 @@ describe('sol-simulation.services', () => {
 			state: { multiplier: '2', newMultiplier: '2', newMultiplierEffectiveTimestamp: 0 }
 		};
 
-		it('should return the scaled UI amount of each mint the run creates, at its slot', async () => {
+		it('should return the scaled UI amount of each mint the run creates, from its state after the run', async () => {
 			vi.mocked(getMultipleAccountsInfo).mockResolvedValue([systemAccount(1_000_000n), null, null]);
 			vi.mocked(simulateTransactionAccounts).mockResolvedValue(
 				simulated({
-					accounts: [systemAccount(994_000n), mintAccount([scaledUiAmountConfig]), mintAccount()],
-					slot: 300n
+					accounts: [systemAccount(994_000n), mintAccount([scaledUiAmountConfig]), mintAccount()]
 				})
 			);
 
@@ -490,17 +489,14 @@ describe('sol-simulation.services', () => {
 				params(message([mockSplAddress, mockSolAddress2]))
 			);
 
-			expect(result?.createdMints).toEqual({
+			expect(result?.createdMints).toStrictEqual({
 				[mockSplAddress]: {
-					config: {
-						multiplier: 2,
-						newMultiplier: 2,
-						newMultiplierEffectiveTimestamp: 0,
-						decimals: 6
-					},
-					slot: 300n
+					multiplier: 2,
+					newMultiplier: 2,
+					newMultiplierEffectiveTimestamp: 0,
+					decimals: 6
 				},
-				[mockSolAddress2]: { config: null, slot: 300n }
+				[mockSolAddress2]: null
 			});
 		});
 

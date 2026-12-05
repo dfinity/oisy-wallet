@@ -45,7 +45,6 @@ import { simulateSolTransaction } from '$sol/services/sol-simulation.services';
 import { calculateAssociatedTokenAddress } from '$sol/services/spl-accounts.services';
 import { loadSplScaledUiAmounts } from '$sol/services/spl-scaled-ui-amount.services';
 import { loadSplTokenMetadata } from '$sol/services/spl-token-metadata.services';
-import { splScaledUiAmountStore } from '$sol/stores/spl-scaled-ui-amount.store';
 import type { OptionSolAddress, SolAddress } from '$sol/types/address';
 import type { SolanaNetworkType } from '$sol/types/network';
 import type { SolUnreadProgram } from '$sol/types/sol-simulation';
@@ -211,10 +210,6 @@ export const decode = async ({
 		createdMints = {}
 	} = simulation ?? {};
 
-	// A mint the request creates has no account to read until it runs, so the run's read of it after
-	// it ran is kept instead, as any read: a read of a later slot, once the mint exists, replaces it.
-	splScaledUiAmountStore.set({ network: solNetwork, reads: createdMints });
-
 	const previewTokenAddresses = [
 		...(preview?.tokenDeltas ?? []).map(({ tokenAddress }) => tokenAddress),
 		...(preview?.controlChanges ?? [])
@@ -239,7 +234,8 @@ export const decode = async ({
 		loadSplTokenMetadata({ tokenAddresses: previewTokenAddresses, network: solNetwork }),
 		// The review shows each amount of a mint that scales its amounts in its scaled terms. Not best
 		// effort: a mint left unread would show its raw amount as a scaled one, so without them the
-		// review is not computed and cannot be approved. The mints the request creates are kept above.
+		// review is not computed and cannot be approved. A mint the request creates has no account to
+		// read until it runs, so the review takes the run's read of it instead, handed on below.
 		loadSplScaledUiAmounts({
 			tokenAddresses: [
 				...previewTokenAddresses,
@@ -353,6 +349,9 @@ export const decode = async ({
 		...(keepsBatchWhole === true && { keepsBatchWhole }),
 		...(signsForMultisig === true && { signsForMultisig }),
 		...(feePaidByOthers && { feePaidByOthers }),
+		// For this review alone, laid over what the store holds: the request may never run, and the
+		// store keeps only what the network answered.
+		...(Object.keys(createdMints).length > 0 && { createdMints }),
 		parties
 	};
 };

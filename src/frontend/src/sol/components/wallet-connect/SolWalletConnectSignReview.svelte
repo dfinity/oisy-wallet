@@ -32,7 +32,11 @@
 	import { splScaledUiAmountStore } from '$sol/stores/spl-scaled-ui-amount.store';
 	import { splTokenMetadataStore } from '$sol/stores/spl-token-metadata.store';
 	import type { SolInstructionSummary } from '$sol/types/sol-instruction-summary';
-	import type { SolSimulationPreview, SolUnreadProgram } from '$sol/types/sol-simulation';
+	import type {
+		SolSimulationPreview,
+		SolSimulationResult,
+		SolUnreadProgram
+	} from '$sol/types/sol-simulation';
 	import type { SolTransferParties } from '$sol/types/sol-transaction';
 	import type { SolTransactionSummary } from '$sol/types/sol-transaction-summary';
 	import { mapNetworkIdToNetwork } from '$sol/utils/network.utils';
@@ -79,6 +83,9 @@
 		// What a simulation says this message would do to the user's own accounts. Absent whenever
 		// the simulation could not be obtained, in which case the review shows what it always has.
 		preview?: SolSimulationPreview;
+		// The scaled UI amount of each mint the request creates, from the run: the network has no
+		// account of such a mint until the request runs.
+		createdMints?: SolSimulationResult['createdMints'];
 		// What the simulated run does, instruction by instruction. The rent of the accounts it opens
 		// is the only part the fee block reads; rendering the list itself comes separately.
 		instructions?: SolInstructionSummary[];
@@ -137,6 +144,7 @@
 		decoded = false,
 		unreviewed = false,
 		preview,
+		createdMints,
 		instructions,
 		simulatedInstructions = false,
 		messageSummary,
@@ -178,7 +186,9 @@
 	let solanaNetwork = $derived(mapNetworkIdToNetwork(feeToken.network.id));
 
 	let scaledUiAmounts = $derived(
-		nonNullish(solanaNetwork) ? $splScaledUiAmountStore[solanaNetwork] : undefined
+		nonNullish(solanaNetwork)
+			? { ...$splScaledUiAmountStore[solanaNetwork], ...createdMints }
+			: undefined
 	);
 
 	let displayedPreview = $derived(

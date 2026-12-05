@@ -151,6 +151,38 @@ describe('SolWalletConnectSignModal', () => {
 		});
 	});
 
+	it("should hand the review the run's read of a mint the request creates", async () => {
+		vi.mocked(decode).mockResolvedValueOnce({
+			amount: 1n,
+			requiredSignatures: 1,
+			preview: {
+				solDelta: -5_000n,
+				tokenDeltas: [
+					{ account: mockAtaAddress, tokenAddress: mockSplAddress, decimals: 6, delta: 1_500_000n }
+				],
+				controlChanges: []
+			},
+			createdMints: {
+				[mockSplAddress]: {
+					multiplier: 10,
+					newMultiplier: 10,
+					newMultiplierEffectiveTimestamp: 0,
+					decimals: 6
+				}
+			},
+			parties: { sources: [], destinations: [], partial: false }
+		});
+
+		const { getByTestId } = render(SolWalletConnectSignModal, {
+			props: props(SESSION_REQUEST_SOL_SIGN_TRANSACTION)
+		});
+
+		// 1.5 raw tokens, 15 in the scaled terms.
+		await waitFor(() => {
+			expect(getByTestId('simulated-token-delta')).toHaveTextContent(/^\+15 /);
+		});
+	});
+
 	// The review allows for the fees only when the wallet pays them, so it has to be told whether it does.
 	describe('whether the wallet pays the fees, as the review is told', () => {
 		// A two-signature send whose run takes both base fees from the wallet.

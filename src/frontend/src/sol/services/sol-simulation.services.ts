@@ -16,7 +16,7 @@ import type { SolanaNetworkType } from '$sol/types/network';
 import type { SolanaParsedAccountsInfo } from '$sol/types/sol-rpc';
 import type { SolClosedAccount, SolSimulationResult } from '$sol/types/sol-simulation';
 import type { CompilableTransactionMessage } from '$sol/types/sol-transaction-message';
-import type { SplScaledUiAmountRead, SplTokenAddress } from '$sol/types/spl';
+import type { SplScaledUiAmountConfig, SplTokenAddress } from '$sol/types/spl';
 import {
 	findSolProgramsPayingOthers,
 	mapSolInstructionSummaries,
@@ -473,27 +473,23 @@ const simulate = async ({
 
 	// The mints the run creates: no account before it, a mint after. A configuration that does not
 	// parse is left out, so the review reads the mint and stops, as for any mint it cannot read.
-	const createdMints = addresses.reduce<Partial<Record<SplTokenAddress, SplScaledUiAmountRead>>>(
-		(acc, account, index) => {
-			const postAccount = postAccounts[index];
+	const createdMints = addresses.reduce<
+		Partial<Record<SplTokenAddress, SplScaledUiAmountConfig | null>>
+	>((acc, account, index) => {
+		const postAccount = postAccounts[index];
 
-			if (nonNullish(preAccounts[index]) || !isMintAccount(postAccount)) {
-				return acc;
-			}
-
-			try {
-				acc[account] = {
-					config: parseScaledUiAmountConfig(postAccount) ?? null,
-					slot: snapshot.slot
-				};
-			} catch (_: unknown) {
-				// Left out, as said above.
-			}
-
+		if (nonNullish(preAccounts[index]) || !isMintAccount(postAccount)) {
 			return acc;
-		},
-		{}
-	);
+		}
+
+		try {
+			acc[account] = parseScaledUiAmountConfig(postAccount) ?? null;
+		} catch (_: unknown) {
+			// Left out, as said above.
+		}
+
+		return acc;
+	}, {});
 
 	return {
 		...(!isEmptySolSimulationPreview(preview) && { preview }),
