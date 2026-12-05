@@ -13,6 +13,8 @@
 		UTXOS_FEE_CONTEXT_KEY,
 		type UtxosFeeContext as UtxosFeeContextType
 	} from '$btc/stores/utxos-fee.store';
+	import type { UtxosFee } from '$btc/types/btc-send';
+	import { extractUtxoOutpoints } from '$btc/utils/btc-utxos.utils';
 	import { authIdentity } from '$lib/derived/auth.derived';
 	import type { NetworkId } from '$lib/types/network';
 	import type { OptionAmount } from '$lib/types/send';
@@ -40,6 +42,16 @@
 	let allUtxos = $derived($allUtxosStore?.allUtxos);
 	let feeRateFromPercentiles = $derived($feeRatePercentilesStore?.feeRateFromPercentiles);
 
+	const selectionStillListed = (selected: UtxosFee['utxos']): boolean => {
+		if (isNullish(allUtxos)) {
+			return false;
+		}
+
+		const listed = new Set(extractUtxoOutpoints(allUtxos));
+
+		return extractUtxoOutpoints(selected).every((outpoint) => listed.has(outpoint));
+	};
+
 	const loadEstimatedFee = () => {
 		if (isNullish($authIdentity) || isNullish(allUtxos) || isNullish(feeRateFromPercentiles)) {
 			return;
@@ -49,7 +61,13 @@
 		// pending transactions whose first load failed and a later one succeeded, so it is priced
 		// again whenever this runs. No flow sends with it (`validateBtcSend` refuses it first), so
 		// pricing it again cannot change a send under way.
-		const keepFee = nonNullish($store?.utxosFee) && isNullish($store.utxosFee.error);
+		// Kept only while every input it selected is still in the list too: an input a send has
+		// reserved since is gone from it, and a selection that still holds it would fail every check.
+		// A send under way keeps its inputs, as its check reloads a list that still holds them.
+		const keepFee =
+			nonNullish($store?.utxosFee) &&
+			isNullish($store.utxosFee.error) &&
+			selectionStillListed($store.utxosFee.utxos);
 
 		// If utxos are already known and the new amount is nullish or zero, we keep using the previous fee value
 		if (keepFee && (isNullish(amount) || Number(amount) === 0)) {
