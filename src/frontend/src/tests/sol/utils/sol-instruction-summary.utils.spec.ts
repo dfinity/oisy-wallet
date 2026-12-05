@@ -55,7 +55,8 @@ import {
 	getRevokeInstruction,
 	getSetAuthorityInstruction,
 	getSyncNativeInstruction,
-	getTransferCheckedInstruction
+	getTransferCheckedInstruction,
+	getTransferInstruction
 } from '@solana-program/token';
 import {
 	getSetTransferFeeInstruction,
@@ -3282,6 +3283,7 @@ describe('sol-instruction-summary.utils', () => {
 				instructions: unknown[];
 				ownedAddresses: string[];
 				userAddress: string;
+				addressToToken?: Record<string, string>;
 				includeUnrecognised?: boolean;
 			}): SolInstructionSummary[] =>
 				mapSolInstructionSummaries({
@@ -3349,6 +3351,55 @@ describe('sol-instruction-summary.utils', () => {
 				expect(transfer?.amount).toBe(5_000_000n);
 				expect(transfer?.decimals).toBe(6);
 				expect(transfer?.tokenAddress).toBe(mint);
+			});
+
+			// An unchecked transfer names no mint, and without a run nothing else may. The line says so,
+			// and the list states its amount in token units.
+			it('should mark an unchecked SPL transfer whose mint nothing names', () => {
+				const [transfer] = summariesFromMessage({
+					instructions: [
+						getTransferInstruction({
+							source: toAddress(mockAtaAddress),
+							destination: toAddress(mockSolAddress2),
+							authority: signer(me),
+							amount: 1_000_000_000n
+						})
+					],
+					ownedAddresses: [me],
+					userAddress: me
+				});
+
+				expect(transfer).toStrictEqual({
+					kind: 'send',
+					amount: 1_000_000_000n,
+					mintUnread: true,
+					counterparty: mockSolAddress2,
+					own: false
+				});
+			});
+
+			it('should read the mint of an unchecked SPL transfer off the account it leaves', () => {
+				const [transfer] = summariesFromMessage({
+					instructions: [
+						getTransferInstruction({
+							source: toAddress(mockAtaAddress),
+							destination: toAddress(mockSolAddress2),
+							authority: signer(me),
+							amount: 1_000_000_000n
+						})
+					],
+					ownedAddresses: [me],
+					userAddress: me,
+					addressToToken: { [mockAtaAddress]: mint }
+				});
+
+				expect(transfer).toStrictEqual({
+					kind: 'send',
+					amount: 1_000_000_000n,
+					tokenAddress: mint,
+					counterparty: mockSolAddress2,
+					own: false
+				});
 			});
 
 			// Granting a spender is the instruction behind most drains, so a message that carries one

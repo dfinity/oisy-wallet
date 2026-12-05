@@ -3,8 +3,10 @@ import { ETHEREUM_TOKEN_ID, SEPOLIA_TOKEN_ID } from '$env/tokens/tokens.eth.env'
 import { ICP_TOKEN_ID } from '$env/tokens/tokens.icp.env';
 import type { EthCertifiedTransactionsData } from '$eth/stores/eth-transactions.store';
 import type { OptionEthAddress } from '$eth/types/address';
+import { isTokenErcFungible } from '$eth/utils/erc-fungible.utils';
 import { isTokenEthereumNative } from '$eth/utils/native-token.utils';
 import {
+	decodeErc20TransferRecipient,
 	groupEthTransactionsByNetworkAndHash,
 	mapEthTransactionUi
 } from '$eth/utils/transactions.utils';
@@ -33,6 +35,7 @@ import type { ExchangesData } from '$lib/types/exchange';
 import type { NullishIdentity } from '$lib/types/identity';
 import type { NetworkId } from '$lib/types/network';
 import type { Token, TokenId } from '$lib/types/token';
+import type { Transaction } from '$lib/types/transaction';
 import type {
 	AllTransactionUiWithCmp,
 	AnyTransactionUi,
@@ -40,6 +43,7 @@ import type {
 	EthAllTransactionUiWithCmp
 } from '$lib/types/transaction-ui';
 import type { KnownDestinations, TransactionsStoreCheckParams } from '$lib/types/transactions';
+import { areAddressesEqual } from '$lib/utils/address.utils';
 import { usdValue } from '$lib/utils/exchange.utils';
 import {
 	isNetworkIdBTCMainnet,
@@ -502,9 +506,9 @@ export const areTransactionsStoresLoaded = (
  * dApp deposits work that way, so their pool or backend accounts must not be offered as previously
  * used destinations in the send flow.
  *
- * Only IC transactions carry the information today: the index exposes the spender on the transfer
- * itself. An EVM ERC-20 `transferFrom` has the same shape, but the outer transaction signer is not
- * part of the indexed data we keep, so it cannot be told apart here yet.
+ * Only IC transactions carry the information: the index exposes the spender on the transfer itself.
+ * An EVM ERC-20 `transferFrom` has the same shape; `getEthKnownDestinations` leaves it out by
+ * counting only the token sends the wallet signed.
  */
 const excludeSpenderInitiated = (
 	transactions: AnyTransactionUiWithToken[]
@@ -546,11 +550,93 @@ export const getKnownDestinations = (
 	);
 
 /**
+ * The transactions the wallet sent on one network, by hash.
+ *
+ * They are read from the history of the network's coin, where a row from the wallet is a transaction
+ * the wallet signed. A token's history cannot tell: it is the transfer log the token contract writes.
+ */
+const getWalletSentTransactions = ({
+	transactions,
+	tokenById,
+	ethAddress,
+	networkId
+}: {
+	transactions: EthCertifiedTransactionsData;
+	tokenById: Map<TokenId, Token>;
+	ethAddress: OptionEthAddress;
+	networkId: NetworkId;
+}): Map<string, Transaction> =>
+	Object.getOwnPropertySymbols(transactions ?? {}).reduce<Map<string, Transaction>>(
+		(acc, tokenId) => {
+			const token = tokenById.get(tokenId as TokenId);
+
+			if (nonNullish(token) && token.network.id === networkId && isTokenEthereumNative(token)) {
+				(transactions?.[tokenId as TokenId] ?? []).forEach(({ data: transaction }) => {
+					const { hash, from } = transaction;
+
+					if (
+						nonNullish(hash) &&
+						areAddressesEqual({ address1: from, address2: ethAddress, addressType: 'Eth' })
+					) {
+						acc.set(hash, transaction);
+					}
+				});
+			}
+
+			return acc;
+		},
+		new Map()
+	);
+
+/**
+ * Whether a token transfer is a send the wallet signed: its transaction is one the wallet sent to the
+ * token contract, calling `transfer` with the same recipient.
+ *
+ * A token contract can log a transfer from the user in a transaction someone else sent, or log an
+ * extra one inside the user's own. Neither is a destination the user picked. The amount is not
+ * compared: a token that takes a fee on transfer logs less than the call names.
+ */
+const isWalletSignedTokenSend = ({
+	transaction: { hash, to },
+	token,
+	walletSentTransactions
+}: {
+	transaction: Transaction;
+	token: Token;
+	walletSentTransactions: Map<string, Transaction>;
+}): boolean => {
+	if (!isTokenErcFungible(token) || isNullish(hash)) {
+		return false;
+	}
+
+	const walletSentTransaction = walletSentTransactions.get(hash);
+
+	return (
+		nonNullish(walletSentTransaction) &&
+		areAddressesEqual({
+			address1: walletSentTransaction.to,
+			address2: token.address,
+			addressType: 'Eth'
+		}) &&
+		areAddressesEqual({
+			address1: decodeErc20TransferRecipient(walletSentTransaction.data),
+			address2: to,
+			addressType: 'Eth'
+		})
+	);
+};
+
+/**
  * The known destinations of the loaded Ethereum and EVM transactions on one network.
  *
  * Only sends of the network's coin and of fungible tokens count, not NFT transfers: collections
  * are added to the wallet without the user picking them, and a collection's contract writes its
  * own transfer history, so it can list a transfer from the user that the user never made.
+ *
+ * Sends of the network's coin count as they are. A token send counts only when the wallet signed it
+ * (see `isWalletSignedTokenSend`), so neither a token contract nor a spender the user approved can
+ * make an address look used before. A token send whose transaction is not in the loaded coin
+ * history does not count either, until that history is loaded.
  *
  * Without the ckETH minter info, which tells the minter's own transfers apart, the history is not
  * read, and every destination counts as unknown.
@@ -576,12 +662,26 @@ export const getEthKnownDestinations = ({
 
 	const tokenById = new Map(tokens.map((token) => [token.id, token]));
 
+	const walletSentTransactions = getWalletSentTransactions({
+		transactions,
+		tokenById,
+		ethAddress,
+		networkId
+	});
+
 	const mappedTransactions: AnyTransactionUiWithToken[] = [];
 	Object.getOwnPropertySymbols(transactions ?? {}).forEach((tokenId) => {
 		const token = tokenById.get(tokenId as TokenId);
 
 		if (nonNullish(token) && token.network.id === networkId && isTokenFungible(token)) {
 			(transactions?.[tokenId as TokenId] ?? []).forEach(({ data: transaction }) => {
+				if (
+					!isTokenEthereumNative(token) &&
+					!isWalletSignedTokenSend({ transaction, token, walletSentTransactions })
+				) {
+					return;
+				}
+
 				mappedTransactions.push({
 					...mapEthTransactionUi({
 						transaction,

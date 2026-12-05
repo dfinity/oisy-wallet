@@ -35,7 +35,7 @@ import {
 	mockSolAddress3,
 	mockSplAddress
 } from '$tests/mocks/sol.mock';
-import { nonNullish } from '@dfinity/utils';
+import { isNullish, nonNullish } from '@dfinity/utils';
 
 const USER = '5Dqoon9MdWRgwmJ839FJ2ZTpTAcc1MMprZeNyaxpaV1Q';
 
@@ -1424,6 +1424,84 @@ describe('sol-transaction-summary.utils', () => {
 						})
 					);
 				});
+			});
+		});
+
+		// Without decimals the figure is in the token's base units, and the line says so rather than
+		// stating it as an amount of the token.
+		describe('an amount nothing gives the decimals of', () => {
+			// Answers as the list does: a mint the wallet does not list has no decimals unless the line
+			// states them.
+			const textOf = (instruction: SolInstructionSummary): string =>
+				formatSolInstructionSummary({
+					instruction,
+					i18n: en,
+					symbolOf: (tokenAddress) => (isNullish(tokenAddress) ? 'SOL' : 'BONK'),
+					decimalsOf: (tokenAddress) =>
+						isNullish(tokenAddress) ? SOLANA_DEFAULT_DECIMALS : undefined,
+					userAddress: mockSolAddress
+				}).text;
+
+			const inTokenUnits = (template: string): string =>
+				replacePlaceholders(template, {
+					$amount: '1000000000',
+					$symbol: en.wallet_connect.text.token_units
+				});
+
+			// The mint is known, so the line still names it after the unit.
+			const inTokenUnitsOfBonk = (template: string): string =>
+				replacePlaceholders(template, {
+					$amount: '1000000000',
+					$symbol: `${en.wallet_connect.text.token_units} · BONK`
+				});
+
+			const unread: SolInstructionSummary = {
+				kind: 'send',
+				amount: 1_000_000_000n,
+				counterparty: mockSolAddress2,
+				own: false,
+				mintUnread: true
+			};
+
+			it('should state a transfer whose mint nobody read in token units', () => {
+				expect(textOf(unread)).toBe(inTokenUnits(en.transaction.text.instruction_send));
+				expect(textOf({ ...unread, kind: 'receive' })).toBe(
+					inTokenUnits(en.transaction.text.instruction_receive)
+				);
+			});
+
+			it('should state a transfer of a token without known decimals in token units of it', () => {
+				const { mintUnread: _, ...unlisted } = { ...unread, tokenAddress: mockSplAddress };
+
+				expect(textOf(unlisted)).toBe(inTokenUnitsOfBonk(en.transaction.text.instruction_send));
+			});
+
+			it.each([
+				{ kind: 'burn' as const, template: en.transaction.text.instruction_burn },
+				{ kind: 'mint' as const, template: en.transaction.text.instruction_mint }
+			])(
+				'should state a $kind of a token without known decimals in token units of it',
+				({ kind, template }) => {
+					expect(
+						textOf({
+							kind,
+							amount: 1_000_000_000n,
+							tokenAddress: mockSplAddress,
+							account: mockAtaAddress
+						})
+					).toBe(inTokenUnitsOfBonk(template));
+				}
+			);
+
+			it('should still scale a SOL transfer', () => {
+				const { mintUnread: _, ...sol } = unread;
+
+				expect(textOf(sol)).toBe(
+					replacePlaceholders(en.transaction.text.instruction_send, {
+						$amount: '1',
+						$symbol: 'SOL'
+					})
+				);
 			});
 		});
 
