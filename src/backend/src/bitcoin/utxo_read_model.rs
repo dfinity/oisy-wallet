@@ -21,6 +21,14 @@ pub const KEPT_UTXO_READ_TTL_NS: u64 = 60 * 60 * 1_000_000_000;
 /// time a UTXO spent since the first page is still listed.
 pub const FINISHED_UTXO_READ_TTL_NS: u64 = 5 * 60 * 1_000_000_000;
 
+/// How long after it finishes a pruning's read at the chain tip stays kept: until
+/// `KEPT_UTXO_READ_TTL_NS` after its first page, as a read under way. The pruning uses it once its
+/// read at the other floor finishes again, and that read starts over `FINISHED_UTXO_READ_TTL_NS`
+/// after it finishes, so with as many pages it finishes that long after the tip read. A tip read
+/// kept longer frees no reservation a fresh one would not: the pruning frees a transaction only on
+/// a tip read started after its hour.
+pub const FINISHED_TIP_UTXO_READ_TTL_NS: u64 = KEPT_UTXO_READ_TTL_NS;
+
 /// The most UTXOs the kept reads of all callers hold together, at 48 bytes each about 48 MB.
 /// A read that would hold more is not kept, and the caller's next read starts over.
 pub const MAX_KEPT_UTXO_READS_UTXOS: usize = 1_000_000;
@@ -37,14 +45,19 @@ pub struct UtxoRead {
     /// began. The read lists every UTXO at or below that height already and none above it, so the
     /// refresh adds only the UTXOs above it and ends at the first page that reaches it.
     pub refresh_down_to: Option<u32>,
-    /// Set once a read of more than one page has finished: when it did. It then stays kept until
-    /// `FINISHED_UTXO_READ_TTL_NS` after that, and refreshing it does not move that time.
+    /// Set once a read of more than one page has finished: when it did. It then stays kept for
+    /// `KeptUtxoRead::finished_read_ttl_ns` after that, and refreshing it does not move that time.
     pub finished_at_ns: Option<u64>,
 }
 
-struct KeptUtxoRead {
-    address: String,
-    read: UtxoRead,
+/// A caller's `read` of `address` to keep for the caller's next reads. Once finished it stays kept
+/// for `finished_read_ttl_ns` after it finishes (`FINISHED_UTXO_READ_TTL_NS`, or
+/// `FINISHED_TIP_UTXO_READ_TTL_NS` for a pruning's read at the chain tip), within
+/// `KEPT_UTXO_READ_TTL_NS` after its first page.
+pub struct KeptUtxoRead {
+    pub address: String,
+    pub read: UtxoRead,
+    pub finished_read_ttl_ns: u64,
 }
 
 impl KeptUtxoRead {
@@ -54,7 +67,7 @@ impl KeptUtxoRead {
             .saturating_add(KEPT_UTXO_READ_TTL_NS)
             <= now_ns
             || self.read.finished_at_ns.is_some_and(|finished_at_ns| {
-                finished_at_ns.saturating_add(FINISHED_UTXO_READ_TTL_NS) <= now_ns
+                finished_at_ns.saturating_add(self.finished_read_ttl_ns) <= now_ns
             })
     }
 }
@@ -112,8 +125,8 @@ impl KeptUtxoReads {
             .is_some_and(|kept| kept.address == address && !kept.has_expired(now_ns))
     }
 
-    /// Keeps the caller's `read` of `address` for its next read, after dropping the
-    /// reads that can no longer be continued.
+    /// Keeps the caller's read for its next read, after dropping the reads that can no longer be
+    /// continued.
     ///
     /// Two calls of one caller can read at the same floor at the same time: the read that got
     /// further is kept. A read is not kept if it can no longer be continued, or if the reads kept,
@@ -122,14 +135,11 @@ impl KeptUtxoReads {
         &mut self,
         caller: Principal,
         network: BitcoinNetwork,
-        address: String,
         min_confirmations: Option<u32>,
-        read: UtxoRead,
+        mut entry: KeptUtxoRead,
         now_ns: u64,
     ) {
         self.reads.retain(|_, kept| !kept.has_expired(now_ns));
-
-        let mut entry = KeptUtxoRead { address, read };
 
         if entry.has_expired(now_ns) {
             return;
@@ -173,7 +183,10 @@ mod tests {
     use pretty_assertions::assert_eq;
     use serde_bytes::ByteBuf;
 
-    use super::{KeptUtxoReads, UtxoRead, FINISHED_UTXO_READ_TTL_NS, KEPT_UTXO_READ_TTL_NS};
+    use super::{
+        KeptUtxoRead, KeptUtxoReads, UtxoRead, FINISHED_TIP_UTXO_READ_TTL_NS,
+        FINISHED_UTXO_READ_TTL_NS, KEPT_UTXO_READ_TTL_NS,
+    };
 
     const ADDRESS: &str = "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq";
     const MIN_CONFIRMATIONS: Option<u32> = Some(4);
@@ -207,9 +220,12 @@ mod tests {
         reads.keep(
             caller(caller_id),
             BitcoinNetwork::Mainnet,
-            ADDRESS.to_string(),
             MIN_CONFIRMATIONS,
-            kept,
+            KeptUtxoRead {
+                address: ADDRESS.to_string(),
+                read: kept,
+                finished_read_ttl_ns: FINISHED_UTXO_READ_TTL_NS,
+            },
             now_ns,
         );
     }
@@ -294,9 +310,12 @@ mod tests {
         reads.keep(
             caller(1),
             BitcoinNetwork::Mainnet,
-            ADDRESS.to_string(),
             Some(1),
-            read(STARTED_AT_NS, 5, 6),
+            KeptUtxoRead {
+                address: ADDRESS.to_string(),
+                read: read(STARTED_AT_NS, 5, 6),
+                finished_read_ttl_ns: FINISHED_TIP_UTXO_READ_TTL_NS,
+            },
             STARTED_AT_NS,
         );
         assert_eq!(reads.held_utxos(), 8);
@@ -411,6 +430,45 @@ mod tests {
     }
 
     #[test]
+    fn a_finished_tip_read_stays_kept_until_the_read_at_the_other_floor_finishes_again() {
+        // A pruning's two reads, of as many pages: the tip read starts when the read at the other
+        // floor finishes, and that read starts over once it is no longer kept.
+        let mut reads = KeptUtxoReads::default();
+        let read_ns = 25 * 60 * 1_000_000_000;
+        let tip_started_ns = STARTED_AT_NS + read_ns;
+        let tip_is_held = |reads: &KeptUtxoReads, now_ns| {
+            reads.holds(caller(1), BitcoinNetwork::Mainnet, ADDRESS, Some(1), now_ns)
+        };
+
+        keep(
+            &mut reads,
+            1,
+            finished_read(STARTED_AT_NS, tip_started_ns),
+            tip_started_ns,
+        );
+        let other_started_again_ns = tip_started_ns + FINISHED_UTXO_READ_TTL_NS;
+        assert_eq!(take(&mut reads, 1, other_started_again_ns), None);
+
+        let tip_finished_ns = tip_started_ns + read_ns;
+        reads.keep(
+            caller(1),
+            BitcoinNetwork::Mainnet,
+            Some(1),
+            KeptUtxoRead {
+                address: ADDRESS.to_string(),
+                read: finished_read(tip_started_ns, tip_finished_ns),
+                finished_read_ttl_ns: FINISHED_TIP_UTXO_READ_TTL_NS,
+            },
+            tip_finished_ns,
+        );
+
+        let other_finished_again_ns = other_started_again_ns + read_ns;
+        assert!(tip_is_held(&reads, other_finished_again_ns));
+        // Not past the time to live of a read after its first page.
+        assert!(!tip_is_held(&reads, tip_started_ns + KEPT_UTXO_READ_TTL_NS));
+    }
+
+    #[test]
     fn of_two_reads_by_one_caller_the_one_that_got_further_is_kept() {
         let mut reads = KeptUtxoReads::default();
 
@@ -460,9 +518,12 @@ mod tests {
         reads.keep(
             caller(1),
             BitcoinNetwork::Mainnet,
-            ADDRESS.to_string(),
             Some(1),
-            read(STARTED_AT_NS, 5, 6),
+            KeptUtxoRead {
+                address: ADDRESS.to_string(),
+                read: read(STARTED_AT_NS, 5, 6),
+                finished_read_ttl_ns: FINISHED_TIP_UTXO_READ_TTL_NS,
+            },
             STARTED_AT_NS,
         );
 

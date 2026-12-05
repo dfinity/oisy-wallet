@@ -18,7 +18,10 @@ use shared::types::{
 
 use super::{
     broadcast_state_model::BroadcastOutcome,
-    utxo_read_model::{KeptUtxoReads, UtxoRead},
+    utxo_read_model::{
+        KeptUtxoRead, KeptUtxoReads, UtxoRead, FINISHED_TIP_UTXO_READ_TTL_NS,
+        FINISHED_UTXO_READ_TTL_NS,
+    },
 };
 use crate::utils::rate_limiter::{
     RateLimiter, BTC_UTXO_PAGES_RATE_LIMITER, BTC_UTXO_TIP_PAGES_RATE_LIMITER,
@@ -139,13 +142,16 @@ pub async fn get_all_utxos(
         min_confirmations,
         caller,
         &BTC_UTXO_PAGES_RATE_LIMITER,
+        FINISHED_UTXO_READ_TTL_NS,
     )
     .await
 }
 
 /// [`get_all_utxos`] for a pruning's read at the chain tip, which takes its further pages from
 /// its own budget (`BTC_UTXO_TIP_PAGES_RATE_LIMITER`), so the read at the other floor never takes
-/// them.
+/// them, and keeps a finished read until the hour after its first page
+/// (`FINISHED_TIP_UTXO_READ_TTL_NS`), so the pruning still has it when the read at the other floor
+/// finishes again.
 pub async fn get_all_tip_utxos(
     network: BitcoinNetwork,
     address: String,
@@ -158,6 +164,7 @@ pub async fn get_all_tip_utxos(
         min_confirmations,
         caller,
         &BTC_UTXO_TIP_PAGES_RATE_LIMITER,
+        FINISHED_TIP_UTXO_READ_TTL_NS,
     )
     .await
 }
@@ -168,6 +175,7 @@ async fn read_utxos(
     min_confirmations: Option<u32>,
     caller: Principal,
     page_budget: &'static LocalKey<RateLimiter>,
+    finished_read_ttl_ns: u64,
 ) -> Result<AllUtxos, GetAllUtxosError> {
     let final_min_confirmations = read_floor(network, min_confirmations);
 
@@ -199,9 +207,12 @@ async fn read_utxos(
                 reads.keep(
                     caller,
                     network,
-                    address.clone(),
                     final_min_confirmations,
-                    read,
+                    KeptUtxoRead {
+                        address: address.clone(),
+                        read,
+                        finished_read_ttl_ns,
+                    },
                     ic_cdk::api::time(),
                 );
             });
@@ -626,7 +637,7 @@ mod tests {
         add_page, broadcast_outcome, read_all_utxos, read_further_pages, AllUtxos,
         BroadcastOutcome, GetAllUtxosError, ReadStopped, UtxoRead,
     };
-    use crate::bitcoin::utxo_read_model::KeptUtxoReads;
+    use crate::bitcoin::utxo_read_model::{KeptUtxoRead, KeptUtxoReads, FINISHED_UTXO_READ_TTL_NS};
 
     const ADDRESS: &str = "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq";
 
@@ -821,9 +832,12 @@ mod tests {
                 reads.borrow_mut().keep(
                     caller,
                     BitcoinNetwork::Mainnet,
-                    ADDRESS.to_string(),
                     Some(4),
-                    read,
+                    KeptUtxoRead {
+                        address: ADDRESS.to_string(),
+                        read,
+                        finished_read_ttl_ns: FINISHED_UTXO_READ_TTL_NS,
+                    },
                     now_ns,
                 );
             },

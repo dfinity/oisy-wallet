@@ -567,7 +567,9 @@ async fn get_utxos_and_prune(
 /// read at the other floor, and the pruning keeps such a transaction while it does
 /// ([`TipUtxos::Reading`]). A tip read under way also goes on in a call whose read at the other
 /// floor is stopped by its budget, as that read starts over 5 minutes after it finishes and would
-/// otherwise leave the tip read too few calls to finish within its hour. The tip is
+/// otherwise leave the tip read too few calls to finish within its hour. A finished tip read stays
+/// kept until the hour after its first page, so the pruning still has it when that read finishes
+/// again. The tip is
 /// [`TipUtxos::Unread`] when not needed, when its read fails, or when its read stops and cannot be
 /// kept: the pruning then frees such a transaction after the hour, so a tip that cannot be read
 /// never keeps its inputs reserved.
