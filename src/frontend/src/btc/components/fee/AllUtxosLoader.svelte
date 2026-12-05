@@ -90,7 +90,11 @@
 		const key = outpointsKey(pendingUtxoOutpoints);
 
 		const canFillStore = (): boolean =>
-			id === readId && (isNullish(reservedKey) || reservedKey === key);
+			id === readId &&
+			source === address &&
+			nonNullish(networkId) &&
+			mapNetworkIdToBitcoinNetwork(networkId) === network &&
+			(isNullish(reservedKey) || reservedKey === key);
 
 		// A page that fails to load is read again, after a wait that doubles with each failure up to the
 		// wallet's refresh interval, for as long as the read can still fill the store. A read that gave
@@ -154,7 +158,7 @@
 			nextPage = fromNullable(response.next_page);
 		} while (nonNullish(nextPage));
 
-		allUtxosStore.setAllUtxos({ allUtxos: largestUtxos, reservedOutpointsKey: key });
+		allUtxosStore.setAllUtxos({ allUtxos: largestUtxos, reservedOutpointsKey: key, address });
 	};
 
 	$effect(() => {
@@ -175,11 +179,14 @@
 			// other UTXOs were reserved: one released (a send that expired) is offered again, and one
 			// reserved since does not take the place of a free one. That holds for a loader mounted again
 			// over a list it read before, as the swap flow does. A list filled another way is left as is,
-			// and a failed reload of the pending transactions changes nothing.
+			// and a failed reload of the pending transactions changes nothing. A list read for another
+			// address, as the swap flow keeps when its source token changes, is read again.
 			const listReservedKey = $allUtxosStore?.reservedOutpointsKey;
+			const listAddress = $allUtxosStore?.address;
 
 			if (
 				nonNullish($allUtxosStore?.allUtxos) &&
+				(isNullish(listAddress) || listAddress === source) &&
 				(reservedKey === null || isNullish(listReservedKey) || reservedKey === listReservedKey)
 			) {
 				return;

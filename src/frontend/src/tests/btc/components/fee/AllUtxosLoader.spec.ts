@@ -772,4 +772,90 @@ describe('AllUtxosLoader', () => {
 		expect(getUtxosQuerySpy).not.toHaveBeenCalled();
 		expect(get(allUtxosStore)?.allUtxos).toBeUndefined();
 	});
+
+	describe('when the source changes', () => {
+		const otherSource = 'bc1qother000000000000000000000000000000000';
+		const oldUtxo = { ...mockUtxo, value: 1_000n };
+		const newUtxo = { ...mockUtxo, value: 2_000n };
+
+		type UtxosPage = Awaited<ReturnType<typeof bitcoinApi.getUtxosQuery>>;
+
+		const pageOf = (utxos: (typeof mockUtxo)[]): UtxosPage => ({
+			utxos,
+			tip_block_hash: new Uint8Array(),
+			tip_height: 100,
+			next_page: []
+		});
+
+		it('should not fill the store from a read of the previous address', async () => {
+			let endOldRead: ((page: UtxosPage) => void) | undefined;
+
+			const getUtxosQuerySpy = vi
+				.spyOn(bitcoinApi, 'getUtxosQuery')
+				.mockResolvedValue(pageOf([newUtxo]))
+				.mockImplementationOnce(
+					() =>
+						new Promise((resolve) => {
+							endOldRead = resolve;
+						})
+				);
+
+			mockAuthStore();
+
+			const { rerender } = render(AllUtxosLoader, { props });
+
+			await waitFor(() => {
+				expect(endOldRead).toBeDefined();
+			});
+
+			// The new address's pending transactions have not loaded yet.
+			await rerender({ ...props, source: otherSource });
+
+			endOldRead?.(pageOf([oldUtxo]));
+			await runResolvedPromises();
+
+			expect(get(allUtxosStore)?.allUtxos).toBeUndefined();
+
+			btcPendingSentTransactionsStore.setPendingTransactions({
+				address: otherSource,
+				pendingTransactions: []
+			});
+
+			await waitFor(() => {
+				expect(get(allUtxosStore)?.allUtxos).toEqual([newUtxo]);
+			});
+
+			expect(getUtxosQuerySpy).toHaveBeenLastCalledWith(
+				expect.objectContaining({ address: otherSource })
+			);
+		});
+
+		it('should read the new address when the store holds the list of the previous one', async () => {
+			const getUtxosQuerySpy = vi
+				.spyOn(bitcoinApi, 'getUtxosQuery')
+				.mockResolvedValue(pageOf([newUtxo]))
+				.mockResolvedValueOnce(pageOf([oldUtxo]));
+
+			mockAuthStore();
+
+			const { rerender } = render(AllUtxosLoader, { props });
+
+			await waitFor(() => {
+				expect(get(allUtxosStore)?.allUtxos).toEqual([oldUtxo]);
+			});
+
+			btcPendingSentTransactionsStore.setPendingTransactions({
+				address: otherSource,
+				pendingTransactions: []
+			});
+			await rerender({ ...props, source: otherSource });
+
+			await waitFor(() => {
+				expect(get(allUtxosStore)?.allUtxos).toEqual([newUtxo]);
+			});
+
+			expect(get(allUtxosStore)?.address).toBe(otherSource);
+			expect(getUtxosQuerySpy).toHaveBeenCalledTimes(2);
+		});
+	});
 });
