@@ -22,7 +22,7 @@ use shared::types::signer::{
         TopUpCyclesLedgerError, TopUpCyclesLedgerRequest, TopUpCyclesLedgerResponse,
         TopUpCyclesLedgerResult,
     },
-    AllowSigningError, GetAllowedCyclesError,
+    AllowSigningError, GetAllowedCyclesError, SIGNER_PAYMENT_SUBACCOUNT,
 };
 use tiny_keccak::{Hasher, Keccak};
 
@@ -80,9 +80,9 @@ const ALLOWANCE_MIN_REMAINING_VALIDITY_NS: u64 = 60 * 60 * 1_000_000_000;
 /// on behalf of the current canister.
 ///
 /// This function calls `icrc_2_allowance` on the cycles ledger to get the
-/// current allowance. The allowance is queried using the current canister
-/// identity as the account owner, and the signer canister as the spender,
-/// with the caller's principal encoded as the subaccount.
+/// current allowance. The allowance is queried using the backend's
+/// [`signer_payment_account`] as the account, and the signer canister as the
+/// spender, with the caller's principal encoded as the subaccount.
 ///
 /// # Returns
 /// - On success: `Ok(Nat)` containing the number of cycles that are allowed to be spent
@@ -92,6 +92,15 @@ const ALLOWANCE_MIN_REMAINING_VALIDITY_NS: u64 = 60 * 60 * 1_000_000_000;
 /// - `FailedToContactCyclesLedger`: If the call to the cycles ledger canister failed
 pub async fn get_allowed_cycles() -> Result<Nat, GetAllowedCyclesError> {
     get_allowance().await.map(|allowance| allowance.allowance)
+}
+
+/// The backend's cycles-ledger account that pays for signer calls: it is funded by
+/// [`top_up_cycles_ledger`], and the signer's allowances are granted from it.
+fn signer_payment_account() -> Account {
+    Account {
+        owner: ic_cdk::api::canister_self(),
+        subaccount: Some(ByteBuf::from(SIGNER_PAYMENT_SUBACCOUNT.to_vec())),
+    }
 }
 
 /// Retrieves the caller's allowance (amount and expiry) from the cycles ledger.
@@ -105,10 +114,7 @@ async fn get_allowance() -> Result<Allowance, GetAllowedCyclesError> {
 
     // Create the AllowanceArgs structure as specified in the JSON
     let allowance_args = AllowanceArgs {
-        account: Account {
-            owner: ic_cdk::api::canister_self(),
-            subaccount: None,
-        },
+        account: signer_payment_account(),
         spender: Account {
             owner: signer,
             subaccount: Some(principal2account(&caller)),
@@ -174,7 +180,7 @@ pub async fn approve_signing() -> Result<(), AllowSigningError> {
             expected_allowance: None,
             expires_at: Some(time().saturating_add(ALLOWANCE_VALIDITY_NS)),
             fee: None,
-            from_subaccount: None,
+            from_subaccount: signer_payment_account().subaccount,
             memo: None,
         })
         .await
@@ -524,7 +530,7 @@ fn cycles_to_send(backend_cycles: &Nat, frozen_reserve: &Nat, percentage: u8) ->
 ///   - Cycles in the ledger are like money held in a bank.  You can perform fancy protocols with
 ///     these funds.
 ///   - These cycles are used to pay external running costs.  Specifically, the chain fusion signer
-///     is paid from the backend cycles ledger account via ICRC approvals.
+///     is paid from the backend's [`signer_payment_account`] via ICRC approvals.
 /// - Cycles attached to the canister itself.
 ///   - Cycles attached to the canister itself are like cash in your pocket.  You can use it to pay
 ///     for a coffee but a typical canister cannot do anything complicated with it.
@@ -533,8 +539,8 @@ fn cycles_to_send(backend_cycles: &Nat, frozen_reserve: &Nat, percentage: u8) ->
 ///     - Storage and execution costs for the canister, paid to the Internet Computer.
 ///     - Funds sent to the cycles ledger account to pay for external costs.
 ///
-/// This function checks the backend account balance on the cycles ledger and, if low, tops it up
-/// with cycles taken from the backend canister itself.
+/// This function checks the balance of the [`signer_payment_account`] on the cycles ledger and, if
+/// low, tops it up with cycles taken from the backend canister itself.
 ///
 /// # Errors
 /// Errors are enumerated by: `TopUpCyclesLedgerError`
@@ -546,10 +552,7 @@ pub async fn top_up_cycles_ledger(request: TopUpCyclesLedgerRequest) -> TopUpCyc
 
     // Cycles ledger account details:
     let cycles_ledger = CyclesLedgerService(*CYCLES_LEDGER);
-    let account = Account {
-        owner: ic_cdk::api::canister_self(),
-        subaccount: None,
-    };
+    let account = signer_payment_account();
 
     // Backend balance on the cycles ledger:
     let (ledger_balance,): (Nat,) = match cycles_ledger
