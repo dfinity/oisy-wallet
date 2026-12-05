@@ -40,6 +40,12 @@ pub(crate) fn enable_exchange_rate_refresh(pic_setup: &PicBackend) {
     );
 }
 
+/// Lets the next recurring refresh run: it comes a minute after the previous one, and only it
+/// sends price lookups.
+fn advance_to_next_refresh(pic_setup: &PicBackend) {
+    pic_setup.pic.advance_time(Duration::from_secs(60));
+}
+
 /// Answers the pending `CoinGecko` `simple/price` outcall with `body`, then lets the canister
 /// process the reply.
 fn reply_to_coingecko_simple_price(pic_setup: &PicBackend, body: &str) {
@@ -87,11 +93,12 @@ fn exchange_rates_skip_provider_prices_that_fail_validation() {
         Ok(())
     );
 
-    // The cache is empty, so this call starts a refresh of the native tokens in the background.
+    // The cache is empty; the next refresh asks for the native tokens.
     let rates = pic_setup
         .update::<Vec<(TokenId, Option<ExchangeRate>)>>(caller, "get_exchange_rates", ())
         .expect("get_exchange_rates should answer on an empty cache");
     assert!(rates.iter().all(|(_, rate)| rate.is_none()));
+    advance_to_next_refresh(&pic_setup);
 
     // `ExchangeData` rejects a zero `timestamp_ns`, which is what `last_updated_at: 0` becomes.
     let now_secs = pic_setup.pic.get_time().as_nanos_since_unix_epoch() / 1_000_000_000;
@@ -142,10 +149,11 @@ fn exchange_rate_outcalls_are_priced_pay_as_you_go() {
     let caller = Principal::from_text(USER_1).expect("valid user principal");
     enable_exchange_rate_refresh(&pic_setup);
 
-    // The cache is empty, so this call starts a refresh of the native tokens in the background.
+    // The cache is empty; the next refresh asks for the native tokens.
     pic_setup
         .update::<Vec<(TokenId, Option<ExchangeRate>)>>(caller, "get_exchange_rates", ())
         .expect("get_exchange_rates should answer on an empty cache");
+    advance_to_next_refresh(&pic_setup);
 
     let mut requests = Vec::new();
     for _ in 0..10 {
@@ -458,10 +466,11 @@ fn native_prices_are_cached_while_a_custom_token_lookup_is_pending() {
         Ok(())
     );
 
-    // The cache is empty, so this call starts a refresh of the native tokens and of the ERC-20.
+    // The cache is empty; the next refresh asks for the native tokens and the ERC-20.
     pic_setup
         .update::<Vec<(TokenId, Option<ExchangeRate>)>>(caller, "get_exchange_rates", ())
         .expect("get_exchange_rates should answer on an empty cache");
+    advance_to_next_refresh(&pic_setup);
 
     let now_secs = pic_setup.pic.get_time().as_nanos_since_unix_epoch() / 1_000_000_000;
     reply_to_coingecko_simple_price(
@@ -557,22 +566,17 @@ fn fill_token_activity(pic_setup: &PicBackend) -> Vec<Principal> {
         );
     }
 
+    // A refresh that started while the map was filling holds the lock until its lookups return.
+    answer_pending_outcalls(pic_setup, "{}");
+
     holders
 }
 
 /// Fills `token_activity` (see [`fill_token_activity`]), then has a third user ask for
-/// [`QUEUED_ADDRESS`] while a refresh the first holder started holds the lock, so that the token is
-/// queued. Answers that refresh's lookups, which releases the lock, and returns the holders.
-fn queue_a_token_the_full_activity_map_did_not_take(pic_setup: &PicBackend) -> Vec<Principal> {
-    let holders = fill_token_activity(pic_setup);
+/// [`QUEUED_ADDRESS`], which the full map does not take, so that the token is queued.
+fn queue_a_token_the_full_activity_map_did_not_take(pic_setup: &PicBackend) {
+    fill_token_activity(pic_setup);
 
-    // This call starts a refresh of the holder's tokens, which holds the lock while its lookups
-    // are unanswered.
-    pic_setup
-        .update::<Vec<(TokenId, Option<ExchangeRate>)>>(holders[0], "get_exchange_rates", ())
-        .expect("get_exchange_rates should answer");
-
-    // A token the full map does not take, asked for while that refresh runs.
     let caller = Principal::from_text(USER_1).expect("valid user principal");
     pic_setup.ensure_user_profile(caller);
     assert_eq!(
@@ -586,109 +590,114 @@ fn queue_a_token_the_full_activity_map_did_not_take(pic_setup: &PicBackend) -> V
     pic_setup
         .update::<Vec<(TokenId, Option<ExchangeRate>)>>(caller, "get_exchange_rates", ())
         .expect("get_exchange_rates should answer");
-
-    answer_pending_outcalls(pic_setup, "{}");
-
-    holders
 }
 
-/// Ticks until the canister has pending HTTP outcalls, and returns their URLs.
-fn pending_outcall_urls(pic_setup: &PicBackend) -> Vec<String> {
+/// Ticks until the canister has pending HTTP outcalls, and returns them, or none after a few
+/// rounds.
+fn pending_requests(pic_setup: &PicBackend) -> Vec<CanisterHttpRequest> {
     for _ in 0..10 {
         pic_setup.pic.tick();
         let requests = pic_setup.pic.get_canister_http();
         if !requests.is_empty() {
-            return requests.into_iter().map(|request| request.url).collect();
+            return requests;
         }
     }
     Vec::new()
 }
 
+/// The pending `simple/token_price` lookups of the next refresh.
+fn next_refresh_token_lookups(pic_setup: &PicBackend) -> Vec<CanisterHttpRequest> {
+    advance_to_next_refresh(pic_setup);
+    pending_requests(pic_setup)
+        .into_iter()
+        .filter(|request| request.url.contains("/simple/token_price/"))
+        .collect()
+}
+
+/// The contract addresses a `simple/token_price` lookup asks for.
+fn asked_addresses(request: &CanisterHttpRequest) -> Vec<String> {
+    request
+        .url
+        .split("contract_addresses=")
+        .nth(1)
+        .and_then(|query| query.split('&').next())
+        .map(|addresses| addresses.split(',').map(str::to_string).collect())
+        .unwrap_or_default()
+}
+
 #[test]
-fn a_token_the_full_activity_map_did_not_take_is_fetched_by_the_next_refresh() {
+fn a_token_the_full_activity_map_did_not_take_waits_its_turn_in_the_refresh() {
     let pic_setup = setup();
     queue_a_token_the_full_activity_map_did_not_take(&pic_setup);
 
-    pic_setup.pic.advance_time(Duration::from_secs(60));
-
-    assert!(
-        pending_outcall_urls(&pic_setup)
+    // 2,001 tokens are due, 500 a refresh: the queued one, sorted last, comes in the fifth.
+    for refresh in 1..=5 {
+        let asked: Vec<String> = next_refresh_token_lookups(&pic_setup)
             .iter()
-            .any(|url| url.contains(QUEUED_ADDRESS)),
-        "The next refresh should ask for the token the map did not take"
-    );
-}
-
-#[test]
-fn a_caller_started_refresh_fetches_the_queued_tokens() {
-    let pic_setup = setup();
-    let holders = queue_a_token_the_full_activity_map_did_not_take(&pic_setup);
-
-    // Before the next recurring refresh: the second holder's call starts a refresh of its own.
-    pic_setup
-        .update::<Vec<(TokenId, Option<ExchangeRate>)>>(holders[1], "get_exchange_rates", ())
-        .expect("get_exchange_rates should answer");
-
-    assert!(
-        pending_outcall_urls(&pic_setup)
-            .iter()
-            .any(|url| url.contains(QUEUED_ADDRESS)),
-        "A caller-started refresh should ask for the queued token"
-    );
-}
-
-#[test]
-fn a_caller_started_refresh_skips_queued_tokens_another_refresh_has_priced() {
-    let pic_setup = setup();
-    let holders = fill_token_activity(&pic_setup);
-
-    // Two users ask for a token the full map does not take: the first call starts a refresh that
-    // fetches it, the second finds the lock held and queues it.
-    for seed in [1u8, 2] {
-        let caller = Principal::self_authenticating([seed; 8]);
-        pic_setup.ensure_user_profile(caller);
+            .flat_map(asked_addresses)
+            .collect();
         assert_eq!(
-            pic_setup.update::<()>(
-                caller,
-                "set_custom_token",
-                erc20_custom_token(QUEUED_ADDRESS.to_string())
-            ),
+            asked.iter().any(|address| address == QUEUED_ADDRESS),
+            refresh == 5,
+            "refresh {refresh}"
+        );
+        answer_pending_outcalls(&pic_setup, "{}");
+    }
+}
+
+#[test]
+fn callers_asking_for_rates_between_refreshes_start_no_lookup() {
+    let pic_setup = setup();
+    let mut callers = fill_token_activity(&pic_setup);
+    // More accounts whose tokens the full map does not take.
+    for account in 2..6u32 {
+        let caller = Principal::self_authenticating(account.to_be_bytes());
+        pic_setup.ensure_user_profile(caller);
+        let tokens: Vec<CustomToken> = (0..1_000u32)
+            .map(|n| erc20_custom_token(format!("0x{:040x}", account * 1_000 + n)))
+            .collect();
+        assert_eq!(
+            pic_setup.update::<()>(caller, "set_many_custom_tokens", tokens),
             Ok(())
         );
+        callers.push(caller);
+    }
+
+    for caller in &callers {
         pic_setup
-            .update::<Vec<(TokenId, Option<ExchangeRate>)>>(caller, "get_exchange_rates", ())
+            .update::<Vec<(TokenId, Option<ExchangeRate>)>>(*caller, "get_exchange_rates", ())
             .expect("get_exchange_rates should answer");
     }
 
-    // The first refresh prices the token and releases the lock.
-    let now_secs = pic_setup.pic.get_time().as_nanos_since_unix_epoch() / 1_000_000_000;
-    answer_pending_outcalls(
-        &pic_setup,
-        &format!(r#"{{"{QUEUED_ADDRESS}":{{"usd":5.0,"last_updated_at":{now_secs}}}}}"#),
-    );
-    let queued = TokenId::Erc20(ErcTokenId(QUEUED_ADDRESS.to_string()), 1);
     assert_eq!(
-        pic_setup
-            .query::<Option<ExchangeRate>>(holders[0], "get_exchange_rate", queued)
-            .expect("get_exchange_rate should answer")
-            .and_then(|rate| rate.usd.price),
-        Some(5.0)
+        pending_requests(&pic_setup).len(),
+        0,
+        "only the recurring refresh sends lookups"
     );
-
-    // A holder's call starts a refresh of its own stale tokens, which takes the queue.
-    pic_setup
-        .update::<Vec<(TokenId, Option<ExchangeRate>)>>(holders[0], "get_exchange_rates", ())
-        .expect("get_exchange_rates should answer");
-
-    let urls = pending_outcall_urls(&pic_setup);
-    assert!(
-        urls.iter()
-            .any(|url| url.contains("/simple/token_price/ethereum")),
-        "The holder's refresh should ask for its own tokens"
+    assert_eq!(
+        next_refresh_token_lookups(&pic_setup).len(),
+        10,
+        "the refresh asks for 500 of the 2,500 tokens due, 50 to a lookup"
     );
-    assert!(
-        !urls.iter().any(|url| url.contains(QUEUED_ADDRESS)),
-        "The queued token already has a fresh price"
+}
+
+#[test]
+fn a_refresh_asks_for_at_most_500_custom_tokens_and_each_takes_its_turn() {
+    let pic_setup = setup();
+    fill_token_activity(&pic_setup);
+    let mut asked = std::collections::BTreeSet::new();
+
+    for _ in 0..4 {
+        let lookups = next_refresh_token_lookups(&pic_setup);
+        assert_eq!(lookups.len(), 10, "500 tokens, 50 to a lookup");
+        asked.extend(lookups.iter().flat_map(asked_addresses));
+        answer_pending_outcalls(&pic_setup, "{}");
+    }
+
+    assert_eq!(
+        asked.len(),
+        2_000,
+        "four refreshes should ask for each of the 2,000 tokens once"
     );
 }
 
@@ -783,7 +792,8 @@ fn btc_rate(pic_setup: &PicBackend) -> Option<ExchangeRate> {
         .expect("get_exchange_rate should answer for BTC")
 }
 
-/// Starts a refresh of the native tokens on an empty cache, unless one is already in flight.
+/// Asks for rates on an empty cache, then lets the next refresh run, which asks for the native
+/// prices.
 ///
 /// The refresh the backend schedules at install can run as soon as refresh is enabled, so tests
 /// configure the outcall settings before calling [`enable_exchange_rate_refresh`].
@@ -791,6 +801,7 @@ fn start_native_refresh(pic_setup: &PicBackend, caller: Principal) {
     pic_setup
         .update::<Vec<(TokenId, Option<ExchangeRate>)>>(caller, "get_exchange_rates", ())
         .expect("get_exchange_rates should answer");
+    advance_to_next_refresh(pic_setup);
 }
 
 #[test]
