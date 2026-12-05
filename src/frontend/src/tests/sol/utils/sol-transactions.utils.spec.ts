@@ -6,7 +6,8 @@ import {
 	STAKE_PROGRAM_ADDRESS,
 	SYSTEM_PROGRAM_ADDRESS,
 	TOKEN_2022_PROGRAM_ADDRESS,
-	TOKEN_PROGRAM_ADDRESS
+	TOKEN_PROGRAM_ADDRESS,
+	VOTE_PROGRAM_ADDRESS
 } from '$sol/constants/sol.constants';
 import type { MappedSolTransaction } from '$sol/types/sol-transaction';
 import * as solInstructionsUtils from '$sol/utils/sol-instructions.utils';
@@ -1436,6 +1437,95 @@ describe('sol-transactions.utils', () => {
 					ambiguous: true
 				});
 			});
+
+			it('should keep one initialised for the user by the checked form signable, with the review marked incomplete', () => {
+				const initializeChecked = getInitializeCheckedInstruction({
+					stake: address(mockSolAddress3),
+					stakeAuthority: address(mockSolAddress),
+					withdrawAuthority: createNoopSigner(address(mockSolAddress))
+				});
+
+				expect(
+					mapSolTransactionMessage({
+						transactionMessage: {
+							...mockSolParsedTransactionMessage,
+							instructions: [createStakeAccount, initializeChecked]
+						},
+						userAddress: mockSolAddress,
+						rentExemptMinimum
+					})
+				).toStrictEqual({
+					amount: 2_282_880n,
+					payer: mockSolAddress,
+					unreviewed: true
+				});
+			});
+
+			// Left uninitialised, the account names no authority yet, and whoever initialises it first
+			// names one for themselves without the account's signature, then withdraws its rent.
+			it('should refuse one the message leaves uninitialised', () => {
+				expect(
+					mapSolTransactionMessage({
+						transactionMessage: {
+							...mockSolParsedTransactionMessage,
+							instructions: [createStakeAccount]
+						},
+						userAddress: mockSolAddress,
+						rentExemptMinimum
+					})
+				).toStrictEqual({ amount: undefined, ambiguous: true });
+			});
+
+			it('should refuse a second one the message leaves uninitialised next to one it initialises', () => {
+				const secondStakeAccount = getCreateAccountInstruction({
+					payer: createNoopSigner(address(mockSolAddress)),
+					newAccount: createNoopSigner(address(mockSolAddress2)),
+					lamports: 2_282_880n,
+					space: 200n,
+					programAddress: address(STAKE_PROGRAM_ADDRESS)
+				});
+
+				expect(
+					mapSolTransactionMessage({
+						transactionMessage: {
+							...mockSolParsedTransactionMessage,
+							instructions: [
+								createStakeAccount,
+								initialize({ withdrawer: mockSolAddress }),
+								secondStakeAccount
+							]
+						},
+						userAddress: mockSolAddress,
+						rentExemptMinimum
+					}).ambiguous
+				).toBeTruthy();
+			});
+		});
+
+		// The review does not read the Vote program, so nothing in a message can show a vote account
+		// initialised for the user.
+		it('should refuse an account opened for the Vote program', () => {
+			// the surrounding suite stubs the instruction mapper; this case exercises the real one
+			spyMapSolInstruction.mockRestore();
+
+			// 3_762 bytes, at the reserve scaled to that size.
+			const instructions = [
+				getCreateAccountInstruction({
+					payer: createNoopSigner(address(mockSolAddress)),
+					newAccount: createNoopSigner(address(mockSolAddress3)),
+					lamports: 19_761_200n,
+					space: 3_762n,
+					programAddress: address(VOTE_PROGRAM_ADDRESS)
+				})
+			];
+
+			expect(
+				mapSolTransactionMessage({
+					transactionMessage: { ...mockSolParsedTransactionMessage, instructions },
+					userAddress: mockSolAddress,
+					rentExemptMinimum: 1_488_440n
+				})
+			).toStrictEqual({ amount: undefined, ambiguous: true });
 		});
 
 		describe('with a version 1 message', () => {
