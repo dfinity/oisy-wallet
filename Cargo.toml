@@ -1,6 +1,7 @@
 [workspace]
 members = [
     "src/backend",
+    "src/backend/tests/bitcoin_canister_stub",
     "src/cycles_ledger/client",
     "src/cycles_ledger/pic",
     "src/cycles_ledger/types",

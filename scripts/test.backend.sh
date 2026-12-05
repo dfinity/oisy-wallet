@@ -24,6 +24,9 @@ else
   cargo build --locked --target wasm32-unknown-unknown --release -p backend
 fi
 
+# The stand-in some integration tests install at the Bitcoin canister's id.
+cargo build --locked --target wasm32-unknown-unknown --release -p bitcoin-canister-stub
+
 scripts/download-immutable.sh "https://github.com/dfinity/bitcoin-canister/releases/download/release%2F$BITCOIN_CANISTER_RELEASE/ic-btc-canister.wasm.gz" "$BITCOIN_CANISTER_WASM"
 # Setting the environment variable that will be used in the test to load that particular file relative to the cargo workspace.
 export BITCOIN_CANISTER_WASM_FILE="../../$BITCOIN_CANISTER_WASM"
