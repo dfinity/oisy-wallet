@@ -150,4 +150,7 @@ export interface SolSimulationResult {
 	// from its state after the run: the network has no account of such a mint to read until the
 	// request runs. For the review of this request alone, since the request may never run.
 	createdMints?: Partial<Record<SplTokenAddress, SplScaledUiAmountConfig | null>>;
+	// The mints whose scaled UI amount the run changes: a mint before and after it, with another
+	// configuration after. Only the mint's multiplier authority can sign for that.
+	rescaledMints?: SplTokenAddress[];
 }

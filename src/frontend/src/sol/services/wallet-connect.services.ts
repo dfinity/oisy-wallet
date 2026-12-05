@@ -207,7 +207,8 @@ export const decode = async ({
 		opensAccountBeyondRent,
 		keepsBatchWhole,
 		signsForMultisig,
-		createdMints = {}
+		createdMints = {},
+		rescaledMints = []
 	} = simulation ?? {};
 
 	const previewTokenAddresses = [
@@ -216,6 +217,22 @@ export const decode = async ({
 			.map(({ allowance }) => allowance?.tokenAddress)
 			.filter(nonNullish)
 	];
+
+	// No one multiplier states the amounts of a mint whose multiplier the request changes. At the one
+	// before the run, what the user receives can be far more than what they hold once it has run; at
+	// the one after, what they send can be made to look as small as the request likes, and the
+	// multiplier set back right after. So such a review is not computed, as for a mint that cannot be
+	// read. A request that changes a multiplier without moving that mint states no amount of it.
+	const statesRescaledAmount = [
+		...previewTokenAddresses,
+		...flattenInstructions(simulatedInstructions ?? [])
+			.filter(({ amount, wrapped }) => nonNullish(amount) || nonNullish(wrapped))
+			.map(({ tokenAddress }) => tokenAddress)
+	].some((tokenAddress) => nonNullish(tokenAddress) && rescaledMints.includes(tokenAddress));
+
+	if (statesRescaledAmount) {
+		throw new Error('The request changes the scaled UI amount of a mint whose amounts it states.');
+	}
 
 	// Name the mints and the programs the review is about to show. Best effort and awaited, since
 	// the review is synchronous and a name that landed after the modal opened would arrive too late

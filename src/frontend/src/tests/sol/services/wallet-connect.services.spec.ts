@@ -862,6 +862,88 @@ describe('wallet-connect.services', () => {
 				});
 			});
 
+			// No one multiplier states the amounts of a mint whose multiplier the request changes.
+			describe('a request that changes a multiplier', () => {
+				const rescaledMint = mockAtaAddress3;
+
+				const runRescalingMint = ({
+					tokenDeltas = [],
+					instructions = []
+				}: {
+					tokenDeltas?: SolSimulationTokenDelta[];
+					instructions?: SolInstructionSummary[];
+				}) =>
+					vi.mocked(simulateSolTransaction).mockResolvedValue({
+						preview: { tokenDeltas, controlChanges: [] },
+						instructions,
+						rescaledMints: [rescaledMint],
+						parties: mockParties,
+						unreadPrograms: []
+					});
+
+				beforeEach(() => {
+					vi.mocked(getSplTokenMetadata).mockResolvedValue({});
+				});
+
+				it('should not review a request that changes the multiplier of a mint whose balance it moves', async () => {
+					runRescalingMint({
+						tokenDeltas: [
+							{ account: mockAtaAddress, tokenAddress: rescaledMint, decimals: 6, delta: 1n }
+						]
+					});
+
+					await expect(
+						decode({ base64EncodedTransactionMessage, networkId, address: mockSolAddress })
+					).rejects.toThrow(
+						'The request changes the scaled UI amount of a mint whose amounts it states.'
+					);
+				});
+
+				it('should not review a request that changes the multiplier of a mint an operation states an amount of', async () => {
+					runRescalingMint({
+						instructions: [
+							{
+								kind: 'route',
+								program: mockSolAddress2,
+								children: [{ kind: 'send', amount: 1n, tokenAddress: rescaledMint, decimals: 6 }]
+							}
+						]
+					});
+
+					await expect(
+						decode({ base64EncodedTransactionMessage, networkId, address: mockSolAddress })
+					).rejects.toThrow(
+						'The request changes the scaled UI amount of a mint whose amounts it states.'
+					);
+				});
+
+				it('should review a request that changes the multiplier of a mint it states no amount of', async () => {
+					vi.mocked(getMultipleAccountsInfoWithContext).mockResolvedValueOnce({
+						slot: 1n,
+						value: [plainMint, plainMint]
+					});
+
+					runRescalingMint({
+						tokenDeltas: [
+							{ account: mockAtaAddress, tokenAddress: mockSplAddress, decimals: 6, delta: -1n }
+						],
+						instructions: [
+							{ kind: 'createTokenAccount', account: mockAtaAddress2, tokenAddress: rescaledMint }
+						]
+					});
+
+					const result = await decode({
+						base64EncodedTransactionMessage,
+						networkId,
+						address: mockSolAddress
+					});
+
+					expect(result.instructions).toStrictEqual([
+						{ kind: 'createTokenAccount', account: mockAtaAddress2, tokenAddress: rescaledMint }
+					]);
+				});
+			});
+
 			it('should not review when it cannot read how the mints scale their amounts', async () => {
 				vi.mocked(getSplTokenMetadata).mockResolvedValue({});
 				vi.mocked(getMultipleAccountsInfoWithContext).mockRejectedValueOnce(

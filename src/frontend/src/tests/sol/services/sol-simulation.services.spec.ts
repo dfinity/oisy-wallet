@@ -533,6 +533,73 @@ describe('sol-simulation.services', () => {
 		});
 	});
 
+	// Only the mint's multiplier authority can sign for a change of its scaled UI amount, and the
+	// review cannot state the amounts of such a mint at one multiplier.
+	describe('mints whose scaled UI amount the run changes', () => {
+		const mintAccount = (multiplier: string) =>
+			mockParsedMintAccount({
+				scaledUiAmountConfig: {
+					multiplier,
+					newMultiplier: multiplier,
+					newMultiplierEffectiveTimestamp: 0
+				}
+			});
+
+		it('should return a mint whose multiplier the run changes', async () => {
+			vi.mocked(getMultipleAccountsInfo).mockResolvedValue([
+				systemAccount(1_000_000n),
+				mintAccount('1')
+			]);
+			vi.mocked(simulateTransactionAccounts).mockResolvedValue(
+				simulated({ accounts: [systemAccount(994_000n), mintAccount('0.001')] })
+			);
+
+			const result = await simulateSolTransaction(params(message([mockSplAddress])));
+
+			expect(result?.rescaledMints).toStrictEqual([mockSplAddress]);
+			expect(result).not.toHaveProperty('createdMints');
+		});
+
+		it('should not return a mint whose scaled UI amount the run leaves as it was', async () => {
+			vi.mocked(getMultipleAccountsInfo).mockResolvedValue([
+				systemAccount(1_000_000n),
+				mintAccount('2')
+			]);
+			vi.mocked(simulateTransactionAccounts).mockResolvedValue(
+				simulated({ accounts: [systemAccount(994_000n), mintAccount('2')] })
+			);
+
+			const result = await simulateSolTransaction(params(message([mockSplAddress])));
+
+			expect(result).not.toHaveProperty('rescaledMints');
+		});
+
+		it('should not return a mint the run creates', async () => {
+			vi.mocked(getMultipleAccountsInfo).mockResolvedValue([systemAccount(1_000_000n), null]);
+			vi.mocked(simulateTransactionAccounts).mockResolvedValue(
+				simulated({ accounts: [systemAccount(994_000n), mintAccount('2')] })
+			);
+
+			const result = await simulateSolTransaction(params(message([mockSplAddress])));
+
+			expect(result).not.toHaveProperty('rescaledMints');
+		});
+
+		it('should return a mint whose configuration does not parse after the run', async () => {
+			vi.mocked(getMultipleAccountsInfo).mockResolvedValue([
+				systemAccount(1_000_000n),
+				mintAccount('1')
+			]);
+			vi.mocked(simulateTransactionAccounts).mockResolvedValue(
+				simulated({ accounts: [systemAccount(994_000n), mintAccount('x')] })
+			);
+
+			const result = await simulateSolTransaction(params(message([mockSplAddress])));
+
+			expect(result?.rescaledMints).toStrictEqual([mockSplAddress]);
+		});
+	});
+
 	describe('accounts opened inside an instruction', () => {
 		const innerOpening = (lamports: number): SolanaSimulatedInnerInstructions =>
 			[

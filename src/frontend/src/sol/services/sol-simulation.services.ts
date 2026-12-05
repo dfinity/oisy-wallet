@@ -493,6 +493,27 @@ const simulate = async ({
 		return acc;
 	}, {});
 
+	// The mints whose scaled UI amount the run changes. The run reads every account it can change, so
+	// it reads each of them. One whose configuration does not parse on either side counts as changed:
+	// the two cannot be compared.
+	const rescaledMints = addresses.filter((account, index) => {
+		const preAccount = preAccounts[index];
+		const postAccount = postAccounts[index];
+
+		if (!isMintAccount(preAccount) || !isMintAccount(postAccount)) {
+			return false;
+		}
+
+		try {
+			return (
+				JSON.stringify(parseScaledUiAmountConfig(preAccount) ?? null) !==
+				JSON.stringify(parseScaledUiAmountConfig(postAccount) ?? null)
+			);
+		} catch (_: unknown) {
+			return true;
+		}
+	});
+
 	return {
 		...(!isEmptySolSimulationPreview(preview) && { preview }),
 		// Empty included: a run with nothing to list has answered, and leaving the list out made the
@@ -541,7 +562,8 @@ const simulate = async ({
 		}),
 		innerInstructions,
 		slot: snapshot.slot,
-		...(Object.keys(createdMints).length > 0 && { createdMints })
+		...(Object.keys(createdMints).length > 0 && { createdMints }),
+		...(rescaledMints.length > 0 && { rescaledMints })
 	};
 };
 
