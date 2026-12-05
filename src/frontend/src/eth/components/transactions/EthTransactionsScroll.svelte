@@ -31,13 +31,23 @@
 
 	let disableInfiniteScroll = $state(false);
 
-	// The cache can show the list before the address is known, and a page asked without one ends the
-	// history. Disabled until then, the scroll observes the end of the list again once it is known.
-	let disabled = $derived(disableInfiniteScroll || isNullish($ethAddress));
-
 	// ERC-4626 shares the ERC-20 transfer shape but has its own standard code, so it never matches
 	// here and its list still stays where the loader left it.
 	let erc20Token: Erc20Token | undefined = $derived(isTokenErc20(token) ? token : undefined);
+
+	// Sorted newest-first, so the last entry sits at the oldest block the UI has.
+	let oldestLoadedBlockNumber = $derived(last($sortedEthTransactions)?.data.blockNumber);
+
+	// The ERC-20 loader pages from the oldest row on screen, so it waits for one. The native one
+	// carries on from where Etherscan's lists stopped: the newest rows can all be transactions that
+	// failed, which leaves the list empty while the history goes on.
+	let waitsForRow = $derived(nonNullish(erc20Token) && isNullish(oldestLoadedBlockNumber));
+
+	// The cache can show the list before the address is known, and a page asked without one ends the
+	// history. The browser calls back only when the end of the list comes into view or leaves it, and
+	// the end of a short list stays in view while rows come in. Disabled until both are there, the
+	// scroll observes the end of the list again once they are.
+	let disabled = $derived(disableInfiniteScroll || isNullish($ethAddress) || waitsForRow);
 
 	let transactionTokenId: BackendTokenId | undefined = $derived(
 		nonNullish(erc20Token)
@@ -63,13 +73,7 @@
 			return false;
 		}
 
-		// Sorted newest-first, so the last entry sits at the oldest block the UI has.
-		const oldestLoadedBlockNumber = last($sortedEthTransactions)?.data.blockNumber;
-
-		// The ERC-20 loader pages from the oldest row on screen, so it waits for one. The native one
-		// carries on from where Etherscan's lists stopped: the newest rows can all be transactions that
-		// failed, which leaves the list empty while the history goes on.
-		if (isNullish(oldestLoadedBlockNumber) && nonNullish(erc20Token)) {
+		if (waitsForRow) {
 			return false;
 		}
 

@@ -14,6 +14,7 @@ import { createMockEthTransactions } from '$tests/mocks/eth-transactions.mock';
 import { mockEthAddress } from '$tests/mocks/eth.mock';
 import {
 	IntersectionObserverActive,
+	IntersectionObserverDeferred,
 	IntersectionObserverManual,
 	IntersectionObserverPassive
 } from '$tests/mocks/infinite-scroll.mock';
@@ -203,6 +204,39 @@ describe('EthTransactionsScroll', () => {
 
 		expect(loadNextSpy).not.toHaveBeenCalled();
 		expect(loadNextErc20Spy).not.toHaveBeenCalled();
+	});
+
+	// A browser calls back only when the end of the list comes into view or leaves it, and the end of a
+	// short list stays in view while rows come in.
+	describe('when the browser calls back in a later task', () => {
+		beforeEach(() => {
+			window.IntersectionObserver = IntersectionObserverDeferred;
+		});
+
+		afterEach(() => {
+			window.IntersectionObserver = IntersectionObserverActive;
+		});
+
+		// The ERC-20 loader pages from the oldest row on screen, and the cache can write the list empty.
+		it('should page an ERC20 list once a row comes in', async () => {
+			token.set(USDC_TOKEN);
+
+			ethTransactionsStore.set({ tokenId: USDC_TOKEN.id, transactions: [] });
+
+			render(EthTransactionsScroll, { token: USDC_TOKEN, children: mockSnippet });
+
+			await runResolvedPromises();
+
+			expect(loadNextErc20Spy).not.toHaveBeenCalled();
+
+			setTransactions({ tokenId: USDC_TOKEN.id });
+
+			await waitFor(() =>
+				expect(loadNextErc20Spy).toHaveBeenCalledExactlyOnceWith(
+					expect.objectContaining({ oldestLoadedBlockNumber })
+				)
+			);
+		});
 	});
 
 	describe('when the end of the list comes back into view', () => {
