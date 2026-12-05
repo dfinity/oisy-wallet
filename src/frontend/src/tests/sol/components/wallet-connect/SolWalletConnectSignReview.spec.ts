@@ -17,6 +17,8 @@ import {
 	mockSolAddress2
 } from '$tests/mocks/sol.mock';
 import { fireEvent, render } from '@testing-library/svelte';
+import { tick } from 'svelte';
+import { get } from 'svelte/store';
 
 describe('SolWalletConnectSignReview', () => {
 	const props = {
@@ -115,6 +117,57 @@ describe('SolWalletConnectSignReview', () => {
 
 			// 1.5 raw tokens, 15 in the scaled terms.
 			expect(getByTestId('simulated-token-delta')).toHaveTextContent(/^\+15 /);
+		});
+
+		// The store notifies its readers when a scheduled multiplier takes effect, but holds none of the
+		// mints a request creates.
+		describe('a created mint whose multiplier switches while the review is open', () => {
+			beforeEach(() => {
+				vi.useFakeTimers();
+			});
+
+			afterEach(() => {
+				vi.useRealTimers();
+			});
+
+			it('should state its amounts again at the switch', async () => {
+				const createdMint = mockAtaAddress3;
+
+				const { getByTestId } = render(SolWalletConnectSignReview, {
+					props: {
+						...props,
+						parties: { sources: [], destinations: [], partial: false },
+						preview: {
+							solDelta: -5_000n,
+							tokenDeltas: [
+								{
+									account: mockAtaAddress,
+									tokenAddress: createdMint,
+									decimals: 6,
+									delta: 1_500_000n
+								}
+							],
+							controlChanges: []
+						},
+						createdMints: {
+							[createdMint]: {
+								multiplier: 1,
+								newMultiplier: 10,
+								newMultiplierEffectiveTimestamp: Math.floor(Date.now() / 1000) + 60,
+								decimals: 6
+							}
+						}
+					}
+				});
+
+				expect(getByTestId('simulated-token-delta')).toHaveTextContent(/^\+1\.5 /);
+
+				await vi.advanceTimersByTimeAsync(60_000);
+				await tick();
+
+				expect(getByTestId('simulated-token-delta')).toHaveTextContent(/^\+15 /);
+				expect(get(splScaledUiAmountStore).mainnet?.[createdMint]).toBeUndefined();
+			});
 		});
 
 		it('should state that it could not determine them when there is no simulation', () => {

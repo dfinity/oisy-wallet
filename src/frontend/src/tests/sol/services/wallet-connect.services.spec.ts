@@ -61,6 +61,7 @@ import {
 } from '$sol/utils/sol-transactions.utils';
 import en from '$tests/mocks/i18n.mock';
 import { mockIdentity } from '$tests/mocks/identity.mock';
+import { mockParsedMintAccount } from '$tests/mocks/sol-rpc.mock';
 import { mockSolSignature } from '$tests/mocks/sol-signatures.mock';
 import {
 	createMockSolCompiledTransactionMessageBytes,
@@ -566,11 +567,7 @@ describe('wallet-connect.services', () => {
 			};
 
 			// What the network answers for a mint without a scaled UI amount.
-			const plainMint = {
-				data: { parsed: { type: 'mint', info: { decimals: 6 } } }
-			} as unknown as Awaited<
-				ReturnType<typeof getMultipleAccountsInfoWithContext>
-			>['value'][number];
+			const plainMint = mockParsedMintAccount();
 
 			it('should attach the preview to the decoded review', async () => {
 				vi.mocked(simulateSolTransaction).mockResolvedValue({
@@ -810,26 +807,13 @@ describe('wallet-connect.services', () => {
 
 					await decode({ base64EncodedTransactionMessage, networkId, address: mockSolAddress });
 
-					const tenfold = {
-						data: {
-							parsed: {
-								type: 'mint',
-								info: {
-									decimals: 6,
-									extensions: [
-										{
-											extension: 'scaledUiAmountConfig',
-											state: {
-												multiplier: '10',
-												newMultiplier: '10',
-												newMultiplierEffectiveTimestamp: 0
-											}
-										}
-									]
-								}
-							}
+					const tenfold = mockParsedMintAccount({
+						scaledUiAmountConfig: {
+							multiplier: '10',
+							newMultiplier: '10',
+							newMultiplierEffectiveTimestamp: 0
 						}
-					} as unknown as typeof plainMint;
+					});
 
 					vi.mocked(getMultipleAccountsInfoWithContext).mockResolvedValueOnce({
 						slot: 400n,
@@ -875,6 +859,88 @@ describe('wallet-connect.services', () => {
 						addresses: [mockSplAddress],
 						network: 'mainnet'
 					});
+				});
+			});
+
+			// No one multiplier states the amounts of a mint whose multiplier the request changes.
+			describe('a request that changes a multiplier', () => {
+				const rescaledMint = mockAtaAddress3;
+
+				const runRescalingMint = ({
+					tokenDeltas = [],
+					instructions = []
+				}: {
+					tokenDeltas?: SolSimulationTokenDelta[];
+					instructions?: SolInstructionSummary[];
+				}) =>
+					vi.mocked(simulateSolTransaction).mockResolvedValue({
+						preview: { tokenDeltas, controlChanges: [] },
+						instructions,
+						rescaledMints: [rescaledMint],
+						parties: mockParties,
+						unreadPrograms: []
+					});
+
+				beforeEach(() => {
+					vi.mocked(getSplTokenMetadata).mockResolvedValue({});
+				});
+
+				it('should not review a request that changes the multiplier of a mint whose balance it moves', async () => {
+					runRescalingMint({
+						tokenDeltas: [
+							{ account: mockAtaAddress, tokenAddress: rescaledMint, decimals: 6, delta: 1n }
+						]
+					});
+
+					await expect(
+						decode({ base64EncodedTransactionMessage, networkId, address: mockSolAddress })
+					).rejects.toThrow(
+						'The request changes the scaled UI amount of a mint whose amounts it states.'
+					);
+				});
+
+				it('should not review a request that changes the multiplier of a mint an operation states an amount of', async () => {
+					runRescalingMint({
+						instructions: [
+							{
+								kind: 'route',
+								program: mockSolAddress2,
+								children: [{ kind: 'send', amount: 1n, tokenAddress: rescaledMint, decimals: 6 }]
+							}
+						]
+					});
+
+					await expect(
+						decode({ base64EncodedTransactionMessage, networkId, address: mockSolAddress })
+					).rejects.toThrow(
+						'The request changes the scaled UI amount of a mint whose amounts it states.'
+					);
+				});
+
+				it('should review a request that changes the multiplier of a mint it states no amount of', async () => {
+					vi.mocked(getMultipleAccountsInfoWithContext).mockResolvedValueOnce({
+						slot: 1n,
+						value: [plainMint, plainMint]
+					});
+
+					runRescalingMint({
+						tokenDeltas: [
+							{ account: mockAtaAddress, tokenAddress: mockSplAddress, decimals: 6, delta: -1n }
+						],
+						instructions: [
+							{ kind: 'createTokenAccount', account: mockAtaAddress2, tokenAddress: rescaledMint }
+						]
+					});
+
+					const result = await decode({
+						base64EncodedTransactionMessage,
+						networkId,
+						address: mockSolAddress
+					});
+
+					expect(result.instructions).toStrictEqual([
+						{ kind: 'createTokenAccount', account: mockAtaAddress2, tokenAddress: rescaledMint }
+					]);
 				});
 			});
 
@@ -1009,11 +1075,7 @@ describe('wallet-connect.services', () => {
 				};
 
 				// What the network answers for a mint without a scaled UI amount.
-				const plainMint = {
-					data: { parsed: { type: 'mint', info: { decimals: 6 } } }
-				} as unknown as Awaited<
-					ReturnType<typeof getMultipleAccountsInfoWithContext>
-				>['value'][number];
+				const plainMint = mockParsedMintAccount();
 
 				beforeEach(() => {
 					vi.mocked(getMultipleAccountsInfo).mockResolvedValue([
@@ -1148,11 +1210,7 @@ describe('wallet-connect.services', () => {
 				];
 
 				// What the network answers for a mint without a scaled UI amount.
-				const plainMint = {
-					data: { parsed: { type: 'mint', info: { decimals: 6 } } }
-				} as unknown as Awaited<
-					ReturnType<typeof getMultipleAccountsInfoWithContext>
-				>['value'][number];
+				const plainMint = mockParsedMintAccount();
 
 				let spyMapSolInstructionSummaries: MockInstance<
 					typeof solInstructionSummaryUtils.mapSolInstructionSummaries

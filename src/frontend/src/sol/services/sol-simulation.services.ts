@@ -471,14 +471,16 @@ const simulate = async ({
 		userAddress: address
 	});
 
-	// The mints the run creates: no account before it, a mint after. A configuration that does not
-	// parse is left out, so the review reads the mint and stops, as for any mint it cannot read.
+	// The mints the run creates: not a mint before it, a mint after. Before it, such a mint has no
+	// account, or one a previous transaction allocated, which the RPC cannot parse until it is
+	// initialized. A configuration that does not parse is left out, so the review reads the mint and
+	// stops, as for any mint it cannot read.
 	const createdMints = addresses.reduce<
 		Partial<Record<SplTokenAddress, SplScaledUiAmountConfig | null>>
 	>((acc, account, index) => {
 		const postAccount = postAccounts[index];
 
-		if (nonNullish(preAccounts[index]) || !isMintAccount(postAccount)) {
+		if (isMintAccount(preAccounts[index]) || !isMintAccount(postAccount)) {
 			return acc;
 		}
 
@@ -490,6 +492,27 @@ const simulate = async ({
 
 		return acc;
 	}, {});
+
+	// The mints whose scaled UI amount the run changes. The run reads every account it can change, so
+	// it reads each of them. One whose configuration does not parse on either side counts as changed:
+	// the two cannot be compared.
+	const rescaledMints = addresses.filter((account, index) => {
+		const preAccount = preAccounts[index];
+		const postAccount = postAccounts[index];
+
+		if (!isMintAccount(preAccount) || !isMintAccount(postAccount)) {
+			return false;
+		}
+
+		try {
+			return (
+				JSON.stringify(parseScaledUiAmountConfig(preAccount) ?? null) !==
+				JSON.stringify(parseScaledUiAmountConfig(postAccount) ?? null)
+			);
+		} catch (_: unknown) {
+			return true;
+		}
+	});
 
 	return {
 		...(!isEmptySolSimulationPreview(preview) && { preview }),
@@ -539,7 +562,8 @@ const simulate = async ({
 		}),
 		innerInstructions,
 		slot: snapshot.slot,
-		...(Object.keys(createdMints).length > 0 && { createdMints })
+		...(Object.keys(createdMints).length > 0 && { createdMints }),
+		...(rescaledMints.length > 0 && { rescaledMints })
 	};
 };
 

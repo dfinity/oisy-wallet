@@ -29,6 +29,7 @@ import { mockIdentity } from '$tests/mocks/identity.mock';
 import { mockLifiSolSolToUsdc, mockLifiSolUser } from '$tests/mocks/lifi-sol-transaction.mock';
 import { mockLifiQuote } from '$tests/mocks/lifi.mock';
 import { mockPreflightContext } from '$tests/mocks/sol-error.mock';
+import { mockParsedMintAccount } from '$tests/mocks/sol-rpc.mock';
 import { mockValidSplToken } from '$tests/mocks/spl-tokens.mock';
 import { assertNonNullish } from '@dfinity/utils';
 import { HTTPError, SDKError, type LiFiStep } from '@lifi/sdk';
@@ -269,26 +270,14 @@ describe('lifi-sol-swap.services', () => {
 				multiplier: number;
 				decimals: number;
 			}): NonNullable<SolanaParsedAccountInfo> =>
-				({
-					data: {
-						parsed: {
-							type: 'mint',
-							info: {
-								decimals,
-								extensions: [
-									{
-										extension: 'scaledUiAmountConfig',
-										state: {
-											multiplier: `${multiplier}`,
-											newMultiplier: `${multiplier}`,
-											newMultiplierEffectiveTimestamp: 0
-										}
-									}
-								]
-							}
-						}
+				mockParsedMintAccount({
+					decimals,
+					scaledUiAmountConfig: {
+						multiplier: `${multiplier}`,
+						newMultiplier: `${multiplier}`,
+						newMultiplierEffectiveTimestamp: 0
 					}
-				}) as unknown as NonNullable<SolanaParsedAccountInfo>;
+				});
 
 			let mints: Map<string, NonNullable<SolanaParsedAccountInfo>>;
 			let spyGetMultipleAccountsInfoWithContext: MockInstance<

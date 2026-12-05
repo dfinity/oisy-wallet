@@ -11,7 +11,7 @@
 	import WalletConnectData from '$lib/components/wallet-connect/WalletConnectData.svelte';
 	import WalletConnectModalValue from '$lib/components/wallet-connect/WalletConnectModalValue.svelte';
 	import WalletConnectScamWarning from '$lib/components/wallet-connect/WalletConnectScamWarning.svelte';
-	import { ZERO } from '$lib/constants/app.constants';
+	import { MAX_TIMER_DELAY_MILLIS, ZERO } from '$lib/constants/app.constants';
 	import { exchanges } from '$lib/derived/exchange.derived';
 	import { i18n } from '$lib/stores/i18n.store';
 	import type { Token } from '$lib/types/token';
@@ -185,11 +185,32 @@
 	// here and before reads the raw amounts the run states.
 	let solanaNetwork = $derived(mapNetworkIdToNetwork(feeToken.network.id));
 
-	let scaledUiAmounts = $derived(
-		nonNullish(solanaNetwork)
+	// A scheduled multiplier changes what a created mint's amounts state at its effective time. The
+	// store notifies its readers then, but holds none of these, so the review counts the switches
+	// itself and states the amounts again at each.
+	let createdMintSwitches = $state(0);
+
+	$effect(() => {
+		const now = Date.now();
+
+		const timers = Object.values(createdMints ?? {})
+			.filter(nonNullish)
+			.filter(({ multiplier, newMultiplier }) => newMultiplier !== multiplier)
+			.map(({ newMultiplierEffectiveTimestamp }) => newMultiplierEffectiveTimestamp * 1000 - now)
+			.filter((delay) => delay > 0 && delay <= MAX_TIMER_DELAY_MILLIS)
+			.map((delay) => setTimeout(() => (createdMintSwitches += 1), delay));
+
+		return () => timers.forEach((timer) => clearTimeout(timer));
+	});
+
+	let scaledUiAmounts = $derived.by(() => {
+		// Read for its changes alone: each one states the amounts again.
+		void createdMintSwitches;
+
+		return nonNullish(solanaNetwork)
 			? { ...$splScaledUiAmountStore[solanaNetwork], ...createdMints }
-			: undefined
-	);
+			: undefined;
+	});
 
 	let displayedPreview = $derived(
 		nonNullish(preview) ? toDisplayedSolSimulationPreview({ preview, scaledUiAmounts }) : undefined

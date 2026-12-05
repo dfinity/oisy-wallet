@@ -18,6 +18,7 @@ import * as networkUtils from '$sol/utils/safe-network.utils';
 import { toScaledUiAmount } from '$sol/utils/spl-scaled-ui-amount.utils';
 import en from '$tests/mocks/i18n.mock';
 import { mockIdentity } from '$tests/mocks/identity.mock';
+import { mockBase64Account, mockParsedMintAccount } from '$tests/mocks/sol-rpc.mock';
 import {
 	mockAtaAddress,
 	mockAtaAddress2,
@@ -31,8 +32,10 @@ import { getTransferSolInstruction } from '@solana-program/system';
 import { getTransferCheckedInstruction, getTransferInstruction } from '@solana-program/token';
 import * as solanaWeb3 from '@solana/kit';
 import {
+	address,
 	appendTransactionMessageInstructions,
 	getSignatureFromTransaction,
+	lamports,
 	pipe,
 	sendTransactionWithoutConfirmingFactory,
 	signTransactionMessageWithSigners,
@@ -154,36 +157,27 @@ describe('sol-send.services', () => {
 
 		const token2022 = { ...DEVNET_USDC_TOKEN, owner: TOKEN_2022_PROGRAM_ADDRESS } as SplToken;
 
-		const mintAccount = (
-			scaledUiAmountConfig?: Record<string, unknown>
-		): NonNullable<SolanaParsedAccountInfo> =>
-			({
-				data: {
-					parsed: {
-						type: 'mint',
-						info: {
-							decimals: token2022.decimals,
-							...(scaledUiAmountConfig !== undefined && {
-								extensions: [{ extension: 'scaledUiAmountConfig', state: scaledUiAmountConfig }]
-							})
-						}
-					}
-				}
-			}) as unknown as NonNullable<SolanaParsedAccountInfo>;
+		const mintAccount = (scaledUiAmountConfig?: Record<string, unknown>) =>
+			mockParsedMintAccount({ decimals: token2022.decimals, scaledUiAmountConfig });
 
-		const tokenAccount = (amount: bigint): NonNullable<SolanaParsedAccountInfo> =>
-			({
-				data: {
-					parsed: {
-						type: 'account',
-						info: {
-							mint: token2022.address,
-							owner: mockSolAddress,
-							tokenAmount: { amount: `${amount}`, decimals: token2022.decimals }
-						}
+		const tokenAccount = (amount: bigint): NonNullable<SolanaParsedAccountInfo> => ({
+			executable: false,
+			lamports: lamports(2_039_280n),
+			owner: address(TOKEN_2022_PROGRAM_ADDRESS),
+			space: 165n,
+			data: {
+				program: 'spl-token-2022',
+				space: 165n,
+				parsed: {
+					type: 'account',
+					info: {
+						mint: token2022.address,
+						owner: mockSolAddress,
+						tokenAmount: { amount: `${amount}`, decimals: token2022.decimals }
 					}
 				}
-			}) as unknown as NonNullable<SolanaParsedAccountInfo>;
+			}
+		});
 
 		let spyMapNetworkIdToNetwork: MockInstance;
 		let spyGetMultipleAccountsInfo: MockInstance<typeof solanaApi.getMultipleAccountsInfo>;
@@ -435,7 +429,7 @@ describe('sol-send.services', () => {
 
 				// One raw unit is 10 scaled units, so 1 scaled unit converts to none of the token.
 				await expect(sendSol({ ...mockParams, amount: 1n, token: token2022 })).rejects.toThrow(
-					`The amount 1 is below one raw unit of ${token2022.address}.`
+					en.send.assertion.amount_invalid
 				);
 
 				expect(getTransferCheckedInstruction).not.toHaveBeenCalled();
@@ -452,10 +446,7 @@ describe('sol-send.services', () => {
 			});
 
 			it('should refuse to send when the RPC did not parse the mint', async () => {
-				spyGetMultipleAccountsInfo.mockResolvedValue([
-					{ data: ['', 'base64'] } as unknown as NonNullable<SolanaParsedAccountInfo>,
-					tokenAccount(5_000_000n)
-				]);
+				spyGetMultipleAccountsInfo.mockResolvedValue([mockBase64Account, tokenAccount(5_000_000n)]);
 
 				await expect(sendSol({ ...mockParams, token: token2022 })).rejects.toThrow(
 					'Unreadable scaled UI amount configuration.'
