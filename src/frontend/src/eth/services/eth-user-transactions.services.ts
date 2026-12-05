@@ -107,10 +107,15 @@ export const setEtherscanHistoryNewestBlock = ({
 export const getEtherscanHistoryNewestBlock = (tokenId: TokenId): number | undefined =>
 	etherscanHistoryNewestBlocks.get(tokenId);
 
+// How many times the token's history has been forgotten. A page asked before the count moved is of a
+// history no longer on screen.
+const etherscanHistoryResets = new Map<TokenId, number>();
+
 // Forgets how far the token's history has been read, both down and up.
 export const resetEtherscanHistory = (tokenId: TokenId) => {
 	etherscanHistoryCursors.delete(tokenId);
 	etherscanHistoryNewestBlocks.delete(tokenId);
+	etherscanHistoryResets.set(tokenId, (etherscanHistoryResets.get(tokenId) ?? 0) + 1);
 };
 
 /**
@@ -423,6 +428,8 @@ const loadOlderFromEtherscan = async ({
 			? { endBlock: oldestLoadedBlockNumber - 1 }
 			: {};
 
+	const resets = etherscanHistoryResets.get(tokenId);
+
 	const result = await requestOlderEtherscanPage({
 		address,
 		tokenId,
@@ -437,6 +444,14 @@ const loadOlderFromEtherscan = async ({
 	// retire the token from the list until the page was left.
 	if ('err' in result) {
 		return { hasMore: false, err: result.err };
+	}
+
+	// A failed load dropped the list and forgot how far the history was read while this page was read.
+	// Kept, its cursor could end the history over the empty list, where the next load then keeps none of
+	// its own, or replace the one that load set. Asked again, the token pages from wherever its history
+	// stands by then: `hasMore: false` would end it on the token page and in Activity.
+	if (etherscanHistoryResets.get(tokenId) !== resets) {
+		return { hasMore: true };
 	}
 
 	// The first load or other older pages read the newest page meanwhile and set where the history goes

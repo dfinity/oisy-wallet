@@ -1660,6 +1660,136 @@ describe('eth-user-transactions.services', () => {
 				expect(sentRowsLeft(ETHEREUM_TOKEN_ID)).toEqual([]);
 			});
 
+			// A failed load drops the list and forgets how far the history was read, while an older page asked
+			// before can still be on its way: here the one that ends the history without a row.
+			describe('when an older page is answered after a failed load forgot the history', () => {
+				const load = () =>
+					loadEthereumTransactions({
+						identity: mockIdentity,
+						networkId: ETHEREUM_NETWORK_ID,
+						tokenId: ETHEREUM_TOKEN_ID,
+						chainId: ETHEREUM_NETWORK.chainId,
+						standard: ETHEREUM_TOKEN.standard
+					});
+
+				// Every call here carries on from the token's cursor.
+				const loadOlder = () =>
+					loadNextEthUserTransactions({
+						identity: mockIdentity,
+						address: mockEthAddress,
+						transactionTokenId: mockBackendTokenId,
+						tokenId: ETHEREUM_TOKEN_ID,
+						networkId: ETHEREUM_NETWORK_ID,
+						cursor: getEthBackendPaginationCursor(ETHEREUM_TOKEN_ID),
+						oldestLoadedBlockNumber: 109,
+						beAtCapacity: true
+					});
+
+				const loadOlderToTheEnd = async () => {
+					let hasMore = true;
+
+					for (let page = 0; hasMore && page < 5; page++) {
+						({ hasMore } = await loadOlder());
+					}
+
+					expect(hasMore).toBeFalsy();
+				};
+
+				// The first load and the page with normal 108, then the page below it, which is answered only
+				// once a refresh failed.
+				const askLatePageAndFailRefresh = async () => {
+					serveLists({
+						normal: [110, 109, 108].map((block) => normalRow({ block })),
+						internal: []
+					});
+
+					const served = vi.mocked(EtherscanProviderLib).prototype.fetch;
+
+					let answerLatePage = () => {};
+
+					const latePageAnswered = new Promise<void>((resolve) => {
+						answerLatePage = resolve;
+					});
+
+					let lateAsked = false;
+					let failing = false;
+
+					vi.mocked(EtherscanProviderLib).prototype.fetch = vi.fn(
+						// eslint-disable-next-line local-rules/prefer-object-params
+						(module: string, params: Record<string, unknown>) => {
+							if (Number(params.endblock) === 107 && !lateAsked) {
+								lateAsked = true;
+
+								return latePageAnswered.then(() => served(module, params));
+							}
+
+							return failing ? Promise.reject(new Error('Etherscan down')) : served(module, params);
+						}
+					);
+
+					ethAddressStore.set({ data: mockEthAddress, certified: false });
+
+					ethTransactionsStore.set({ tokenId: ETHEREUM_TOKEN_ID, transactions: [] });
+
+					await load();
+
+					await loadOlder();
+
+					const latePage = loadOlder();
+
+					await vi.waitFor(() => expect(lateAsked).toBeTruthy());
+
+					failing = true;
+
+					const { success } = await load();
+
+					failing = false;
+
+					expect(success).toBeFalsy();
+
+					return { answerLatePage, latePage };
+				};
+
+				it('should leave the list to the next load when the page is answered before it', async () => {
+					const { answerLatePage, latePage } = await askLatePageAndFailRefresh();
+
+					answerLatePage();
+
+					await latePage;
+
+					expect(get(ethTransactionsStore)?.[ETHEREUM_TOKEN_ID]).toBeNull();
+					expect(isEtherscanHistoryCursorSet(ETHEREUM_TOKEN_ID)).toBeFalsy();
+
+					await load();
+
+					await loadOlderToTheEnd();
+
+					expect(loadedHashes(ETHEREUM_TOKEN_ID)).toEqual([
+						'0xnormal-108',
+						'0xnormal-109',
+						'0xnormal-110'
+					]);
+				});
+
+				it('should keep the cursor of the next load when the page is answered after it', async () => {
+					const { answerLatePage, latePage } = await askLatePageAndFailRefresh();
+
+					await load();
+
+					answerLatePage();
+
+					await latePage;
+
+					await loadOlderToTheEnd();
+
+					expect(loadedHashes(ETHEREUM_TOKEN_ID)).toEqual([
+						'0xnormal-108',
+						'0xnormal-109',
+						'0xnormal-110'
+					]);
+				});
+			});
+
 			// The cache can write the list while the first load reads the newest page, which reaches down to
 			// its cut only, and older pages start below the rows on screen.
 			it('should load the rows between the newest page and the rows the cache wrote meanwhile', async () => {
