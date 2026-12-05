@@ -30,7 +30,10 @@ import {
 	setEtherscanHistoryCursor,
 	setEtherscanHistoryNewestBlock
 } from '$eth/services/eth-user-transactions.services';
-import { ethTransactionsStore } from '$eth/stores/eth-transactions.store';
+import {
+	ethTransactionsStore,
+	type EthCertifiedTransaction
+} from '$eth/stores/eth-transactions.store';
 import type {
 	EtherscanHistoryCursor,
 	EtherscanProviderInternalTransaction,
@@ -934,6 +937,17 @@ describe('eth-user-transactions.services', () => {
 				...(failed && { isError: '1' })
 			});
 
+			// As the send flow adds its row, with a `pendingTimestamp`: here already mined, so with its block.
+			const sentRow = ({ block }: { block: number }): EthCertifiedTransaction => ({
+				data: {
+					...createMockEthTransactions(1)[0],
+					hash: `0xnormal-${block}`,
+					blockNumber: block,
+					pendingTimestamp: Date.now()
+				},
+				certified: false
+			});
+
 			const serveLists = ({
 				normal,
 				internal
@@ -1425,12 +1439,7 @@ describe('eth-user-transactions.services', () => {
 
 				ethTransactionsStore.add({
 					tokenId: ETHEREUM_TOKEN_ID,
-					transactions: [
-						{
-							data: { ...createMockEthTransactions(1)[0], hash: '0xnormal-100', blockNumber: 100 },
-							certified: false
-						}
-					]
+					transactions: [sentRow({ block: 100 })]
 				});
 
 				answerFirstLoad();
@@ -1441,6 +1450,91 @@ describe('eth-user-transactions.services', () => {
 					'0xinternal-102',
 					'0xnormal-100',
 					'0xnormal-99'
+				]);
+			});
+
+			// The first load can read the history to its end, and older pages then read nothing more. A send
+			// adds its row with the block it was already mined in, but not the rows below it, so a refresh
+			// that started above it would leave out a row that came in just before.
+			it('should load a row that came in before a send once the history was read to its end', async () => {
+				serveLists({ normal: [], internal: [] });
+
+				ethAddressStore.set({ data: mockEthAddress, certified: false });
+
+				ethTransactionsStore.set({ tokenId: ETHEREUM_TOKEN_ID, transactions: [] });
+
+				const load = () =>
+					loadEthereumTransactions({
+						identity: mockIdentity,
+						networkId: ETHEREUM_NETWORK_ID,
+						tokenId: ETHEREUM_TOKEN_ID,
+						chainId: ETHEREUM_NETWORK.chainId,
+						standard: ETHEREUM_TOKEN.standard
+					});
+
+				await load();
+
+				serveLists({ normal: [normalRow({ block: 100 }), normalRow({ block: 99 })], internal: [] });
+
+				ethTransactionsStore.add({
+					tokenId: ETHEREUM_TOKEN_ID,
+					transactions: [sentRow({ block: 100 })]
+				});
+
+				await load();
+
+				expect(loadedHashes(ETHEREUM_TOKEN_ID)).toEqual(['0xnormal-100', '0xnormal-99']);
+			});
+
+			// A first load over a list that holds nothing but a send's row reads the history from its newest
+			// page. Started below the send's row, older pages would pass over the rows between it and the
+			// page's cut, so they carry on from the page's cursor.
+			it('should keep the cursor of the first page over a list that holds only a send', async () => {
+				serveLists({
+					normal: [102, 101, 100].map((block) => normalRow({ block })),
+					internal: [105, 104, 103].map((block) => internalRow({ block }))
+				});
+
+				ethAddressStore.set({ data: mockEthAddress, certified: false });
+
+				ethTransactionsStore.set({
+					tokenId: ETHEREUM_TOKEN_ID,
+					transactions: [sentRow({ block: 100 })]
+				});
+
+				await loadEthereumTransactions({
+					identity: mockIdentity,
+					networkId: ETHEREUM_NETWORK_ID,
+					tokenId: ETHEREUM_TOKEN_ID,
+					chainId: ETHEREUM_NETWORK.chainId,
+					standard: ETHEREUM_TOKEN.standard
+				});
+
+				let hasMore = true;
+
+				for (let page = 0; hasMore && page < 5; page++) {
+					({ hasMore } = await loadNextEthUserTransactions({
+						identity: mockIdentity,
+						address: mockEthAddress,
+						transactionTokenId: mockBackendTokenId,
+						tokenId: ETHEREUM_TOKEN_ID,
+						networkId: ETHEREUM_NETWORK_ID,
+						cursor: getEthBackendPaginationCursor(ETHEREUM_TOKEN_ID),
+						// The send's row is the oldest on screen.
+						oldestLoadedBlockNumber: 100,
+						beAtCapacity: true
+					}));
+				}
+
+				expect(hasMore).toBeFalsy();
+
+				expect(loadedHashes(ETHEREUM_TOKEN_ID)).toEqual([
+					'0xinternal-103',
+					'0xinternal-104',
+					'0xinternal-105',
+					'0xnormal-100',
+					'0xnormal-101',
+					'0xnormal-102'
 				]);
 			});
 

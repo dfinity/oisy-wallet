@@ -102,17 +102,21 @@ export const reloadEthereumTransactions = (params: {
 	silent?: boolean;
 }): Promise<ResultSuccess> => loadEthereumTransactions({ ...params, updateOnly: true });
 
+// A row the send flow added carries a `pendingTimestamp` until the history's row replaces it, and can
+// carry the block it was already mined in, but not the rows below it. Counted as read from the
+// history, it would start every refresh above rows that came in just before the send, and keep a
+// first load over it from carrying on from its own page.
+const isEthHistoryRow = ({ data: { pendingTimestamp } }: { data: Transaction }): boolean =>
+	isNullish(pendingTimestamp);
+
 const hasStoredEthTransactions = (tokenId: TokenId): boolean =>
-	(get(ethTransactionsStore)?.[tokenId] ?? []).length > 0;
+	(get(ethTransactionsStore)?.[tokenId] ?? []).some(isEthHistoryRow);
 
 const maxEthBlockNumberInStore = (tokenId: TokenId): number | undefined => {
-	const rows = get(ethTransactionsStore)?.[tokenId];
-
-	if (isNullish(rows) || rows.length === 0) {
-		return;
-	}
-
-	const blocks = rows.map(({ data }) => data.blockNumber).filter(nonNullish);
+	const blocks = (get(ethTransactionsStore)?.[tokenId] ?? [])
+		.filter(isEthHistoryRow)
+		.map(({ data }) => data.blockNumber)
+		.filter(nonNullish);
 
 	if (blocks.length === 0) {
 		return;
@@ -377,9 +381,9 @@ const loadEthTransactions = async ({
 
 		const startBlock = resolveEthIncrementalStartBlock({
 			newestStoredBlockIndex: stored?.newestBlockIndex,
-			// A list with no row starts above the newest block of the history when it was read from its
-			// newest page. Reading that page again, a load would keep only the rows above its cut, and the
-			// rows below it would be read by nothing once older pages stopped at the end.
+			// A list with no row from the history starts above the newest block of the history when it was
+			// read from its newest page. Reading that page again, a load would keep only the rows above its
+			// cut, and the rows below it would be read by nothing once older pages stopped at the end.
 			maxBlockFromTransactionsStore: nonNullish(stored?.newestBlockIndex)
 				? undefined
 				: (maxEthBlockNumberInStore(tokenId) ?? getEtherscanHistoryNewestBlock(tokenId))
@@ -424,9 +428,9 @@ const loadEthTransactions = async ({
 		// Rows the cache wrote while the newest page was read can stop short of its cut, and older pages
 		// start below the rows on screen. Older pages that read the newest page meanwhile carry on below
 		// the newest block they saw, and rows that came in after it can sit below this page's cut, also
-		// under the row a send added meanwhile. What is newer than the newest row on screen or that block,
-		// whichever is lower, is read too, as when the cache comes first, and the rows the page did not
-		// bring are added.
+		// under the row a send added meanwhile. What is newer than the newest row from the history or that
+		// block, whichever is lower, is read too, as when the cache comes first, and the rows the page did
+		// not bring are added.
 		const readAbove =
 			startBlock === 0 && nonNullish(cursor)
 				? nonNullish(newestBlockReadMeanwhile)
