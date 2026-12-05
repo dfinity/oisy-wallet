@@ -471,14 +471,16 @@ const simulate = async ({
 		userAddress: address
 	});
 
-	// The mints the run creates: no account before it, a mint after. A configuration that does not
-	// parse is left out, so the review reads the mint and stops, as for any mint it cannot read.
+	// The mints the run creates: not a mint before it, a mint after. Before it, such a mint has no
+	// account, or one a previous transaction allocated, which the RPC cannot parse until it is
+	// initialized. A configuration that does not parse is left out, so the review reads the mint and
+	// stops, as for any mint it cannot read.
 	const createdMints = addresses.reduce<
 		Partial<Record<SplTokenAddress, SplScaledUiAmountConfig | null>>
 	>((acc, account, index) => {
 		const postAccount = postAccounts[index];
 
-		if (nonNullish(preAccounts[index]) || !isMintAccount(postAccount)) {
+		if (isMintAccount(preAccounts[index]) || !isMintAccount(postAccount)) {
 			return acc;
 		}
 

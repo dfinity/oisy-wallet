@@ -514,6 +514,26 @@ describe('sol-simulation.services', () => {
 			expect(result).not.toHaveProperty('createdMints');
 		});
 
+		it('should count a mint account a previous transaction allocated and the run initializes', async () => {
+			// Not initialized yet, the account is one the RPC cannot parse, so it answers its data as base64.
+			const allocated = {
+				executable: false,
+				lamports: 1_461_600n,
+				owner: TOKEN_2022_PROGRAM_ADDRESS,
+				space: 82n,
+				data: ['', 'base64']
+			} as unknown as SolanaParsedAccountsInfo[number];
+
+			vi.mocked(getMultipleAccountsInfo).mockResolvedValue([systemAccount(1_000_000n), allocated]);
+			vi.mocked(simulateTransactionAccounts).mockResolvedValue(
+				simulated({ accounts: [systemAccount(994_000n), mintAccount()] })
+			);
+
+			const result = await simulateSolTransaction(params(message([mockSplAddress])));
+
+			expect(result?.createdMints).toStrictEqual({ [mockSplAddress]: null });
+		});
+
 		it('should leave out a created mint whose configuration does not parse', async () => {
 			vi.mocked(getMultipleAccountsInfo).mockResolvedValue([systemAccount(1_000_000n), null]);
 			vi.mocked(simulateTransactionAccounts).mockResolvedValue(
