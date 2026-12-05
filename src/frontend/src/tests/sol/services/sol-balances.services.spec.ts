@@ -156,7 +156,9 @@ describe('sol-balances.services', () => {
 				loadSolNetworkBalances({ address: mockSolAddress, network, tokens: [usdc, token2022] })
 			).resolves.toStrictEqual({
 				sol: 1_500_000_000n,
-				spl: { [usdc.address]: 42_000_000n, [token2022.address]: 7n }
+				spl: { [usdc.address]: 42_000_000n, [token2022.address]: 7n },
+				scaledUiAmounts: { [token2022.address]: { config: null, slot } },
+				rawAmounts: { [token2022.address]: 7n }
 			});
 
 			expect(spyGetMultipleAccountsInfoWithContext).toHaveBeenCalledExactlyOnceWith({
@@ -226,6 +228,22 @@ describe('sol-balances.services', () => {
 				});
 
 				expect(spl).toStrictEqual({ [token2022.address]: 200n });
+			});
+
+			// A mint can be removed at zero supply and created again at its address with the other
+			// configuration, so the UI needs the read and the raw amount of a mint without one too.
+			it('should return the read and the raw amount of a balance of a mint without one', async () => {
+				accounts.set(ataOf(token2022.address), scaled(100_000_000n));
+				accounts.set(token2022.address, mintAccount());
+
+				await expect(
+					loadSolNetworkBalances({ address: mockSolAddress, network, tokens: [token2022] })
+				).resolves.toStrictEqual({
+					sol: 1n,
+					spl: { [token2022.address]: 100_000_000n },
+					scaledUiAmounts: { [token2022.address]: { config: null, slot } },
+					rawAmounts: { [token2022.address]: 100_000_000n }
+				});
 			});
 
 			it('should scale down for a multiplier below one, rounding down', async () => {
