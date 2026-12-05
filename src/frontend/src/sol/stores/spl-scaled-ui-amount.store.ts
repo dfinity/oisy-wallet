@@ -32,11 +32,11 @@ interface SplScaledUiAmountStore extends Readable<SplScaledUiAmountData> {
 }
 
 /**
- * The scaled UI amount of the Token-2022 mints read so far. A mint has the extension from its
- * creation on or never, so `null` holds for the session. A multiplier changes whenever the mint's
- * authority sets a new one, so the store notes when it received each configuration: the loader
- * reads one again once it is older than `SPL_SCALED_UI_AMOUNT_MAX_AGE_MILLIS`, and each balance
- * sync brings those of the enabled tokens again.
+ * The scaled UI amount of the Token-2022 mints read so far. A multiplier changes whenever the mint's
+ * authority sets a new one, and a mint read without the extension can be removed at zero supply and
+ * created again with it, so the store notes when it received each read: the loader reads one again
+ * once it is older than `SPL_SCALED_UI_AMOUNT_MAX_AGE_MILLIS`, and each balance sync brings those of
+ * the enabled tokens again.
  *
  * A new multiplier scheduled for later changes what the mint's amounts state at its effective time
  * while the configuration stays the same, and a reader derives an amount again only when the store

@@ -95,8 +95,8 @@ export const fetchSolTransactionsForSignature = async ({
 	const { record, counterparty, knownOwners, tokenAddresses } = reading;
 
 	// Name the mints this record mentions, and read how each scales its amounts. Best effort: an
-	// unnamed token still renders, and both loaders skip mints they have already asked about, so a
-	// busy wallet does not re-ask per page.
+	// unnamed token still renders, and each loader skips the mints it holds, names for the session and
+	// multipliers for a minute, so a busy wallet does not re-ask per page.
 	await Promise.all([
 		loadSplTokenMetadata({ tokenAddresses, network }),
 		loadSplScaledUiAmounts({ tokenAddresses, network }).catch((err: unknown) =>

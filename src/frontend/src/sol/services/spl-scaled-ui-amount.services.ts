@@ -25,8 +25,10 @@ import { get } from 'svelte/store';
 
 /**
  * Reads, in one call, the scaled UI amount of the mints the store does not hold yet, and of those
- * whose multiplier it received `maxAgeMillis` ago or longer, `SPL_SCALED_UI_AMOUNT_MAX_AGE_MILLIS`
- * unless told otherwise. A mint without the extension never gains one, so it is not read again.
+ * whose read it received `maxAgeMillis` ago or longer, `SPL_SCALED_UI_AMOUNT_MAX_AGE_MILLIS` unless
+ * told otherwise. That includes a mint read without the extension: Token-2022 lets a mint that has
+ * an authority for it be removed once its supply is zero, and a new mint at that address can have
+ * the extension.
  *
  * Unlike a token's name, a multiplier decides what an amount is, so no caller goes on without it: a
  * mint that cannot be read rejects the call, whether its request failed, the network did not return
@@ -46,7 +48,6 @@ export const loadSplScaledUiAmounts = async ({
 	const now = Date.now();
 
 	const stale = (address: SplTokenAddress): boolean =>
-		known[address] !== null &&
 		now - (splScaledUiAmountStore.receivedAt({ network, address }) ?? 0) >= maxAgeMillis;
 
 	const missing = [...new Set(tokenAddresses)].filter(
