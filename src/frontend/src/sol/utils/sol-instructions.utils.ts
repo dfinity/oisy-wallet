@@ -7,6 +7,7 @@ import { ATA_SIZE } from '$sol/constants/ata.constants';
 import {
 	ADDRESS_LOOKUP_TABLE_PROGRAM_ADDRESS,
 	ASSOCIATED_TOKEN_ACCOUNT_PROGRAM_ADDRESS,
+	BPF_LOADER_UPGRADEABLE_PROGRAM_ADDRESS,
 	COMPUTE_BUDGET_PROGRAM_ADDRESS,
 	MEMO_LEGACY_PROGRAM_ADDRESS,
 	MEMO_PROGRAM_ADDRESS,
@@ -493,7 +494,8 @@ const SOLANA_CLAIMABLE_ACCOUNT_OWNERS: SolAddress[] = [
 	TOKEN_PROGRAM_ADDRESS,
 	TOKEN_2022_PROGRAM_ADDRESS,
 	STAKE_PROGRAM_ADDRESS,
-	VOTE_PROGRAM_ADDRESS
+	VOTE_PROGRAM_ADDRESS,
+	BPF_LOADER_UPGRADEABLE_PROGRAM_ADDRESS
 ];
 
 /**
@@ -506,11 +508,14 @@ const SOLANA_CLAIMABLE_ACCOUNT_OWNERS: SolAddress[] = [
  * one the request states. Initialising a stake account names its withdraw authority, again without
  * the account's signature, and that authority can withdraw every lamport in it. A vote account
  * names its withdraw authority the same way, against the signature of a validator identity whoever
- * initialises it picks. A creation for one of these programs reads as rent only when the message
- * itself initialises what it opens, through the program it opens it for.
+ * initialises it picks. An account of the upgradeable program loader that was never initialised can
+ * be closed by anyone, with nobody's signature, and initialising one as a program buffer names its
+ * authority, again with nobody's signature. A creation for one of these programs reads as rent only
+ * when the message itself initialises what it opens, through the program it opens it for.
  *
- * The review does not read the Vote program, so nothing counts a vote account as initialised and
- * every creation for it is refused: a dApp has no reason to open one through a wallet connection.
+ * The review reads neither the Vote program nor the loader, so nothing counts their accounts as
+ * initialised and every creation for them is refused: a dApp has no reason to open a vote account or
+ * a program buffer through a wallet connection.
  */
 const leftUninitialised = ({
 	owner,
@@ -532,8 +537,8 @@ const mapSolSystemInstruction = ({
 	// Whether this creation opens a wrapped SOL account the message closes back to the wallet, whose
 	// funding beyond the rent is the SOL it wraps rather than a payment.
 	returnsToWallet: boolean;
-	// Whether the message initialises the account this creation opens, which a creation for a token,
-	// stake or vote program needs to read as rent.
+	// Whether the message initialises the account this creation opens, which a creation for a program
+	// that lets anybody claim its accounts needs to read as rent.
 	initialised: boolean;
 	userAddress?: OptionSolAddress;
 }): MappedSolTransaction => {
@@ -585,8 +590,9 @@ const mapSolSystemInstruction = ({
 		// creation for a program: without it the review states neither the account's rent nor the SOL
 		// it wraps.
 		//
-		// And an account for a token, stake or vote program is rent only once the message initialises
-		// it: left uninitialised, anybody can make it theirs and empty it (see `leftUninitialised`).
+		// And an account for a program that lets anybody claim it is rent only once the message
+		// initialises it: left uninitialised, anybody can make it theirs and empty it (see
+		// `leftUninitialised`).
 		if (
 			owner === SYSTEM_PROGRAM_ADDRESS ||
 			isNullish(rentExemptMinimum) ||
@@ -608,8 +614,8 @@ const mapSolSystemInstruction = ({
 	// account opened this way is therefore the same native wallet, spendable by whoever holds that
 	// base, and the review can no more name it than it can name a plain creation's. Owned by a
 	// program instead, it states its rent like the plain form and is bounded by it the same way,
-	// since the seed pays out no differently once the account exists. An account for a token, stake
-	// or vote program has to be initialised by the message here too.
+	// since the seed pays out no differently once the account exists. An account for a program that
+	// lets anybody claim it has to be initialised by the message here too.
 	if (instructionType === SystemInstruction.CreateAccountWithSeed) {
 		const {
 			data: { amount, space, programAddress: owner },

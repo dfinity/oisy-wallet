@@ -11,6 +11,7 @@ export const ASSOCIATED_TOKEN_ACCOUNT_PROGRAM_ADDRESS =
 export const ADDRESS_LOOKUP_TABLE_PROGRAM_ADDRESS = 'AddressLookupTab1e1111111111111111111111111';
 export const STAKE_PROGRAM_ADDRESS = 'Stake11111111111111111111111111111111111111';
 export const VOTE_PROGRAM_ADDRESS = 'Vote111111111111111111111111111111111111111';
+export const BPF_LOADER_UPGRADEABLE_PROGRAM_ADDRESS = 'BPFLoaderUpgradeab1e11111111111111111111111';
 
 // Both Memo programs are still in use: the original one is what older integrations were built
 // against, and neither is upgradeable, so nothing retires the first in favour of the second.
