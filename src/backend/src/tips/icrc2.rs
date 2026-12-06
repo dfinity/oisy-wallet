@@ -30,8 +30,9 @@
 //!   `withdraw`, `create_canister`. Tips points at whatever ledger the sender chose, and needs
 //!   three methods.
 //!
-//! Every reply is held to [`MAX_LEDGER_REPLY_BYTES`] before it is decoded, and a
-//! ledger that sends a larger one is not called again: see [`check_reply_size`].
+//! Every reply is held to [`MAX_LEDGER_REPLY_BYTES`] before it is decoded, and so
+//! is a reject's message; a ledger that sends a larger one is not called again:
+//! see [`check_reply_size`] and [`call_failed`].
 //!
 //! An earlier version of this comment claimed the existing client "speaks the
 //! cycles ledger's dialect — `icrc_2_approve`, with underscores". That was
@@ -241,8 +242,8 @@ thread_local! {
     static REFUSED_LEDGERS: RefCell<RefusedLedgers> = const { RefCell::new(RefusedLedgers::new()) };
 }
 
-/// Ledgers that sent a reply over [`MAX_LEDGER_REPLY_BYTES`]. None of them is
-/// called again.
+/// Ledgers that sent a reply or reject message over
+/// [`MAX_LEDGER_REPLY_BYTES`]. None of them is called again.
 ///
 /// Held twice: as a set for the lookup every call makes, and in the order they
 /// were added, so the oldest can go once there are [`MAX_REFUSED_LEDGERS`].
@@ -281,7 +282,7 @@ impl RefusedLedgers {
 fn ensure_not_refused(ledger: Principal, method: &str) -> Result<(), String> {
     if REFUSED_LEDGERS.with(|refused| refused.borrow().contains(&ledger)) {
         return Err(format!(
-            "{method} not called: this ledger sent a reply over {MAX_LEDGER_REPLY_BYTES} bytes before"
+            "{method} not called: this ledger sent an answer over {MAX_LEDGER_REPLY_BYTES} bytes before"
         ));
     }
     Ok(())
@@ -302,20 +303,39 @@ fn check_reply_size(ledger: Principal, method: &str, reply_bytes: usize) -> Resu
     ))
 }
 
+/// The message for a call to `ledger` that did not come back with a reply.
+///
+/// A reject's message is paid for as it arrives, as a reply is, so one over
+/// [`MAX_LEDGER_REPLY_BYTES`] refuses the ledger the same way. It is also left
+/// out of the message, which would otherwise copy all of it.
+fn call_failed(ledger: Principal, method: &str, err: &CallFailed) -> String {
+    if let CallFailed::CallRejected(rejected) = err {
+        let message_bytes = rejected.reject_message().len();
+        if message_bytes > MAX_LEDGER_REPLY_BYTES {
+            REFUSED_LEDGERS.with(|refused| refused.borrow_mut().add(ledger));
+            return format!(
+                "{method} rejected with a message of {message_bytes} bytes, over the \
+                 {MAX_LEDGER_REPLY_BYTES}-byte limit"
+            );
+        }
+    }
+    format!("{method} call failed: {err:?}")
+}
+
 /// The ledger's current transfer fee, needed to size the minimum tip and to
 /// check that an allowance covers a payout plus its fee.
 ///
 /// # Errors
 /// Returns the ledger's own message when the call fails or cannot be decoded,
-/// and a message of its own when the ledger is refused or its reply is over
-/// [`MAX_LEDGER_REPLY_BYTES`].
+/// and a message of its own when the ledger is refused or its reply or reject
+/// message is over [`MAX_LEDGER_REPLY_BYTES`].
 pub async fn fee(ledger: Principal) -> Result<Nat, String> {
     ensure_not_refused(ledger, "icrc1_fee")?;
     let response = Call::bounded_wait(ledger, "icrc1_fee")
         .change_timeout(LEDGER_CALL_TIMEOUT_SECONDS)
         .with_args(&())
         .await
-        .map_err(|err| format!("icrc1_fee call failed: {err:?}"))?;
+        .map_err(|err| call_failed(ledger, "icrc1_fee", &err))?;
     check_reply_size(ledger, "icrc1_fee", response.len())?;
     response
         .candid::<Nat>()
@@ -326,15 +346,15 @@ pub async fn fee(ledger: Principal) -> Result<Nat, String> {
 ///
 /// # Errors
 /// Returns the ledger's own message when the call fails or cannot be decoded,
-/// and a message of its own when the ledger is refused or its reply is over
-/// [`MAX_LEDGER_REPLY_BYTES`].
+/// and a message of its own when the ledger is refused or its reply or reject
+/// message is over [`MAX_LEDGER_REPLY_BYTES`].
 pub async fn allowance(ledger: Principal, args: AllowanceArgs) -> Result<Allowance, String> {
     ensure_not_refused(ledger, "icrc2_allowance")?;
     let response = Call::bounded_wait(ledger, "icrc2_allowance")
         .change_timeout(LEDGER_CALL_TIMEOUT_SECONDS)
         .with_args(&(args,))
         .await
-        .map_err(|err| format!("icrc2_allowance call failed: {err:?}"))?;
+        .map_err(|err| call_failed(ledger, "icrc2_allowance", &err))?;
     check_reply_size(ledger, "icrc2_allowance", response.len())?;
     response
         .candid::<Allowance>()
@@ -375,7 +395,7 @@ const LEDGER_CALL_TIMEOUT_SECONDS: u32 = 30;
 /// that answer; [`TransferFromCallError::TooOld`] when the stamp has aged out
 /// of the ledger's window; [`TransferFromCallError::Failed`] for any other
 /// ledger rejection or transport failure, and for a ledger that is refused or
-/// whose reply is over [`MAX_LEDGER_REPLY_BYTES`].
+/// whose reply or reject message is over [`MAX_LEDGER_REPLY_BYTES`].
 pub async fn transfer_from(
     ledger: Principal,
     args: TransferFromArgs,
@@ -386,7 +406,7 @@ pub async fn transfer_from(
         .with_args(&(args,))
         .await
         .map_err(|err| {
-            let msg = format!("icrc2_transfer_from call failed: {err:?}");
+            let msg = call_failed(ledger, "icrc2_transfer_from", &err);
             if is_unresolved(&err) {
                 TransferFromCallError::Unresolved(msg)
             } else {
@@ -630,6 +650,39 @@ mod tests {
             assert!(ensure_not_refused(ledger, method).is_err(), "{method}");
         }
         assert_eq!(ensure_not_refused(other, "icrc1_fee"), Ok(()));
+    }
+
+    /// A reject whose message is up to the limit keeps the usual error text. One
+    /// byte more refuses the ledger, as an oversized reply does, and the message
+    /// is not copied into the error text.
+    #[test]
+    fn an_oversized_reject_refuses_its_ledger_too() {
+        let ledger = Principal::from_slice(&[11]);
+        let rejected = |message_bytes: usize| {
+            CallFailed::CallRejected(CallRejected::with_rejection(
+                RejectCode::CanisterReject as u32,
+                "x".repeat(message_bytes),
+            ))
+        };
+
+        assert!(
+            call_failed(ledger, "icrc1_fee", &rejected(MAX_LEDGER_REPLY_BYTES))
+                .starts_with("icrc1_fee call failed")
+        );
+        assert_eq!(ensure_not_refused(ledger, "icrc1_fee"), Ok(()));
+
+        assert_eq!(
+            call_failed(ledger, "icrc1_fee", &rejected(MAX_LEDGER_REPLY_BYTES + 1)),
+            format!(
+                "icrc1_fee rejected with a message of {} bytes, over the \
+                 {MAX_LEDGER_REPLY_BYTES}-byte limit",
+                MAX_LEDGER_REPLY_BYTES + 1
+            )
+        );
+        assert!(
+            ensure_not_refused(ledger, "icrc2_transfer_from").is_err(),
+            "and the ledger is not called again"
+        );
     }
 
     /// Past the cap the oldest ledger goes, and a ledger added twice takes one
