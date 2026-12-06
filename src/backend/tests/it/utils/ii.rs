@@ -208,11 +208,32 @@ impl IICanister {
         frontend_hostname: &str,
         targets: Option<&[Principal]>,
     ) -> IIDelegationChain {
+        self.get_delegation_chain_with_ttl(
+            user_number,
+            device_principal,
+            session_pubkey,
+            frontend_hostname,
+            targets,
+            None,
+        )
+    }
+
+    /// Like [`Self::get_delegation_chain`], asking II for a delegation that runs
+    /// `max_time_to_live_ns`; `None` takes II's default of 30 minutes.
+    pub fn get_delegation_chain_with_ttl(
+        &self,
+        user_number: u64,
+        device_principal: Principal,
+        session_pubkey: &[u8],
+        frontend_hostname: &str,
+        targets: Option<&[Principal]>,
+        max_time_to_live_ns: Option<u64>,
+    ) -> IIDelegationChain {
         let prepare_arg = Encode!(
             &user_number,
             &frontend_hostname.to_string(),
             &session_pubkey.to_vec(),
-            &None::<u64>
+            &max_time_to_live_ns
         )
         .expect("Failed to encode prepare_delegation args");
 

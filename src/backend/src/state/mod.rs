@@ -6,6 +6,7 @@ use ic_vetkeys::{encrypted_maps::EncryptedMaps, types::AccessRights};
 use shared::types::{
     api_keys::ApiKeys,
     backend_config::{Config, InitArg},
+    frontend_api_keys::StoredFrontendApiKeys,
     Stats,
 };
 
@@ -15,7 +16,7 @@ use crate::{
         ACTIVE_USER_TRANSACTIONS_MEMORY_ID, ACTIVE_USER_TRANSACTIONS_SEEN_MEMORY_ID,
         AGREEMENT_HISTORY_MEMORY_ID, API_KEYS_MEMORY_ID, BTC_USER_PENDING_TRANSACTIONS_MEMORY_ID,
         CONFIG_MEMORY_ID, CONTACT_IMAGE_MEMORY_ID, CONTACT_MEMORY_ID, EXCHANGE_RATE_MEMORY_ID,
-        MEMORY_MANAGER, PERSONAL_NOTES_ENCRYPTED_MAPS_MEMORY_ID,
+        FRONTEND_API_KEYS_MEMORY_ID, MEMORY_MANAGER, PERSONAL_NOTES_ENCRYPTED_MAPS_MEMORY_ID,
         PERSONAL_NOTES_KEY_MANAGER_ACCESS_MEMORY_ID, PERSONAL_NOTES_KEY_MANAGER_CONFIG_MEMORY_ID,
         PERSONAL_NOTES_KEY_MANAGER_SHARED_MEMORY_ID, PERSONAL_NOTE_SHARES_BY_CREATOR_MEMORY_ID,
         PERSONAL_NOTE_SHARES_MEMORY_ID, TIPS_BY_SENDER_MEMORY_ID, TIPS_MEMORY_ID,
@@ -32,9 +33,9 @@ use crate::{
         maps::{
             ActiveUserTransactionsMap, ActiveUserTransactionsSeenMap, AgreementHistoryMap,
             ApiKeysCell, BtcUserPendingTransactionsMap, ConfigCell, ContactImageMap, ContactMap,
-            CustomTokenMap, ExchangeRateMap, PersonalNoteShareMap, PersonalNoteSharesByCreatorMap,
-            TipMap, TipsBySenderMap, TokenActivityMap, UserProfileMap, UserProfileUpdatedMap,
-            UserTokenMap,
+            CustomTokenMap, ExchangeRateMap, FrontendApiKeysCell, PersonalNoteShareMap,
+            PersonalNoteSharesByCreatorMap, TipMap, TipsBySenderMap, TokenActivityMap,
+            UserProfileMap, UserProfileUpdatedMap, UserTokenMap,
         },
         storable::Candid,
     },
@@ -46,6 +47,8 @@ pub(crate) mod token_id_keys;
 pub(crate) struct State {
     pub(crate) config: ConfigCell,
     pub(crate) api_keys: ApiKeysCell,
+    /// The API keys the frontend uses and the principals who may rotate them.
+    pub(crate) frontend_api_keys: FrontendApiKeysCell,
     /// Initially intended for ERC20 tokens only, this field stores the list of tokens set by the
     /// users.
     pub(crate) user_token: UserTokenMap,
@@ -134,6 +137,7 @@ thread_local! {
         MEMORY_MANAGER.with(|mm| State {
             config: ConfigCell::init(mm.borrow().get(CONFIG_MEMORY_ID), None),
             api_keys: ApiKeysCell::init(mm.borrow().get(API_KEYS_MEMORY_ID), None),
+            frontend_api_keys: FrontendApiKeysCell::init(mm.borrow().get(FRONTEND_API_KEYS_MEMORY_ID), None),
             user_token: UserTokenMap::init(mm.borrow().get(USER_TOKEN_MEMORY_ID)),
             custom_token: CustomTokenMap::init(mm.borrow().get(USER_CUSTOM_TOKEN_MEMORY_ID)),
             // Use `UserProfileModel` to access and manage access to these states
@@ -401,4 +405,26 @@ pub(crate) fn mutate_api_keys(f: impl FnOnce(&mut ApiKeys)) {
     let mut api_keys = with_api_keys(Clone::clone);
     f(&mut api_keys);
     write_api_keys(api_keys);
+}
+
+/// Reads the frontend API keys and their rotators; no keys and no rotators until either is set.
+pub(crate) fn with_frontend_api_keys<R>(f: impl FnOnce(&StoredFrontendApiKeys) -> R) -> R {
+    read_state(|state| {
+        let default = StoredFrontendApiKeys::default();
+        let stored = state
+            .frontend_api_keys
+            .get()
+            .as_ref()
+            .map_or(&default, |candid| &candid.0);
+        f(stored)
+    })
+}
+
+/// Changes the frontend API keys or their rotators in place, keeping whatever the closure leaves.
+pub(crate) fn mutate_frontend_api_keys(f: impl FnOnce(&mut StoredFrontendApiKeys)) {
+    let mut stored = with_frontend_api_keys(Clone::clone);
+    f(&mut stored);
+    mutate_state(|state| {
+        state.frontend_api_keys.set(Some(Candid(stored)));
+    });
 }

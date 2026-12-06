@@ -1,0 +1,432 @@
+//! Integration tests for the frontend API keys: who may read them, who may replace them, and that
+//! a request the canister must not store is refused before anything changes.
+
+use candid::Principal;
+use pretty_assertions::assert_eq;
+use shared::types::{
+    delegation::IIDelegationChain,
+    frontend_api_keys::{
+        FrontendApiKeys, GetFrontendApiKeysError, GetFrontendApiKeysRequest,
+        SetFrontendApiKeyRotatorsRequest, SetFrontendApiKeysError, SetFrontendApiKeysRequest,
+        MAX_FRONTEND_API_KEY_ROTATORS,
+    },
+    result_types::{GetFrontendApiKeysResult, SetFrontendApiKeysResult},
+};
+
+use crate::utils::{
+    ii::IICanister,
+    mock::{CALLER, USER_1},
+    pocketic::{controller, setup, setup_with_ii, PicBackend, PicCanisterTrait},
+};
+
+const ETHERSCAN_KEY: &str = "ETHERSCANKEY1234567890ABCDEFGHIJKL";
+const NEXT_ETHERSCAN_KEY: &str = "ETHERSCANKEY0987654321LKJIHGFEDCBA";
+
+fn rotator() -> Principal {
+    Principal::from_text(CALLER).expect("valid caller principal")
+}
+
+fn user() -> Principal {
+    Principal::from_text(USER_1).expect("valid user principal")
+}
+
+fn etherscan_key(key: &str) -> SetFrontendApiKeysRequest {
+    SetFrontendApiKeysRequest {
+        etherscan_api_key: Some(key.to_string()),
+    }
+}
+
+fn set_rotators(pic_setup: &PicBackend, rotators: Vec<Principal>) -> Result<(), String> {
+    pic_setup.update::<()>(
+        controller(),
+        "set_frontend_api_key_rotators",
+        SetFrontendApiKeyRotatorsRequest { rotators },
+    )
+}
+
+fn set_keys(
+    pic_setup: &PicBackend,
+    caller: Principal,
+    request: SetFrontendApiKeysRequest,
+) -> Result<SetFrontendApiKeysResult, String> {
+    pic_setup.update::<SetFrontendApiKeysResult>(caller, "set_frontend_api_keys", request)
+}
+
+fn get_keys(
+    pic_setup: &PicBackend,
+    caller: Principal,
+    ii_delegation_chain: Option<IIDelegationChain>,
+) -> Result<GetFrontendApiKeysResult, String> {
+    pic_setup.update::<GetFrontendApiKeysResult>(
+        caller,
+        "get_frontend_api_keys",
+        GetFrontendApiKeysRequest {
+            ii_delegation_chain,
+        },
+    )
+}
+
+/// The stored Etherscan key, read by a controller, which needs no delegation chain.
+fn stored_etherscan_key(pic_setup: &PicBackend) -> Option<String> {
+    match get_keys(pic_setup, controller(), None) {
+        Ok(GetFrontendApiKeysResult::Ok(FrontendApiKeys { etherscan_api_key })) => {
+            etherscan_api_key
+        }
+        other => panic!("a controller should read the keys; got {other:?}"),
+    }
+}
+
+const HOUR_NS: u64 = 60 * 60 * 1_000_000_000;
+
+/// An II user signed in to OISY: their delegation chain and the principal it belongs to.
+fn ii_user(ii: &IICanister, name: &str) -> (IIDelegationChain, Principal) {
+    ii_user_signed_in_for(ii, name, None)
+}
+
+/// Like [`ii_user`], with a delegation that runs `max_time_to_live_ns` (II's default if `None`).
+fn ii_user_signed_in_for(
+    ii: &IICanister,
+    name: &str,
+    max_time_to_live_ns: Option<u64>,
+) -> (IIDelegationChain, Principal) {
+    let (user_number, device_principal) = ii.register_identity(format!("{name}-device").as_bytes());
+    let chain = ii.get_delegation_chain_with_ttl(
+        user_number,
+        device_principal,
+        format!("{name}-session").as_bytes(),
+        "https://oisy.com",
+        None,
+        max_time_to_live_ns,
+    );
+    let caller = Principal::self_authenticating(&chain.public_key);
+    (chain, caller)
+}
+
+#[test]
+fn get_frontend_api_keys_rejects_anonymous_caller() {
+    let pic_setup = setup();
+
+    let result = get_keys(&pic_setup, Principal::anonymous(), None);
+
+    assert!(
+        result
+            .expect_err("anonymous caller should be rejected by the guard")
+            .contains("Anonymous caller not authorized"),
+        "error message should mention anonymous-caller rejection"
+    );
+}
+
+#[test]
+fn get_frontend_api_keys_returns_no_key_before_one_is_set() {
+    let pic_setup = setup();
+
+    assert_eq!(stored_etherscan_key(&pic_setup), None);
+}
+
+#[test]
+fn get_frontend_api_keys_gives_the_keys_to_a_caller_signed_in_with_ii() {
+    let (pic_setup, ii) = setup_with_ii();
+    set_keys(&pic_setup, controller(), etherscan_key(ETHERSCAN_KEY)).expect("controller sets");
+    let (chain, caller) = ii_user(&ii, "reader");
+
+    // The second read finds the chain already checked; both must give the key.
+    for _ in 0..2 {
+        assert_eq!(
+            get_keys(&pic_setup, caller, Some(chain.clone())),
+            Ok(GetFrontendApiKeysResult::Ok(FrontendApiKeys {
+                etherscan_api_key: Some(ETHERSCAN_KEY.to_string()),
+            }))
+        );
+    }
+}
+
+#[test]
+fn get_frontend_api_keys_gives_the_keys_for_a_one_hour_delegation() {
+    let (pic_setup, ii) = setup_with_ii();
+    set_keys(&pic_setup, controller(), etherscan_key(ETHERSCAN_KEY)).expect("controller sets");
+    // OISY asks II for one hour.
+    let (chain, caller) = ii_user_signed_in_for(&ii, "hour", Some(HOUR_NS));
+
+    assert_eq!(
+        get_keys(&pic_setup, caller, Some(chain)),
+        Ok(GetFrontendApiKeysResult::Ok(FrontendApiKeys {
+            etherscan_api_key: Some(ETHERSCAN_KEY.to_string()),
+        }))
+    );
+}
+
+#[test]
+fn get_frontend_api_keys_refuses_a_delegation_that_runs_for_a_month() {
+    let (pic_setup, ii) = setup_with_ii();
+    set_keys(&pic_setup, controller(), etherscan_key(ETHERSCAN_KEY)).expect("controller sets");
+    // The longest II signs.
+    let (chain, caller) = ii_user_signed_in_for(&ii, "month", Some(30 * 24 * HOUR_NS));
+
+    let result = get_keys(&pic_setup, caller, Some(chain));
+
+    match result {
+        Ok(GetFrontendApiKeysResult::Err(GetFrontendApiKeysError::InvalidDelegationChain {
+            msg,
+        })) => assert!(
+            msg.contains("minutes from now"),
+            "the refusal should name the lifetime; got {msg}"
+        ),
+        other => panic!("a month-long delegation should be refused; got {other:?}"),
+    }
+}
+
+#[test]
+fn get_frontend_api_keys_refuses_a_caller_without_a_delegation_chain() {
+    let pic_setup = setup();
+    set_keys(&pic_setup, controller(), etherscan_key(ETHERSCAN_KEY)).expect("controller sets");
+
+    let result = get_keys(&pic_setup, user(), None);
+
+    assert!(
+        matches!(
+            result,
+            Ok(GetFrontendApiKeysResult::Err(
+                GetFrontendApiKeysError::InvalidDelegationChain { .. }
+            ))
+        ),
+        "a caller without a chain should be refused; got {result:?}"
+    );
+}
+
+#[test]
+fn get_frontend_api_keys_refuses_a_chain_that_belongs_to_another_caller() {
+    let (pic_setup, ii) = setup_with_ii();
+    set_keys(&pic_setup, controller(), etherscan_key(ETHERSCAN_KEY)).expect("controller sets");
+    let (chain, _) = ii_user(&ii, "owner");
+
+    let result = get_keys(&pic_setup, user(), Some(chain));
+
+    assert!(
+        matches!(
+            result,
+            Ok(GetFrontendApiKeysResult::Err(
+                GetFrontendApiKeysError::InvalidDelegationChain { .. }
+            ))
+        ),
+        "someone else's chain should be refused; got {result:?}"
+    );
+}
+
+#[test]
+fn get_frontend_api_keys_rate_limits_a_caller() {
+    let pic_setup = setup();
+
+    // The limiter allows 10 calls per caller per minute; the 11th within the window is refused.
+    for _ in 0..10 {
+        assert!(matches!(
+            get_keys(&pic_setup, controller(), None),
+            Ok(GetFrontendApiKeysResult::Ok(_))
+        ));
+    }
+
+    let limited = get_keys(&pic_setup, controller(), None);
+
+    assert!(
+        matches!(
+            limited,
+            Ok(GetFrontendApiKeysResult::Err(
+                GetFrontendApiKeysError::RateLimited(_)
+            ))
+        ),
+        "the call over the limit should be rate limited; got {limited:?}"
+    );
+}
+
+#[test]
+fn set_frontend_api_keys_lets_a_rotator_replace_the_key() {
+    let pic_setup = setup();
+    set_rotators(&pic_setup, vec![rotator()]).expect("controller should set the rotators");
+
+    assert_eq!(
+        set_keys(&pic_setup, rotator(), etherscan_key(ETHERSCAN_KEY)),
+        Ok(SetFrontendApiKeysResult::Ok)
+    );
+    assert_eq!(
+        stored_etherscan_key(&pic_setup),
+        Some(ETHERSCAN_KEY.to_string())
+    );
+
+    assert_eq!(
+        set_keys(&pic_setup, rotator(), etherscan_key(NEXT_ETHERSCAN_KEY)),
+        Ok(SetFrontendApiKeysResult::Ok)
+    );
+    assert_eq!(
+        stored_etherscan_key(&pic_setup),
+        Some(NEXT_ETHERSCAN_KEY.to_string())
+    );
+}
+
+#[test]
+fn set_frontend_api_keys_keeps_a_key_the_request_leaves_out() {
+    let pic_setup = setup();
+    set_rotators(&pic_setup, vec![rotator()]).expect("controller should set the rotators");
+    set_keys(&pic_setup, rotator(), etherscan_key(ETHERSCAN_KEY)).expect("rotator should set");
+
+    let result = set_keys(
+        &pic_setup,
+        rotator(),
+        SetFrontendApiKeysRequest {
+            etherscan_api_key: None,
+        },
+    );
+
+    assert_eq!(result, Ok(SetFrontendApiKeysResult::Ok));
+    assert_eq!(
+        stored_etherscan_key(&pic_setup),
+        Some(ETHERSCAN_KEY.to_string())
+    );
+}
+
+#[test]
+fn set_frontend_api_keys_lets_a_controller_set_the_key() {
+    let pic_setup = setup();
+
+    assert_eq!(
+        set_keys(&pic_setup, controller(), etherscan_key(ETHERSCAN_KEY)),
+        Ok(SetFrontendApiKeysResult::Ok)
+    );
+    assert_eq!(
+        stored_etherscan_key(&pic_setup),
+        Some(ETHERSCAN_KEY.to_string())
+    );
+}
+
+#[test]
+fn set_frontend_api_keys_rejects_callers_off_the_rotators_list() {
+    let pic_setup = setup();
+    set_rotators(&pic_setup, vec![rotator()]).expect("controller should set the rotators");
+
+    for caller in [user(), Principal::anonymous()] {
+        assert!(
+            set_keys(&pic_setup, caller, etherscan_key(ETHERSCAN_KEY)).is_err(),
+            "{caller} is not a rotator and should be rejected by the guard"
+        );
+    }
+    assert_eq!(stored_etherscan_key(&pic_setup), None);
+}
+
+#[test]
+fn set_frontend_api_keys_rejects_a_rotator_taken_off_the_list() {
+    let pic_setup = setup();
+    set_rotators(&pic_setup, vec![rotator()]).expect("controller should set the rotators");
+    set_rotators(&pic_setup, vec![]).expect("controller should empty the rotators");
+
+    let result = set_keys(&pic_setup, rotator(), etherscan_key(ETHERSCAN_KEY));
+
+    assert!(
+        result.is_err(),
+        "a removed rotator should be rejected by the guard"
+    );
+    assert_eq!(stored_etherscan_key(&pic_setup), None);
+}
+
+#[test]
+fn set_frontend_api_keys_refuses_a_key_that_could_change_the_request_url() {
+    let pic_setup = setup();
+    set_keys(&pic_setup, controller(), etherscan_key(ETHERSCAN_KEY)).expect("controller sets");
+
+    let result = set_keys(&pic_setup, controller(), etherscan_key("KEY&module=proxy"));
+
+    let error = result.expect_err("the key should be refused when the request is decoded");
+    assert!(
+        !error.contains("KEY&module=proxy"),
+        "the refused key should stay out of the error"
+    );
+    assert_eq!(
+        stored_etherscan_key(&pic_setup),
+        Some(ETHERSCAN_KEY.to_string())
+    );
+}
+
+#[test]
+fn set_frontend_api_keys_rate_limits_a_rotator() {
+    let pic_setup = setup();
+    set_rotators(&pic_setup, vec![rotator()]).expect("controller should set the rotators");
+
+    // The limiter allows 10 calls per caller per hour; the 11th within the window is refused.
+    for _ in 0..10 {
+        assert_eq!(
+            set_keys(&pic_setup, rotator(), etherscan_key(ETHERSCAN_KEY)),
+            Ok(SetFrontendApiKeysResult::Ok)
+        );
+    }
+
+    let limited = set_keys(&pic_setup, rotator(), etherscan_key(NEXT_ETHERSCAN_KEY));
+
+    assert!(
+        matches!(
+            limited,
+            Ok(SetFrontendApiKeysResult::Err(
+                SetFrontendApiKeysError::RateLimited(_)
+            ))
+        ),
+        "the call over the limit should be rate limited; got {limited:?}"
+    );
+    assert_eq!(
+        stored_etherscan_key(&pic_setup),
+        Some(ETHERSCAN_KEY.to_string())
+    );
+}
+
+#[test]
+fn set_frontend_api_key_rotators_rejects_non_controller() {
+    let pic_setup = setup();
+
+    let result = pic_setup.update::<()>(
+        rotator(),
+        "set_frontend_api_key_rotators",
+        SetFrontendApiKeyRotatorsRequest {
+            rotators: vec![rotator()],
+        },
+    );
+
+    assert!(
+        result.is_err(),
+        "non-controller caller should be rejected by the guard"
+    );
+}
+
+#[test]
+fn set_frontend_api_key_rotators_refuses_a_list_it_must_not_store() {
+    let pic_setup = setup();
+    let too_many = (0..=MAX_FRONTEND_API_KEY_ROTATORS)
+        .map(|index| Principal::from_slice(&index.to_be_bytes()))
+        .collect();
+
+    for rotators in [vec![rotator(), Principal::anonymous()], too_many] {
+        assert!(
+            set_rotators(&pic_setup, rotators).is_err(),
+            "the list should be refused when the request is decoded"
+        );
+    }
+    assert!(
+        set_keys(&pic_setup, rotator(), etherscan_key(ETHERSCAN_KEY)).is_err(),
+        "no refused list should have been stored"
+    );
+}
+
+#[test]
+fn frontend_api_keys_and_rotators_survive_an_upgrade() {
+    let pic_setup = setup();
+    set_rotators(&pic_setup, vec![rotator()]).expect("controller should set the rotators");
+    set_keys(&pic_setup, rotator(), etherscan_key(ETHERSCAN_KEY)).expect("rotator should set");
+
+    pic_setup
+        .upgrade_latest_wasm(None)
+        .expect("upgrade should succeed");
+
+    assert_eq!(
+        stored_etherscan_key(&pic_setup),
+        Some(ETHERSCAN_KEY.to_string())
+    );
+    assert_eq!(
+        set_keys(&pic_setup, rotator(), etherscan_key(NEXT_ETHERSCAN_KEY)),
+        Ok(SetFrontendApiKeysResult::Ok),
+        "the rotator should still be on the list after the upgrade"
+    );
+}
