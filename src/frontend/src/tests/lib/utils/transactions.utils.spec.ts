@@ -44,6 +44,7 @@ import type {
 	IcCertifiedTransaction,
 	IcCertifiedTransactionsData
 } from '$icp/stores/ic-transactions.store';
+import type { IcrcLedgerIndexStoreData } from '$icp/stores/icrc-ledger-index.store';
 import type { IcToken } from '$icp/types/ic-token';
 import type { IcTransactionType, IcTransactionUi } from '$icp/types/ic-transaction';
 import { mapCkBTCTransaction } from '$icp/utils/ckbtc-transactions.utils';
@@ -82,7 +83,7 @@ import {
 } from '$tests/mocks/eth-transactions.mock';
 import { mockEthAddress, mockEthAddress2, mockEthAddress3 } from '$tests/mocks/eth.mock';
 import { getMockExchanges, mockExchanges } from '$tests/mocks/exchanges.mock';
-import { mockValidIcrcToken } from '$tests/mocks/ic-tokens.mock';
+import { mockValidDip20Token, mockValidIcrcToken } from '$tests/mocks/ic-tokens.mock';
 import {
 	createMockIcrcBurnTransaction,
 	createMockIcTransactionsUi
@@ -2202,7 +2203,12 @@ describe('transactions.utils', () => {
 			indexCanisterId: 'renrk-eyaaa-aaaaa-aaada-cai'
 		};
 
-		const tokens: Token[] = [ICP_TOKEN, snsToken, otherToken, secondOtherToken];
+		const dip20Token: IcToken = {
+			...mockValidDip20Token,
+			ledgerCanisterId: 'rdmx6-jaaaa-aaaaa-aaadq-cai'
+		};
+
+		const tokens: Token[] = [ICP_TOKEN, snsToken, otherToken, secondOtherToken, dip20Token];
 
 		const sendTo = (to: string): IcCertifiedTransaction => ({
 			certified: true,
@@ -2213,18 +2219,32 @@ describe('transactions.utils', () => {
 			[ICP_TOKEN_ID]: [sendTo('icp-destination')],
 			[snsToken.id]: [sendTo('sns-destination')],
 			[otherToken.id]: [sendTo('other-destination')],
-			[secondOtherToken.id]: [sendTo('second-other-destination')]
+			[secondOtherToken.id]: [sendTo('second-other-destination')],
+			[dip20Token.id]: [sendTo('dip20-destination')]
+		};
+
+		const ledgerIndexes: IcrcLedgerIndexStoreData = {
+			[otherToken.ledgerCanisterId]: otherToken.indexCanisterId ?? null,
+			[secondOtherToken.ledgerCanisterId]: secondOtherToken.indexCanisterId ?? null
 		};
 
 		const getDestinations = ({
 			token,
-			tokens: availableTokens = tokens
+			tokens: availableTokens = tokens,
+			ledgerIndexes: availableLedgerIndexes = ledgerIndexes
 		}: {
 			token: Token;
 			tokens?: Token[];
+			ledgerIndexes?: IcrcLedgerIndexStoreData;
 		}): string[] =>
 			Object.keys(
-				getIcKnownDestinations({ transactions, tokens: availableTokens, token, identity: null })
+				getIcKnownDestinations({
+					transactions,
+					tokens: availableTokens,
+					token,
+					identity: null,
+					ledgerIndexes: availableLedgerIndexes
+				})
 			).sort();
 
 		it('should count only the ICP history for an ICP send', () => {
@@ -2249,32 +2269,92 @@ describe('transactions.utils', () => {
 			]);
 		});
 
-		it('should leave out the history of a listed ledger read from another index', () => {
-			const snsTokenWithOtherIndex: IcToken = {
-				...snsToken,
-				indexCanisterId: otherToken.indexCanisterId
-			};
-
+		it('should leave out the own history of a token whose ledger names another index', () => {
 			expect(
 				getDestinations({
 					token: otherToken,
-					tokens: [ICP_TOKEN, snsTokenWithOtherIndex, otherToken, secondOtherToken]
+					ledgerIndexes: {
+						...ledgerIndexes,
+						[otherToken.ledgerCanisterId]: secondOtherToken.indexCanisterId ?? null
+					}
 				})
-			).toEqual(['other-destination']);
+			).toEqual(['sns-destination']);
 		});
 
-		it('should count the own history of a listed ledger read from another index', () => {
+		it('should leave out the own history of a token whose ledger names no index', () => {
+			expect(
+				getDestinations({
+					token: otherToken,
+					ledgerIndexes: { ...ledgerIndexes, [otherToken.ledgerCanisterId]: null }
+				})
+			).toEqual(['sns-destination']);
+		});
+
+		it('should leave out the own history of a token whose ledger was not asked', () => {
+			expect(getDestinations({ token: otherToken, ledgerIndexes: {} })).toEqual([
+				'sns-destination'
+			]);
+		});
+
+		it('should count the own history of a DIP20 token for a send of that token', () => {
+			expect(getDestinations({ token: dip20Token })).toEqual([
+				'dip20-destination',
+				'sns-destination'
+			]);
+		});
+
+		it('should leave out the history of a DIP20 token for a send of another token', () => {
+			expect(getDestinations({ token: otherToken })).not.toContain('dip20-destination');
+		});
+
+		describe('with a listed ledger read from another index', () => {
 			const snsTokenWithOtherIndex: IcToken = {
 				...snsToken,
 				indexCanisterId: otherToken.indexCanisterId
 			};
 
-			expect(
-				getDestinations({
-					token: snsTokenWithOtherIndex,
-					tokens: [ICP_TOKEN, snsTokenWithOtherIndex, otherToken, secondOtherToken]
-				})
-			).toEqual(['sns-destination']);
+			const tokensWithOtherIndex: Token[] = [
+				ICP_TOKEN,
+				snsTokenWithOtherIndex,
+				otherToken,
+				secondOtherToken,
+				dip20Token
+			];
+
+			it('should leave out its history for a send of another token', () => {
+				expect(
+					getDestinations({
+						token: otherToken,
+						tokens: tokensWithOtherIndex,
+						ledgerIndexes: {
+							...ledgerIndexes,
+							[snsLedgerCanisterId]: otherToken.indexCanisterId ?? null
+						}
+					})
+				).toEqual(['other-destination']);
+			});
+
+			it('should count its own history when its ledger names that index', () => {
+				expect(
+					getDestinations({
+						token: snsTokenWithOtherIndex,
+						tokens: tokensWithOtherIndex,
+						ledgerIndexes: {
+							...ledgerIndexes,
+							[snsLedgerCanisterId]: otherToken.indexCanisterId ?? null
+						}
+					})
+				).toEqual(['sns-destination']);
+			});
+
+			it('should leave out its own history when its ledger does not name that index', () => {
+				expect(
+					getDestinations({
+						token: snsTokenWithOtherIndex,
+						tokens: tokensWithOtherIndex
+					})
+				).toEqual([]);
+			});
 		});
 	});
 

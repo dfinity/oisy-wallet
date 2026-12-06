@@ -19,6 +19,7 @@ import type { CkBtcPendingUtxosData } from '$icp/stores/ckbtc-utxos.store';
 import type { CkBtcMinterInfoData } from '$icp/stores/ckbtc.store';
 import type { IcPendingTransactionsData } from '$icp/stores/ic-pending-transactions.store';
 import type { IcCertifiedTransactionsData } from '$icp/stores/ic-transactions.store';
+import type { IcrcLedgerIndexStoreData } from '$icp/stores/icrc-ledger-index.store';
 import type { IcTransactionUi } from '$icp/types/ic-transaction';
 import { getCkBtcPendingUtxoTransactions } from '$icp/utils/ckbtc-transactions.utils';
 import { getCkEthPendingTransactions } from '$icp/utils/cketh-transactions.utils';
@@ -29,7 +30,7 @@ import {
 	getAllIcTransactions,
 	getIcExtendedTransactions
 } from '$icp/utils/ic-transactions.utils';
-import { isTokenIc, isTokenIcp } from '$icp/utils/icrc.utils';
+import { isTokenDip20, isTokenIc, isTokenIcp, isTokenIcrc } from '$icp/utils/icrc.utils';
 import { MICRO_TRANSACTION_USD_THRESHOLD, ZERO } from '$lib/constants/app.constants';
 import type { CertifiedStoreData } from '$lib/stores/certified.store';
 import type { ExchangesData } from '$lib/types/exchange';
@@ -698,10 +699,25 @@ export const getEthKnownDestinations = ({
 	return getKnownDestinations(mappedTransactions);
 };
 
-const hasNnsGovernedHistory = (token: Token): boolean =>
+export const hasNnsGovernedHistory = (token: Token): boolean =>
 	isTokenIc(token) &&
 	nonNullish(token.indexCanisterId) &&
 	NNS_GOVERNED_ICRC_INDEX_CANISTER_IDS.get(token.ledgerCanisterId) === token.indexCanisterId;
+
+// The history comes from where the token's ledger says: the DIP20 token canister itself, or the
+// Index canister the ICRC Ledger canister names. Whoever controls that ledger can move the token
+// anyway, so trusting that history for sends of the same token adds nothing.
+const hasLedgerNamedHistory = ({
+	token,
+	ledgerIndexes
+}: {
+	token: Token;
+	ledgerIndexes: IcrcLedgerIndexStoreData;
+}): boolean =>
+	isTokenDip20(token) ||
+	(isTokenIcrc(token) &&
+		nonNullish(token.indexCanisterId) &&
+		ledgerIndexes[token.ledgerCanisterId] === token.indexCanisterId);
 
 /**
  * The known destinations of the loaded IC transactions that count for a send of the given token.
@@ -709,19 +725,21 @@ const hasNnsGovernedHistory = (token: Token): boolean =>
  * ICP keeps its own history: an ICP send does not make an address known for a send of another
  * token, nor the other way round. Among the other tokens, the history of a ck or SNS token OISY
  * lists counts for all of them, with the ledger and index OISY lists for it. The history of any
- * other token counts only for sends of that token, since its ledger or index can list a send the
- * user never made.
+ * other token counts only for sends of that token, and only when it comes from where its ledger
+ * says; otherwise whoever controls the index could list a send the user never made.
  */
 export const getIcKnownDestinations = ({
 	transactions,
 	tokens,
 	token: sendToken,
-	identity
+	identity,
+	ledgerIndexes
 }: {
 	transactions: IcCertifiedTransactionsData;
 	tokens: Token[];
 	token: Token;
 	identity: NullishIdentity;
+	ledgerIndexes: IcrcLedgerIndexStoreData;
 }): KnownDestinations => {
 	const isIcpToken = isTokenIcp(sendToken);
 	const { [ICP_TOKEN_ID]: icpTransactions, ...icCkTransactionsStore } = transactions ?? {};
@@ -745,7 +763,9 @@ export const getIcKnownDestinations = ({
 
 			if (
 				nonNullish(token) &&
-				(isIcpToken || token.id === sendToken.id || hasNnsGovernedHistory(token))
+				(isIcpToken ||
+					hasNnsGovernedHistory(token) ||
+					(token.id === sendToken.id && hasLedgerNamedHistory({ token, ledgerIndexes })))
 			) {
 				(transactions?.[tokenId as TokenId] ?? []).forEach(({ data }) => {
 					if (
