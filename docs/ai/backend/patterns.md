@@ -93,14 +93,15 @@ in the same PR — that's the
 
 Public update / query handlers should declare the right guard:
 
-| Caller class                                  | Guard                       | Defined in                        |
-| --------------------------------------------- | --------------------------- | --------------------------------- |
-| Anonymous OK                                  | _none_                      | —                                 |
-| Authenticated, profile may not yet exist      | `caller_is_not_anonymous`   | `src/backend/src/utils/guards.rs` |
-| Authenticated, must have a registered profile | `caller_is_registered_user` | same                              |
-| Controller-only (admin)                       | `caller_is_controller`      | same                              |
-| Allowed-callers list (admin / monitoring)     | `caller_is_allowed`         | same                              |
-| Query that must not run as an update          | `called_as_query`           | same                              |
+| Caller class                                  | Guard                                | Defined in                        |
+| --------------------------------------------- | ------------------------------------ | --------------------------------- |
+| Anonymous OK                                  | _none_                               | —                                 |
+| Authenticated, profile may not yet exist      | `caller_is_not_anonymous`            | `src/backend/src/utils/guards.rs` |
+| Authenticated, must have a registered profile | `caller_is_registered_user`          | same                              |
+| Controller-only (admin)                       | `caller_is_controller`               | same                              |
+| Allowed-callers list (admin / monitoring)     | `caller_is_allowed`                  | same                              |
+| Frontend API key rotators, or a controller    | `caller_is_frontend_api_key_rotator` | same                              |
+| Query that must not run as an update          | `called_as_query`                    | same                              |
 
 Anyone can call a `#[query]` as an update: it then runs on every node, the
 canister pays for it, and its heap writes are discarded. Give a public query
