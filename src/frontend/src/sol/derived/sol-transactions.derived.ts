@@ -1,3 +1,4 @@
+import { ZERO } from '$lib/constants/app.constants';
 import { tokenWithFallback } from '$lib/derived/token.derived';
 import { tokens } from '$lib/derived/tokens.derived';
 import type { TokenId } from '$lib/types/token';
@@ -27,6 +28,21 @@ export const solTransactionsNotInitialized: Readable<boolean> = derived(
 	([$solTransactionsInitialized]) => !$solTransactionsInitialized
 );
 
+/**
+ * Whether the wallet made the transaction of a record: it paid the fee, and the fee payer is the
+ * first signer, so nothing can charge the wallet without its signature.
+ *
+ * Nothing else in a record can tell. The history holds every transaction that names the wallet or
+ * one of its token accounts, and a balance going down does not prove a send either: a token can let
+ * its issuer move it out of any holder's account. A transaction the wallet signed while another
+ * account paid the fee does not count, which asks for one confirmation too many, never one too few.
+ */
+const isPaidByWallet = ({ fee }: SolTransactionUi): boolean => nonNullish(fee) && fee > ZERO;
+
+/**
+ * The known destinations of the loaded Solana transactions: the sends the wallet made (see
+ * `isPaidByWallet`).
+ */
 export const solKnownDestinations: Readable<KnownDestinations> = derived(
 	[solTransactionsStore, tokens],
 	([$solTransactionsStore, $tokens]) => {
@@ -37,16 +53,20 @@ export const solKnownDestinations: Readable<KnownDestinations> = derived(
 			const token = tokenById.get(tokenId as TokenId);
 
 			if (nonNullish(token)) {
-				($solTransactionsStore?.[tokenId as TokenId] ?? []).forEach(
-					({ data: { from, fromOwner, to, toOwner, ...rest } }) => {
-						mappedTransactions.push({
-							...rest,
-							from: fromOwner ?? from,
-							to: toOwner ?? to,
-							token
-						});
+				($solTransactionsStore?.[tokenId as TokenId] ?? []).forEach(({ data: transaction }) => {
+					if (!isPaidByWallet(transaction)) {
+						return;
 					}
-				);
+
+					const { from, fromOwner, to, toOwner, ...rest } = transaction;
+
+					mappedTransactions.push({
+						...rest,
+						from: fromOwner ?? from,
+						to: toOwner ?? to,
+						token
+					});
+				});
 			}
 		});
 

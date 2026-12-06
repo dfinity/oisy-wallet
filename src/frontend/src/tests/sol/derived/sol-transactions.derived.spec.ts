@@ -1,4 +1,5 @@
 import { SOLANA_TOKEN, SOLANA_TOKEN_ID } from '$env/tokens/tokens.sol.env';
+import { ZERO } from '$lib/constants/app.constants';
 import { token } from '$lib/stores/token.store';
 import {
 	solKnownDestinations,
@@ -156,6 +157,12 @@ describe('sol-transactions.derived', () => {
 	});
 
 	describe('solKnownDestinations', () => {
+		// Sends the wallet made: it paid their fee.
+		const walletSends = transactions.map(({ data, ...rest }) => ({
+			...rest,
+			data: { ...data, fee: 5000n }
+		}));
+
 		beforeEach(() => {
 			solTransactionsStore.reset(SOLANA_TOKEN_ID);
 		});
@@ -163,22 +170,51 @@ describe('sol-transactions.derived', () => {
 		it('should return known destinations if transactions store has some data', () => {
 			solTransactionsStore.append({
 				tokenId: SOLANA_TOKEN_ID,
-				transactions
+				transactions: walletSends
 			});
 
-			const maxTimestamp = Math.max(...transactions.map(({ data }) => Number(data.timestamp)));
+			const maxTimestamp = Math.max(...walletSends.map(({ data }) => Number(data.timestamp)));
 
 			expect(get(solKnownDestinations)).toEqual({
-				[transactions[0].data.to as string]: {
-					amounts: transactions.map(({ data }) => ({ value: data.value, token: SOLANA_TOKEN })),
+				[walletSends[0].data.to as string]: {
+					amounts: walletSends.map(({ data }) => ({ value: data.value, token: SOLANA_TOKEN })),
 					timestamp: maxTimestamp,
-					address: transactions[0].data.to
+					address: walletSends[0].data.to
 				}
 			});
 		});
 
+		// A token can let its issuer move it out of any holder's account: the user's balance goes down
+		// in a transaction that someone else signed and paid for.
+		it('should leave out a send whose fee another account paid', () => {
+			const [paid] = walletSends;
+			const notPaid = createMockSolTransactionUi('not-paid');
+
+			solTransactionsStore.append({
+				tokenId: SOLANA_TOKEN_ID,
+				transactions: [paid, { data: { ...notPaid, to: 'lookalike', fee: ZERO }, certified: false }]
+			});
+
+			expect(get(solKnownDestinations)).toEqual({
+				[paid.data.to as string]: {
+					amounts: [{ value: paid.data.value, token: SOLANA_TOKEN }],
+					timestamp: Number(paid.data.timestamp),
+					address: paid.data.to
+				}
+			});
+		});
+
+		it('should leave out a send without a fee', () => {
+			solTransactionsStore.append({
+				tokenId: SOLANA_TOKEN_ID,
+				transactions
+			});
+
+			expect(get(solKnownDestinations)).toEqual({});
+		});
+
 		it('should return known destinations with owner addresses if exists', () => {
-			const mockTransactions = transactions.map((tx) => ({
+			const mockTransactions = walletSends.map((tx) => ({
 				...tx,
 				data: {
 					...tx.data,
