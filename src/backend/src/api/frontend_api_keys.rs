@@ -28,14 +28,16 @@ use crate::{
     },
 };
 
-/// How long after II signed a caller's delegation it may still read the keys: the hour OISY asks
-/// II for (`AUTH_MAX_TIME_TO_LIVE` in the frontend), plus 5 minutes for the clock difference
-/// between II's subnet and this one.
+/// The longest a caller's delegation may run, counted from the time the IC certified in II's
+/// signature: the hour OISY asks II for (`AUTH_MAX_TIME_TO_LIVE` in the frontend), plus 5 minutes
+/// of slack.
 ///
-/// Counted from the signature, not up to the expiration: II signs delegations of up to 30 days, and
-/// one sign-in can ask for several with staggered lifetimes, so a cap on the time left would let a
-/// script stretch one sign-in over a month.
-const MAX_DELEGATION_AGE_NS: u64 = 65 * 60 * 1_000_000_000;
+/// II signs delegations of up to 30 days, several per sign-in if a client asks. It fixes a
+/// delegation's expiration when it signs it, and no certificate for that signature can be older
+/// than the signing; fetching the signature again later only brings a newer certificate. So the
+/// limit holds however long II keeps a signature: a long delegation passes at most in its last
+/// 65 minutes.
+const MAX_DELEGATION_LIFETIME_NS: u64 = 65 * 60 * 1_000_000_000;
 
 /// The part of an IC canister signature read here; see
 /// <https://internetcomputer.org/docs/references/ic-interface-spec#canister-signatures>.
@@ -48,8 +50,8 @@ struct CanisterSignature {
 ///
 /// They are not secrets: every browser that runs OISY sends them. Still, only callers signed in
 /// with Internet Identity get them, so that reading them takes an II sign-in rather than a key pair
-/// a script makes. Requires a valid II delegation chain, signed by II no longer ago than an OISY
-/// sign-in lasts; controllers bypass this check.
+/// a script makes. Requires a valid II delegation chain that runs no longer than an OISY sign-in,
+/// counted from II's signature; controllers bypass this check.
 ///
 /// An update, so that a delegation chain checked once is remembered for its caller (checking a new
 /// one costs about 1.15B cycles) and the per-caller rate limit holds.
@@ -78,10 +80,10 @@ pub fn get_frontend_api_keys(request: GetFrontendApiKeysRequest) -> GetFrontendA
     GetFrontendApiKeysResult::Ok(with_frontend_api_keys(|stored| stored.keys.clone()))
 }
 
-/// Checks the caller's II delegation chain, first refusing one that II signed more than
-/// [`MAX_DELEGATION_AGE_NS`] ago: that check is cheap, the chain check is not. It runs on every
-/// call, before the cache of checked chains. Like the chain check, it is skipped for controllers
-/// and while the II guard is off.
+/// Checks the caller's II delegation chain, first refusing one that runs longer than
+/// [`MAX_DELEGATION_LIFETIME_NS`] after II signed it: that check is cheap, the chain check is not.
+/// It runs on every call, before the cache of checked chains. Like the chain check, it is skipped
+/// for controllers and while the II guard is off.
 fn require_short_ii_delegation(
     chain: Option<&IIDelegationChain>,
     caller: Principal,
@@ -91,10 +93,10 @@ fn require_short_ii_delegation(
     let caller_is_controller = is_controller(&caller);
 
     if let Some(chain) = chain.filter(|_| guard_enabled && !caller_is_controller) {
-        if now_ns.saturating_sub(delegation_signed_at_ns(chain)?) > MAX_DELEGATION_AGE_NS {
+        if delegation_lifetime_ns(chain)? > MAX_DELEGATION_LIFETIME_NS {
             return Err(format!(
-                "delegation was signed more than {} minutes ago",
-                MAX_DELEGATION_AGE_NS / 60_000_000_000
+                "delegation runs more than {} minutes after II signed it",
+                MAX_DELEGATION_LIFETIME_NS / 60_000_000_000
             ));
         }
     }
@@ -110,11 +112,11 @@ fn require_short_ii_delegation(
     )
 }
 
-/// When II signed the chain's delegation: the time in the IC certificate that its canister
-/// signature carries. Read before the chain is checked: a forged time fails that check, and the
-/// cache of checked chains is keyed on the whole chain, signature included, so a cached chain
-/// carries the time that was checked.
-fn delegation_signed_at_ns(chain: &IIDelegationChain) -> Result<u64, String> {
+/// How long the chain's delegation runs after II signed it: its expiration minus the time in the IC
+/// certificate that its canister signature carries. Read before the chain is checked: a forged time
+/// or expiration fails that check, and the cache of checked chains is keyed on the whole chain,
+/// signature included, so a cached chain carries what was checked.
+fn delegation_lifetime_ns(chain: &IIDelegationChain) -> Result<u64, String> {
     let [signed] = chain.delegations.as_slice() else {
         return Err(format!(
             "expected exactly one delegation, got {}",
@@ -128,7 +130,10 @@ fn delegation_signed_at_ns(chain: &IIDelegationChain) -> Result<u64, String> {
     let LookupResult::Found(time) = certificate.tree.lookup_path(["time"]) else {
         return Err("delegation signature's certificate carries no time".to_string());
     };
-    decode_leb128_u64(time)
+    Ok(signed
+        .delegation
+        .expiration
+        .saturating_sub(decode_leb128_u64(time)?))
 }
 
 /// Decodes an unsigned LEB128 number, the encoding of the IC's certified time.
@@ -225,6 +230,6 @@ mod tests {
             public_key: vec![1],
         };
 
-        assert!(delegation_signed_at_ns(&chain).is_err());
+        assert!(delegation_lifetime_ns(&chain).is_err());
     }
 }

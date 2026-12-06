@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use candid::Principal;
-use pretty_assertions::assert_eq;
+use pretty_assertions::{assert_eq, assert_ne};
 use shared::types::{
     delegation::IIDelegationChain,
     frontend_api_keys::{
@@ -142,16 +142,16 @@ fn get_frontend_api_keys_gives_the_keys_to_a_caller_signed_in_with_ii() {
     }
 }
 
-/// Asserts that the read was refused because II signed the delegation too long ago.
-fn assert_refused_as_signed_too_long_ago(result: Result<GetFrontendApiKeysResult, String>) {
+/// Asserts that the read was refused because the delegation runs too long after II signed it.
+fn assert_refused_as_too_long_lived(result: Result<GetFrontendApiKeysResult, String>) {
     match result {
         Ok(GetFrontendApiKeysResult::Err(GetFrontendApiKeysError::InvalidDelegationChain {
             msg,
         })) => assert!(
-            msg.contains("signed more than"),
-            "the refusal should name the delegation's age; got {msg}"
+            msg.contains("runs more than"),
+            "the refusal should name the delegation's lifetime; got {msg}"
         ),
-        other => panic!("an old delegation should be refused; got {other:?}"),
+        other => panic!("a long delegation should be refused; got {other:?}"),
     }
 }
 
@@ -173,30 +173,49 @@ fn get_frontend_api_keys_gives_the_keys_late_in_a_one_hour_delegation() {
 }
 
 #[test]
-fn get_frontend_api_keys_refuses_a_month_long_delegation_after_65_minutes() {
+fn get_frontend_api_keys_refuses_a_month_long_delegation() {
     let (pic_setup, ii) = setup_with_ii();
     set_keys(&pic_setup, controller(), etherscan_key(ETHERSCAN_KEY)).expect("controller sets");
     // The longest II signs. One sign-in can ask for several, with staggered lifetimes.
     let month_ns = 30 * 24 * HOUR_NS;
     let (chain, caller) = ii_user_signed_in_for(&ii, "month", Some(month_ns));
 
-    // Just signed, it reads like any sign-in, and the chain is now remembered as checked.
-    assert!(matches!(
-        get_keys(&pic_setup, caller, Some(chain.clone())),
-        Ok(GetFrontendApiKeysResult::Ok(_))
-    ));
-
-    // Past 65 minutes after II signed it, the remembered chain is refused.
-    let past_65_minutes = Duration::from_mins(66);
-    pic_setup.pic.advance_time(past_65_minutes);
-    assert_refused_as_signed_too_long_ago(get_keys(&pic_setup, caller, Some(chain.clone())));
+    assert_refused_as_too_long_lived(get_keys(&pic_setup, caller, Some(chain.clone())));
 
     // Still refused in its last half hour, when it has less than 65 minutes left to run.
-    let last_half_hour = Duration::from_nanos(month_ns - HOUR_NS / 2);
     pic_setup
         .pic
-        .advance_time(last_half_hour.saturating_sub(past_65_minutes));
-    assert_refused_as_signed_too_long_ago(get_keys(&pic_setup, caller, Some(chain)));
+        .advance_time(Duration::from_nanos(month_ns - HOUR_NS / 2));
+    assert_refused_as_too_long_lived(get_keys(&pic_setup, caller, Some(chain)));
+}
+
+#[test]
+fn get_frontend_api_keys_refuses_a_month_long_delegation_fetched_from_ii_an_hour_late() {
+    let (pic_setup, ii) = setup_with_ii();
+    set_keys(&pic_setup, controller(), etherscan_key(ETHERSCAN_KEY)).expect("controller sets");
+    let (user_number, device_principal) = ii.register_identity(b"late-device");
+    let chain = ii.get_delegation_chain_with_ttl(
+        user_number,
+        device_principal,
+        b"late-session",
+        "https://oisy.com",
+        None,
+        Some(30 * 24 * HOUR_NS),
+    );
+
+    // II still keeps the signature an hour later, since no sign-in since has pruned it, and serves
+    // it with its current certificate.
+    pic_setup.pic.advance_time(Duration::from_hours(1));
+    pic_setup.pic.tick();
+    let late_chain =
+        ii.refetch_delegation_chain(user_number, device_principal, "https://oisy.com", &chain);
+    assert_ne!(
+        late_chain.delegations[0].signature, chain.delegations[0].signature,
+        "II should serve the signature with a newer certificate"
+    );
+
+    let caller = Principal::self_authenticating(&late_chain.public_key);
+    assert_refused_as_too_long_lived(get_keys(&pic_setup, caller, Some(late_chain)));
 }
 
 #[test]
