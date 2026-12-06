@@ -1,6 +1,8 @@
 //! Integration tests for the frontend API keys: who may read them, who may replace them, and that
 //! a request the canister must not store is refused before anything changes.
 
+use std::time::Duration;
+
 use candid::Principal;
 use pretty_assertions::assert_eq;
 use shared::types::{
@@ -140,12 +142,27 @@ fn get_frontend_api_keys_gives_the_keys_to_a_caller_signed_in_with_ii() {
     }
 }
 
+/// Asserts that the read was refused because II signed the delegation too long ago.
+fn assert_refused_as_signed_too_long_ago(result: Result<GetFrontendApiKeysResult, String>) {
+    match result {
+        Ok(GetFrontendApiKeysResult::Err(GetFrontendApiKeysError::InvalidDelegationChain {
+            msg,
+        })) => assert!(
+            msg.contains("signed more than"),
+            "the refusal should name the delegation's age; got {msg}"
+        ),
+        other => panic!("an old delegation should be refused; got {other:?}"),
+    }
+}
+
 #[test]
-fn get_frontend_api_keys_gives_the_keys_for_a_one_hour_delegation() {
+fn get_frontend_api_keys_gives_the_keys_late_in_a_one_hour_delegation() {
     let (pic_setup, ii) = setup_with_ii();
     set_keys(&pic_setup, controller(), etherscan_key(ETHERSCAN_KEY)).expect("controller sets");
     // OISY asks II for one hour.
     let (chain, caller) = ii_user_signed_in_for(&ii, "hour", Some(HOUR_NS));
+
+    pic_setup.pic.advance_time(Duration::from_mins(50));
 
     assert_eq!(
         get_keys(&pic_setup, caller, Some(chain)),
@@ -156,23 +173,30 @@ fn get_frontend_api_keys_gives_the_keys_for_a_one_hour_delegation() {
 }
 
 #[test]
-fn get_frontend_api_keys_refuses_a_delegation_that_runs_for_a_month() {
+fn get_frontend_api_keys_refuses_a_month_long_delegation_after_65_minutes() {
     let (pic_setup, ii) = setup_with_ii();
     set_keys(&pic_setup, controller(), etherscan_key(ETHERSCAN_KEY)).expect("controller sets");
-    // The longest II signs.
-    let (chain, caller) = ii_user_signed_in_for(&ii, "month", Some(30 * 24 * HOUR_NS));
+    // The longest II signs. One sign-in can ask for several, with staggered lifetimes.
+    let month_ns = 30 * 24 * HOUR_NS;
+    let (chain, caller) = ii_user_signed_in_for(&ii, "month", Some(month_ns));
 
-    let result = get_keys(&pic_setup, caller, Some(chain));
+    // Just signed, it reads like any sign-in, and the chain is now remembered as checked.
+    assert!(matches!(
+        get_keys(&pic_setup, caller, Some(chain.clone())),
+        Ok(GetFrontendApiKeysResult::Ok(_))
+    ));
 
-    match result {
-        Ok(GetFrontendApiKeysResult::Err(GetFrontendApiKeysError::InvalidDelegationChain {
-            msg,
-        })) => assert!(
-            msg.contains("minutes from now"),
-            "the refusal should name the lifetime; got {msg}"
-        ),
-        other => panic!("a month-long delegation should be refused; got {other:?}"),
-    }
+    // Past 65 minutes after II signed it, the remembered chain is refused.
+    let past_65_minutes = Duration::from_mins(66);
+    pic_setup.pic.advance_time(past_65_minutes);
+    assert_refused_as_signed_too_long_ago(get_keys(&pic_setup, caller, Some(chain.clone())));
+
+    // Still refused in its last half hour, when it has less than 65 minutes left to run.
+    let last_half_hour = Duration::from_nanos(month_ns - HOUR_NS / 2);
+    pic_setup
+        .pic
+        .advance_time(last_half_hour.saturating_sub(past_65_minutes));
+    assert_refused_as_signed_too_long_ago(get_keys(&pic_setup, caller, Some(chain)));
 }
 
 #[test]
