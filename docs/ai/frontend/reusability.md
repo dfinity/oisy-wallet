@@ -228,14 +228,15 @@ in another one (LI.FI's EVM → Solana). `computeReceiveSupportedTokens` in
 
 ### REST + workers
 
-| Module                                                                                       | Where           | Purpose                   |
-| -------------------------------------------------------------------------------------------- | --------------- | ------------------------- |
-| `coingecko.rest`                                                                             | `$lib/rest/`    | Spot / token prices.      |
-| `blockchain.rest`, `blockstream.rest`                                                        | `$lib/rest/`    | BTC explorer endpoints.   |
-| `kongswap.rest`, `icpswap.rest`, `near-intents.rest`, `harvest.rest`, `open-crypto-pay.rest` | `$lib/rest/`    | Swap providers + harvest. |
-| `lifi.rest`                                                                                  | `$lib/rest/`    | LI.FI quotes (SDK-based). |
-| `relay.rest`                                                                                 | `$lib/rest/`    | Relay request status.     |
-| `exchange.worker`, `auth.worker`                                                             | `$lib/workers/` | Background polling.       |
+| Module                                                                                       | Where            | Purpose                                                       |
+| -------------------------------------------------------------------------------------------- | ---------------- | ------------------------------------------------------------- |
+| `coingecko.rest`                                                                             | `$lib/rest/`     | Spot / token prices.                                          |
+| `blockchain.rest`, `blockstream.rest`                                                        | `$lib/rest/`     | BTC explorer endpoints.                                       |
+| `kongswap.rest`, `icpswap.rest`, `near-intents.rest`, `harvest.rest`, `open-crypto-pay.rest` | `$lib/rest/`     | Swap providers + harvest.                                     |
+| `lifi.rest`                                                                                  | `$lib/rest/`     | LI.FI quotes (SDK-based).                                     |
+| `relay.rest`                                                                                 | `$lib/rest/`     | Relay request status.                                         |
+| `frontend-api-keys.services` (`frontendApiKey`)                                              | `$lib/services/` | A provider's API key from the backend, else the built-in one. |
+| `exchange.worker`, `auth.worker`                                                             | `$lib/workers/`  | Background polling.                                           |
 
 ### Per-provider swap quote cache
 
