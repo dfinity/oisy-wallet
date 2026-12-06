@@ -8,7 +8,8 @@ import type { Identity } from '@icp-sdk/core/agent';
 import { get } from 'svelte/store';
 
 // How long one read of the keys is used before the backend is asked again. A rotated key reaches
-// every open session within this time, so the old key can be revoked once it has passed.
+// a session on its first successful read after this time; a failed read keeps the last keys for
+// another TTL.
 export const FRONTEND_API_KEYS_TTL_MS = 5 * 60 * 1_000;
 
 let loaded: { keys: FrontendApiKeys | undefined; loadedAt: number } | undefined;

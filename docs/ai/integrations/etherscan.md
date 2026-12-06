@@ -135,8 +135,10 @@ sign-in rather than a key pair a script makes. To rotate it:
    principals, never the anonymous one). Controllers can rotate too.
 2. A rotator stores the new key: `set_frontend_api_keys` with
    `etherscan_api_key = opt "<new key>"` (rate-limited to 10 calls an hour per caller).
-3. After 5 minutes every open session uses the new key; then delete the old one in
-   the Etherscan dashboard.
+3. Keep both keys valid for at least 5 minutes before deleting the old key in the
+   Etherscan dashboard. Sessions switch on their next successful refresh after cache
+   expiry; failed refreshes retain the old key and defer retries by another 5 minutes,
+   so revoking it can interrupt history for those sessions until a refresh succeeds.
 4. Never put the new key into the build secrets (`VITE_ETHERSCAN_API_KEY_*`): Vite
    writes the build key into the JavaScript, where anyone reads it without signing in.
    After the first rotation the build carries a deleted key, so a session that cannot
