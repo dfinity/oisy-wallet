@@ -108,8 +108,8 @@ export const LLM_CANISTER_ID = LOCAL
 
 // How long the delegation identity should remain valid?
 // e.g. BigInt(60 * 60 * 1_000 * 1_000 * 1_000) = 1 hour in nanoseconds
-// The backend's `get_frontend_api_keys` refuses a delegation that runs more than 65 minutes, so
-// raising this means raising that cap too.
+// The backend's `get_frontend_api_keys` refuses a delegation that II signed more than 65 minutes
+// ago, so raising this means raising that limit too.
 export const AUTH_MAX_TIME_TO_LIVE = BigInt(60 * 60 * 1_000 * 1_000 * 1_000);
 
 const DOMAIN_URL_HOSTNAME =

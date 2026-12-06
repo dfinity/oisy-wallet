@@ -116,9 +116,11 @@ so Etherscan is only re-queried for blocks newer than the last stored one
 
 The key comes from the backend at runtime: `get_frontend_api_keys` returns it only to a
 caller signed in with Internet Identity, which sends its II delegation chain (controllers
-need none), at most 10 times a minute per caller. A chain that runs more than 65 minutes
-is refused: OISY signs in for an hour, while II signs up to 30 days, and a month-long
-delegation would let a script sign in once and follow every rotation. `frontendApiKey`
+need none), at most 10 times a minute per caller. A chain that II signed more than 65
+minutes ago is refused; the signing time is the one the IC certified in II's signature. OISY
+signs in for an hour, while II signs delegations of up to 30 days, several per sign-in, so a
+cap on the time left would let a script sign in once and follow every rotation for a month.
+`frontendApiKey`
 (`src/frontend/src/lib/services/frontend-api-keys.services.ts`) reads it with that
 certified call and keeps it for `FRONTEND_API_KEYS_TTL_MS` (5 minutes). While the backend
 has no key, or cannot be asked, the key built into the frontend (`VITE_ETHERSCAN_API_KEY`)
