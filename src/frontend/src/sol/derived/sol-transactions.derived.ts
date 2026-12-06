@@ -1,13 +1,15 @@
 import { ZERO } from '$lib/constants/app.constants';
 import { tokenWithFallback } from '$lib/derived/token.derived';
 import { tokens } from '$lib/derived/tokens.derived';
-import type { TokenId } from '$lib/types/token';
+import type { Token, TokenId } from '$lib/types/token';
 import type { AnyTransactionUiWithToken } from '$lib/types/transaction-ui';
 import type { KnownDestinations } from '$lib/types/transactions';
 import { getKnownDestinations, sortTransactions } from '$lib/utils/transactions.utils';
 import { solTransactionsStore } from '$sol/stores/sol-transactions.store';
 import type { SolTransactionUi } from '$sol/types/sol-transaction';
-import { nonNullish } from '@dfinity/utils';
+import { isTokenSpl } from '$sol/utils/spl.utils';
+import { isTokenSolanaNative } from '$sol/utils/token.utils';
+import { isNullish, nonNullish } from '@dfinity/utils';
 import { derived, type Readable } from 'svelte/store';
 
 export const solTransactions: Readable<SolTransactionUi[]> = derived(
@@ -40,8 +42,35 @@ export const solTransactionsNotInitialized: Readable<boolean> = derived(
 const isPaidByWallet = ({ fee }: SolTransactionUi): boolean => nonNullish(fee) && fee > ZERO;
 
 /**
+ * Whether a record spent the token of the list that holds it.
+ *
+ * A record sits in the list of every token whose account the transaction names, and its value is
+ * the amount of the token it spent. Counted in the list of that token only, a send counts once, and
+ * its amount is read in the decimals of the token it is an amount of.
+ */
+const spendsToken = ({
+	transaction: { summary },
+	token
+}: {
+	transaction: SolTransactionUi;
+	token: Token;
+}): boolean => {
+	const spent = summary?.spent;
+
+	if (isNullish(spent)) {
+		return false;
+	}
+
+	if (isTokenSolanaNative(token)) {
+		return isNullish(spent.tokenAddress);
+	}
+
+	return isTokenSpl(token) && spent.tokenAddress === token.address;
+};
+
+/**
  * The known destinations of the loaded Solana transactions: the sends the wallet made (see
- * `isPaidByWallet`).
+ * `isPaidByWallet`), each in the list of the token it spent (see `spendsToken`).
  */
 export const solKnownDestinations: Readable<KnownDestinations> = derived(
 	[solTransactionsStore, tokens],
@@ -54,7 +83,7 @@ export const solKnownDestinations: Readable<KnownDestinations> = derived(
 
 			if (nonNullish(token)) {
 				($solTransactionsStore?.[tokenId as TokenId] ?? []).forEach(({ data: transaction }) => {
-					if (!isPaidByWallet(transaction)) {
+					if (!isPaidByWallet(transaction) || !spendsToken({ transaction, token })) {
 						return;
 					}
 
