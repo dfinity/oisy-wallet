@@ -23,6 +23,7 @@ use crate::types::{
     bitcoin::{BtcGetFeePercentilesError, BtcGetFeePercentilesResponse},
     contact::{Contact, ContactError, ContactImageEntry, ContactsPage},
     experimental_feature::UpdateExperimentalFeaturesSettingsError,
+    frontend_api_keys::{FrontendApiKeys, GetFrontendApiKeysError, SetFrontendApiKeysError},
     network::{SetTestnetsSettingsError, UpdateNetworksSettingsError},
     onramper::{SignOnramperWidgetUrlError, SignOnramperWidgetUrlResponse},
     personal_note::{PersonalNoteEntry, PersonalNoteError},
@@ -561,6 +562,19 @@ impl From<Result<SignOnramperWidgetUrlResponse, SignOnramperWidgetUrlError>>
             Err(err) => SignOnramperWidgetUrlResult::Err(err),
         }
     }
+}
+
+#[derive(CandidType, Deserialize, Clone, Eq, PartialEq, Debug)]
+pub enum GetFrontendApiKeysResult {
+    Ok(FrontendApiKeys),
+    Err(GetFrontendApiKeysError),
+}
+
+#[derive(CandidType, Deserialize, Clone, Eq, PartialEq, Debug)]
+pub enum SetFrontendApiKeysResult {
+    /// The keys given in the request were stored.
+    Ok,
+    Err(SetFrontendApiKeysError),
 }
 
 #[derive(CandidType, Deserialize, Clone, Eq, PartialEq, Debug)]
