@@ -7,6 +7,7 @@ import {
 	mapBtcGetPendingTransactionsError,
 	mapBtcGetSpendableUtxosError,
 	mapGetAllowedCyclesError,
+	mapGetFrontendApiKeysError,
 	mapSignOnramperWidgetUrlError
 } from '$lib/canisters/backend.errors';
 import {
@@ -154,6 +155,38 @@ describe('backend.errors', () => {
 
 			expect(err).toBeInstanceOf(CanisterInternalError);
 			expect(err.message).toBe('Unknown BtcGetPendingTransactionsError');
+		});
+	});
+
+	describe('mapGetFrontendApiKeysError', () => {
+		it('should map RateLimited', () => {
+			const err = mapGetFrontendApiKeysError({
+				RateLimited: { max_calls: 10, window_ns: 60_000_000_000n, caller: mockPrincipal }
+			});
+
+			expect(err).toBeInstanceOf(CanisterInternalError);
+			expect(err.message).toBe(
+				'Rate limit exceeded. Maximum of 10 calls allowed every 60 seconds.'
+			);
+		});
+
+		it('should map InvalidDelegationChain', () => {
+			const err = mapGetFrontendApiKeysError({
+				InvalidDelegationChain: { msg: 'II delegation chain is required' }
+			});
+
+			expect(err).toBeInstanceOf(CanisterInternalError);
+			expect(err.message).toBe(
+				'II delegation chain verification failed: II delegation chain is required'
+			);
+		});
+
+		it('should return unknown error for unrecognized variant', () => {
+			// @ts-expect-error testing unknown error variant
+			const err = mapGetFrontendApiKeysError({ SomeOther: null });
+
+			expect(err).toBeInstanceOf(CanisterInternalError);
+			expect(err.message).toBe('Unknown GetFrontendApiKeysError');
 		});
 	});
 

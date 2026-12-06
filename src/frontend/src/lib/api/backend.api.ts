@@ -10,6 +10,7 @@ import type {
 	CreateTipRequest,
 	CustomToken,
 	DeletePersonalNoteRequest,
+	FrontendApiKeys,
 	GetActiveUserTransactionsResponse,
 	GetAllowedCyclesResponse,
 	MyTip,
@@ -45,6 +46,7 @@ import type {
 	GetContactImagesParams,
 	GetContactParams,
 	GetContactsPageParams,
+	GetFrontendApiKeysParams,
 	GetPendingTransactionsOutcome,
 	GetUserProfileResponse,
 	GetUserTransactionsParams,
@@ -138,6 +140,15 @@ export const exchangeRateEnabled = async ({
 	const { exchangeRateEnabled } = await backendCanister({ identity });
 
 	return exchangeRateEnabled({ certified });
+};
+
+export const getFrontendApiKeys = async ({
+	identity,
+	...params
+}: CanisterApiFunctionParams<GetFrontendApiKeysParams>): Promise<FrontendApiKeys> => {
+	const { getFrontendApiKeys } = await backendCanister({ identity });
+
+	return getFrontendApiKeys(params);
 };
 
 export const addPendingBtcTransaction = async ({
