@@ -1,6 +1,7 @@
 import type { BtcCertifiedTransactionsData } from '$btc/stores/btc-transactions.store';
 import { ETHEREUM_TOKEN_ID, SEPOLIA_TOKEN_ID } from '$env/tokens/tokens.eth.env';
 import { ICP_TOKEN_ID } from '$env/tokens/tokens.icp.env';
+import { NNS_GOVERNED_ICRC_INDEX_CANISTER_IDS } from '$env/tokens/tokens.listed.env';
 import type { EthCertifiedTransactionsData } from '$eth/stores/eth-transactions.store';
 import type { OptionEthAddress } from '$eth/types/address';
 import { isTokenErcFungible } from '$eth/utils/erc-fungible.utils';
@@ -28,7 +29,7 @@ import {
 	getAllIcTransactions,
 	getIcExtendedTransactions
 } from '$icp/utils/ic-transactions.utils';
-import { isTokenIcp } from '$icp/utils/icrc.utils';
+import { isTokenIc, isTokenIcp } from '$icp/utils/icrc.utils';
 import { MICRO_TRANSACTION_USD_THRESHOLD, ZERO } from '$lib/constants/app.constants';
 import type { CertifiedStoreData } from '$lib/stores/certified.store';
 import type { ExchangesData } from '$lib/types/exchange';
@@ -697,11 +698,19 @@ export const getEthKnownDestinations = ({
 	return getKnownDestinations(mappedTransactions);
 };
 
+const hasNnsGovernedHistory = (token: Token): boolean =>
+	isTokenIc(token) &&
+	nonNullish(token.indexCanisterId) &&
+	NNS_GOVERNED_ICRC_INDEX_CANISTER_IDS.get(token.ledgerCanisterId) === token.indexCanisterId;
+
 /**
  * The known destinations of the loaded IC transactions that count for a send of the given token.
  *
- * ICP and the ck and ICRC tokens keep separate histories: an ICP send does not make an address
- * known for an ICRC send, nor the other way round.
+ * ICP keeps its own history: an ICP send does not make an address known for a send of another
+ * token, nor the other way round. Among the other tokens, the history of a ck or SNS token OISY
+ * lists counts for all of them, with the ledger and index OISY lists for it. The history of any
+ * other token counts only for sends of that token, since its ledger or index can list a send the
+ * user never made.
  */
 export const getIcKnownDestinations = ({
 	transactions,
@@ -734,7 +743,10 @@ export const getIcKnownDestinations = ({
 		(tokenId) => {
 			const token = tokenById.get(tokenId as TokenId);
 
-			if (nonNullish(token)) {
+			if (
+				nonNullish(token) &&
+				(isIcpToken || token.id === sendToken.id || hasNnsGovernedHistory(token))
+			) {
 				(transactions?.[tokenId as TokenId] ?? []).forEach(({ data }) => {
 					if (
 						nonNullish(cyclesMintDepositAccountIdentifier) &&
