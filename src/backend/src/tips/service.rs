@@ -368,15 +368,17 @@ pub fn get_tip_details(request: TipClaimRequest) -> Result<TipDetails, TipError>
 ///
 /// **Once, but not by this state machine alone.** The `Claiming` guard lapses
 /// after [`TIP_CLAIM_IN_FLIGHT_TIMEOUT_NS`], because a claim whose reply never
-/// comes back must not strand the tip forever. A first `transfer_from` that is
-/// still genuinely in flight past that point — a congested subnet, not only the
-/// upgrade case — can therefore overlap a second attempt. Deduplication covers
-/// that overlap, but only while the ledger still recognises the stamp
+/// comes back must not strand the tip forever. It lapses to the same claimer
+/// only ([`TipRecord::is_claimable_by`]): that retry is the same transaction to
+/// the ledger, while another claimer's payout would be a new one, held back by
+/// the allowance alone. A first `transfer_from` that is still genuinely in
+/// flight past that point — a congested subnet, not only the upgrade case — can
+/// therefore overlap only its own claimer's retry. Deduplication covers that
+/// overlap, but only while the ledger still recognises the stamp
 /// ([`TIP_PAYOUT_DEDUP_WINDOW_NS`]); past that the tip starts a new transaction
-/// identity and the question is open again. What stops both from paying either
-/// way is the allowance covering exactly one payout, which the frontend sizes and
-/// `create_tip` only checks a lower bound on. So "exactly once" remains a
-/// property of the allowance, and this code's job is not to weaken it.
+/// identity and the question is open again. What stops a second payout there is
+/// the allowance covering exactly one payout, which the frontend sizes and
+/// `create_tip` only checks a lower bound on.
 ///
 /// # Errors
 /// Errors are enumerated by [`TipError`].
@@ -401,7 +403,7 @@ pub async fn claim_tip(request: TipClaimRequest) -> Result<TipClaim, TipError> {
         }
         // Checked before the code so a wrong code and an unclaimable tip are
         // indistinguishable to a prober — both are `NotFound`.
-        if !record.is_claimable(now) {
+        if !record.is_claimable_by(claimer, now) {
             return Err(TipError::NotFound);
         }
         if !claim_code_matches(&record.claim_code_hash, claim_code) {
@@ -492,9 +494,9 @@ pub async fn claim_tip(request: TipClaimRequest) -> Result<TipClaim, TipError> {
         // it was. `cancel_tip` admits `Reserved` only, and releasing the claim
         // here would hand it a tip whose payout may still be running and may
         // still pay — the case the guard there exists to refuse. The tip is not
-        // stranded either: `is_claimable` opens it to a fresh claim once
-        // `TIP_CLAIM_IN_FLIGHT_TIMEOUT_NS` has passed, as it does for a claim
-        // whose reply never came back at all.
+        // stranded either: once `TIP_CLAIM_IN_FLIGHT_TIMEOUT_NS` has passed,
+        // `is_claimable_by` opens it to this claimer's retry, as it does for a
+        // claim whose reply never came back at all.
         Err(TransferFromCallError::Unresolved(msg)) => Err(TipError::TransferFailed { msg }),
         Err(err) => Err(refuse_claim(&key, claimer, now, err)),
     }

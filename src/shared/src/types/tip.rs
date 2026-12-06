@@ -64,14 +64,14 @@ pub const MAX_TIP_SECRET_CIPHERTEXT_BYTES: usize = 512;
 
 pub const MAX_TIP_EXPIRY_NS: u64 = 7 * 24 * 60 * 60 * 1_000_000_000;
 
-/// How long a claim may stay in flight before another claimer may take it over.
+/// How long a claim may stay in flight before its claimer may retry it.
 ///
 /// A claim flips the record to "claiming" *before* awaiting the ledger, so two
 /// concurrent claims can never both pay out. If the canister is upgraded
 /// between that write and the ledger's reply, the record would otherwise be
-/// stranded in "claiming" forever. After this window a fresh claim may retry:
-/// the ledger is the authority on whether the earlier transfer happened, and a
-/// consumed allowance makes the retry fail rather than double-pay.
+/// stranded in "claiming" forever. After this window the same claimer may
+/// retry, and no one else: that retry is the same transaction to the ledger,
+/// which runs it once or names the block where it already ran.
 pub const TIP_CLAIM_IN_FLIGHT_TIMEOUT_NS: u64 = 5 * 60 * 1_000_000_000;
 
 /// How long a payout keeps one transaction identity before a claim starts a
