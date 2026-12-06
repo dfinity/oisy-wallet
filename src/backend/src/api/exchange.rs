@@ -12,10 +12,9 @@ use shared::types::{
 
 use crate::{
     exchange::{
-        check_outcall_nodes, check_price_tolerance, fetch_and_update_prices,
-        is_exchange_rate_refresh_enabled, note_rate_request, priceable_tokens_for_caller,
-        queue_for_next_refresh, record_token_activity, release_refresh_lock, snapshot_and_stale,
-        take_queued_for_refresh, try_acquire_refresh_lock,
+        check_outcall_nodes, check_price_tolerance, is_exchange_rate_refresh_enabled,
+        note_rate_request, priceable_tokens_for_caller, queue_for_next_refresh,
+        record_token_activity, snapshot_and_stale,
     },
     state::{mutate_api_keys, read_state},
     types::{StoredPrincipal, StoredTokenId},
@@ -30,25 +29,18 @@ use crate::{
 ///   (testnets, NFTs and ERC-4626 vaults are excluded).
 ///
 /// While the backend price refresh is on, the endpoint also records the
-/// caller's custom tokens as active so the background refresh timer keeps
-/// them warm (see [`record_token_activity`]). If any cached price is
-/// missing or older than [`crate::exchange::PRICE_STALENESS_THRESHOLD_SEC`]
-/// seconds, the endpoint kicks off a refresh for that subset **in the
-/// background** (via `ic_cdk::futures::spawn_migratory`) and returns the current cache
-/// snapshot immediately. Entries that are still missing or stale at the
-/// moment of the call are returned as `None`; subsequent calls will pick up
-/// the refreshed values once the spawned fetch lands.
+/// caller's custom tokens as active so the recurring refresh keeps them warm
+/// (see [`record_token_activity`]), and queues for that refresh the stale ones
+/// `token_activity` did not take. Prices missing or older than the freshness
+/// window (see [`snapshot_and_stale`]) are returned as `None`; a later call
+/// picks them up once the recurring refresh has fetched them.
 ///
-/// This trade-off (return fast, refresh async) is intentional: under the
-/// previous "await-the-fetch" shape, a cold-cache caller could wait on the
-/// full outcall fan-in before getting any response. The frontend already
-/// tolerates `None` entries (renders no value rather than blocking), and
-/// the background refresh + the 60s recurring timer together converge the
-/// cache to fresh within ~one outcall round.
+/// The endpoint never sends a price lookup itself: every lookup comes from the
+/// recurring refresh, once a minute and within its budget, so no number of
+/// callers can make the backend send more of them.
 ///
 /// This is still an `update` (rather than a `query`) because it mutates
-/// state (`token_activity`) and may need an update context to schedule the
-/// background fetch.
+/// state (`token_activity`, the refresh queue).
 #[update(guard = "caller_is_not_anonymous")]
 #[must_use]
 pub fn get_exchange_rates() -> Vec<(TokenId, Option<ExchangeRate>)> {
@@ -67,51 +59,18 @@ pub fn get_exchange_rates() -> Vec<(TokenId, Option<ExchangeRate>)> {
     let token_ids: Vec<TokenId> = tokens.iter().map(|stored| stored.0.clone()).collect();
     let not_recorded = record_token_activity(caller, &token_ids, time());
 
-    // A refresh started from here sends outcalls on the caller's behalf, so it
-    // is held to the same per-caller limit as recording activity. The recurring
-    // refresh covers the recorded tokens either way.
     let (snapshot, stale) = snapshot_and_stale(tokens);
-    let Some(not_recorded) = not_recorded else {
-        return snapshot;
-    };
-    if stale.is_empty() {
-        return snapshot;
-    }
 
-    // We share the in-flight lock with the timer-driven refresh: if a refresh
-    // is already running (timer or another caller), this call doesn't spawn its
-    // own. This deduplicates outcalls under concurrent load (e.g. many users
-    // calling on a cold cache). The refresh in flight covers only the tokens
-    // `token_activity` holds, so the stale ones it did not take are queued for
-    // the next refresh.
-    let Some(lock) = try_acquire_refresh_lock() else {
+    // The recurring refresh covers the recorded tokens; the stale ones the full map did not take
+    // wait in the queue for it.
+    if let Some(not_recorded) = not_recorded {
         let not_recorded: BTreeSet<StoredTokenId> = not_recorded.into_iter().collect();
         queue_for_next_refresh(
             stale
                 .into_iter()
                 .filter(|token_id| not_recorded.contains(token_id)),
         );
-        return snapshot;
-    };
-
-    // Holding the lock, this refresh also takes the tokens queued by calls that
-    // found it held, so they need not wait for the recurring refresh.
-    let mut to_fetch = stale;
-    to_fetch.extend(snapshot_and_stale(take_queued_for_refresh()).1);
-    to_fetch.sort_unstable();
-    to_fetch.dedup();
-
-    // Background-spawn the refresh so the response isn't gated on the outcall
-    // round-trip. The 60s recurring refresh will also pick up the recorded
-    // tokens; this spawn just shortens the convergence window for tokens the
-    // recurring refresh hasn't gotten to yet.
-    ic_cdk::futures::spawn_migratory(async move {
-        let outcome = fetch_and_update_prices(&to_fetch).await;
-        release_refresh_lock(lock);
-        if let Err(err) = outcome {
-            ic_cdk::println!("get_exchange_rates background refresh failed: {err:?}");
-        }
-    });
+    }
 
     snapshot
 }
@@ -125,7 +84,7 @@ pub fn get_exchange_rate(token_id: TokenId) -> Option<ExchangeRate> {
 /// Returns whether the backend is currently fetching and caching exchange rates.
 ///
 /// Delegates to [`is_exchange_rate_refresh_enabled`] so this query stays coupled to the
-/// actual refresh predicate used by [`fetch_and_update_prices`].
+/// actual refresh predicate used by the recurring refresh.
 ///
 /// Exposed as an unauthenticated query so the frontend worker can decide whether to read
 /// cached rates from the backend or fetch directly from public providers.

@@ -62,14 +62,14 @@ const NANOS_PER_SEC: u64 = 1_000_000_000;
 /// the provider also reports as recent.
 const PRICE_FRESHNESS_GRACE_NS: u64 = (PRICE_REFRESH_INTERVAL_SEC / 2) * 1_000_000_000;
 
-/// Maximum age of a cached price, in seconds, that the per-caller
-/// `get_exchange_rates` endpoint will accept without triggering a blocking
-/// refresh for the token.
-///
-/// Anything older — or missing — causes the endpoint to await a one-shot
-/// fetch for that subset before returning, so the caller's response always
-/// honours the contract that prices are at most this many seconds old.
+/// Maximum age of a cached native-token price, in seconds, that the per-caller
+/// `get_exchange_rates` endpoint returns. The refresh asks for the native tokens every minute.
 pub const PRICE_STALENESS_THRESHOLD_SEC: u64 = 2 * 60;
+
+/// Maximum age of a cached custom-token price, in seconds, that the per-caller
+/// `get_exchange_rates` endpoint returns. With more custom tokens due than one refresh takes, each
+/// waits a few refreshes for its turn (see [`MAX_CUSTOM_TOKENS_PER_REFRESH`]).
+pub const CUSTOM_PRICE_STALENESS_THRESHOLD_SEC: u64 = 10 * 60;
 
 /// Safety timeout for the cross-refresh in-flight guard. If a spawned refresh
 /// traps before releasing its lock, future ticks can recover instead of
@@ -77,7 +77,7 @@ pub const PRICE_STALENESS_THRESHOLD_SEC: u64 = 2 * 60;
 const REFRESH_LOCK_TIMEOUT_NS: u64 = 5 * PRICE_REFRESH_INTERVAL_SEC * 1_000_000_000;
 
 #[derive(Clone, Copy)]
-pub(crate) struct RefreshLock {
+struct RefreshLock {
     generation: u64,
     started_at_ns: u64,
 }
@@ -99,13 +99,8 @@ fn native_token_ids() -> Vec<StoredTokenId> {
 }
 
 thread_local! {
-    /// Set while *any* provider refresh (timer-driven or
-    /// caller-triggered background refresh from `get_exchange_rates`) is
-    /// awaiting outcalls. Both call sites cooperate via this single flag so
-    /// they don't duplicate outcalls for the same tokens — if the timer is
-    /// refreshing, a concurrent on-demand call is a no-op (the timer is
-    /// already fetching the superset); if an on-demand refresh is in
-    /// flight, the next timer tick is a no-op until it completes.
+    /// Set while a refresh is awaiting outcalls, so that a tick arriving before it completes is a
+    /// no-op rather than a second refresh of the same tokens.
     static REFRESH_IN_FLIGHT: Cell<Option<RefreshLock>> = const { Cell::new(None) };
     static REFRESH_LOCK_GENERATION: Cell<u64> = const { Cell::new(0) };
 
@@ -119,16 +114,26 @@ thread_local! {
     static LAST_RATE_REQUEST_AT: Cell<Option<u64>> = const { Cell::new(None) };
 
     /// Stale custom tokens that `get_exchange_rates` found no refresh covering: `token_activity`
-    /// did not take them, so the recurring refresh does not know them, and another refresh held
-    /// the lock. The next refresh, the recurring one or one `get_exchange_rates` starts, fetches
-    /// them and clears the set (see [`take_queued_for_refresh`]).
+    /// did not take them, so the recurring refresh does not know them otherwise. A refresh fetches
+    /// the ones whose turn it is; the others keep their place (see [`tokens_for_refresh`]).
     /// Ephemeral like the lock: after an upgrade, the next call queues them again.
     static QUEUED_FOR_REFRESH: RefCell<BTreeSet<StoredTokenId>> =
         const { RefCell::new(BTreeSet::new()) };
+
+    /// The last custom token a refresh took, so that the next one continues after it (see
+    /// [`take_in_turn`]). Ephemeral: after an upgrade, the turns start from the first token again.
+    static LAST_TAKEN_FOR_REFRESH: RefCell<Option<StoredTokenId>> = const { RefCell::new(None) };
 }
 
-/// Most tokens [`QUEUED_FOR_REFRESH`] holds: about 10 lookups on top of a refresh.
+/// Most tokens [`QUEUED_FOR_REFRESH`] holds. They take turns with the active tokens (see
+/// [`MAX_CUSTOM_TOKENS_PER_REFRESH`]).
 const MAX_QUEUED_FOR_REFRESH: usize = 500;
+
+/// Most custom tokens one refresh asks prices for: 10 lookups of 50 tokens on one network, a few
+/// more when they spread over several. When more are active or queued, they take turns, so
+/// however many accounts add tokens, a refresh sends no more lookups than that plus the one for
+/// the native tokens.
+const MAX_CUSTOM_TOKENS_PER_REFRESH: usize = 500;
 
 /// Records that a caller requested exchange rates at `now_ns`, re-arming the
 /// native-token refresh performed by [`refresh_exchange_rates`].
@@ -192,14 +197,14 @@ fn try_acquire_refresh_lock_at(now_ns: u64) -> Option<RefreshLock> {
 /// acquired it, or `None` if a non-stale refresh was already in flight.
 /// Callers that acquire the lock are responsible for calling
 /// [`release_refresh_lock`] in every completion path.
-pub(crate) fn try_acquire_refresh_lock() -> Option<RefreshLock> {
+fn try_acquire_refresh_lock() -> Option<RefreshLock> {
     try_acquire_refresh_lock_at(time())
 }
 
 /// Clears [`REFRESH_IN_FLIGHT`] if the supplied token is still the current
 /// holder. Stale holders are ignored so they cannot release a newer refresh
 /// that force-unlocked and reacquired the guard after a timeout.
-pub(crate) fn release_refresh_lock(lock: RefreshLock) {
+fn release_refresh_lock(lock: RefreshLock) {
     REFRESH_IN_FLIGHT.with(|f| {
         if f.get()
             .is_some_and(|current| current.generation == lock.generation)
@@ -239,6 +244,10 @@ fn activity_threshold_ns(now: u64) -> u64 {
 
 fn staleness_floor_ns(now: u64) -> u64 {
     now.saturating_sub(PRICE_STALENESS_THRESHOLD_SEC * NANOS_PER_SEC)
+}
+
+fn custom_staleness_floor_ns(now: u64) -> u64 {
+    now.saturating_sub(CUSTOM_PRICE_STALENESS_THRESHOLD_SEC * NANOS_PER_SEC)
 }
 
 /// Returns the custom tokens active within [`PRICE_ACTIVITY_THRESHOLD_SEC`] among the first
@@ -299,6 +308,42 @@ fn refresh_candidates(
     tokens_to_fetch.sort_unstable();
     tokens_to_fetch.dedup();
     tokens_to_fetch
+}
+
+/// Takes every native token in `tokens` and at most `budget` of its custom tokens, in turn: the
+/// custom tokens after `after` (the last one the previous refresh took) first, then from the start.
+/// Returns the tokens taken and the last custom token among them.
+///
+/// `tokens` must be sorted, as [`refresh_candidates`] returns them. Taking turns gives every token
+/// the same share of the budget, whether or not a provider ever prices it.
+fn take_in_turn(
+    tokens: Vec<StoredTokenId>,
+    after: Option<&StoredTokenId>,
+    budget: usize,
+) -> (Vec<StoredTokenId>, Option<StoredTokenId>) {
+    let natives = native_token_ids();
+    let (mut taken, custom): (Vec<StoredTokenId>, Vec<StoredTokenId>) = tokens
+        .into_iter()
+        .partition(|token_id| natives.contains(token_id));
+
+    let start = if custom.len() <= budget {
+        0
+    } else {
+        after.map_or(0, |after| {
+            custom.partition_point(|token_id| token_id <= after)
+        })
+    };
+    let in_turn: Vec<StoredTokenId> = custom
+        .iter()
+        .cycle()
+        .skip(start)
+        .take(budget.min(custom.len()))
+        .cloned()
+        .collect();
+
+    let last = in_turn.last().cloned();
+    taken.extend(in_turn);
+    (taken, last)
 }
 
 /// Starts a recurring timer that refreshes exchange rates for active tokens
@@ -397,9 +442,8 @@ fn refresh_enabled_with(
 /// Fetches USD prices for `token_ids` from the configured providers and
 /// writes the results into the on-canister cache.
 ///
-/// Used by both the recurring refresh timer ([`refresh_exchange_rates`]) and
-/// on-demand caller-driven refreshes. The
-/// caller is expected to have already filtered `token_ids` down to the
+/// Used by the recurring refresh ([`refresh_exchange_rates`]), the only sender of price lookups.
+/// The caller is expected to have already filtered `token_ids` down to the
 /// subset that actually needs a fresh fetch; this function makes no
 /// staleness or activity decisions of its own.
 ///
@@ -409,9 +453,7 @@ fn refresh_enabled_with(
 ///   [`is_exchange_rate_refresh_enabled`]).
 /// - `Err(ExchangeError::ApiKeyNotSet)` if the `CoinGecko` provider is enabled but its API key is
 ///   not configured. With `CoinGecko` disabled, no key is required.
-pub(crate) async fn fetch_and_update_prices(
-    token_ids: &[StoredTokenId],
-) -> Result<(), ExchangeError> {
+async fn fetch_and_update_prices(token_ids: &[StoredTokenId]) -> Result<(), ExchangeError> {
     if token_ids.is_empty() {
         return Ok(());
     }
@@ -586,9 +628,8 @@ pub(crate) fn queue_for_next_refresh(token_ids: impl IntoIterator<Item = StoredT
     });
 }
 
-/// Empties [`QUEUED_FOR_REFRESH`] and returns what it held. Called by whichever refresh holds the
-/// lock: the recurring one and the one `get_exchange_rates` starts.
-pub(crate) fn take_queued_for_refresh() -> Vec<StoredTokenId> {
+/// Empties [`QUEUED_FOR_REFRESH`] and returns what it held. Called by the refresh holding the lock.
+fn take_queued_for_refresh() -> Vec<StoredTokenId> {
     QUEUED_FOR_REFRESH.with(|queued| {
         std::mem::take(&mut *queued.borrow_mut())
             .into_iter()
@@ -598,7 +639,8 @@ pub(crate) fn take_queued_for_refresh() -> Vec<StoredTokenId> {
 
 /// Single-pass read of the cache for `token_ids`. Returns:
 /// - the per-token snapshot in input order — `None` when the cache has no entry or it is older than
-///   [`PRICE_STALENESS_THRESHOLD_SEC`] seconds — and
+///   [`PRICE_STALENESS_THRESHOLD_SEC`] seconds for a native token, or
+///   [`CUSTOM_PRICE_STALENESS_THRESHOLD_SEC`] for a custom token — and
 /// - the subset whose snapshot entry is `None`, i.e. the tokens that need a refresh outcall.
 ///
 /// The two outputs are exact complements, so `get_exchange_rates` derives both
@@ -608,13 +650,28 @@ pub(crate) fn take_queued_for_refresh() -> Vec<StoredTokenId> {
 pub(crate) fn snapshot_and_stale(
     token_ids: Vec<StoredTokenId>,
 ) -> (Vec<(TokenId, Option<ExchangeRate>)>, Vec<StoredTokenId>) {
-    let freshness_floor_ns = staleness_floor_ns(time());
+    snapshot_and_stale_at(token_ids, time())
+}
+
+/// [`snapshot_and_stale`] at `now`.
+fn snapshot_and_stale_at(
+    token_ids: Vec<StoredTokenId>,
+    now: u64,
+) -> (Vec<(TokenId, Option<ExchangeRate>)>, Vec<StoredTokenId>) {
+    let natives = native_token_ids();
+    let native_floor_ns = staleness_floor_ns(now);
+    let custom_floor_ns = custom_staleness_floor_ns(now);
 
     read_state(|s| {
         let mut snapshot = Vec::with_capacity(token_ids.len());
         let mut stale = Vec::new();
 
         for stored in token_ids {
+            let freshness_floor_ns = if natives.contains(&stored) {
+                native_floor_ns
+            } else {
+                custom_floor_ns
+            };
             let rate = s.exchange_rates.get(&stored).and_then(|c| {
                 exchange_rate_is_fresh_enough(&c.0, freshness_floor_ns).then_some(c.0)
             });
@@ -630,8 +687,13 @@ pub(crate) fn snapshot_and_stale(
 }
 
 pub(crate) async fn refresh_exchange_rates() -> Result<(), ExchangeError> {
-    let now = time();
+    fetch_and_update_prices(&tokens_for_refresh(time())).await
+}
 
+/// The tokens a refresh at `now` asks prices for: the native tokens while callers ask for rates,
+/// and the active and queued custom tokens due, at most [`MAX_CUSTOM_TOKENS_PER_REFRESH`] of
+/// them, in turn (see [`take_in_turn`]). Queued tokens it leaves out stay queued.
+fn tokens_for_refresh(now: u64) -> Vec<StoredTokenId> {
     let active_custom_tokens: Vec<StoredTokenId> = read_state(|s| {
         active_custom_tokens_for_refresh(
             s.token_activity
@@ -644,23 +706,45 @@ pub(crate) async fn refresh_exchange_rates() -> Result<(), ExchangeError> {
     // Idle gating: only keep the always-on natives warm while a caller has
     // requested rates recently — otherwise skip them to save outcall cycles.
     let include_natives = should_refresh_natives(now, LAST_RATE_REQUEST_AT.with(Cell::get));
-    let tokens_to_fetch = refresh_candidates(
+    let queued = take_queued_for_refresh();
+    let candidates = refresh_candidates(
         active_custom_tokens
             .into_iter()
-            .chain(take_queued_for_refresh()),
+            .chain(queued.iter().cloned()),
         include_natives,
     );
 
     let freshness_floor_ns = now.saturating_sub(PRICE_FRESHNESS_GRACE_NS);
-    let tokens_to_fetch = read_state(|s| {
+    let due = read_state(|s| {
         tokens_missing_or_older_than(
-            &tokens_to_fetch,
+            &candidates,
             |token_id| s.exchange_rates.get(token_id).map(|rate| rate.0),
             freshness_floor_ns,
         )
     });
 
-    fetch_and_update_prices(&tokens_to_fetch).await
+    let tokens_to_fetch = LAST_TAKEN_FOR_REFRESH.with(|last_taken| {
+        let (taken, last) = take_in_turn(
+            due.clone(),
+            last_taken.borrow().as_ref(),
+            MAX_CUSTOM_TOKENS_PER_REFRESH,
+        );
+        if last.is_some() {
+            *last_taken.borrow_mut() = last;
+        }
+        taken
+    });
+
+    // Queued tokens still due that this refresh did not take keep their place for a later one.
+    let taken: BTreeSet<&StoredTokenId> = tokens_to_fetch.iter().collect();
+    let due: BTreeSet<&StoredTokenId> = due.iter().collect();
+    queue_for_next_refresh(
+        queued
+            .into_iter()
+            .filter(|token_id| due.contains(token_id) && !taken.contains(token_id)),
+    );
+
+    tokens_to_fetch
 }
 
 #[cfg(test)]
@@ -1109,6 +1193,107 @@ mod tests {
         assert!(candidates.contains(&StoredTokenId(TokenId::EvmNative(4663))));
     }
 
+    fn custom_tokens(count: u64) -> Vec<StoredTokenId> {
+        (0..count)
+            .map(|n| StoredTokenId(TokenId::Icrc(Principal::from_slice(&n.to_be_bytes()))))
+            .collect()
+    }
+
+    #[test]
+    fn take_in_turn_takes_every_token_within_the_budget() {
+        let native = StoredTokenId(TokenId::EvmNative(1));
+        let tokens = refresh_candidates(custom_tokens(3), true);
+
+        let (taken, last) = take_in_turn(tokens.clone(), None, 3);
+
+        assert_eq!(taken.len(), tokens.len());
+        assert!(taken.contains(&native));
+        assert_eq!(last, custom_tokens(3).into_iter().max());
+    }
+
+    #[test]
+    fn take_in_turn_takes_the_natives_outside_the_budget() {
+        let tokens = refresh_candidates(custom_tokens(10), true);
+
+        let (taken, _) = take_in_turn(tokens, None, 4);
+
+        assert_eq!(taken.len(), native_token_ids().len() + 4);
+        assert!(native_token_ids()
+            .iter()
+            .all(|native| taken.contains(native)));
+    }
+
+    #[test]
+    fn take_in_turn_gives_every_custom_token_its_turn() {
+        let custom = refresh_candidates(custom_tokens(10), false);
+        let mut after = None;
+        let mut turns = Vec::new();
+
+        for _ in 0..3 {
+            let (taken, last) = take_in_turn(custom.clone(), after.as_ref(), 4);
+            turns.push(taken);
+            after = last;
+        }
+
+        assert_eq!(turns[0], custom[0..4].to_vec());
+        assert_eq!(turns[1], custom[4..8].to_vec());
+        assert_eq!(
+            turns[2],
+            [&custom[8..10], &custom[0..2]].concat(),
+            "the turns wrap around to the first token"
+        );
+    }
+
+    #[test]
+    fn take_in_turn_continues_after_a_last_taken_token_that_has_left() {
+        let custom = refresh_candidates(custom_tokens(10), false);
+        let without_fourth: Vec<StoredTokenId> = custom
+            .iter()
+            .filter(|token_id| **token_id != custom[3])
+            .cloned()
+            .collect();
+
+        let (taken, _) = take_in_turn(without_fourth, Some(&custom[3]), 2);
+
+        assert_eq!(taken, custom[4..6].to_vec());
+    }
+
+    #[test]
+    fn a_refresh_takes_its_budget_in_turn_and_keeps_the_queued_tokens_it_did_not_take() {
+        let now = 1_000 * NANOS_PER_SEC;
+        let budget = MAX_CUSTOM_TOKENS_PER_REFRESH;
+        let queued = custom_tokens(budget as u64 + 100);
+        queue_for_next_refresh(queued[..MAX_QUEUED_FOR_REFRESH].iter().cloned());
+        crate::token::mark_tokens_active(
+            &queued[MAX_QUEUED_FOR_REFRESH..]
+                .iter()
+                .map(|token_id| token_id.0.clone())
+                .collect::<Vec<_>>(),
+            now,
+        );
+
+        let first = tokens_for_refresh(now);
+        assert_eq!(first, queued[..budget].to_vec());
+        assert_eq!(
+            take_queued_for_refresh(),
+            Vec::<StoredTokenId>::new(),
+            "every queued token was taken"
+        );
+
+        queue_for_next_refresh(queued[..MAX_QUEUED_FOR_REFRESH].iter().cloned());
+        let second = tokens_for_refresh(now);
+        assert_eq!(
+            second,
+            [&queued[budget..], &queued[..budget - 100]].concat(),
+            "the next refresh continues after the last token taken"
+        );
+        assert_eq!(
+            take_queued_for_refresh(),
+            queued[budget - 100..MAX_QUEUED_FOR_REFRESH].to_vec(),
+            "the queued tokens left out keep their place"
+        );
+    }
+
     #[test]
     fn refresh_candidates_excludes_natives_when_not_requested() {
         let custom = custom_token(1);
@@ -1166,6 +1351,34 @@ mod tests {
             Some(&exchange_rate(floor)),
             floor
         ));
+    }
+
+    #[test]
+    fn a_custom_token_price_stays_current_for_ten_minutes_and_a_native_one_for_two() {
+        let now = 1_000 * NANOS_PER_SEC;
+        let five_minutes_ago = now - 5 * 60 * NANOS_PER_SEC;
+        let eleven_minutes_ago = now - 11 * 60 * NANOS_PER_SEC;
+        let native = StoredTokenId(TokenId::EvmNative(1));
+        let recent_custom = custom_token(1);
+        let old_custom = custom_token(2);
+        update_price(&native, &exchange_rate(five_minutes_ago).usd);
+        update_price(&recent_custom, &exchange_rate(five_minutes_ago).usd);
+        update_price(&old_custom, &exchange_rate(eleven_minutes_ago).usd);
+
+        let (snapshot, stale) = snapshot_and_stale_at(
+            vec![native.clone(), recent_custom.clone(), old_custom.clone()],
+            now,
+        );
+
+        assert_eq!(
+            snapshot,
+            vec![
+                (native.0.clone(), None),
+                (recent_custom.0, Some(exchange_rate(five_minutes_ago))),
+                (old_custom.0.clone(), None),
+            ]
+        );
+        assert_eq!(stale, vec![native, old_custom]);
     }
 
     #[test]
