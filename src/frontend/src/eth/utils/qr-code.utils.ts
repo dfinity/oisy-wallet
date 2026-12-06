@@ -1,12 +1,30 @@
 import type { Erc20Token } from '$eth/types/erc20';
 import type { Erc4626Token } from '$eth/types/erc4626';
 import type { EthereumNetwork } from '$eth/types/network';
+import { MAX_UINT_256 } from '$lib/constants/app.constants';
 import type { QrResponse, QrStatus } from '$lib/types/qr-code';
 import type { OptionToken, Token } from '$lib/types/token';
 import { formatToken } from '$lib/utils/format.utils';
 import { isNetworkEthereum } from '$lib/utils/network.utils';
 import { decodeQrCodeUrn } from '$lib/utils/qr-code.utils';
 import { hexStringToUint8Array, isNullish, nonNullish } from '@dfinity/utils';
+import Decimal from 'decimal.js';
+
+const MAX_UINT_256_DECIMAL = new Decimal(MAX_UINT_256.toString());
+
+// The URN schema has checked the number's format (`2.014e18` is valid). The bound comes before
+// `toFixed`, which would otherwise write out every digit of `1e999999999`.
+const parseEip681Integer = (number: string | undefined): bigint | undefined => {
+	if (isNullish(number)) {
+		return;
+	}
+
+	const decimal = new Decimal(number);
+
+	return decimal.isInteger() && decimal.lte(MAX_UINT_256_DECIMAL)
+		? BigInt(decimal.toFixed())
+		: undefined;
+};
 
 export const decodeQrCode = ({
 	status,
@@ -122,12 +140,18 @@ export const decodeQrCode = ({
 		return { status: 'token_incompatible' };
 	}
 
-	const amount =
-		functionName === 'transfer'
-			? uint256
-			: nonNullish(value)
-				? +formatToken({ value: BigInt(value), unitName: token.decimals })
-				: undefined;
+	// Both `value` (ETH) and `uint256` (ERC-20) count the token's smallest unit. The amount keeps
+	// every digit, so the send asks for exactly what the code states; a code whose number is not a
+	// whole count of that unit leaves the amount for the user to enter.
+	const smallestUnits = parseEip681Integer(functionName === 'transfer' ? uint256 : value);
+
+	const amount = nonNullish(smallestUnits)
+		? formatToken({
+				value: smallestUnits,
+				unitName: token.decimals,
+				displayDecimals: token.decimals
+			})
+		: undefined;
 
 	return { status: 'success', destination, symbol: token.symbol, amount };
 };
