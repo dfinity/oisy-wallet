@@ -3377,7 +3377,8 @@ export interface _SERVICE {
 	 *
 	 * They are not secrets: every browser that runs OISY sends them. Still, only callers signed in
 	 * with Internet Identity get them, so that reading them takes an II sign-in rather than a key pair
-	 * a script makes. Requires a valid II delegation chain; controllers bypass this check.
+	 * a script makes. Requires a valid II delegation chain that runs no longer than an OISY sign-in;
+	 * controllers bypass this check.
 	 *
 	 * An update, so that a delegation chain checked once is remembered for its caller (checking a new
 	 * one costs about 1.15B cycles) and the per-caller rate limit holds.
