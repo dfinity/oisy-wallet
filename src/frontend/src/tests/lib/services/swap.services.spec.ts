@@ -131,11 +131,7 @@ import { mockNearIntentsQuoteResponse } from '$tests/mocks/near-intents.mock';
 import { mockSolSignature } from '$tests/mocks/sol-signatures.mock';
 import { mockSolAddress } from '$tests/mocks/sol.mock';
 import { mockValidSplToken } from '$tests/mocks/spl-tokens.mock';
-import {
-	mockVeloraCrossChainSwapResponse,
-	mockVeloraDeltaPrice,
-	mockVeloraOptimalRate
-} from '$tests/mocks/velora.mock';
+import { mockVeloraDeltaPrice, mockVeloraOptimalRate } from '$tests/mocks/velora.mock';
 import { mockXrpAddress } from '$tests/mocks/xrp.mock';
 import { sendXrp } from '$xrp/services/xrp-send.services';
 import { XrpNetworks } from '$xrp/types/network';
@@ -3882,7 +3878,7 @@ describe('swap.services', () => {
 			...mockValidErc20Token,
 			symbol: 'DST',
 			decimals: 6,
-			network: { ...mockValidErc20Token.network, chainId: 137n },
+			network: { ...mockValidErc20Token.network, chainId: 1n },
 			address: '0xDestAddress',
 			id: parseTokenId('2')
 		};
@@ -4049,24 +4045,24 @@ describe('swap.services', () => {
 			});
 		});
 
-		it('should track a cross-chain delta swap', async () => {
-			mockGetQuote.mockResolvedValue(mockVeloraCrossChainSwapResponse);
+		it('returns undefined without calling the SDK when the destination is on another network', async () => {
+			const onProviderParticipating = vi.fn();
 
-			await fetchVeloraSwapAmount({
+			const result = await fetchVeloraSwapAmount({
 				sourceToken,
-				destinationToken,
+				destinationToken: {
+					...destinationToken,
+					network: { ...destinationToken.network, chainId: 137n }
+				},
 				amount,
 				userAddress,
-				slippage
+				slippage,
+				onProviderParticipating
 			});
 
-			expect(trackEvent).toHaveBeenCalledWith({
-				name: PLAUSIBLE_EVENTS.SWAP_OFFER,
-				metadata: expect.objectContaining({
-					event_type: 'delta',
-					result_status: 'success'
-				})
-			});
+			expect(result).toBeUndefined();
+			expect(constructSimpleSDK).not.toHaveBeenCalled();
+			expect(onProviderParticipating).not.toHaveBeenCalled();
 		});
 
 		describe('quote mode by source token type', () => {
