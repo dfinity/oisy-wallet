@@ -814,6 +814,12 @@ type ExperimentalFeaturesSettings = record {
 };
 // An EXT v2 compliant token on the Internet Computer.
 type ExtV2Token = record { canister_id : principal };
+// The API keys the frontend uses, as `get_frontend_api_keys` returns them. `None` means the
+// backend has no key for that provider, so the frontend uses the one built into it.
+//
+// Also the argument of `set_frontend_api_keys` in the Candid interface, which merges records of
+// the same shape: there a key left as `None` keeps its stored value.
+type FrontendApiKeys = record { etherscan_api_key : opt text };
 type GetActiveUserTransactionsResponse = record {
 	// The user has seen every record updated at or before this time, on whichever device they
 	// saw it, so a record reads as unread only once it changes after this. Zero until the user
@@ -869,6 +875,15 @@ type GetContactsResult = variant {
 	Ok : vec Contact;
 	// The contacts were not retrieved due to an error.
 	Err : ContactError
+};
+type GetFrontendApiKeysError = variant {
+	// The II delegation chain is missing or failed verification.
+	InvalidDelegationChain : record { msg : text };
+	RateLimited : RateLimitError
+};
+type GetFrontendApiKeysResult = variant {
+	Ok : FrontendApiKeys;
+	Err : GetFrontendApiKeysError
 };
 type GetMyTipsResult = variant { Ok : vec MyTip; Err : TipError };
 type GetPersonalNoteShareResult = variant {
@@ -1300,6 +1315,18 @@ type SaveUserTransactionsRequest = record {
 	transactions : vec UserTransaction
 };
 type SaveUserTransactionsResult = variant { Ok; Err : UserTransactionError };
+// The principals who may call `set_frontend_api_keys`, besides the controllers. Replaces the
+// whole list: an empty list leaves the keys to the controllers.
+//
+// At most [`MAX_FRONTEND_API_KEY_ROTATORS`] principals, and never the anonymous one, which would
+// let anyone replace the keys.
+type SetFrontendApiKeyRotatorsRequest = record { rotators : vec principal };
+type SetFrontendApiKeysError = variant { RateLimited : RateLimitError };
+type SetFrontendApiKeysResult = variant {
+	// The keys given in the request were stored.
+	Ok;
+	Err : SetFrontendApiKeysError
+};
 type SetPersonalNoteResult = variant {
 	// The note was created or updated successfully.
 	Ok;
@@ -2170,6 +2197,18 @@ service : (Arg) -> {
 	// state (`token_activity`) and may need an update context to schedule the
 	// background fetch.
 	get_exchange_rates : () -> (vec record { TokenId; opt ExchangeRate });
+	// Returns the API keys the frontend sends to third-party providers, where the backend has one.
+	//
+	// They are not secrets: every browser that runs OISY sends them. Still, only callers signed in
+	// with Internet Identity get them, so that reading them takes an II sign-in rather than a key pair
+	// a script makes. Requires a valid II delegation chain; controllers bypass this check.
+	//
+	// An update, so that a delegation chain checked once is remembered for its caller (checking a new
+	// one costs about 1.15B cycles) and the per-caller rate limit holds.
+	//
+	// # Errors
+	// Errors are enumerated by: `GetFrontendApiKeysError`.
+	get_frontend_api_keys : (AllowSigningRequest) -> (GetFrontendApiKeysResult);
 	// Returns the caller's own tips, newest first, for History. Bounded by
 	// `MAX_TIPS_RETURNED`.
 	//
@@ -2384,6 +2423,18 @@ service : (Arg) -> {
 	//
 	// Restricted to canister controllers only.
 	set_exchange_rate_replicated : (bool) -> ();
+	// Replaces the list of principals who may call [`set_frontend_api_keys`].
+	//
+	// Restricted to canister controllers.
+	set_frontend_api_key_rotators : (SetFrontendApiKeyRotatorsRequest) -> ();
+	// Replaces the frontend API keys the request gives; a key it leaves out keeps its stored value.
+	//
+	// For the principals on the rotators list and the controllers, so that rotating a key takes
+	// neither a controller call nor a release.
+	//
+	// # Errors
+	// Errors are enumerated by: `SetFrontendApiKeysError`.
+	set_frontend_api_keys : (FrontendApiKeys) -> (SetFrontendApiKeysResult);
 	set_many_custom_tokens : (vec CustomToken) -> ();
 	// Toggles whether sign-ups of new users are allowed. Restricted to canister controllers.
 	//

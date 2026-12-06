@@ -1270,6 +1270,16 @@ export interface ExperimentalFeaturesSettings {
 export interface ExtV2Token {
 	canister_id: Principal;
 }
+/**
+ * The API keys the frontend uses, as `get_frontend_api_keys` returns them. `None` means the
+ * backend has no key for that provider, so the frontend uses the one built into it.
+ *
+ * Also the argument of `set_frontend_api_keys` in the Candid interface, which merges records of
+ * the same shape: there a key left as `None` keeps its stored value.
+ */
+export interface FrontendApiKeys {
+	etherscan_api_key: [] | [string];
+}
 export interface GetActiveUserTransactionsResponse {
 	/**
 	 * The user has seen every record updated at or before this time, on whichever device they
@@ -1376,6 +1386,15 @@ export type GetContactsResult =
 			 */
 			Err: ContactError;
 	  };
+export type GetFrontendApiKeysError =
+	| {
+			/**
+			 * The II delegation chain is missing or failed verification.
+			 */
+			InvalidDelegationChain: { msg: string };
+	  }
+	| { RateLimited: RateLimitError };
+export type GetFrontendApiKeysResult = { Ok: FrontendApiKeys } | { Err: GetFrontendApiKeysError };
 export type GetMyTipsResult = { Ok: Array<MyTip> } | { Err: TipError };
 export type GetPersonalNoteShareResult =
 	{ Ok: PersonalNoteShareContent } | { Err: PersonalNoteShareError };
@@ -2033,6 +2052,25 @@ export interface SaveUserTransactionsRequest {
 	transactions: Array<UserTransaction>;
 }
 export type SaveUserTransactionsResult = { Ok: null } | { Err: UserTransactionError };
+/**
+ * The principals who may call `set_frontend_api_keys`, besides the controllers. Replaces the
+ * whole list: an empty list leaves the keys to the controllers.
+ *
+ * At most [`MAX_FRONTEND_API_KEY_ROTATORS`] principals, and never the anonymous one, which would
+ * let anyone replace the keys.
+ */
+export interface SetFrontendApiKeyRotatorsRequest {
+	rotators: Array<Principal>;
+}
+export type SetFrontendApiKeysError = { RateLimited: RateLimitError };
+export type SetFrontendApiKeysResult =
+	| {
+			/**
+			 * The keys given in the request were stored.
+			 */
+			Ok: null;
+	  }
+	| { Err: SetFrontendApiKeysError };
 export type SetPersonalNoteResult =
 	| {
 			/**
@@ -3335,6 +3373,20 @@ export interface _SERVICE {
 	 */
 	get_exchange_rates: ActorMethod<[], Array<[TokenId, [] | [ExchangeRate]]>>;
 	/**
+	 * Returns the API keys the frontend sends to third-party providers, where the backend has one.
+	 *
+	 * They are not secrets: every browser that runs OISY sends them. Still, only callers signed in
+	 * with Internet Identity get them, so that reading them takes an II sign-in rather than a key pair
+	 * a script makes. Requires a valid II delegation chain; controllers bypass this check.
+	 *
+	 * An update, so that a delegation chain checked once is remembered for its caller (checking a new
+	 * one costs about 1.15B cycles) and the per-caller rate limit holds.
+	 *
+	 * # Errors
+	 * Errors are enumerated by: `GetFrontendApiKeysError`.
+	 */
+	get_frontend_api_keys: ActorMethod<[AllowSigningRequest], GetFrontendApiKeysResult>;
+	/**
 	 * Returns the caller's own tips, newest first, for History. Bounded by
 	 * `MAX_TIPS_RETURNED`.
 	 *
@@ -3594,6 +3646,22 @@ export interface _SERVICE {
 	 * Restricted to canister controllers only.
 	 */
 	set_exchange_rate_replicated: ActorMethod<[boolean], undefined>;
+	/**
+	 * Replaces the list of principals who may call [`set_frontend_api_keys`].
+	 *
+	 * Restricted to canister controllers.
+	 */
+	set_frontend_api_key_rotators: ActorMethod<[SetFrontendApiKeyRotatorsRequest], undefined>;
+	/**
+	 * Replaces the frontend API keys the request gives; a key it leaves out keeps its stored value.
+	 *
+	 * For the principals on the rotators list and the controllers, so that rotating a key takes
+	 * neither a controller call nor a release.
+	 *
+	 * # Errors
+	 * Errors are enumerated by: `SetFrontendApiKeysError`.
+	 */
+	set_frontend_api_keys: ActorMethod<[FrontendApiKeys], SetFrontendApiKeysResult>;
 	set_many_custom_tokens: ActorMethod<[Array<CustomToken>], undefined>;
 	/**
 	 * Toggles whether sign-ups of new users are allowed. Restricted to canister controllers.
