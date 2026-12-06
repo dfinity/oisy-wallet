@@ -4,9 +4,10 @@
 //!
 //! The Wasm module is put together byte by byte here rather than compiled,
 //! which needs no toolchain and no dependency: each method appends one stretch
-//! of the canister's memory to its reply and sends it. Answers given as bytes
-//! sit in a data segment at the start of memory. An answer given as a length is
-//! that many bytes of memory nothing wrote to: zeros, which are not Candid.
+//! of the canister's memory to its reply and sends it, or rejects with it as
+//! the message. Answers given as bytes sit in a data segment at the start of
+//! memory. An answer given as a length is that many bytes of memory nothing
+//! wrote to: zeros, which are not Candid.
 
 use candid::Principal;
 use pocket_ic::PocketIc;
@@ -17,6 +18,8 @@ pub enum Answer {
     Bytes(Vec<u8>),
     /// This many zero bytes.
     Zeros(u32),
+    /// A reject whose message is this many zero bytes.
+    Reject(u32),
 }
 
 /// Enough for the canister to produce its answers.
@@ -48,7 +51,7 @@ fn module(methods: &[(&str, Answer)]) -> Vec<u8> {
         .iter()
         .flat_map(|(_, answer)| match answer {
             Answer::Bytes(bytes) => bytes.clone(),
-            Answer::Zeros(_) => Vec::new(),
+            Answer::Zeros(_) | Answer::Reject(_) => Vec::new(),
         })
         .collect();
     // Zeros are read from the first page past the data, which nothing writes to.
@@ -62,7 +65,7 @@ fn module(methods: &[(&str, Answer)]) -> Vec<u8> {
                 next_byte += len(bytes);
                 (at, len(bytes))
             }
-            Answer::Zeros(count) => (zeros_at, *count),
+            Answer::Zeros(count) | Answer::Reject(count) => (zeros_at, *count),
         })
         .collect();
     let pages = spans
@@ -78,16 +81,20 @@ fn module(methods: &[(&str, Answer)]) -> Vec<u8> {
     // Types: 0 is `(i32, i32) -> ()`, 1 is `() -> ()`.
     section(&mut module, 1, &[2, 0x60, 2, 0x7f, 0x7f, 0, 0x60, 0, 0]);
 
-    // Imports, which take function indices 0 and 1.
-    let mut imports = vec![2];
-    for (field, type_index) in [("msg_reply_data_append", 0), ("msg_reply", 1)] {
+    // Imports, which take function indices 0 to 2.
+    let mut imports = vec![3];
+    for (field, type_index) in [
+        ("msg_reply_data_append", 0),
+        ("msg_reply", 1),
+        ("msg_reject", 0),
+    ] {
         name(&mut imports, "ic0");
         name(&mut imports, field);
         imports.extend([0x00, type_index]);
     }
     section(&mut module, 2, &imports);
 
-    // One function of type 1 per method, from index 2.
+    // One function of type 1 per method, from index 3.
     let mut functions = Vec::new();
     uleb(methods_count, &mut functions);
     functions.extend(std::iter::repeat_n(1, spans.len()));
@@ -99,23 +106,27 @@ fn module(methods: &[(&str, Answer)]) -> Vec<u8> {
 
     let mut exports = Vec::new();
     uleb(methods_count, &mut exports);
-    for (index, (method, _)) in (2..).zip(methods) {
+    for (index, (method, _)) in (3..).zip(methods) {
         name(&mut exports, &format!("canister_update {method}"));
         exports.push(0x00);
         uleb(index, &mut exports);
     }
     section(&mut module, 7, &exports);
 
-    // Each body: no locals, `msg_reply_data_append(at, count)`, `msg_reply()`.
+    // Each body: no locals, then `msg_reply_data_append(at, count)` and
+    // `msg_reply()`, or `msg_reject(at, count)`.
     let mut code = Vec::new();
     uleb(methods_count, &mut code);
-    for (at, count) in &spans {
+    for ((_, answer), (at, count)) in methods.iter().zip(&spans) {
         let mut body = vec![0];
         for value in [at, count] {
             body.push(0x41);
             sleb(*value, &mut body);
         }
-        body.extend([0x10, 0, 0x10, 1, 0x0b]);
+        match answer {
+            Answer::Reject(_) => body.extend([0x10, 2, 0x0b]),
+            Answer::Bytes(_) | Answer::Zeros(_) => body.extend([0x10, 0, 0x10, 1, 0x0b]),
+        }
         uleb(len(&body), &mut code);
         code.extend(body);
     }

@@ -1619,3 +1619,30 @@ fn calls_open_at_once_to_one_ledger_are_capped() {
         "and from then on the ledger is not called at all: {after:?}"
     );
 }
+
+/// A ledger can answer with a reject instead of a reply. Its message is paid for
+/// as it arrives too, so a ledger whose reject message is over the limit is not
+/// called again either.
+#[test]
+fn a_ledger_that_rejected_with_an_oversized_message_is_not_called_again() {
+    const OVERSIZED: u32 = 2_000_000;
+    let env = setup_tips();
+    let ledger = scripted_ledger::deploy(
+        &env.pic_setup.pic,
+        Answer::Reject(OVERSIZED),
+        Answer::Zeros(0),
+        Answer::Zeros(0),
+    );
+
+    let first = env.create_on(ledger, "tip-reject-1");
+    assert!(
+        matches!(&first, Err(TipError::TransferFailed { msg }) if msg.starts_with("icrc1_fee rejected with a message of")),
+        "the reject is turned down: {first:?}"
+    );
+
+    let second = env.create_on(ledger, "tip-reject-2");
+    assert!(
+        matches!(&second, Err(TipError::TransferFailed { msg }) if msg.starts_with("icrc1_fee not called")),
+        "the next create on that ledger makes no call: {second:?}"
+    );
+}
