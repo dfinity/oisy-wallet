@@ -3,6 +3,7 @@ import { ZERO } from '$lib/constants/app.constants';
 import {
 	ADDRESS_LOOKUP_TABLE_PROGRAM_ADDRESS,
 	ASSOCIATED_TOKEN_ACCOUNT_PROGRAM_ADDRESS,
+	BPF_LOADER_UPGRADEABLE_PROGRAM_ADDRESS,
 	COMPUTE_BUDGET_PROGRAM_ADDRESS,
 	MEMO_LEGACY_PROGRAM_ADDRESS,
 	MEMO_PROGRAM_ADDRESS,
@@ -1136,12 +1137,20 @@ describe('sol-instructions.utils', () => {
 
 		it.each([
 			{ program: 'Stake', programAddress: STAKE_PROGRAM_ADDRESS, space: 200n, rent: 1_666_240n },
-			{ program: 'Vote', programAddress: VOTE_PROGRAM_ADDRESS, space: 3_762n, rent: 19_761_200n }
+			{ program: 'Vote', programAddress: VOTE_PROGRAM_ADDRESS, space: 3_762n, rent: 19_761_200n },
+			// A program buffer's header, before any program data.
+			{
+				program: 'upgradeable loader',
+				programAddress: BPF_LOADER_UPGRADEABLE_PROGRAM_ADDRESS,
+				space: 37n,
+				rent: 838_200n
+			}
 		])(
 			'should fail closed on a `CreateAccount` instruction for the $program program the message does not initialise',
 			({ programAddress, space, rent }) => {
-				// Initialising either names the authority that can withdraw everything the account holds,
-				// without the account's signature, so whoever does it first can empty what the user paid.
+				// Each names who can take everything the account holds when it is initialised, or lets
+				// anyone close it before, without the account's signature, so whoever comes first can
+				// empty what the user paid.
 				const instruction = getCreateAccountInstruction({
 					payer: createNoopSigner(address(mockSolAddress)),
 					newAccount: createNoopSigner(address(mockSolAddress2)),
@@ -3204,11 +3213,12 @@ describe('sol-instructions.utils', () => {
 			});
 		});
 
-		// The review does not read the Vote program, so nothing vouches for a vote account.
-		it('should never find an opening for the Vote program', () => {
-			expect(
-				initialised([opening({ programAddress: VOTE_PROGRAM_ADDRESS }), initialisation()]).size
-			).toBe(0);
+		// The review reads neither program, so nothing vouches for their accounts.
+		it.each([
+			{ program: 'Vote', programAddress: VOTE_PROGRAM_ADDRESS },
+			{ program: 'upgradeable loader', programAddress: BPF_LOADER_UPGRADEABLE_PROGRAM_ADDRESS }
+		])('should never find an opening for the $program program', ({ programAddress }) => {
+			expect(initialised([opening({ programAddress }), initialisation()]).size).toBe(0);
 		});
 	});
 

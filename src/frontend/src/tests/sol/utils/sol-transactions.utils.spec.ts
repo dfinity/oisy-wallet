@@ -3,6 +3,7 @@ import { WSOL_TOKEN } from '$env/tokens/tokens-spl/tokens.wsol.env';
 import { ZERO } from '$lib/constants/app.constants';
 import { ATA_SIZE } from '$sol/constants/ata.constants';
 import {
+	BPF_LOADER_UPGRADEABLE_PROGRAM_ADDRESS,
 	STAKE_PROGRAM_ADDRESS,
 	SYSTEM_PROGRAM_ADDRESS,
 	TOKEN_2022_PROGRAM_ADDRESS,
@@ -1502,31 +1503,41 @@ describe('sol-transactions.utils', () => {
 			});
 		});
 
-		// The review does not read the Vote program, so nothing in a message can show a vote account
-		// initialised for the user.
-		it('should refuse an account opened for the Vote program', () => {
-			// the surrounding suite stubs the instruction mapper; this case exercises the real one
-			spyMapSolInstruction.mockRestore();
+		// The review reads neither program, so nothing in a message can show one of their accounts set
+		// up for the user. Each at the reserve scaled to its size.
+		it.each([
+			{ program: 'Vote', programAddress: VOTE_PROGRAM_ADDRESS, space: 3_762n, rent: 19_761_200n },
+			{
+				program: 'upgradeable loader',
+				programAddress: BPF_LOADER_UPGRADEABLE_PROGRAM_ADDRESS,
+				space: 37n,
+				rent: 838_200n
+			}
+		])(
+			'should refuse an account opened for the $program program',
+			({ programAddress, space, rent }) => {
+				// the surrounding suite stubs the instruction mapper; this case exercises the real one
+				spyMapSolInstruction.mockRestore();
 
-			// 3_762 bytes, at the reserve scaled to that size.
-			const instructions = [
-				getCreateAccountInstruction({
-					payer: createNoopSigner(address(mockSolAddress)),
-					newAccount: createNoopSigner(address(mockSolAddress3)),
-					lamports: 19_761_200n,
-					space: 3_762n,
-					programAddress: address(VOTE_PROGRAM_ADDRESS)
-				})
-			];
+				const instructions = [
+					getCreateAccountInstruction({
+						payer: createNoopSigner(address(mockSolAddress)),
+						newAccount: createNoopSigner(address(mockSolAddress3)),
+						lamports: rent,
+						space,
+						programAddress: address(programAddress)
+					})
+				];
 
-			expect(
-				mapSolTransactionMessage({
-					transactionMessage: { ...mockSolParsedTransactionMessage, instructions },
-					userAddress: mockSolAddress,
-					rentExemptMinimum: 1_488_440n
-				})
-			).toStrictEqual({ amount: undefined, ambiguous: true });
-		});
+				expect(
+					mapSolTransactionMessage({
+						transactionMessage: { ...mockSolParsedTransactionMessage, instructions },
+						userAddress: mockSolAddress,
+						rentExemptMinimum: 1_488_440n
+					})
+				).toStrictEqual({ amount: undefined, ambiguous: true });
+			}
+		);
 
 		describe('with a version 1 message', () => {
 			// The real instruction mapper, so that a Compute Budget instruction is priced as it would
