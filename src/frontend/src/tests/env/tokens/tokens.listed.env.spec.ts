@@ -3,7 +3,8 @@ import { ICRC_TOKENS } from '$env/tokens/tokens-icrc/tokens.icrc.env';
 import { ICP_TOKEN } from '$env/tokens/tokens.icp.env';
 import {
 	LISTED_ICRC_LEDGER_CANISTER_IDS,
-	LISTED_TOKEN_LABELS
+	LISTED_TOKEN_LABELS,
+	NNS_GOVERNED_ICRC_INDEX_CANISTER_IDS
 } from '$env/tokens/tokens.listed.env';
 import { SNS_BUILTIN_TOKENS } from '$env/tokens/tokens.sns.env';
 import type * as AppConstants from '$lib/constants/app.constants';
@@ -17,6 +18,22 @@ describe('tokens.listed.env', () => {
 		[...ICRC_TOKENS, ...SNS_BUILTIN_TOKENS].forEach(({ ledgerCanisterId }) =>
 			expect(LISTED_ICRC_LEDGER_CANISTER_IDS.has(ledgerCanisterId)).toBeTruthy()
 		);
+	});
+
+	it('should map each ck and SNS ledger to the index OISY lists for it', () => {
+		const tokens = [...PUBLIC_ICRC_TOKENS, ...ICRC_CK_TOKENS, ...SNS_BUILTIN_TOKENS].filter(
+			({ indexCanisterId }) => nonNullish(indexCanisterId)
+		);
+
+		expect(tokens.length).toBeGreaterThan(0);
+
+		tokens.forEach(({ ledgerCanisterId, indexCanisterId }) =>
+			expect(NNS_GOVERNED_ICRC_INDEX_CANISTER_IDS.get(ledgerCanisterId)).toBe(indexCanisterId)
+		);
+	});
+
+	it('should leave the ICP ledger out of the NNS-governed ICRC indexes', () => {
+		expect(NNS_GOVERNED_ICRC_INDEX_CANISTER_IDS.has(ICP_TOKEN.ledgerCanisterId)).toBeFalsy();
 	});
 
 	it.each(['ICP', 'BTC', 'ETH', 'SOL', 'XRP', 'BNB', 'POL'])(
@@ -83,6 +100,7 @@ describe('tokens.listed.env', () => {
 					},
 					TCYCLES: {
 						ledgerCanisterId: 'um5iw-rqaaa-aaaaq-qaaba-cai',
+						indexCanisterId: 'ul4oc-4iaaa-aaaaq-qaabq-cai',
 						symbol: 'TCYCLES',
 						name: 'Trillion Cycles',
 						decimals: 12,
@@ -95,6 +113,14 @@ describe('tokens.listed.env', () => {
 
 		afterEach(() => {
 			vi.doUnmock('$icp/utils/map-icrc-data');
+		});
+
+		it('should leave them out of the NNS-governed ICRC indexes', async () => {
+			const { NNS_GOVERNED_ICRC_INDEX_CANISTER_IDS: indexes } =
+				await import('$env/tokens/tokens.listed.env');
+
+			expect(indexes.has('um5iw-rqaaa-aaaaq-qaaba-cai')).toBeFalsy();
+			expect(indexes.has('xlwi6-kyaaa-aaaar-qarya-cai')).toBeFalsy();
 		});
 
 		it('should know the symbol or name OISY shows in place of a ledger label', async () => {
