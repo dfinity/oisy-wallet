@@ -2535,6 +2535,49 @@ describe('swap.services', () => {
 			expect(mockDeltaContractPostDeltaOrder).not.toHaveBeenCalled();
 		});
 
+		it('refuses a destination on another network before approving anything', async () => {
+			const { route } = mockSwapDetails;
+
+			await expect(
+				fetchVeloraDeltaSwap({
+					identity: mockIdentity,
+					progress: mockProgress,
+					sourceToken: mockSourceToken,
+					destinationToken: { ...mockDestinationToken, network: BASE_NETWORK },
+					swapAmount: mockSwapAmount,
+					sourceNetwork: mockSourceNetwork,
+					receiveAmount: mockReceiveAmount,
+					slippageValue: mockSlippageValue,
+					userAddress: mockUserAddress,
+					gas: BigInt(mockGas),
+					isGasless: true,
+					maxFeePerGas: BigInt(mockMaxFeePerGas),
+					maxPriorityFeePerGas: BigInt(mockMaxPriorityFeePerGas),
+					swapDetails: {
+						...mockSwapDetails,
+						route: {
+							...route,
+							destination: {
+								...route.destination,
+								output: {
+									...route.destination.output,
+									token: {
+										chainId: Number(BASE_NETWORK.chainId),
+										address: mockDestinationToken.address
+									}
+								}
+							}
+						}
+					}
+				})
+			).rejects.toThrow('Velora swap rejected: the swap goes to another network');
+
+			expect(approveToken).not.toHaveBeenCalled();
+			expect(createPermit).not.toHaveBeenCalled();
+			expect(mockDeltaContractBuildDeltaOrder).not.toHaveBeenCalled();
+			expect(mockDeltaContractPostDeltaOrder).not.toHaveBeenCalled();
+		});
+
 		it('registers an active user transaction and leaves settlement to the poller', async () => {
 			await fetchVeloraDeltaSwap({
 				identity: mockIdentity,
