@@ -11,6 +11,7 @@ import {
 } from '$lib/canisters/backend.errors';
 import {
 	BtcBroadcastTransactionCanisterError,
+	BtcSpendableUtxosRateLimitedError,
 	CanisterInternalError,
 	OnramperRateLimitedError,
 	OnramperSecretNotConfiguredError
@@ -164,12 +165,12 @@ describe('backend.errors', () => {
 			expect(err.message).toBe('reply too large');
 		});
 
-		it('should map RateLimited', () => {
+		it('should map RateLimited to its own error, which the send flows take as no answer yet', () => {
 			const err = mapBtcGetSpendableUtxosError({
 				RateLimited: { max_calls: 15, window_ns: 60_000_000_000n, caller: mockPrincipal }
 			});
 
-			expect(err).toBeInstanceOf(CanisterInternalError);
+			expect(err).toBeInstanceOf(BtcSpendableUtxosRateLimitedError);
 			expect(err.message).toBe(
 				'Rate limit exceeded. Maximum of 15 calls allowed every 60 seconds.'
 			);

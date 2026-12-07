@@ -5,6 +5,7 @@ import type { PendingTransaction } from '$declarations/backend/backend.did';
 import { BTC_MAINNET_NETWORK_ID } from '$env/networks/networks.btc.env';
 import { ETHEREUM_NETWORK_ID } from '$env/networks/networks.eth.env';
 import * as backendAPI from '$lib/api/backend.api';
+import { BtcSpendableUtxosRateLimitedError } from '$lib/canisters/errors';
 import { mockUtxo } from '$tests/mocks/btc.mock';
 import { mockIdentity } from '$tests/mocks/identity.mock';
 import { btcSendViaBackend } from '$tests/utils/btc-env.test-utils';
@@ -103,6 +104,48 @@ describe('BTC Pending Sent Transactions Services', () => {
 			expect(get(allUtxosStore)?.allUtxos).toBeUndefined();
 		});
 
+		it('should leave the pending transactions as they were if the backend is rate-limited', async () => {
+			btcPendingSentTransactionsStore.setPendingTransactions({
+				address,
+				pendingTransactions: [mockPendingTransaction]
+			});
+			vi.spyOn(backendAPI, 'getPendingBtcTransactions').mockResolvedValue({
+				response: [],
+				rateLimitInfo: {
+					endpoint: 'btc_get_pending_transactions',
+					limiter: 'BTC_GET_PENDING_TX_RATE_LIMITER'
+				}
+			});
+
+			const result = await loadBtcPendingSentTransactions({
+				address,
+				identity: mockIdentity,
+				networkId: BTC_MAINNET_NETWORK_ID
+			});
+
+			expect(result).toEqual({ success: false, rateLimited: true });
+			expect(get(btcPendingSentTransactionsStore)[address].data).toEqual([mockPendingTransaction]);
+		});
+
+		it('should store nothing if the backend is rate-limited on the first load', async () => {
+			vi.spyOn(backendAPI, 'getPendingBtcTransactions').mockResolvedValue({
+				response: [],
+				rateLimitInfo: {
+					endpoint: 'btc_get_pending_transactions',
+					limiter: 'BTC_GET_PENDING_TX_RATE_LIMITER'
+				}
+			});
+
+			const result = await loadBtcPendingSentTransactions({
+				address,
+				identity: mockIdentity,
+				networkId: BTC_MAINNET_NETWORK_ID
+			});
+
+			expect(result).toEqual({ success: false, rateLimited: true });
+			expect(get(btcPendingSentTransactionsStore)[address]).toBeUndefined();
+		});
+
 		describe('with BTC_SEND_VIA_BACKEND_ENABLED', () => {
 			const spendableUtxos = {
 				utxos: [mockUtxo],
@@ -165,6 +208,47 @@ describe('BTC Pending Sent Transactions Services', () => {
 
 				expect(get(btcPendingSentTransactionsStore)[address].data).toBeNull();
 				expect(get(allUtxosStore)?.allUtxos).toEqual([mockUtxo]);
+			});
+
+			describe('if the backend is rate-limited', () => {
+				const rateLimited = new BtcSpendableUtxosRateLimitedError(
+					'Rate limit exceeded. Maximum of 15 calls allowed every 60 seconds.'
+				);
+
+				it('should store nothing on the first load', async () => {
+					vi.spyOn(backendAPI, 'getSpendableBtcUtxos').mockRejectedValue(rateLimited);
+
+					const result = await loadBtcPendingSentTransactions({
+						address,
+						identity: mockIdentity,
+						networkId: BTC_MAINNET_NETWORK_ID
+					});
+
+					expect(result).toEqual({ success: false, rateLimited: true });
+					expect(get(btcPendingSentTransactionsStore)[address]).toBeUndefined();
+					expect(get(allUtxosStore)?.allUtxos).toBeUndefined();
+				});
+
+				it('should leave what a previous load stored as it was', async () => {
+					allUtxosStore.setAllUtxos({ allUtxos: [mockUtxo] });
+					btcPendingSentTransactionsStore.setPendingTransactions({
+						address,
+						pendingTransactions: [mockPendingTransaction]
+					});
+					vi.spyOn(backendAPI, 'getSpendableBtcUtxos').mockRejectedValue(rateLimited);
+
+					const result = await loadBtcPendingSentTransactions({
+						address,
+						identity: mockIdentity,
+						networkId: BTC_MAINNET_NETWORK_ID
+					});
+
+					expect(result).toEqual({ success: false, rateLimited: true });
+					expect(get(btcPendingSentTransactionsStore)[address].data).toEqual([
+						mockPendingTransaction
+					]);
+					expect(get(allUtxosStore)?.allUtxos).toEqual([mockUtxo]);
+				});
 			});
 		});
 	});

@@ -1,6 +1,8 @@
 import { ZERO } from '$lib/constants/app.constants';
 import { absBigInt } from '$lib/utils/bigint.utils';
+import { consoleWarn } from '$lib/utils/console.utils';
 import { fetchTransactionDetailForSignature, getAccountOwner } from '$sol/api/solana.api';
+import { loadSplScaledUiAmounts } from '$sol/services/spl-scaled-ui-amount.services';
 import { loadSplTokenMetadata } from '$sol/services/spl-token-metadata.services';
 import type { SolAddress } from '$sol/types/address';
 import type { SolanaNetworkType } from '$sol/types/network';
@@ -14,7 +16,10 @@ import {
 import type { SplTokenAddress } from '$sol/types/spl';
 import { mapSolInstructionSummaries } from '$sol/utils/sol-instruction-summary.utils';
 import { mapSolNetBalanceChanges } from '$sol/utils/sol-net-changes.utils';
-import { deriveSolTransactionSummary } from '$sol/utils/sol-transaction-summary.utils';
+import {
+	deriveSolTransactionSummary,
+	solTransactionTokenAddresses
+} from '$sol/utils/sol-transaction-summary.utils';
 import { isNullish, nonNullish } from '@dfinity/utils';
 
 // The fee payer is always the first signer
@@ -89,9 +94,15 @@ export const fetchSolTransactionsForSignature = async ({
 
 	const { record, counterparty, knownOwners, tokenAddresses } = reading;
 
-	// Name the mints this record mentions. Best effort: an unnamed token still renders, and the
-	// loader skips mints it has already asked about, so a busy wallet does not re-ask per page.
-	await loadSplTokenMetadata({ tokenAddresses, network });
+	// Name the mints this record mentions, and read how each scales its amounts. Best effort: an
+	// unnamed token still renders, and each loader skips the mints it holds, names for the session and
+	// multipliers for a minute, so a busy wallet does not re-ask per page.
+	await Promise.all([
+		loadSplTokenMetadata({ tokenAddresses, network }),
+		loadSplScaledUiAmounts({ tokenAddresses, network }).catch((err: unknown) =>
+			consoleWarn('Could not read how Solana tokens scale their amounts', err)
+		)
+	]);
 
 	const counterpartyOwner = nonNullish(counterparty)
 		? (knownOwners[counterparty] ?? (await getAccountOwner({ address: counterparty, network })))
@@ -310,6 +321,6 @@ const readSolTransaction = ({
 		record,
 		...(nonNullish(counterparty) && { counterparty }),
 		knownOwners: addressToOwner,
-		tokenAddresses: netChanges.map(({ tokenAddress }) => tokenAddress).filter(nonNullish)
+		tokenAddresses: solTransactionTokenAddresses(record)
 	};
 };

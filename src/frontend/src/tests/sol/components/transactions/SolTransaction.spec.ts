@@ -1,8 +1,10 @@
+import { NFLXX_DECIMALS, NFLXX_TOKEN } from '$env/tokens/tokens-spl/tokens.nflxx.env';
 import { USDC_DECIMALS, USDC_TOKEN } from '$env/tokens/tokens-spl/tokens.usdc.env';
 import { SOLANA_TOKEN } from '$env/tokens/tokens.sol.env';
 import { ckSolDepositAddressesStore, ckSolMinterAddressStore } from '$icp/stores/cksol.store';
 import { EIGHT_DECIMALS } from '$lib/constants/app.constants';
 import { authStore } from '$lib/stores/auth.store';
+import { modalStore } from '$lib/stores/modal.store';
 import { formatToken, shortenWithMiddleEllipsis } from '$lib/utils/format.utils';
 import { replacePlaceholders } from '$lib/utils/i18n.utils';
 import { getTokenDisplaySymbol } from '$lib/utils/token.utils';
@@ -10,6 +12,7 @@ import * as solanaApi from '$sol/api/solana.api';
 import SolTransaction from '$sol/components/transactions/SolTransaction.svelte';
 import { fetchSolTransactionsForSignature } from '$sol/services/sol-transactions.services';
 import { splDefaultTokensStore } from '$sol/stores/spl-default-tokens.store';
+import { splScaledUiAmountStore } from '$sol/stores/spl-scaled-ui-amount.store';
 import { splTokenMetadataStore } from '$sol/stores/spl-token-metadata.store';
 import { SolanaNetworks } from '$sol/types/network';
 import type { SolInstructionSummary } from '$sol/types/sol-instruction-summary';
@@ -32,7 +35,8 @@ import {
 	mockSplAddress
 } from '$tests/mocks/sol.mock';
 import { assertNonNullish } from '@dfinity/utils';
-import { render } from '@testing-library/svelte';
+import { fireEvent, render } from '@testing-library/svelte';
+import { get } from 'svelte/store';
 
 describe('SolTransaction', () => {
 	const [mockTrx] = createMockSolTransactionsUi(1);
@@ -360,6 +364,80 @@ describe('SolTransaction', () => {
 		});
 	});
 
+	describe('a SOL to NFLXx swap on the NFLXx row, whose mint scales its amounts', () => {
+		const netChanges: SolNetBalanceChange[] = [
+			{ delta: -500_000_000n },
+			{ tokenAddress: NFLXX_TOKEN.address, decimals: NFLXX_DECIMALS, delta: 100_000_000n }
+		];
+
+		const transaction: SolTransactionUi = {
+			...mockTrx,
+			id: mockTrx.signature,
+			type: 'send',
+			fee: 5_000n,
+			summary: {
+				kind: 'swap',
+				spent: { delta: -500_000_000n },
+				received: netChanges[1]
+			},
+			netChanges
+		};
+
+		beforeEach(() => {
+			modalStore.close();
+
+			splScaledUiAmountStore.set({
+				network: SolanaNetworks.mainnet,
+				reads: {
+					[NFLXX_TOKEN.address]: {
+						config: {
+							multiplier: 1,
+							newMultiplier: 10,
+							newMultiplierEffectiveTimestamp: 0,
+							decimals: NFLXX_TOKEN.decimals
+						},
+						slot: 1n
+					}
+				}
+			});
+		});
+
+		const renderRow = () => render(SolTransaction, { props: { transaction, token: NFLXX_TOKEN } });
+
+		it('should show the NFLXx received in its scaled terms', () => {
+			const { container } = renderRow();
+
+			const amount = container.querySelector('div.leading-5>span.justify-end');
+
+			assertNonNullish(amount);
+
+			expect(amount.textContent).toBe(
+				`${formatToken({
+					value: 1_000_000_000n,
+					displayDecimals: EIGHT_DECIMALS,
+					unitName: NFLXX_DECIMALS,
+					showPlusSign: true
+				})} ${getTokenDisplaySymbol(NFLXX_TOKEN)}`
+			);
+		});
+
+		// The details scale the record themselves, so that they follow the multiplier while open, and
+		// a copy scaled here would be scaled twice.
+		it('should open its details with the raw amounts', async () => {
+			const { container } = renderRow();
+
+			const row = container.querySelector('button');
+
+			assertNonNullish(row);
+
+			await fireEvent.click(row);
+
+			const opened = get(modalStore)?.data as { transaction: SolTransactionUi } | undefined;
+
+			expect(opened?.transaction.netChanges?.[1]?.delta).toBe(100_000_000n);
+		});
+	});
+
 	it('should render correct amount for receive transactions', () => {
 		const { container } = render(SolTransaction, {
 			props: {
@@ -458,6 +536,50 @@ describe('SolTransaction', () => {
 			expect(
 				getByText(`Self-transfer 1000 ${en.transaction.text.unknown_token}`)
 			).toBeInTheDocument();
+		});
+	});
+
+	describe('a transfer to self of a mint that scales its amounts', () => {
+		beforeEach(() => {
+			splScaledUiAmountStore.set({
+				network: SolanaNetworks.mainnet,
+				reads: {
+					[NFLXX_TOKEN.address]: {
+						config: {
+							multiplier: 10,
+							newMultiplier: 10,
+							newMultiplierEffectiveTimestamp: 0,
+							decimals: NFLXX_TOKEN.decimals
+						},
+						slot: 1n
+					}
+				}
+			});
+		});
+
+		afterEach(() => {
+			splScaledUiAmountStore.reset();
+		});
+
+		// An unchecked transfer states no decimals, and the scaled amount is in base units of the
+		// mint's: 1 raw token, 10 in the scaled terms.
+		it('should state its amount in the scaled terms of the mint', () => {
+			const { getByText } = render(SolTransaction, {
+				props: {
+					transaction: {
+						...mockTrx,
+						type: 'send',
+						summary: {
+							kind: 'self' as const,
+							spent: { tokenAddress: NFLXX_TOKEN.address, delta: -100_000_000n },
+							counterparty: 'my-other-account'
+						}
+					},
+					token: NFLXX_TOKEN
+				}
+			});
+
+			expect(getByText(/^Self-transfer 10 /)).toBeInTheDocument();
 		});
 	});
 

@@ -15,6 +15,7 @@ import {
 	estimatePriorityFee,
 	getAccountInfo,
 	getMultipleAccountsInfo,
+	getMultipleAccountsInfoWithContext,
 	getSolCreateAccountFee,
 	getSplTokenMetadata
 } from '$sol/api/solana.api';
@@ -36,14 +37,17 @@ import { sendSignedTransaction } from '$sol/services/sol-send.services';
 import * as solSignServices from '$sol/services/sol-sign.services';
 import { signTransaction as executeSign } from '$sol/services/sol-sign.services';
 import { simulateSolTransaction } from '$sol/services/sol-simulation.services';
+import { loadSplScaledUiAmounts } from '$sol/services/spl-scaled-ui-amount.services';
 import { decode, decodeMessage, sign, signMessage } from '$sol/services/wallet-connect.services';
 import { solProgramNameStore } from '$sol/stores/sol-program-name.store';
+import { splScaledUiAmountStore } from '$sol/stores/spl-scaled-ui-amount.store';
 import { splTokenMetadataStore } from '$sol/stores/spl-token-metadata.store';
 import type { SolInstructionSummary } from '$sol/types/sol-instruction-summary';
 import type { SolTransactionMessage } from '$sol/types/sol-send';
-import type { SolSimulationPreview } from '$sol/types/sol-simulation';
+import type { SolSimulationPreview, SolSimulationTokenDelta } from '$sol/types/sol-simulation';
 import type { MappedSolTransaction, SolTransferParties } from '$sol/types/sol-transaction';
 import type { CompilableTransactionMessage } from '$sol/types/sol-transaction-message';
+import type { SplScaledUiAmountConfig } from '$sol/types/spl';
 import * as solInstructionSummaryUtils from '$sol/utils/sol-instruction-summary.utils';
 import * as solSignUtils from '$sol/utils/sol-sign.utils';
 import { signTransaction } from '$sol/utils/sol-sign.utils';
@@ -57,6 +61,7 @@ import {
 } from '$sol/utils/sol-transactions.utils';
 import en from '$tests/mocks/i18n.mock';
 import { mockIdentity } from '$tests/mocks/identity.mock';
+import { mockParsedMintAccount } from '$tests/mocks/sol-rpc.mock';
 import { mockSolSignature } from '$tests/mocks/sol-signatures.mock';
 import {
 	createMockSolCompiledTransactionMessageBytes,
@@ -65,6 +70,8 @@ import {
 } from '$tests/mocks/sol-transactions.mock';
 import {
 	mockAtaAddress,
+	mockAtaAddress2,
+	mockAtaAddress3,
 	mockSolAddress,
 	mockSolAddress2,
 	mockSolAddress3,
@@ -102,6 +109,7 @@ import {
 	type Rpc,
 	type SolanaRpcApi
 } from '@solana/kit';
+import { get } from 'svelte/store';
 import type { MockInstance } from 'vitest';
 
 vi.mock(import('@solana/kit'), async (importOriginal) => {
@@ -130,6 +138,7 @@ vi.mock('$sol/api/solana.api', () => ({
 	getAccountInfo: vi.fn(),
 	estimatePriorityFee: vi.fn(),
 	getMultipleAccountsInfo: vi.fn(),
+	getMultipleAccountsInfoWithContext: vi.fn(),
 	getSolCreateAccountFee: vi.fn(),
 	getSplTokenMetadata: vi.fn(),
 	simulateTransactionAccounts: vi.fn()
@@ -184,6 +193,9 @@ describe('wallet-connect.services', () => {
 
 	beforeEach(() => {
 		vi.clearAllMocks();
+
+		// The mints read are kept for the session, so each test reads its own again.
+		splScaledUiAmountStore.reset();
 
 		vi.mocked(solanaHttpRpc).mockReturnValue(mockRpc);
 
@@ -554,6 +566,9 @@ describe('wallet-connect.services', () => {
 				partial: false
 			};
 
+			// What the network answers for a mint without a scaled UI amount.
+			const plainMint = mockParsedMintAccount();
+
 			it('should attach the preview to the decoded review', async () => {
 				vi.mocked(simulateSolTransaction).mockResolvedValue({
 					preview: mockPreview,
@@ -572,7 +587,8 @@ describe('wallet-connect.services', () => {
 					transactionMessage: mockParsedTransaction,
 					address: mockSolAddress,
 					network: 'mainnet',
-					rentExemptMinimumRequest: expect.any(Promise)
+					rentExemptMinimumRequest: expect.any(Promise),
+					consistentSnapshot: true
 				});
 				expect(result).toEqual(expect.objectContaining({ preview: mockPreview }));
 			});
@@ -651,6 +667,10 @@ describe('wallet-connect.services', () => {
 			it('should read the metadata of the token an allowance names', async () => {
 				splTokenMetadataStore.reset();
 				vi.mocked(getSplTokenMetadata).mockResolvedValue({});
+				vi.mocked(getMultipleAccountsInfoWithContext).mockResolvedValueOnce({
+					slot: 1n,
+					value: [plainMint]
+				});
 				vi.mocked(simulateSolTransaction).mockResolvedValue({
 					preview: {
 						tokenDeltas: [],
@@ -677,6 +697,273 @@ describe('wallet-connect.services', () => {
 					addresses: [mockSplAddress],
 					network: 'mainnet'
 				});
+			});
+
+			it('should read how the mints it shows scale their amounts, those of the operations too', async () => {
+				const instructionMint = mockAtaAddress2;
+
+				vi.mocked(getSplTokenMetadata).mockResolvedValue({});
+				vi.mocked(getMultipleAccountsInfoWithContext).mockResolvedValueOnce({
+					slot: 1n,
+					value: [plainMint, plainMint]
+				});
+				vi.mocked(simulateSolTransaction).mockResolvedValue({
+					preview: {
+						tokenDeltas: [
+							{ account: mockAtaAddress, tokenAddress: mockSplAddress, decimals: 6, delta: -1n }
+						],
+						controlChanges: []
+					},
+					instructions: [
+						{
+							kind: 'route',
+							program: mockSolAddress2,
+							children: [{ kind: 'send', amount: 1n, tokenAddress: instructionMint, decimals: 6 }]
+						}
+					],
+					parties: mockParties,
+					unreadPrograms: []
+				});
+
+				await decode({
+					base64EncodedTransactionMessage,
+					networkId,
+					address: mockSolAddress
+				});
+
+				expect(getMultipleAccountsInfoWithContext).toHaveBeenCalledWith({
+					addresses: [mockSplAddress, instructionMint],
+					network: 'mainnet'
+				});
+			});
+
+			// The network has no account of a mint the request creates until it runs, so the review takes
+			// the run's read of it instead.
+			describe('a request that creates a mint', () => {
+				const createdMint = mockAtaAddress3;
+
+				const runCreatingMint = ({
+					config,
+					tokenDeltas = []
+				}: {
+					config: SplScaledUiAmountConfig | null;
+					tokenDeltas?: SolSimulationTokenDelta[];
+				}) =>
+					vi.mocked(simulateSolTransaction).mockResolvedValue({
+						preview: {
+							tokenDeltas: [
+								{ account: mockAtaAddress, tokenAddress: createdMint, decimals: 6, delta: 1n },
+								...tokenDeltas
+							],
+							controlChanges: []
+						},
+						instructions: [],
+						createdMints: { [createdMint]: config },
+						parties: mockParties,
+						unreadPrograms: []
+					});
+
+				beforeEach(() => {
+					vi.mocked(getSplTokenMetadata).mockResolvedValue({});
+				});
+
+				it('should review a request that creates a mint without the extension, reading no mint', async () => {
+					runCreatingMint({ config: null });
+
+					const result = await decode({
+						base64EncodedTransactionMessage,
+						networkId,
+						address: mockSolAddress
+					});
+
+					expect(result.createdMints).toStrictEqual({ [createdMint]: null });
+					expect(getMultipleAccountsInfoWithContext).not.toHaveBeenCalled();
+				});
+
+				// The request may never run, and the store keeps only what the network answered.
+				it("should hand the run's read of a created mint to the review alone", async () => {
+					const config = {
+						multiplier: 2,
+						newMultiplier: 2,
+						newMultiplierEffectiveTimestamp: 0,
+						decimals: 6
+					};
+
+					runCreatingMint({ config });
+
+					const result = await decode({
+						base64EncodedTransactionMessage,
+						networkId,
+						address: mockSolAddress
+					});
+
+					expect(result.createdMints).toStrictEqual({ [createdMint]: config });
+					expect(get(splScaledUiAmountStore).mainnet?.[createdMint]).toBeUndefined();
+				});
+
+				// Rejected, the request never creates the mint, and the same address may be created later
+				// with the extension.
+				it('should leave a fresh read of a mint it saw created to the network', async () => {
+					runCreatingMint({ config: null });
+
+					await decode({ base64EncodedTransactionMessage, networkId, address: mockSolAddress });
+
+					const tenfold = mockParsedMintAccount({
+						scaledUiAmountConfig: {
+							multiplier: '10',
+							newMultiplier: '10',
+							newMultiplierEffectiveTimestamp: 0
+						}
+					});
+
+					vi.mocked(getMultipleAccountsInfoWithContext).mockResolvedValueOnce({
+						slot: 400n,
+						value: [tenfold]
+					});
+
+					await loadSplScaledUiAmounts({
+						tokenAddresses: [createdMint],
+						network: 'mainnet',
+						maxAgeMillis: 0
+					});
+
+					expect(getMultipleAccountsInfoWithContext).toHaveBeenCalledExactlyOnceWith({
+						addresses: [createdMint],
+						network: 'mainnet'
+					});
+					expect(get(splScaledUiAmountStore).mainnet?.[createdMint]).toStrictEqual({
+						multiplier: 10,
+						newMultiplier: 10,
+						newMultiplierEffectiveTimestamp: 0,
+						decimals: 6
+					});
+				});
+
+				it('should still not review when a mint that existed before cannot be read', async () => {
+					vi.mocked(getMultipleAccountsInfoWithContext).mockResolvedValueOnce({
+						slot: 1n,
+						value: [null]
+					});
+
+					runCreatingMint({
+						config: null,
+						tokenDeltas: [
+							{ account: mockAtaAddress2, tokenAddress: mockSplAddress, decimals: 6, delta: -1n }
+						]
+					});
+
+					await expect(
+						decode({ base64EncodedTransactionMessage, networkId, address: mockSolAddress })
+					).rejects.toThrow(`The scaled UI amount of ${mockSplAddress} could not be read.`);
+
+					expect(getMultipleAccountsInfoWithContext).toHaveBeenCalledExactlyOnceWith({
+						addresses: [mockSplAddress],
+						network: 'mainnet'
+					});
+				});
+			});
+
+			// No one multiplier states the amounts of a mint whose multiplier the request changes.
+			describe('a request that changes a multiplier', () => {
+				const rescaledMint = mockAtaAddress3;
+
+				const runRescalingMint = ({
+					tokenDeltas = [],
+					instructions = []
+				}: {
+					tokenDeltas?: SolSimulationTokenDelta[];
+					instructions?: SolInstructionSummary[];
+				}) =>
+					vi.mocked(simulateSolTransaction).mockResolvedValue({
+						preview: { tokenDeltas, controlChanges: [] },
+						instructions,
+						rescaledMints: [rescaledMint],
+						parties: mockParties,
+						unreadPrograms: []
+					});
+
+				beforeEach(() => {
+					vi.mocked(getSplTokenMetadata).mockResolvedValue({});
+				});
+
+				it('should not review a request that changes the multiplier of a mint whose balance it moves', async () => {
+					runRescalingMint({
+						tokenDeltas: [
+							{ account: mockAtaAddress, tokenAddress: rescaledMint, decimals: 6, delta: 1n }
+						]
+					});
+
+					await expect(
+						decode({ base64EncodedTransactionMessage, networkId, address: mockSolAddress })
+					).rejects.toThrow(
+						'The request changes the scaled UI amount of a mint whose amounts it states.'
+					);
+				});
+
+				it('should not review a request that changes the multiplier of a mint an operation states an amount of', async () => {
+					runRescalingMint({
+						instructions: [
+							{
+								kind: 'route',
+								program: mockSolAddress2,
+								children: [{ kind: 'send', amount: 1n, tokenAddress: rescaledMint, decimals: 6 }]
+							}
+						]
+					});
+
+					await expect(
+						decode({ base64EncodedTransactionMessage, networkId, address: mockSolAddress })
+					).rejects.toThrow(
+						'The request changes the scaled UI amount of a mint whose amounts it states.'
+					);
+				});
+
+				it('should review a request that changes the multiplier of a mint it states no amount of', async () => {
+					vi.mocked(getMultipleAccountsInfoWithContext).mockResolvedValueOnce({
+						slot: 1n,
+						value: [plainMint, plainMint]
+					});
+
+					runRescalingMint({
+						tokenDeltas: [
+							{ account: mockAtaAddress, tokenAddress: mockSplAddress, decimals: 6, delta: -1n }
+						],
+						instructions: [
+							{ kind: 'createTokenAccount', account: mockAtaAddress2, tokenAddress: rescaledMint }
+						]
+					});
+
+					const result = await decode({
+						base64EncodedTransactionMessage,
+						networkId,
+						address: mockSolAddress
+					});
+
+					expect(result.instructions).toStrictEqual([
+						{ kind: 'createTokenAccount', account: mockAtaAddress2, tokenAddress: rescaledMint }
+					]);
+				});
+			});
+
+			it('should not review when it cannot read how the mints scale their amounts', async () => {
+				vi.mocked(getSplTokenMetadata).mockResolvedValue({});
+				vi.mocked(getMultipleAccountsInfoWithContext).mockRejectedValueOnce(
+					new Error('RPC unavailable')
+				);
+				vi.mocked(simulateSolTransaction).mockResolvedValue({
+					preview: {
+						tokenDeltas: [
+							{ account: mockAtaAddress, tokenAddress: mockAtaAddress3, decimals: 6, delta: -1n }
+						],
+						controlChanges: []
+					},
+					parties: mockParties,
+					unreadPrograms: []
+				});
+
+				await expect(
+					decode({ base64EncodedTransactionMessage, networkId, address: mockSolAddress })
+				).rejects.toThrow(`The scaled UI amount of ${mockAtaAddress3} could not be read.`);
 			});
 		});
 
@@ -788,10 +1075,22 @@ describe('wallet-connect.services', () => {
 					own: false
 				};
 
+				// What the network answers for a mint without a scaled UI amount.
+				const plainMint = mockParsedMintAccount();
+
 				beforeEach(() => {
 					vi.mocked(getMultipleAccountsInfo).mockResolvedValue([
 						{ data: { parsed: { info: { mint: mockSplAddress } } } }
 					] as unknown as Awaited<ReturnType<typeof getMultipleAccountsInfo>>);
+
+					// The list names the transfer's mint, whose scaled UI amount the review reads as well.
+					vi.mocked(getMultipleAccountsInfoWithContext).mockImplementation(({ addresses }) =>
+						Promise.resolve({ slot: 1n, value: addresses.map(() => plainMint) })
+					);
+				});
+
+				afterEach(() => {
+					vi.mocked(getMultipleAccountsInfoWithContext).mockReset();
 				});
 
 				const decodeWithoutRun = async (
@@ -897,6 +1196,65 @@ describe('wallet-connect.services', () => {
 				expect(result).toEqual(
 					expect.objectContaining({ instructions: [], simulatedInstructions: true })
 				);
+			});
+
+			// Read from the message, a token transfer states an amount of a mint no run named.
+			describe('a token line read from the message', () => {
+				const tokenLine: SolInstructionSummary[] = [
+					{
+						kind: 'send',
+						amount: 5n,
+						tokenAddress: mockAtaAddress3,
+						decimals: 6,
+						counterparty: mockSolAddress2
+					}
+				];
+
+				// What the network answers for a mint without a scaled UI amount.
+				const plainMint = mockParsedMintAccount();
+
+				let spyMapSolInstructionSummaries: MockInstance<
+					typeof solInstructionSummaryUtils.mapSolInstructionSummaries
+				>;
+
+				beforeEach(() => {
+					spyMapSolInstructionSummaries = vi
+						.spyOn(solInstructionSummaryUtils, 'mapSolInstructionSummaries')
+						.mockReturnValue(tokenLine);
+
+					vi.mocked(simulateSolTransaction).mockResolvedValue({
+						parties: mockParties,
+						unreadPrograms: []
+					});
+				});
+
+				afterEach(() => {
+					spyMapSolInstructionSummaries.mockRestore();
+				});
+
+				it('should read the scaled UI amount of its mint', async () => {
+					vi.mocked(getMultipleAccountsInfoWithContext).mockResolvedValueOnce({
+						slot: 1n,
+						value: [plainMint]
+					});
+
+					await decode({ base64EncodedTransactionMessage, networkId, address: mockSolAddress });
+
+					expect(getMultipleAccountsInfoWithContext).toHaveBeenCalledWith({
+						addresses: [mockAtaAddress3],
+						network: 'mainnet'
+					});
+				});
+
+				it('should not review when it cannot read it', async () => {
+					vi.mocked(getMultipleAccountsInfoWithContext).mockRejectedValueOnce(
+						new Error('RPC unavailable')
+					);
+
+					await expect(
+						decode({ base64EncodedTransactionMessage, networkId, address: mockSolAddress })
+					).rejects.toThrow(`The scaled UI amount of ${mockAtaAddress3} could not be read.`);
+				});
 			});
 		});
 

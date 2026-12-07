@@ -1010,6 +1010,8 @@ fn ii_session(
 #[test]
 fn test_get_balance_checks_a_sessions_chain_once() {
     let (pic_setup, ii) = setup_with_ii();
+    // Otherwise the cycles of the start-up work can land in a read measured below.
+    pic_setup.wait_for_startup_work();
     let (caller, chain) = ii_session(&pic_setup, &ii, "balance-once");
 
     let cycles_spent = || {

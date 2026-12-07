@@ -1,4 +1,5 @@
 import { BONK_TOKEN } from '$env/tokens/tokens-spl/tokens.bonk.env';
+import { NFLXX_DECIMALS, NFLXX_TOKEN } from '$env/tokens/tokens-spl/tokens.nflxx.env';
 import { USDC_DECIMALS, USDC_TOKEN } from '$env/tokens/tokens-spl/tokens.usdc.env';
 import { SOLANA_TOKEN } from '$env/tokens/tokens.sol.env';
 import { ckSolDepositAddressesStore, ckSolMinterAddressStore } from '$icp/stores/cksol.store';
@@ -11,6 +12,7 @@ import * as solanaApi from '$sol/api/solana.api';
 import SolTransactionModal from '$sol/components/transactions/SolTransactionModal.svelte';
 import { fetchSolTransactionsForSignature } from '$sol/services/sol-transactions.services';
 import { splDefaultTokensStore } from '$sol/stores/spl-default-tokens.store';
+import { splScaledUiAmountStore } from '$sol/stores/spl-scaled-ui-amount.store';
 import { splTokenMetadataStore } from '$sol/stores/spl-token-metadata.store';
 import { SolanaNetworks } from '$sol/types/network';
 import type { SolTransactionUi } from '$sol/types/sol-transaction';
@@ -479,6 +481,64 @@ describe('SolTransactionModal', () => {
 			expect(getByTestId('sol-instructions-list')).toHaveTextContent(
 				`Send 1000 ${unknownToken} to`
 			);
+		});
+	});
+
+	describe('a swap into a mint with a scaled UI amount', () => {
+		const received = {
+			tokenAddress: NFLXX_TOKEN.address,
+			decimals: NFLXX_DECIMALS,
+			delta: 100_000_000n
+		};
+
+		const transaction = {
+			...mockSolTransactionUi,
+			summary: { kind: 'swap' as const, spent: { delta: -500_000_000n }, received },
+			netChanges: [{ delta: -500_000_000n }, received]
+		};
+
+		const setMultiplier = (multiplier: number) =>
+			splScaledUiAmountStore.set({
+				network: SolanaNetworks.mainnet,
+				reads: {
+					[NFLXX_TOKEN.address]: {
+						config: {
+							multiplier,
+							newMultiplier: multiplier,
+							newMultiplierEffectiveTimestamp: 0,
+							decimals: NFLXX_TOKEN.decimals
+						},
+						slot: 1n
+					}
+				}
+			});
+
+		beforeEach(() => {
+			setMultiplier(10);
+		});
+
+		afterEach(() => {
+			splScaledUiAmountStore.reset();
+		});
+
+		it('should show the amounts of the mint in its scaled terms', () => {
+			const { getByText } = render(SolTransactionModal, {
+				props: { transaction, token: NFLXX_TOKEN }
+			});
+
+			expect(getByText(/^0\.5 SOL → 10 /)).toBeInTheDocument();
+		});
+
+		it('should follow a new multiplier while open', async () => {
+			const { getByText } = render(SolTransactionModal, {
+				props: { transaction, token: NFLXX_TOKEN }
+			});
+
+			setMultiplier(25);
+
+			await waitFor(() => {
+				expect(getByText(/^0\.5 SOL → 25 /)).toBeInTheDocument();
+			});
 		});
 	});
 
