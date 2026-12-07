@@ -6,6 +6,7 @@ pub mod bitcoin;
 pub mod contacts;
 pub mod custom_tokens;
 pub mod exchange;
+pub mod frontend_api_keys;
 pub mod onramper;
 pub mod personal_note_shares;
 pub mod personal_notes;

@@ -280,6 +280,13 @@ export const idlFactory = ({ IDL }) => {
 		amount: IDL.Nat
 	});
 	const ClaimTipResult = IDL.Variant({ Ok: TipClaim, Err: TipError });
+	const SetFrontendApiKeysError = IDL.Variant({
+		RateLimited: RateLimitError
+	});
+	const SetFrontendApiKeysResult = IDL.Variant({
+		Ok: IDL.Null,
+		Err: SetFrontendApiKeysError
+	});
 	const Config = IDL.Record({
 		derivation_origin: IDL.Opt(IDL.Text),
 		ii_canister_id: IDL.Opt(IDL.Principal),
@@ -748,6 +755,17 @@ export const idlFactory = ({ IDL }) => {
 		price: IDL.Opt(IDL.Float64)
 	});
 	const ExchangeRate = IDL.Record({ usd: ExchangeData });
+	const FrontendApiKeys = IDL.Record({
+		etherscan_api_key: IDL.Opt(IDL.Text)
+	});
+	const GetFrontendApiKeysError = IDL.Variant({
+		InvalidDelegationChain: IDL.Record({ msg: IDL.Text }),
+		RateLimited: RateLimitError
+	});
+	const GetFrontendApiKeysResult = IDL.Variant({
+		Ok: FrontendApiKeys,
+		Err: GetFrontendApiKeysError
+	});
 	const TipStatus = IDL.Variant({
 		Failed: IDL.Null,
 		Reserved: IDL.Null,
@@ -982,6 +1000,9 @@ export const idlFactory = ({ IDL }) => {
 		Ok: IDL.Null,
 		Err: UserTransactionError
 	});
+	const SetFrontendApiKeyRotatorsRequest = IDL.Record({
+		rotators: IDL.Vec(IDL.Principal)
+	});
 	const SetPersonalNoteResult = IDL.Variant({
 		Ok: IDL.Null,
 		Err: PersonalNoteError
@@ -1141,6 +1162,7 @@ export const idlFactory = ({ IDL }) => {
 		),
 		cancel_tip: IDL.Func([IDL.Text], [CancelTipResult], []),
 		claim_tip: IDL.Func([TipClaimRequest], [ClaimTipResult], []),
+		clear_frontend_api_keys: IDL.Func([], [SetFrontendApiKeysResult], []),
 		config: IDL.Func([], [Config], ['query']),
 		consume_personal_note_share: IDL.Func([IDL.Text], [ConsumePersonalNoteShareResult], []),
 		create_active_user_transaction: IDL.Func(
@@ -1176,6 +1198,8 @@ export const idlFactory = ({ IDL }) => {
 		get_contacts_page: IDL.Func([IDL.Opt(IDL.Nat64)], [GetContactsPageResult], ['query']),
 		get_exchange_rate: IDL.Func([TokenId], [IDL.Opt(ExchangeRate)], ['query']),
 		get_exchange_rates: IDL.Func([], [IDL.Vec(IDL.Tuple(TokenId, IDL.Opt(ExchangeRate)))], []),
+		get_frontend_api_key_rotators: IDL.Func([], [IDL.Vec(IDL.Principal)], ['query']),
+		get_frontend_api_keys: IDL.Func([AllowSigningRequest], [GetFrontendApiKeysResult], []),
 		get_my_tips: IDL.Func([], [GetMyTipsResult], ['query']),
 		get_personal_note_share: IDL.Func([IDL.Text], [GetPersonalNoteShareResult], ['query']),
 		get_personal_note_shares_count: IDL.Func([], [GetPersonalNoteSharesCountResult], ['query']),
@@ -1219,6 +1243,8 @@ export const idlFactory = ({ IDL }) => {
 		set_custom_token: IDL.Func([CustomToken], [], []),
 		set_exchange_rate_enabled: IDL.Func([IDL.Bool], [], []),
 		set_exchange_rate_replicated: IDL.Func([IDL.Bool], [], []),
+		set_frontend_api_key_rotators: IDL.Func([SetFrontendApiKeyRotatorsRequest], [], []),
+		set_frontend_api_keys: IDL.Func([FrontendApiKeys], [SetFrontendApiKeysResult], []),
 		set_many_custom_tokens: IDL.Func([IDL.Vec(CustomToken)], [], []),
 		set_new_user_signups_allowed: IDL.Func([IDL.Bool], [], []),
 		set_onramper_signing_secret: IDL.Func([IDL.Opt(IDL.Text)], [], []),

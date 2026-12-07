@@ -8,6 +8,7 @@ mod config;
 mod contacts;
 mod custom_token;
 mod exchange;
+mod frontend_api_keys;
 mod onramper;
 mod personal_note_shares;
 mod personal_notes;

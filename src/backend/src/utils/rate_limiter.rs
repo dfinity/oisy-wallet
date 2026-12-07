@@ -89,6 +89,18 @@ thread_local! {
     pub(crate) static SIGN_ONRAMPER_WIDGET_URL_RATE_LIMITER: RateLimiter =
         RateLimiter::new(30, 60 * 1_000_000_000);
 
+    /// Rate-limits `get_frontend_api_keys`: max 10 calls per caller per minute. The wallet reads
+    /// the keys once every 5 minutes in each open tab. A call whose delegation chain the backend
+    /// has already checked costs little; a new chain costs about 1.15B cycles to check.
+    pub(crate) static GET_FRONTEND_API_KEYS_RATE_LIMITER: RateLimiter =
+        RateLimiter::new(10, 60 * 1_000_000_000);
+
+    /// Rate-limits `set_frontend_api_keys` and `clear_frontend_api_keys` together: max 10 calls
+    /// per caller per hour. Only rotators and controllers get past their guard, and rotating or
+    /// clearing the keys takes one call.
+    pub(crate) static SET_FRONTEND_API_KEYS_RATE_LIMITER: RateLimiter =
+        RateLimiter::new(10, 60 * 60 * 1_000_000_000);
+
     /// Rate-limits `save_user_transactions`: max 30 calls per caller per minute. The wallet
     /// saves only newly finalized transactions, one call per token, and a refused save is
     /// sent again with the next load.

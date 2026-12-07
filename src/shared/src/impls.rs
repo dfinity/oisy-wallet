@@ -25,6 +25,11 @@ use crate::{
             ExperimentalFeatureSettingsMap, ExperimentalFeaturesSettings,
             UpdateExperimentalFeaturesSettingsError,
         },
+        frontend_api_keys::{
+            GetFrontendApiKeysRequest, SetFrontendApiKeyRotatorsRequest, SetFrontendApiKeysRequest,
+            MAX_FRONTEND_API_KEY_LENGTH, MAX_FRONTEND_API_KEY_ROTATORS,
+            MAX_II_DELEGATION_PUBLIC_KEY_BYTES, MAX_II_DELEGATION_SIGNATURE_BYTES,
+        },
         network::{
             NetworkSettingsMap, NetworksSettings, SetTestnetsSettingsError,
             UpdateNetworksSettingsError,
@@ -1021,6 +1026,82 @@ impl Validate for GetContactImagesRequest {
     }
 }
 
+/// Checks a frontend API key: 1 to [`MAX_FRONTEND_API_KEY_LENGTH`] characters that need no
+/// escaping in a URL. The error never contains the key, which must stay out of error messages.
+fn validate_frontend_api_key(key: &str, field_name: &str) -> Result<(), Error> {
+    let url_safe =
+        |byte: u8| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~');
+
+    if key.is_empty() || key.len() > MAX_FRONTEND_API_KEY_LENGTH || !key.bytes().all(url_safe) {
+        return Err(Error::msg(format!(
+            "{field_name} must be 1 to {MAX_FRONTEND_API_KEY_LENGTH} ASCII letters, digits, '-', '.', '_' or '~'"
+        )));
+    }
+    Ok(())
+}
+
+impl Validate for SetFrontendApiKeysRequest {
+    fn validate(&self) -> Result<(), Error> {
+        if let Some(key) = &self.etherscan_api_key {
+            validate_frontend_api_key(key, "SetFrontendApiKeysRequest.etherscan_api_key")?;
+        }
+        Ok(())
+    }
+}
+
+impl Validate for GetFrontendApiKeysRequest {
+    fn validate(&self) -> Result<(), Error> {
+        let Some(chain) = &self.ii_delegation_chain else {
+            return Ok(());
+        };
+
+        if chain.delegations.len() != 1 {
+            return Err(Error::msg(
+                "GetFrontendApiKeysRequest.ii_delegation_chain must hold exactly one delegation",
+            ));
+        }
+        validate_collection_size(
+            &chain.public_key,
+            MAX_II_DELEGATION_PUBLIC_KEY_BYTES,
+            "GetFrontendApiKeysRequest.ii_delegation_chain.public_key bytes",
+        )?;
+        for signed in &chain.delegations {
+            if signed.delegation.targets.is_some() {
+                return Err(Error::msg(
+                    "GetFrontendApiKeysRequest.ii_delegation_chain cannot hold delegation targets",
+                ));
+            }
+            validate_collection_size(
+                &signed.delegation.pubkey,
+                MAX_II_DELEGATION_PUBLIC_KEY_BYTES,
+                "GetFrontendApiKeysRequest.ii_delegation_chain delegation pubkey bytes",
+            )?;
+            validate_collection_size(
+                &signed.signature,
+                MAX_II_DELEGATION_SIGNATURE_BYTES,
+                "GetFrontendApiKeysRequest.ii_delegation_chain signature bytes",
+            )?;
+        }
+        Ok(())
+    }
+}
+
+impl Validate for SetFrontendApiKeyRotatorsRequest {
+    fn validate(&self) -> Result<(), Error> {
+        validate_collection_size(
+            &self.rotators,
+            MAX_FRONTEND_API_KEY_ROTATORS,
+            "SetFrontendApiKeyRotatorsRequest.rotators",
+        )?;
+        if self.rotators.contains(&Principal::anonymous()) {
+            return Err(Error::msg(
+                "SetFrontendApiKeyRotatorsRequest.rotators cannot hold the anonymous principal",
+            ));
+        }
+        Ok(())
+    }
+}
+
 impl Validate for ExchangeData {
     fn validate(&self) -> Result<(), Error> {
         if self.timestamp_ns == 0 {
@@ -1672,3 +1753,6 @@ validate_on_deserialize!(ErcTokenId);
 validate_on_deserialize!(UserToken);
 validate_on_deserialize!(ExchangeData);
 validate_on_deserialize!(ExchangeRate);
+validate_on_deserialize!(GetFrontendApiKeysRequest);
+validate_on_deserialize!(SetFrontendApiKeysRequest);
+validate_on_deserialize!(SetFrontendApiKeyRotatorsRequest);

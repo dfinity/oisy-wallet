@@ -1392,3 +1392,192 @@ mod save_user_transactions_request {
         .collect::<Vec<_>>()
     );
 }
+
+mod frontend_api_keys {
+    //! Tests for the requests that change the frontend API keys
+    use candid::{Decode, Encode, Principal};
+
+    use crate::{
+        types::{
+            delegation::{Delegation, IIDelegationChain, SignedDelegation},
+            frontend_api_keys::{
+                GetFrontendApiKeysRequest, SetFrontendApiKeyRotatorsRequest,
+                SetFrontendApiKeysRequest, MAX_FRONTEND_API_KEY_LENGTH,
+                MAX_FRONTEND_API_KEY_ROTATORS, MAX_II_DELEGATION_PUBLIC_KEY_BYTES,
+                MAX_II_DELEGATION_SIGNATURE_BYTES,
+            },
+        },
+        validate::{test_validate_on_deserialize, TestVector, Validate},
+    };
+
+    fn keys_request(etherscan_api_key: Option<String>) -> SetFrontendApiKeysRequest {
+        SetFrontendApiKeysRequest { etherscan_api_key }
+    }
+
+    /// A request whose chain has the shape II issues, at the size limits, changed by `edit`.
+    fn chain_request(edit: impl FnOnce(&mut IIDelegationChain)) -> GetFrontendApiKeysRequest {
+        let mut chain = IIDelegationChain {
+            public_key: vec![1; MAX_II_DELEGATION_PUBLIC_KEY_BYTES],
+            delegations: vec![SignedDelegation {
+                delegation: Delegation {
+                    pubkey: vec![2; MAX_II_DELEGATION_PUBLIC_KEY_BYTES],
+                    expiration: 1,
+                    targets: None,
+                },
+                signature: vec![3; MAX_II_DELEGATION_SIGNATURE_BYTES],
+            }],
+        };
+        edit(&mut chain);
+        GetFrontendApiKeysRequest {
+            ii_delegation_chain: Some(chain),
+        }
+    }
+
+    fn rotators(count: usize) -> SetFrontendApiKeyRotatorsRequest {
+        SetFrontendApiKeyRotatorsRequest {
+            rotators: (0..count)
+                .map(|index| Principal::from_slice(&index.to_be_bytes()))
+                .collect(),
+        }
+    }
+
+    test_validate_on_deserialize!(
+        SetFrontendApiKeysRequest,
+        [
+            TestVector {
+                description: "no key, which keeps the stored one",
+                input: keys_request(None),
+                valid: true,
+            },
+            TestVector {
+                description: "an Etherscan key",
+                input: keys_request(Some("ABCDEFGHIJKLMNOPQRSTUVWXYZ12345678".to_string())),
+                valid: true,
+            },
+            TestVector {
+                description: "every kind of character a key may hold",
+                input: keys_request(Some("az-AZ.09_~".to_string())),
+                valid: true,
+            },
+            TestVector {
+                description: "a key at the length limit",
+                input: keys_request(Some("K".repeat(MAX_FRONTEND_API_KEY_LENGTH))),
+                valid: true,
+            },
+            TestVector {
+                description: "a key over the length limit",
+                input: keys_request(Some("K".repeat(MAX_FRONTEND_API_KEY_LENGTH + 1))),
+                valid: false,
+            },
+            TestVector {
+                description: "an empty key",
+                input: keys_request(Some(String::new())),
+                valid: false,
+            },
+            TestVector {
+                description: "a key that would add a parameter to the request URL",
+                input: keys_request(Some("KEY&module=proxy".to_string())),
+                valid: false,
+            },
+            TestVector {
+                description: "a key with a space",
+                input: keys_request(Some("KEY KEY".to_string())),
+                valid: false,
+            },
+            TestVector {
+                description: "a key with a non-ASCII letter",
+                input: keys_request(Some("KÉY".to_string())),
+                valid: false,
+            },
+        ]
+    );
+
+    test_validate_on_deserialize!(
+        GetFrontendApiKeysRequest,
+        [
+            TestVector {
+                description: "no chain, as a controller may send",
+                input: GetFrontendApiKeysRequest {
+                    ii_delegation_chain: None,
+                },
+                valid: true,
+            },
+            TestVector {
+                description: "a chain of the shape II issues, at the size limits",
+                input: chain_request(|_| {}),
+                valid: true,
+            },
+            TestVector {
+                description: "a chain with no delegation",
+                input: chain_request(|chain| chain.delegations.clear()),
+                valid: false,
+            },
+            TestVector {
+                description: "a chain with two delegations",
+                input: chain_request(|chain| chain.delegations.push(chain.delegations[0].clone())),
+                valid: false,
+            },
+            TestVector {
+                description: "a delegation with targets",
+                input: chain_request(|chain| {
+                    chain.delegations[0].delegation.targets = Some(vec![Principal::anonymous()]);
+                }),
+                valid: false,
+            },
+            TestVector {
+                description: "a chain public key over the limit",
+                input: chain_request(|chain| chain.public_key.push(0)),
+                valid: false,
+            },
+            TestVector {
+                description: "a delegation public key over the limit",
+                input: chain_request(|chain| chain.delegations[0].delegation.pubkey.push(0)),
+                valid: false,
+            },
+            TestVector {
+                description: "a signature over the limit",
+                input: chain_request(|chain| chain.delegations[0].signature.push(0)),
+                valid: false,
+            },
+        ]
+    );
+
+    test_validate_on_deserialize!(
+        SetFrontendApiKeyRotatorsRequest,
+        [
+            TestVector {
+                description: "an empty list, which leaves the keys to the controllers",
+                input: rotators(0),
+                valid: true,
+            },
+            TestVector {
+                description: "a list at the size limit",
+                input: rotators(MAX_FRONTEND_API_KEY_ROTATORS),
+                valid: true,
+            },
+            TestVector {
+                description: "a list over the size limit",
+                input: rotators(MAX_FRONTEND_API_KEY_ROTATORS + 1),
+                valid: false,
+            },
+            TestVector {
+                description: "a list holding the anonymous principal",
+                input: SetFrontendApiKeyRotatorsRequest {
+                    rotators: vec![Principal::from_slice(&[1]), Principal::anonymous()],
+                },
+                valid: false,
+            },
+        ]
+    );
+
+    #[test]
+    fn a_refused_key_stays_out_of_the_error() {
+        let refused = "SECRET&KEY";
+
+        let error = keys_request(Some(refused.to_string()))
+            .validate()
+            .unwrap_err();
+
+        assert!(!error.to_string().contains(refused));
+    }
+}
