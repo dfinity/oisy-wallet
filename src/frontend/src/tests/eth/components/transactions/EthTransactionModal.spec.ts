@@ -2,6 +2,7 @@ import { USDC_TOKEN } from '$env/tokens/tokens-erc20/tokens.usdc.env';
 import { ETHEREUM_TOKEN } from '$env/tokens/tokens.eth.env';
 import EthTransactionModal from '$eth/components/transactions/EthTransactionModal.svelte';
 import { ERC20_DEPOSIT_HASH, ERC20_TRANSFER_HASH } from '$eth/constants/erc20.constants';
+import { erc20ScaledUiAmountStore } from '$eth/stores/erc20-scaled-ui-amount.store';
 import { ethTransactionsStore } from '$eth/stores/eth-transactions.store';
 import { mapAddressToName } from '$eth/utils/transactions.utils';
 import { ZERO } from '$lib/constants/app.constants';
@@ -599,6 +600,37 @@ describe('EthTransactionModal', () => {
 
 				expect(getByText(mockTransferRecipient)).toBeInTheDocument();
 			});
+		});
+	});
+
+	describe('with a token with a scaled UI amount', () => {
+		beforeEach(() => {
+			erc20ScaledUiAmountStore.reset();
+			erc20ScaledUiAmountStore.set({
+				tokenId: USDC_TOKEN.id,
+				multiplier: 4_000_000_000_000_000_000n
+			});
+		});
+
+		afterEach(() => {
+			erc20ScaledUiAmountStore.reset();
+		});
+
+		it('should display the amount of the token in its scaled terms', () => {
+			const { getAllByText, queryByText } = render(EthTransactionModal, {
+				transaction: { ...mockEthTransactionUi, value: 1_500_000n },
+				token: USDC_TOKEN
+			});
+
+			const formatted = (value: bigint) =>
+				`${formatToken({
+					value,
+					unitName: USDC_TOKEN.decimals,
+					displayDecimals: USDC_TOKEN.decimals
+				})} ${USDC_TOKEN.symbol}`;
+
+			expect(getAllByText(formatted(6_000_000n))[0]).toBeInTheDocument();
+			expect(queryByText(formatted(1_500_000n))).not.toBeInTheDocument();
 		});
 	});
 });

@@ -2,8 +2,10 @@
 	import { assertNever, nonNullish } from '@dfinity/utils';
 	import { ercFungibleTokens } from '$eth/derived/erc-fungible.derived';
 	import { ercTransfersByNetworkAndHash } from '$eth/derived/eth-transactions.derived';
+	import { erc20ScaledUiAmountStore } from '$eth/stores/erc20-scaled-ui-amount.store';
 	import type { Erc20Token } from '$eth/types/erc20';
 	import type { EthTransactionUi } from '$eth/types/eth-transaction';
+	import { toDisplayedErc20Amount } from '$eth/utils/erc20-scaled-ui-amount.utils';
 	import { isSupportedEthToken } from '$eth/utils/eth.utils';
 	import { isTokenEthereumNative } from '$eth/utils/native-token.utils';
 	import {
@@ -169,7 +171,11 @@
 
 		if (nonNullish(approveValue)) {
 			const valueText = formatToken({
-				value: approveValue,
+				value: toDisplayedErc20Amount({
+					amount: approveValue,
+					token: displayToken,
+					scaledUiAmounts: $erc20ScaledUiAmountStore
+				}),
 				displayDecimals: displayToken.decimals,
 				unitName: displayToken.decimals
 			});
@@ -184,7 +190,13 @@
 		nonNullish(transferToken)
 			? formatErcTransferAsset({
 					token: transferToken,
-					value: transferValue,
+					value: nonNullish(transferValue)
+						? toDisplayedErc20Amount({
+								amount: transferValue,
+								token: transferToken,
+								scaledUiAmounts: $erc20ScaledUiAmountStore
+							})
+						: transferValue,
 					tokenId: ercTransfer?.transaction.tokenId
 				})
 			: undefined
@@ -274,7 +286,11 @@
 			? nonNullish(gasFee)
 				? gasFee * -1n
 				: undefined
-			: value * (type === 'send' || type === 'deposit' ? -1n : 1n)
+			: toDisplayedErc20Amount({
+					amount: value,
+					token,
+					scaledUiAmounts: $erc20ScaledUiAmountStore
+				}) * (type === 'send' || type === 'deposit' ? -1n : 1n)
 	);
 
 	let transactionDate = $derived(timestamp ?? displayTimestamp);

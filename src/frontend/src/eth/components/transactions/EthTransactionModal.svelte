@@ -5,8 +5,10 @@
 	import { erc20Tokens } from '$eth/derived/erc20.derived';
 	import { ercTransfersByNetworkAndHash } from '$eth/derived/eth-transactions.derived';
 	import { enabledEthEvmNativeTokens } from '$eth/derived/native-tokens.derived';
+	import { erc20ScaledUiAmountStore } from '$eth/stores/erc20-scaled-ui-amount.store';
 	import type { EthTransactionUi } from '$eth/types/eth-transaction';
 	import { isTokenErc } from '$eth/utils/erc.utils';
+	import { toDisplayedErc20Amount } from '$eth/utils/erc20-scaled-ui-amount.utils';
 	import { isTokenErc721 } from '$eth/utils/erc721.utils';
 	import { getExplorerUrl } from '$eth/utils/eth.utils';
 	import { isTokenEthereumNative } from '$eth/utils/native-token.utils';
@@ -155,7 +157,13 @@
 		nonNullish(transferToken)
 			? formatErcTransferAsset({
 					token: transferToken,
-					value: transferValue,
+					value: nonNullish(transferValue)
+						? toDisplayedErc20Amount({
+								amount: transferValue,
+								token: transferToken,
+								scaledUiAmounts: $erc20ScaledUiAmountStore
+							})
+						: transferValue,
 					tokenId: ercTransfer?.transaction.tokenId
 				})
 			: undefined
@@ -277,7 +285,13 @@
 	);
 
 	let displayValue = $derived(
-		(isErc20Deposit || isTransferFeeEntry || showAsFee) && nonNullish(gasFee) ? gasFee : value
+		(isErc20Deposit || isTransferFeeEntry || showAsFee) && nonNullish(gasFee)
+			? gasFee
+			: toDisplayedErc20Amount({
+					amount: value,
+					token: token ?? undefined,
+					scaledUiAmounts: $erc20ScaledUiAmountStore
+				})
 	);
 
 	let displayType = $derived(isErc20Deposit ? 'deposit' : type);
@@ -313,7 +327,11 @@
 							})}
 						{:else if nonNullish(approveValue)}
 							{formatToken({
-								value: approveValue,
+								value: toDisplayedErc20Amount({
+									amount: approveValue,
+									token: displayToken,
+									scaledUiAmounts: $erc20ScaledUiAmountStore
+								}),
 								unitName: displayToken.decimals,
 								displayDecimals: displayToken.decimals
 							})}
