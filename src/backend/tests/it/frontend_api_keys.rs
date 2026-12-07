@@ -46,6 +46,10 @@ fn set_rotators(pic_setup: &PicBackend, rotators: Vec<Principal>) -> Result<(), 
     )
 }
 
+fn get_rotators(pic_setup: &PicBackend, caller: Principal) -> Result<Vec<Principal>, String> {
+    pic_setup.query::<Vec<Principal>>(caller, "get_frontend_api_key_rotators", ())
+}
+
 fn set_keys(
     pic_setup: &PicBackend,
     caller: Principal,
@@ -451,6 +455,33 @@ fn set_frontend_api_key_rotators_refuses_a_list_it_must_not_store() {
         set_keys(&pic_setup, rotator(), etherscan_key(ETHERSCAN_KEY)).is_err(),
         "no refused list should have been stored"
     );
+}
+
+#[test]
+fn get_frontend_api_key_rotators_lists_the_rotators_for_a_rotator_and_a_controller() {
+    let pic_setup = setup();
+    set_rotators(&pic_setup, vec![rotator(), user()]).expect("controller should set the rotators");
+
+    for caller in [rotator(), controller()] {
+        assert_eq!(
+            get_rotators(&pic_setup, caller),
+            Ok(vec![rotator(), user()]),
+            "{caller} should see the rotators"
+        );
+    }
+}
+
+#[test]
+fn get_frontend_api_key_rotators_rejects_callers_off_the_rotators_list() {
+    let pic_setup = setup();
+    set_rotators(&pic_setup, vec![rotator()]).expect("controller should set the rotators");
+
+    for caller in [user(), Principal::anonymous()] {
+        assert!(
+            get_rotators(&pic_setup, caller).is_err(),
+            "{caller} is not a rotator and should be rejected by the guard"
+        );
+    }
 }
 
 #[test]

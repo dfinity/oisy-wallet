@@ -1,7 +1,7 @@
 use candid::Principal;
 use ic_cdk::{
     api::{is_controller, msg_caller, time},
-    update,
+    query, update,
 };
 use ic_certification::{Certificate, LookupResult};
 use serde::Deserialize;
@@ -187,6 +187,15 @@ pub fn set_frontend_api_keys(request: SetFrontendApiKeysRequest) -> SetFrontendA
 #[update(guard = "caller_is_controller")]
 pub fn set_frontend_api_key_rotators(request: SetFrontendApiKeyRotatorsRequest) {
     mutate_frontend_api_keys(|stored| stored.rotators = request.rotators);
+}
+
+/// Returns the list of principals who may call [`set_frontend_api_keys`].
+///
+/// For the same callers as [`set_frontend_api_keys`], because the backend is the only record of
+/// the list.
+#[query(guard = "caller_is_frontend_api_key_rotator")]
+pub fn get_frontend_api_key_rotators() -> Vec<Principal> {
+    with_frontend_api_keys(|stored| stored.rotators.clone())
 }
 
 #[cfg(test)]
