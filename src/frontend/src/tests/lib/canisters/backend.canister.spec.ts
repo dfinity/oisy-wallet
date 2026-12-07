@@ -2225,6 +2225,104 @@ describe('backend.canister', () => {
 		});
 	});
 
+	describe('getPersonalNotesEncryptedVetkey', () => {
+		const params = {
+			transportPublicKey: new Uint8Array([1, 2, 3]),
+			iiDelegationChain: mockIIDelegationChain
+		};
+
+		it('should send the transport key with the delegation chain and return the vetKey', async () => {
+			service.get_personal_notes_encrypted_vetkey.mockResolvedValue({ Ok: new Uint8Array([7]) });
+
+			const { getPersonalNotesEncryptedVetkey } = await createBackendCanister({
+				serviceOverride: service
+			});
+
+			const result = await getPersonalNotesEncryptedVetkey(params);
+
+			expect(result).toEqual(new Uint8Array([7]));
+			expect(service.get_personal_notes_encrypted_vetkey).toHaveBeenCalledExactlyOnceWith(
+				params.transportPublicKey,
+				mockIIDelegationChain
+			);
+		});
+
+		it('should throw when the backend refuses the delegation chain', async () => {
+			service.get_personal_notes_encrypted_vetkey.mockResolvedValue({
+				Err: { InvalidDelegationChain: { msg: 'II delegation chain is required' } }
+			});
+
+			const { getPersonalNotesEncryptedVetkey } = await createBackendCanister({
+				serviceOverride: service
+			});
+
+			await expect(getPersonalNotesEncryptedVetkey(params)).rejects.toThrow(
+				'II delegation chain verification failed: II delegation chain is required'
+			);
+		});
+	});
+
+	describe('getTipEncryptedVetkey', () => {
+		const params = {
+			transportPublicKey: new Uint8Array([1, 2, 3]),
+			iiDelegationChain: mockIIDelegationChain
+		};
+
+		it('should send the transport key with the delegation chain and return the vetKey', async () => {
+			service.get_tip_encrypted_vetkey.mockResolvedValue({ Ok: new Uint8Array([7]) });
+
+			const { getTipEncryptedVetkey } = await createBackendCanister({ serviceOverride: service });
+
+			const result = await getTipEncryptedVetkey(params);
+
+			expect(result).toEqual(new Uint8Array([7]));
+			expect(service.get_tip_encrypted_vetkey).toHaveBeenCalledExactlyOnceWith(
+				params.transportPublicKey,
+				mockIIDelegationChain
+			);
+		});
+
+		it('should throw the refusal when the backend refuses the delegation chain', async () => {
+			const refusal = { InvalidDelegationChain: { msg: 'II delegation chain is required' } };
+			service.get_tip_encrypted_vetkey.mockResolvedValue({ Err: refusal });
+
+			const { getTipEncryptedVetkey } = await createBackendCanister({ serviceOverride: service });
+
+			await expect(getTipEncryptedVetkey(params)).rejects.toEqual(refusal);
+		});
+	});
+
+	describe('createTip', () => {
+		const request = {
+			tip_id: 'tip-id',
+			ledger_canister_id: Principal.fromText('mxzaz-hqaaa-aaaar-qaada-cai'),
+			amount: 500_000n,
+			expires_at_ns: 1_000_000n,
+			message: toNullable<string>(),
+			claim_code_hash: new Uint8Array(32),
+			ii_delegation_chain: mockIIDelegationChain
+		};
+
+		it('should send the request with the delegation chain', async () => {
+			service.create_tip.mockResolvedValue({ Ok: null });
+
+			const { createTip } = await createBackendCanister({ serviceOverride: service });
+
+			await createTip(request);
+
+			expect(service.create_tip).toHaveBeenCalledExactlyOnceWith(request);
+		});
+
+		it('should throw the refusal when the backend refuses the delegation chain', async () => {
+			const refusal = { InvalidDelegationChain: { msg: 'II delegation chain is required' } };
+			service.create_tip.mockResolvedValue({ Err: refusal });
+
+			const { createTip } = await createBackendCanister({ serviceOverride: service });
+
+			await expect(createTip(request)).rejects.toEqual(refusal);
+		});
+	});
+
 	describe('createActiveUserTransaction', () => {
 		const errorResponse = { Err: mockActiveUserTransactionErrorNotFound };
 
