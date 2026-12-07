@@ -1508,6 +1508,11 @@ mod frontend_api_keys {
                 valid: true,
             },
             TestVector {
+                description: "a chain with no delegation",
+                input: chain_request(|chain| chain.delegations.clear()),
+                valid: false,
+            },
+            TestVector {
                 description: "a chain with two delegations",
                 input: chain_request(|chain| chain.delegations.push(chain.delegations[0].clone())),
                 valid: false,

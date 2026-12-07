@@ -1055,11 +1055,11 @@ impl Validate for GetFrontendApiKeysRequest {
             return Ok(());
         };
 
-        validate_collection_size(
-            &chain.delegations,
-            1,
-            "GetFrontendApiKeysRequest.ii_delegation_chain.delegations",
-        )?;
+        if chain.delegations.len() != 1 {
+            return Err(Error::msg(
+                "GetFrontendApiKeysRequest.ii_delegation_chain must hold exactly one delegation",
+            ));
+        }
         validate_collection_size(
             &chain.public_key,
             MAX_II_DELEGATION_PUBLIC_KEY_BYTES,
