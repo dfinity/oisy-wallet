@@ -23,6 +23,7 @@ describe('EarningTopRateCard', () => {
 		networkNames: ['Ethereum', 'Internet Computer'],
 		apy: 6.47,
 		earningPotentialUsd: 64.7,
+		hasPosition: false,
 		action: vi.fn().mockResolvedValue(undefined),
 		...overrides
 	});
@@ -37,7 +38,10 @@ describe('EarningTopRateCard', () => {
 
 	it('shows the token, its APY and the Liquidium tag', () => {
 		const { container } = render(EarningTopRateCard, {
-			props: { topRate: topRate(), uninvestedUsd: 1_000 }
+			props: {
+				topRate: topRate(),
+				uninvestedUsd: 1_000
+			}
 		});
 
 		expect(container).toHaveTextContent('USDT');
@@ -51,7 +55,10 @@ describe('EarningTopRateCard', () => {
 
 	it('shows the Autopilot tag for an Autopilot vault', () => {
 		const { container } = render(EarningTopRateCard, {
-			props: { topRate: topRate({ providerId: 'harvest-autopilot' }), uninvestedUsd: 1_000 }
+			props: {
+				topRate: topRate({ providerId: 'harvest-autopilot' }),
+				uninvestedUsd: 1_000
+			}
 		});
 
 		expect(container).toHaveTextContent(en.vaults.text.autopilot);
@@ -59,7 +66,10 @@ describe('EarningTopRateCard', () => {
 
 	it('names every network the rate applies to', () => {
 		const { getByRole } = render(EarningTopRateCard, {
-			props: { topRate: topRate(), uninvestedUsd: 1_000 }
+			props: {
+				topRate: topRate(),
+				uninvestedUsd: 1_000
+			}
 		});
 
 		expect(getByRole('img', { name: 'Ethereum, Internet Computer' })).toBeInTheDocument();
@@ -87,7 +97,10 @@ describe('EarningTopRateCard', () => {
 
 	it('names the token under its symbol', () => {
 		const { getByText } = render(EarningTopRateCard, {
-			props: { topRate: topRate(), uninvestedUsd: 1_000 }
+			props: {
+				topRate: topRate(),
+				uninvestedUsd: 1_000
+			}
 		});
 
 		expect(getByText(getTokenDisplayName(USDT_TOKEN))).toBeInTheDocument();
@@ -95,7 +108,10 @@ describe('EarningTopRateCard', () => {
 
 	it('shows in bold blue up to what the rate earns in a year, above the APY, without the total not invested', () => {
 		const { container, getByText } = render(EarningTopRateCard, {
-			props: { topRate: topRate(), uninvestedUsd: 1_000 }
+			props: {
+				topRate: topRate(),
+				uninvestedUsd: 1_000
+			}
 		});
 
 		const potential = replacePlaceholders(en.stake.text.potential_earning_per_year_short, {
@@ -127,7 +143,10 @@ describe('EarningTopRateCard', () => {
 		const action = vi.fn().mockResolvedValue(undefined);
 
 		const { getByRole } = render(EarningTopRateCard, {
-			props: { topRate: topRate({ action }), uninvestedUsd: 1_000 }
+			props: {
+				topRate: topRate({ action }),
+				uninvestedUsd: 1_000
+			}
 		});
 
 		await fireEvent.click(getByRole('button'));
