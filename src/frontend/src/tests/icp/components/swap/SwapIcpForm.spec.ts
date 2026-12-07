@@ -21,7 +21,7 @@ import { SWAP_AMOUNTS_CONTEXT_KEY, initSwapAmountsStore } from '$lib/stores/swap
 import { initSwapQuoteActivityStore } from '$lib/stores/swap-quote-activity.store';
 import { SWAP_RECEIVE_SHORTCUTS_CONTEXT_KEY } from '$lib/stores/swap-receive-shortcuts.store';
 import { SWAP_CONTEXT_KEY, initSwapContext } from '$lib/stores/swap.store';
-import type { ChainFusionSwapDetails, SwapMappedResult } from '$lib/types/swap';
+import type { ChainFusionSwapDetails, SwapMappedResult, SwapQuoteError } from '$lib/types/swap';
 import { formatToken } from '$lib/utils/format.utils';
 import { replacePlaceholders } from '$lib/utils/i18n.utils';
 import { parseTokenId } from '$lib/validation/token.validation';
@@ -908,6 +908,58 @@ describe('SwapIcpForm', () => {
 					displayDecimals: icpToken.decimals
 				})
 			);
+		});
+	});
+
+	describe('paused ICPSwap pool', () => {
+		// `amountForSwap` has to match what the user types, or `SwapForm` reads the quote as
+		// still loading and no message is reached.
+		const renderWithQuote = ({
+			swaps = [],
+			quoteError
+		}: {
+			swaps?: SwapMappedResult[];
+			quoteError?: SwapQuoteError;
+		}) => {
+			const amountsStore = initSwapAmountsStore();
+			amountsStore.setSwaps({
+				swaps,
+				amountForSwap: 1.5,
+				selectedProvider: swaps[0],
+				quoteError
+			});
+			mockContext.set(SWAP_AMOUNTS_CONTEXT_KEY, { store: amountsStore });
+
+			return render(SwapIcpForm, {
+				props: { ...props, swapAmount: undefined },
+				context: mockContext
+			});
+		};
+
+		it('says the pool is paused instead of the generic not-offered message', async () => {
+			const { container, getByText, queryByText } = renderWithQuote({
+				quoteError: { type: 'icp-swap-pool-paused' }
+			});
+
+			await enterAmount({ container, value: '1.5' });
+
+			await waitFor(() => {
+				expect(getByText(en.swap.text.icp_swap_pool_paused_info)).toBeInTheDocument();
+			});
+
+			expect(queryByText(en.swap.text.swap_is_not_offered)).not.toBeInTheDocument();
+		});
+
+		it('says nothing about the pause when no quote error names it', async () => {
+			const { container, getByText, queryByText } = renderWithQuote({});
+
+			await enterAmount({ container, value: '1.5' });
+
+			await waitFor(() => {
+				expect(getByText(en.swap.text.swap_is_not_offered)).toBeInTheDocument();
+			});
+
+			expect(queryByText(en.swap.text.icp_swap_pool_paused_info)).not.toBeInTheDocument();
 		});
 	});
 });
