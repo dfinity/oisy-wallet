@@ -163,7 +163,11 @@
 			return;
 		}
 
-		if (isNullish(utxosFee)) {
+		// Taken once, as for a send in the wallet: the check and the send use the selection and fee
+		// the user confirmed, even if the loader prices again during the check.
+		const preparedUtxosFee = utxosFee;
+
+		if (isNullish(preparedUtxosFee)) {
 			toastsError({
 				msg: { text: $i18n.send.assertion.utxos_fee_missing }
 			});
@@ -182,14 +186,14 @@
 		const sendTrackingEventMetadata = {
 			...sharedTrackingEventMetadata,
 			source: AI_ASSISTANT_SEND_TOKEN_SOURCE,
-			feeSatoshis: utxosFee.feeSatoshis.toString()
+			feeSatoshis: preparedUtxosFee.feeSatoshis.toString()
 		};
 
 		// Validate UTXOs before proceeding
 		if (BTC_EXTENSION_FEATURE_FLAG_ENABLED) {
 			try {
 				await validateBtcSend({
-					utxosFee,
+					utxosFee: preparedUtxosFee,
 					source,
 					destination,
 					amount,
@@ -223,7 +227,7 @@
 			await sendBtc({
 				destination,
 				amount,
-				utxosFee,
+				utxosFee: preparedUtxosFee,
 				network,
 				source,
 				identity: $authIdentity

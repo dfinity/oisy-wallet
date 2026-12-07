@@ -25,12 +25,12 @@ use shared::types::{
 
 use crate::{
     bitcoin::{
-        api::{self, GetAllUtxosError},
+        api::{self, AllUtxos, GetAllUtxosError},
         broadcast_state_model::{
             begin_broadcast, finish_broadcast, reserve_without_broadcast,
             retain_reserved_broadcasts, with_btc_broadcast_states, BroadcastTarget,
         },
-        pending_tx_model::BtcUserPendingTransactionsModel,
+        pending_tx_model::{BtcUserPendingTransactionsModel, TipUtxos},
         tx_validator,
     },
     delegation, signer,
@@ -173,7 +173,7 @@ pub async fn btc_add_pending_transaction(
                 principal,
                 &source_address,
                 &current_utxos,
-                tip_utxos.as_deref(),
+                &tip_utxos,
                 snapshot_started_ns,
                 reserved_at_ns,
             );
@@ -363,7 +363,7 @@ pub async fn btc_broadcast_transaction(
                 principal,
                 &source_address,
                 &current_utxos,
-                tip_utxos.as_deref(),
+                &tip_utxos,
                 snapshot_started_ns,
                 reserved_at_ns,
             );
@@ -545,7 +545,7 @@ async fn get_utxos_and_prune(
             principal,
             &source_address,
             &current_utxos,
-            tip_utxos.as_deref(),
+            &tip_utxos,
             snapshot_started_ns,
             now_ns,
         );
@@ -562,38 +562,74 @@ async fn get_utxos_and_prune(
 /// and still spends one of the first (see `BtcUserPendingTransactionsModel::needs_tip_utxos`), so
 /// the backend pays for the second read only in that window.
 ///
-/// The tip UTXOs are `None` when not needed or when their read fails, as it does when the two reads
-/// together need more pages than `BTC_UTXO_PAGES_RATE_LIMITER` allows. The pruning then frees such
-/// a transaction after the hour, as without the tip: a failed read never keeps its inputs reserved.
+/// The tip is read like the first, from its own page budget (`BTC_UTXO_TIP_PAGES_RATE_LIMITER`), so
+/// a read the budget stops is kept and goes on in the caller's later calls, beside the caller's
+/// read at the other floor, and the pruning keeps such a transaction while it does
+/// ([`TipUtxos::Reading`]). A tip read under way also goes on in a call whose read at the other
+/// floor is stopped by its budget, as that read starts over 5 minutes after it finishes and would
+/// otherwise leave the tip read too few calls to finish within its hour. A finished tip read stays
+/// kept until the hour after its first page, so the pruning still has it when that read finishes
+/// again. The tip is
+/// [`TipUtxos::Unread`] when not needed, when its read fails, or when its read stops and cannot be
+/// kept: the pruning then frees such a transaction after the hour, so a tip that cannot be read
+/// never keeps its inputs reserved.
 async fn get_utxos_for_prune(
     network: BitcoinNetwork,
     principal: Principal,
     address: &str,
-) -> Result<(u64, Vec<Utxo>, Option<Vec<Utxo>>), GetAllUtxosError> {
-    let snapshot_started_ns = time();
-    let current_utxos = api::get_all_utxos(
+) -> Result<(u64, Vec<Utxo>, TipUtxos), GetAllUtxosError> {
+    let AllUtxos {
+        utxos: current_utxos,
+        read_started_ns: snapshot_started_ns,
+    } = match api::get_all_utxos(
         network,
         address.to_string(),
         Some(MIN_CONFIRMATIONS_ACCEPTED_BTC_TX),
         principal,
     )
-    .await?;
+    .await
+    {
+        Ok(current) => current,
+        Err(err) => {
+            if matches!(err, GetAllUtxosError::RateLimited(_))
+                && api::has_kept_read(network, address, Some(TIP_MIN_CONFIRMATIONS), principal)
+            {
+                // Only to move the kept tip read on: this call prunes nothing.
+                let _ = api::get_all_tip_utxos(
+                    network,
+                    address.to_string(),
+                    Some(TIP_MIN_CONFIRMATIONS),
+                    principal,
+                )
+                .await;
+            }
+            return Err(err);
+        }
+    };
 
     let needs_tip_utxos = mutate_state(|state| {
         BtcUserPendingTransactionsModel::new(&mut state.btc_user_pending_transactions, None, None)
             .needs_tip_utxos(&principal, address, &current_utxos, time())
     });
     let tip_utxos = if needs_tip_utxos {
-        api::get_all_utxos(
+        match api::get_all_tip_utxos(
             network,
             address.to_string(),
             Some(TIP_MIN_CONFIRMATIONS),
             principal,
         )
         .await
-        .ok()
+        {
+            Ok(tip) => TipUtxos::read(&tip.utxos, tip.read_started_ns),
+            Err(GetAllUtxosError::RateLimited(_))
+                if api::has_kept_read(network, address, Some(TIP_MIN_CONFIRMATIONS), principal) =>
+            {
+                TipUtxos::Reading
+            }
+            Err(_) => TipUtxos::Unread,
+        }
     } else {
-        None
+        TipUtxos::Unread
     };
 
     Ok((snapshot_started_ns, current_utxos, tip_utxos))
