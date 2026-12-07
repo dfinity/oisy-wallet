@@ -259,6 +259,25 @@ describe('DappsCarousel', () => {
 			expect(queryByText(title)).not.toBeInTheDocument();
 		});
 
+		it("starts waiting for Liquidium's rates only once the user's profile has loaded", async () => {
+			vi.useFakeTimers();
+			mockTopRates([topRate()]);
+			userProfileStore.reset();
+			liquidiumStore.setLoaded(false);
+
+			const { getByText } = render(DappsCarousel);
+
+			await vi.advanceTimersByTimeAsync(LIQUIDIUM_TOP_RATE_CAROUSEL_WAIT_MILLIS);
+
+			userProfileStore.set({ profile: mockUserProfile, certified: false });
+			await vi.advanceTimersByTimeAsync(LIQUIDIUM_TOP_RATE_CAROUSEL_WAIT_MILLIS - 1);
+
+			liquidiumStore.setLoaded(true);
+			await tick();
+
+			expect(getByText(title)).toBeInTheDocument();
+		});
+
 		it('opens the Liquidium page from a button named by its text', async () => {
 			const action = vi.fn().mockResolvedValue(undefined);
 			mockTopRates([topRate({ action })]);

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { isNullish, nonNullish } from '@dfinity/utils';
-	import { onMount, untrack } from 'svelte';
+	import { untrack } from 'svelte';
 	import { dAppDescriptions } from '$env/dapp-descriptions.env';
 	import { rewardCampaigns, FEATURED_REWARD_CAROUSEL_SLIDE_ID } from '$env/reward-campaigns.env';
 	import type { RewardCampaignDescription } from '$env/types/env-reward';
@@ -63,8 +63,13 @@
 	});
 
 	// A slow Liquidium must not hold back the other cards: past this wait, the carousel shows without
-	// the Liquidium card, and a later answer no longer adds it.
-	onMount(() => {
+	// the Liquidium card, and a later answer no longer adds it. The wait starts once the user's profile
+	// has loaded: Liquidium starts loading only then, while the desktop carousel is there before.
+	$effect(() => {
+		if (!$userProfileLoaded) {
+			return;
+		}
+
 		const timer = setTimeout(() => {
 			liquidiumTopRateTaken = true;
 		}, LIQUIDIUM_TOP_RATE_CAROUSEL_WAIT_MILLIS);
