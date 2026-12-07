@@ -1487,7 +1487,7 @@
 			"max_slippage_error": "Допустимое проскальзывание не может быть 0% или превышать $maxSlippage%",
 			"swap_button": "Обменять сейчас",
 			"swap_is_not_offered": "Этот обмен в настоящее время не предлагается.",
-			"icp_swap_pool_paused_info": "",
+			"icp_swap_pool_paused_info": "ICPSwap приостановил пул для этой пары. Попробуйте позже.",
 			"swap_amount_too_low": "",
 			"swap_amount_too_low_minimum": "",
 			"executing_transaction": "Выполнение транзакции...",

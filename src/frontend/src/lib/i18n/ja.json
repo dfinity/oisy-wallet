@@ -1487,7 +1487,7 @@
 			"max_slippage_error": "スリッページ許容度は0%にできません。また$maxSlippage%を超えることもできません。",
 			"swap_button": "今すぐスワップ",
 			"swap_is_not_offered": "このスワップは現在提供されていません。",
-			"icp_swap_pool_paused_info": "",
+			"icp_swap_pool_paused_info": "ICPSwap がこのペアのプールを一時停止しています。後ほど再試行してください。",
 			"swap_amount_too_low": "",
 			"swap_amount_too_low_minimum": "",
 			"executing_transaction": "トランザクションを実行中...",
