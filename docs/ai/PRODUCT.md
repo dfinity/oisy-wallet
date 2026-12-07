@@ -1227,6 +1227,18 @@ When a row reaches a terminal state it refreshes the wallet and reports into the
 
 ---
 
+## Earn
+
+### Top rates
+
+A top rate is an earning opportunity, whatever its APY: each place that shows top rates picks its best ones. Each Liquidium pool the user can supply counts once, with all the networks it can be supplied from, because they share one rate; a pool the user borrows from is left out, since it cannot be supplied. Each Autopilot vault counts on its own network. The best rate comes first.
+
+Each top rate shows what the user's balance outside any earning position would earn in a year at that rate. That balance is the same for every top rate, so they differ only by rate: the wallet total less the Autopilot vault tokens the wallet counts. A Liquidium supply has already left the wallet, so nothing is taken off for it.
+
+Tapping a Liquidium top rate opens the Liquidium page, where the user supplies; tapping an Autopilot one opens that vault's page.
+
+---
+
 ## Trade (OISY Trade)
 
 ### Price warnings on a limit order
