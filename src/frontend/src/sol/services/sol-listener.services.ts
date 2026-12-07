@@ -228,14 +228,21 @@ export const syncWalletError = ({
 };
 
 // A record without a summary was not derived from chain data: earlier versions cached the backend
-// copy, which cannot carry what a row is shown from. It is left out, and the next load that reaches
-// its signature derives it again.
+// copy, which cannot carry what a row is shown from. A self-transfer of a token without its decimals
+// was derived before they were read from the token balances, and states its amount in the wrong
+// ones. Both are left out, and the next load that reaches their signature derives them again.
 //
 // The records kept reach the activity without the main thread reading their mints, so their names
 // and scaled UI amounts are read here too, in the background: the cache is not held up for them.
 const getIdbDerivedSolTransactions = async (params: GetIdbTransactionsParams) => {
-	const transactions = (await getIdbSolTransactions(params))?.filter(({ summary }) =>
-		nonNullish(summary)
+	const transactions = (await getIdbSolTransactions(params))?.filter(
+		({ summary }) =>
+			nonNullish(summary) &&
+			!(
+				summary.kind === 'self' &&
+				nonNullish(summary.spent?.tokenAddress) &&
+				isNullish(summary.spent?.decimals)
+			)
 	);
 
 	const network = mapNetworkIdToNetwork(params.networkId);

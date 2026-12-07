@@ -1,3 +1,4 @@
+import { USDC_DECIMALS, USDC_TOKEN } from '$env/tokens/tokens-spl/tokens.usdc.env';
 import { WSOL_TOKEN } from '$env/tokens/tokens-spl/tokens.wsol.env';
 import { SOLANA_TOKEN_ID } from '$env/tokens/tokens.sol.env';
 import { ZERO } from '$lib/constants/app.constants';
@@ -22,9 +23,13 @@ import {
 import { mockAuthStore } from '$tests/mocks/auth.mock';
 import { mockIdentity } from '$tests/mocks/identity.mock';
 import { mockSolSignatureResponse } from '$tests/mocks/sol-signatures.mock';
-import { mockSolTransactionDetail } from '$tests/mocks/sol-transactions.mock';
+import {
+	createMockSolTransferToOwnAccountDetail,
+	mockSolTransactionDetail
+} from '$tests/mocks/sol-transactions.mock';
 import {
 	mockAtaAddress,
+	mockAtaAddress2,
 	mockSolAddress,
 	mockSolAddress2,
 	mockSolAddress3,
@@ -284,6 +289,39 @@ describe('sol-transactions.services', () => {
 			const close = record.instructions?.find(({ kind }) => kind === 'closeTokenAccount');
 
 			expect(close?.wrapped).toBe(ZERO);
+		});
+
+		// An unchecked transfer states no decimals, and one to another account of the user's own moves
+		// nothing on balance: only the token balances around it say how its amount is scaled.
+		it('should scale an unchecked transfer to another account of the user by its token balances', async () => {
+			spyFetchTransactionDetailForSignature.mockResolvedValueOnce(
+				createMockSolTransferToOwnAccountDetail({
+					mint: USDC_TOKEN.address,
+					decimals: USDC_DECIMALS,
+					amount: 1_000_000_000n
+				})
+			);
+			// Naming and scaling the record's mints asks the network, and neither changes the decimals
+			// the amount is stated in.
+			vi.spyOn(splTokenMetadataServices, 'loadSplTokenMetadata').mockResolvedValueOnce(undefined);
+			vi.spyOn(splScaledUiAmountServices, 'loadSplScaledUiAmounts').mockResolvedValueOnce(
+				undefined
+			);
+
+			const [record] = await fetchSolTransactionsForSignature(mockParams);
+
+			expect(record.summary).toStrictEqual({
+				kind: 'self',
+				spent: {
+					delta: -1_000_000_000n,
+					tokenAddress: USDC_TOKEN.address,
+					decimals: USDC_DECIMALS
+				},
+				counterparty: mockAtaAddress2
+			});
+			expect(record.instructions).toMatchObject([
+				{ kind: 'send', own: true, decimals: USDC_DECIMALS }
+			]);
 		});
 
 		it('should return nothing for a transaction the user has no part in', async () => {
