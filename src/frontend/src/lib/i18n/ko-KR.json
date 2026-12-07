@@ -2931,7 +2931,7 @@
 	},
 	"liquidium": {
 		"text": {
-			"description": "",
+			"description": "스테이블코인으로 수익 창출. 여러 체인에서 네이티브로 대출.",
 			"health_factor": "건강 지수",
 			"health_no_debt": "",
 			"health_healthy": "",

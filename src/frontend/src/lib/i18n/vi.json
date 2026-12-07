@@ -2931,7 +2931,7 @@
 	},
 	"liquidium": {
 		"text": {
-			"description": "",
+			"description": "Kiếm lợi nhuận từ stablecoin của bạn. Vay tài sản gốc trên nhiều chuỗi.",
 			"health_factor": "Hệ số sức khỏe",
 			"health_no_debt": "",
 			"health_healthy": "",
