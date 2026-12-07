@@ -138,7 +138,7 @@ pub fn get_my_tips() -> GetMyTipsResult {
 ///
 /// # Errors
 /// Errors are enumerated by `TipError` (`RateLimited`, `InvalidTipId`,
-/// `SecretCiphertextTooLarge`, `InternalError`).
+/// `SecretCiphertextTooLarge`, `NotFound`, `NotYourTip`, `InternalError`).
 #[update(guard = "caller_is_registered_user")]
 #[must_use]
 pub fn set_tip_secret(request: SetTipSecretRequest) -> SetTipSecretResult {
