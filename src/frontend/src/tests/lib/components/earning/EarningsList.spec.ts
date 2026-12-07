@@ -310,12 +310,12 @@ describe('EarningsList', () => {
 		mockAllVaultsStore([toVault({ token: mockAutopilotToken })]);
 		liquidiumStore.set({ markets: [], portfolio: portfolioWith([supplyReserve]), assetPrices: {} });
 
-		const { getByText, queryByTestId } = render(EarningsList);
+		const { getByRole, getByText, queryByTestId } = render(EarningsList);
 
 		expect(queryByTestId(EARNING_NO_POSITION_PLACEHOLDER)).not.toBeInTheDocument();
 		expect(getByText('Autopilot Vault')).toBeInTheDocument();
 		expect(
-			getByText(lendBorrowProvidersConfig[LendBorrowProvider.LIQUIDIUM].name)
+			getByRole('img', { name: lendBorrowProvidersConfig[LendBorrowProvider.LIQUIDIUM].name })
 		).toBeInTheDocument();
 	});
 
@@ -323,11 +323,11 @@ describe('EarningsList', () => {
 		mockAllVaultsStore([]);
 		liquidiumStore.set({ markets: [], portfolio: portfolioWith([supplyReserve]), assetPrices: {} });
 
-		const { getByText, queryByTestId } = render(EarningsList);
+		const { getByRole, queryByTestId } = render(EarningsList);
 
 		expect(queryByTestId(EARNING_NO_POSITION_PLACEHOLDER)).not.toBeInTheDocument();
 		expect(
-			getByText(lendBorrowProvidersConfig[LendBorrowProvider.LIQUIDIUM].name)
+			getByRole('img', { name: lendBorrowProvidersConfig[LendBorrowProvider.LIQUIDIUM].name })
 		).toBeInTheDocument();
 	});
 
@@ -341,11 +341,14 @@ describe('EarningsList', () => {
 			assetPrices: {}
 		});
 
-		const { container } = render(EarningsList);
-		const text = container.textContent ?? '';
+		const { getByRole, getByText } = render(EarningsList);
 
 		// Liquidium supply ($5000) outranks the Autopilot vault ($100), so it renders first.
-		expect(text.indexOf(providerName)).toBeLessThan(text.indexOf('Autopilot Vault'));
+		expect(
+			getByRole('img', { name: providerName }).compareDocumentPosition(
+				getByText('Autopilot Vault')
+			) & Node.DOCUMENT_POSITION_FOLLOWING
+		).toBeTruthy();
 	});
 
 	it('sorts a higher-value vault above a lower-value Liquidium supply', () => {
@@ -358,10 +361,13 @@ describe('EarningsList', () => {
 			assetPrices: {}
 		});
 
-		const { container } = render(EarningsList);
-		const text = container.textContent ?? '';
+		const { getByRole, getByText } = render(EarningsList);
 
-		expect(text.indexOf('Autopilot Vault')).toBeLessThan(text.indexOf(providerName));
+		expect(
+			getByRole('img', { name: providerName }).compareDocumentPosition(
+				getByText('Autopilot Vault')
+			) & Node.DOCUMENT_POSITION_PRECEDING
+		).toBeTruthy();
 	});
 
 	it('should show skeletons while custom tokens are loading', () => {

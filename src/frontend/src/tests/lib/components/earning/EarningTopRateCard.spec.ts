@@ -38,7 +38,7 @@ describe('EarningTopRateCard', () => {
 		}) ?? '';
 
 	it('shows the token, its APY and the Liquidium tag', () => {
-		const { container } = render(EarningTopRateCard, {
+		const { container, getByRole } = render(EarningTopRateCard, {
 			props: {
 				topRate: topRate(),
 				uninvestedUsd: 1_000
@@ -49,13 +49,13 @@ describe('EarningTopRateCard', () => {
 		expect(container).toHaveTextContent(
 			`${formatStakeApyNumber(6.47)}% ${en.earning.card_fields.apy}`
 		);
-		expect(container).toHaveTextContent(
-			lendBorrowProvidersConfig[LendBorrowProvider.LIQUIDIUM].name
-		);
+		expect(
+			getByRole('img', { name: lendBorrowProvidersConfig[LendBorrowProvider.LIQUIDIUM].name })
+		).toBeInTheDocument();
 	});
 
 	it("leaves the provider tag out on the provider's own page", () => {
-		const { container } = render(EarningTopRateCard, {
+		const { container, queryByRole } = render(EarningTopRateCard, {
 			props: {
 				topRate: topRate(),
 				uninvestedUsd: 1_000,
@@ -64,9 +64,9 @@ describe('EarningTopRateCard', () => {
 		});
 
 		expect(container).toHaveTextContent('USDT');
-		expect(container).not.toHaveTextContent(
-			lendBorrowProvidersConfig[LendBorrowProvider.LIQUIDIUM].name
-		);
+		expect(
+			queryByRole('img', { name: lendBorrowProvidersConfig[LendBorrowProvider.LIQUIDIUM].name })
+		).not.toBeInTheDocument();
 	});
 
 	it('shows the Autopilot tag for an Autopilot vault', () => {
