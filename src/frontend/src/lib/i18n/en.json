@@ -2890,6 +2890,7 @@
 			"tab_title": "Earning",
 			"tab_title_short": "Earn",
 			"earning_opportunities": "Earning opportunities",
+			"top_rates": "Top rates",
 			"header_title": "Welcome to Earn!",
 			"header_description": "Grow your digital assets portfolio by allocating your tokens to earning opportunities.",
 			"go_to_earn": "Go to Earn"
@@ -3077,6 +3078,7 @@
 			"active_earning": "Active earning",
 			"active_earning_per_year": "$amount/year",
 			"active_earning_per_year_short": "$amount/yr",
+			"potential_earning_per_year_short": "up to $amount/yr",
 			"unproductive_assets": "Available",
 			"invested_assets": "Allocated",
 			"visit_provider": "Visit website",

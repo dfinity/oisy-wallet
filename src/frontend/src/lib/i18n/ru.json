@@ -2890,6 +2890,7 @@
 			"tab_title": "Зарабатываю",
 			"tab_title_short": "Зарабатываю",
 			"earning_opportunities": "Возможности заработка",
+			"top_rates": "",
 			"header_title": "Добро пожаловать в раздел Заработок!",
 			"header_description": "Развивайте свой портфель цифровых активов, распределяя токены по возможностям заработка.",
 			"go_to_earn": "Перейти к Заработку"
@@ -3077,6 +3078,7 @@
 			"active_earning": "Активный заработок",
 			"active_earning_per_year": "$amount/год",
 			"active_earning_per_year_short": "$amount/год",
+			"potential_earning_per_year_short": "",
 			"unproductive_assets": "Доступно",
 			"invested_assets": "Распределено",
 			"visit_provider": "Посетить сайт",

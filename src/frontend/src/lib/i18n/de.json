@@ -2890,6 +2890,7 @@
 			"tab_title": "Verdienst",
 			"tab_title_short": "Verdienst",
 			"earning_opportunities": "Verdienstmöglichkeiten",
+			"top_rates": "",
 			"header_title": "Willkommen bei Verdienen!",
 			"header_description": "Erweitern Sie Ihr digitales Asset-Portfolio, indem Sie Ihre Token Verdienstmöglichkeiten zuweisen.",
 			"go_to_earn": "Zu Verdienen"
@@ -3077,6 +3078,7 @@
 			"active_earning": "Aktiver Verdienst",
 			"active_earning_per_year": "$amount/Jahr",
 			"active_earning_per_year_short": "$amount/J.",
+			"potential_earning_per_year_short": "",
 			"unproductive_assets": "Verfügbar",
 			"invested_assets": "Zugewiesen",
 			"visit_provider": "Website besuchen",
