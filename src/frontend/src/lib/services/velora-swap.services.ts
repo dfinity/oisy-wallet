@@ -5,6 +5,7 @@ import { SWAP_MODE, SWAP_MODE_MARKET, SWAP_SIDE } from '$lib/constants/swap.cons
 import { exchanges } from '$lib/derived/exchange.derived';
 import { PLAUSIBLE_EVENTS, PLAUSIBLE_EVENT_CONTEXTS } from '$lib/enums/plausible';
 import { trackEvent } from '$lib/services/analytics.services';
+import { isScaledUiAmountToken } from '$lib/services/scaled-ui-amount.services';
 import {
 	SwapProvider,
 	type EvmQuoteParams,
@@ -30,6 +31,15 @@ export const fetchVeloraSwapAmount = async ({
 	onProviderParticipating
 }: EvmQuoteParams): Promise<SwapMappedResult | undefined> => {
 	if (isNullish(userAddress) || !isNetworkEthereum(destinationToken.network)) {
+		return;
+	}
+
+	// Velora counts in raw amounts, and nothing converts an amount of a token with a scaled UI amount
+	// for it: such a pair gets no offer.
+	if (
+		(await isScaledUiAmountToken(sourceToken)) ||
+		(await isScaledUiAmountToken(destinationToken))
+	) {
 		return;
 	}
 

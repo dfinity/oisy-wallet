@@ -1,5 +1,6 @@
 import { SOLANA_MAINNET_NETWORK } from '$env/networks/networks.sol.env';
 import { SOLANA_TOKEN } from '$env/tokens/tokens.sol.env';
+import { toErc20ScaledAmount } from '$eth/services/erc20-scaled-ui-amount.services';
 import { SWAP_BROADCAST_ATTEMPTS } from '$lib/constants/swap.constants';
 import { ProgressStepsSwap } from '$lib/enums/progress-steps';
 import en from '$lib/i18n/en.json';
@@ -25,6 +26,7 @@ import type { SolanaParsedAccountInfo } from '$sol/types/sol-rpc';
 import { signTransaction } from '$sol/utils/sol-sign.utils';
 import { decodeTransactionMessage } from '$sol/utils/sol-transactions.utils';
 import { mockActiveUserTransaction } from '$tests/mocks/active-user-transactions.mock';
+import { mockValidErc20Token } from '$tests/mocks/erc20-tokens.mock';
 import { mockIdentity } from '$tests/mocks/identity.mock';
 import { mockLifiSolSolToUsdc, mockLifiSolUser } from '$tests/mocks/lifi-sol-transaction.mock';
 import { mockLifiQuote } from '$tests/mocks/lifi.mock';
@@ -47,6 +49,11 @@ import {
 	type SignatureDictionary
 } from '@solana/kit';
 import type { MockInstance } from 'vitest';
+
+vi.mock('$eth/services/erc20-scaled-ui-amount.services', async (importOriginal) => ({
+	...(await importOriginal()),
+	toErc20ScaledAmount: vi.fn()
+}));
 
 vi.mock('$lib/rest/lifi.rest', () => ({
 	fetchLifiQuote: vi.fn()
@@ -402,6 +409,29 @@ describe('lifi-sol-swap.services', () => {
 
 					expectNothingSigned();
 				});
+			});
+
+			it('should refuse a swap to an EVM token whose multiplier dropped since the quote', async () => {
+				vi.mocked(toErc20ScaledAmount).mockImplementation(({ amount }) =>
+					Promise.resolve(amount * 2n)
+				);
+
+				await expect(
+					fetchLifiSolSwap({
+						...params,
+						destinationToken: mockValidErc20Token,
+						offer: { ...params.offer, receiveOutMinimum: toAmountMin * 4n }
+					})
+				).rejects.toThrow(en.swap.error.unexpected);
+
+				expect(toErc20ScaledAmount).toHaveBeenCalledExactlyOnceWith({
+					token: mockValidErc20Token,
+					amount: toAmountMin,
+					maxAgeMillis: 0
+				});
+				expect(fetchLifiQuote).not.toHaveBeenCalled();
+
+				expectNothingSigned();
 			});
 
 			it('should abort as slippage when LI.FI now guarantees less than displayed', async () => {
