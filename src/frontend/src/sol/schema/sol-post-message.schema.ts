@@ -2,6 +2,7 @@ import {
 	JsonTransactionsTextSchema,
 	PostMessageDataResponseSchema
 } from '$lib/schema/post-message.schema';
+import type { SplTokenMetadata } from '$sol/stores/spl-token-metadata.store';
 import type { SolNetworkBalances } from '$sol/types/sol-balance';
 import type { SolUnreadableTransaction } from '$sol/types/sol-transaction';
 import type { SplScaledUiAmountRead, SplTokenAddress } from '$sol/types/spl';
@@ -18,6 +19,11 @@ const SolPostMessageWalletDataSchema = z.object({
 	// they are posted.
 	transactionsScaledUiAmounts: z
 		.custom<Partial<Record<SplTokenAddress, SplScaledUiAmountRead>>>()
+		.optional(),
+	// The names the worker read for the same mints, an empty one for a mint that carries none, kept
+	// apart from the UI's the same way.
+	transactionsTokenMetadata: z
+		.custom<Partial<Record<SplTokenAddress, SplTokenMetadata>>>()
 		.optional(),
 	// The new signatures whose transaction the RPC refused to return, left out of `newTransactions`.
 	unreadableTransactions: z.array(z.custom<SolUnreadableTransaction>()).optional(),

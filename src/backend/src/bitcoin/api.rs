@@ -179,12 +179,13 @@ async fn read_utxos(
     page_budget: &'static LocalKey<RateLimiter>,
     finished_read_ttl_ns: u64,
 ) -> Result<AllUtxos, GetAllUtxosError> {
+    // Kept by the floor the read asks for, not the one sent to the Bitcoin canister: on regtest
+    // every floor sends 1, and the pruning's two reads must still go on apart.
     let final_min_confirmations = read_floor(network, min_confirmations);
 
     let now_ns = ic_cdk::api::time();
-    let kept = KEPT_UTXO_READS.with_borrow_mut(|reads| {
-        reads.take(caller, network, &address, final_min_confirmations, now_ns)
-    });
+    let kept = KEPT_UTXO_READS
+        .with_borrow_mut(|reads| reads.take(caller, network, &address, min_confirmations, now_ns));
 
     read_all_utxos(
         kept,
@@ -209,7 +210,7 @@ async fn read_utxos(
                 reads.keep(
                     caller,
                     network,
-                    final_min_confirmations,
+                    min_confirmations,
                     KeptUtxoRead {
                         address: address.clone(),
                         read,
@@ -238,13 +239,14 @@ pub fn has_kept_read(
             caller,
             network,
             address,
-            read_floor(network, min_confirmations),
+            min_confirmations,
             ic_cdk::api::time(),
         )
     })
 }
 
-/// The confirmation floor a read at `min_confirmations` asks the Bitcoin canister for.
+/// The confirmation floor a read at `min_confirmations` asks the Bitcoin canister for. Kept reads
+/// stay keyed by `min_confirmations` itself (see [`read_utxos`]).
 fn read_floor(network: BitcoinNetwork, min_confirmations: Option<u32>) -> Option<u32> {
     if network == BitcoinNetwork::Regtest {
         // Tests with Regtest fail if min_confirmations is higher than 1.

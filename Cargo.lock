@@ -293,6 +293,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bitcoin-canister-stub"
+version = "0.1.0"
+dependencies = [
+ "candid",
+ "ic-cdk 0.20.3",
+ "ic-cdk-bitcoin-canister",
+]
+
+[[package]]
 name = "bitcoin-consensus-encoding"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
