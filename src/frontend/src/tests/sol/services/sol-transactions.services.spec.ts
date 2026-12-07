@@ -4,6 +4,8 @@ import { SOLANA_TOKEN_ID } from '$env/tokens/tokens.sol.env';
 import { ZERO } from '$lib/constants/app.constants';
 import * as solanaApi from '$sol/api/solana.api';
 import { fetchSolTransactionsForSignature } from '$sol/services/sol-transactions.services';
+import * as splScaledUiAmountServices from '$sol/services/spl-scaled-ui-amount.services';
+import * as splTokenMetadataServices from '$sol/services/spl-token-metadata.services';
 import { solTransactionsStore } from '$sol/stores/sol-transactions.store';
 import type { SolanaNetworkType } from '$sol/types/network';
 import {
@@ -290,6 +292,12 @@ describe('sol-transactions.services', () => {
 					decimals: USDC_DECIMALS,
 					amount: 1_000_000_000n
 				})
+			);
+			// Naming and scaling the record's mints asks the network, and neither changes the decimals
+			// the amount is stated in.
+			vi.spyOn(splTokenMetadataServices, 'loadSplTokenMetadata').mockResolvedValueOnce(undefined);
+			vi.spyOn(splScaledUiAmountServices, 'loadSplScaledUiAmounts').mockResolvedValueOnce(
+				undefined
 			);
 
 			const [record] = await fetchSolTransactionsForSignature(mockParams);

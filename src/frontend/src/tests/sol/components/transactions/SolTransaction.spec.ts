@@ -11,6 +11,8 @@ import { getTokenDisplaySymbol } from '$lib/utils/token.utils';
 import * as solanaApi from '$sol/api/solana.api';
 import SolTransaction from '$sol/components/transactions/SolTransaction.svelte';
 import { fetchSolTransactionsForSignature } from '$sol/services/sol-transactions.services';
+import * as splScaledUiAmountServices from '$sol/services/spl-scaled-ui-amount.services';
+import * as splTokenMetadataServices from '$sol/services/spl-token-metadata.services';
 import { splDefaultTokensStore } from '$sol/stores/spl-default-tokens.store';
 import { splScaledUiAmountStore } from '$sol/stores/spl-scaled-ui-amount.store';
 import { splTokenMetadataStore } from '$sol/stores/spl-token-metadata.store';
@@ -496,6 +498,12 @@ describe('SolTransaction', () => {
 		}): Promise<SolTransactionUi> => {
 			vi.spyOn(solanaApi, 'fetchTransactionDetailForSignature').mockResolvedValueOnce(
 				createMockSolTransferToOwnAccountDetail({ mint, decimals, amount: 1_000_000_000n })
+			);
+			// Naming and scaling the record's mints asks the network, and neither changes the decimals
+			// the amount is stated in.
+			vi.spyOn(splTokenMetadataServices, 'loadSplTokenMetadata').mockResolvedValueOnce(undefined);
+			vi.spyOn(splScaledUiAmountServices, 'loadSplScaledUiAmounts').mockResolvedValueOnce(
+				undefined
 			);
 
 			const [transaction] = await fetchSolTransactionsForSignature({
