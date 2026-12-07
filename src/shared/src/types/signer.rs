@@ -100,8 +100,17 @@ pub mod topup {
                 .unwrap_or(Nat::from(DEFAULT_CYCLES_LEDGER_TOP_UP_THRESHOLD))
         }
 
-        /// The requested percentage of the backend's own canisters to send to the cycles
-        /// ledger, if provided, else the default.
+        /// The balance a top-up brings the cycles ledger account up to: the default target, or
+        /// the threshold if the request sets a higher one, so that a top-up never stops short of
+        /// the threshold that triggered it.
+        #[must_use]
+        pub fn target(&self) -> Nat {
+            self.threshold()
+                .max(Nat::from(DEFAULT_CYCLES_LEDGER_TOP_UP_TARGET))
+        }
+
+        /// The most a top-up may send, as a percentage of the backend's cycles above its frozen
+        /// reserve, if provided, else the default.
         #[must_use]
         pub fn percentage(&self) -> u8 {
             self.percentage
@@ -110,8 +119,12 @@ pub mod topup {
     }
     /// The default cycles ledger top up threshold.  If the cycles ledger balance falls below
     /// this, it should be topped up.
-    pub const DEFAULT_CYCLES_LEDGER_TOP_UP_THRESHOLD: u128 = 50_000_000_000_000; // 50T
-    /// The proportion of the backend canister's own cycles to send to the cycles ledger.
+    pub const DEFAULT_CYCLES_LEDGER_TOP_UP_THRESHOLD: u128 = 100_000_000_000_000; // 100T
+    /// The default balance a top-up brings the cycles ledger account back up to.  The gap to the
+    /// threshold is the smallest top-up, so a small gap keeps each deposit small.
+    pub const DEFAULT_CYCLES_LEDGER_TOP_UP_TARGET: u128 = 120_000_000_000_000; // 120T
+    /// The most a top-up sends by default, as a percentage of the backend canister's cycles above
+    /// its frozen reserve.
     pub const DEFAULT_CYCLES_LEDGER_TOP_UP_PERCENTAGE: u8 = 50;
     /// The minimum sensible percentage to send to the cycles ledger.
     /// - Note: With 0% the backend canister would never top up the cycles ledger.
@@ -162,6 +175,43 @@ pub mod topup {
                 Ok(res) => TopUpCyclesLedgerResult::Ok(res),
                 Err(err) => TopUpCyclesLedgerResult::Err(err),
             }
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use candid::Nat;
+        use pretty_assertions::assert_eq;
+
+        use super::TopUpCyclesLedgerRequest;
+
+        /// 1 trillion cycles (1T).
+        const T: u128 = 1_000_000_000_000;
+
+        #[test]
+        fn defaults_top_up_below_100t_to_120t() {
+            let request = TopUpCyclesLedgerRequest::default();
+            assert_eq!(request.threshold(), Nat::from(100 * T));
+            assert_eq!(request.target(), Nat::from(120 * T));
+            assert_eq!(request.percentage(), 50);
+        }
+
+        #[test]
+        fn target_rises_to_a_threshold_above_the_default_target() {
+            let request = TopUpCyclesLedgerRequest {
+                threshold: Some(Nat::from(200 * T)),
+                percentage: None,
+            };
+            assert_eq!(request.target(), Nat::from(200 * T));
+        }
+
+        #[test]
+        fn target_stays_at_the_default_for_a_lower_threshold() {
+            let request = TopUpCyclesLedgerRequest {
+                threshold: Some(Nat::from(0u32)),
+                percentage: None,
+            };
+            assert_eq!(request.target(), Nat::from(120 * T));
         }
     }
 }
