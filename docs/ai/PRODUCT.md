@@ -405,6 +405,12 @@ In ckSOL Activity, a mint reads **Converted from SOL** and a burn reads **Conver
 
 The Solana side of a conversion reads as one too, in the row and in the transaction details: SOL from the minter's main address reads **Converted from ckSOL**, and SOL sent to the user's own deposit address reads **Converted to ckSOL**. Where ckSOL is enabled, OISY loads both addresses once per session: the main address from the minter's info, and the deposit address with the same call the SOL → ckSOL quote uses. All four legs show the swap icon in the list, where ckBTC and ckETH mints and burns keep their diagonal arrows.
 
+### Solana tokens with a scaled amount
+
+A Token-2022 token can carry a **scaled UI amount**: a multiplier its issuer sets, by which one unit on chain is worth that many units of the token. The tokenized stocks OISY lists use it, so that a unit is a share, and a split or a reinvested dividend changes the multiplier rather than every balance. The issuer can schedule a new multiplier, which applies from its time on.
+
+OISY shows and takes every amount of such a token in its scaled terms, the amount other wallets and the token's price refer to: the balance and its value, the amount typed in the send and swap forms, in the token or in the display currency, the Activity list and the transaction details, and the WalletConnect review's balance changes and operations. The multiplier is read with the token's balance on every refresh. A send reads it again from the token right before signing and moves the raw amount the typed one stands for, never more; the whole balance shown sends the whole raw balance. A swap asks LI.FI for the raw amount and shows what it receives in the scaled terms. NEAR Intents gives no offer for such a token. The review's checks keep reading the raw amounts the simulation states: only what it shows is scaled, and an unlimited approval still reads as unlimited.
+
 ### NFT media
 
 An NFT's image, its metadata and its collection's banner sit on hosts the collection chooses, and any request to such a host shares the user's IP address with it. So OISY contacts none of them until the user enables media for the collection: before that it neither shows the media nor checks its type and size, and it does not read the token's metadata from the address the contract names. This holds on every network, and for the collections OISY adds by itself because the user's address holds one of their NFTs. The checks run when the user enables media, and stop again when the user turns media off.

@@ -48,7 +48,7 @@ describe('sol-balances.services integration', () => {
 		});
 
 		it('should ask for the wallet and the ATA of every token in one call', async () => {
-			const spy = vi.spyOn(solanaApi, 'getMultipleAccountsInfo');
+			const spy = vi.spyOn(solanaApi, 'getMultipleAccountsInfoWithContext');
 
 			await loadSolNetworkBalances({ address: wallet, network, tokens });
 
