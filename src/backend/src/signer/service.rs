@@ -472,18 +472,37 @@ fn frozen_reserve_cycles(freezing_threshold_secs: &Nat, idle_cycles_burned_per_d
         / Nat::from(SECONDS_PER_DAY)
 }
 
-/// How many cycles to send to the cycles ledger: `percentage`% of the balance available *above* the
-/// frozen reserve.
+/// How many cycles to send to the cycles ledger: what brings `ledger_balance` up to `target` once
+/// the ledger has taken its deposit fee, but at most `percentage`% of the backend's balance
+/// available *above* the frozen reserve.
 ///
-/// Returns zero when the canister is at or below its frozen reserve — a canister must never spend
-/// into the reserve, so in that case it sends nothing at all.  Because the result is at most
-/// `backend_cycles - frozen_reserve`, the canister always retains at least `frozen_reserve`.
-fn cycles_to_send(backend_cycles: &Nat, frozen_reserve: &Nat, percentage: u8) -> Nat {
-    if backend_cycles <= frozen_reserve {
+/// Filling only the gap keeps each deposit small however many cycles the backend holds; the
+/// percentage only limits what a backend low on cycles gives away.
+///
+/// Returns zero when the ledger balance is already at or above `target`, when the canister is at or
+/// below its frozen reserve — a canister must never spend into the reserve, so in that case it
+/// sends nothing at all — or when the amount would not exceed the fee, a deposit the ledger
+/// rejects.  Because the result is at most `backend_cycles - frozen_reserve`, the canister always
+/// retains at least `frozen_reserve`.
+fn cycles_to_send(
+    ledger_balance: &Nat,
+    target: &Nat,
+    backend_cycles: &Nat,
+    frozen_reserve: &Nat,
+    percentage: u8,
+) -> Nat {
+    if ledger_balance >= target || backend_cycles <= frozen_reserve {
         return Nat::from(0u32);
     }
+    let fee = Nat::from(LEDGER_FEE);
+    let gap_to_target = target.clone() + fee.clone() - ledger_balance.clone();
     let available_above_reserve = backend_cycles.clone() - frozen_reserve.clone();
-    available_above_reserve * Nat::from(percentage) / Nat::from(100u32)
+    let limit = available_above_reserve * Nat::from(percentage) / Nat::from(100u32);
+    let to_send = gap_to_target.min(limit);
+    if to_send <= fee {
+        return Nat::from(0u32);
+    }
+    to_send
 }
 
 /// Tops up the backend canister account on the cycles ledger.
@@ -504,8 +523,8 @@ fn cycles_to_send(backend_cycles: &Nat, frozen_reserve: &Nat, percentage: u8) ->
 ///     - Storage and execution costs for the canister, paid to the Internet Computer.
 ///     - Funds sent to the cycles ledger account to pay for external costs.
 ///
-/// This function checks the backend account balance on the cycles ledger and, if low, tops it up
-/// with cycles taken from the backend canister itself.
+/// This function checks the backend account balance on the cycles ledger and, if it is below the
+/// threshold, tops it up to the target with cycles taken from the backend canister itself.
 ///
 /// # Errors
 /// Errors are enumerated by: `TopUpCyclesLedgerError`
@@ -562,10 +581,16 @@ pub async fn top_up_cycles_ledger(request: TopUpCyclesLedgerRequest) -> TopUpCyc
         );
 
         // Decide how many cycles to keep and how many to send to the cycles ledger.
-        let to_send = cycles_to_send(&backend_cycles, &frozen_reserve, request.percentage());
+        let to_send = cycles_to_send(
+            &ledger_balance,
+            &request.target(),
+            &backend_cycles,
+            &frozen_reserve,
+            request.percentage(),
+        );
 
-        // At or below the frozen reserve there is nothing safe to send; skip the deposit entirely
-        // rather than making a zero-cycle inter-canister call.
+        // Nothing safe to send (at or below the frozen reserve), or too little to cover the ledger
+        // fee: skip the deposit entirely rather than making a call the ledger would reject.
         let zero = Nat::from(0u32);
         if to_send == zero {
             return Ok(TopUpCyclesLedgerResponse {
@@ -633,7 +658,7 @@ mod tests {
     use super::{
         cycles_to_send, derive_cfs_ecdsa_pubkey, derive_cfs_ed25519_pubkey,
         eth_address_from_ecdsa_pubkey, frozen_reserve_cycles, principal_to_account_identifier_hex,
-        sol_address_from_ed25519_pubkey, SCHEMA_BTC, SCHEMA_ETH,
+        sol_address_from_ed25519_pubkey, LEDGER_FEE, SCHEMA_BTC, SCHEMA_ETH,
     };
 
     /// 1 trillion cycles (1T), the unit the examples are written in.
@@ -788,11 +813,93 @@ mod tests {
         );
     }
 
+    /// `cycles_to_send` with an empty ledger and a 120T target, so that only the percentage limit
+    /// decides how much is sent.
+    fn to_send_with_empty_ledger(
+        backend_cycles: u128,
+        frozen_reserve: u128,
+        percentage: u8,
+    ) -> Nat {
+        cycles_to_send(
+            &Nat::from(0u32),
+            &Nat::from(120u128 * T),
+            &Nat::from(backend_cycles),
+            &Nat::from(frozen_reserve),
+            percentage,
+        )
+    }
+
+    #[test]
+    fn to_send_fills_the_gap_to_the_target_however_many_cycles_the_backend_holds() {
+        // Ledger at 99T, target 120T: the 21T gap plus the fee, not 50% of the backend.
+        for backend_cycles in [300u128 * T, 3_000u128 * T] {
+            let to_send = cycles_to_send(
+                &Nat::from(99u128 * T),
+                &Nat::from(120u128 * T),
+                &Nat::from(backend_cycles),
+                &Nat::from(10u128 * T),
+                50,
+            );
+            assert_eq!(to_send, Nat::from(21u128 * T + u128::from(LEDGER_FEE)));
+        }
+    }
+
+    #[test]
+    fn to_send_covers_the_fee_for_an_account_one_fee_below_the_target() {
+        // A deposit of just the fee would mint nothing and be rejected by the ledger.
+        let fee = u128::from(LEDGER_FEE);
+        let to_send = cycles_to_send(
+            &Nat::from(120u128 * T - fee),
+            &Nat::from(120u128 * T),
+            &Nat::from(300u128 * T),
+            &Nat::from(10u128 * T),
+            50,
+        );
+        assert_eq!(to_send, Nat::from(2 * fee));
+    }
+
+    #[test]
+    fn to_send_is_zero_when_the_limit_cannot_cover_the_fee() {
+        // 50% of two fees above the reserve is exactly one fee: the deposit would mint nothing.
+        let fee = u128::from(LEDGER_FEE);
+        assert_eq!(
+            to_send_with_empty_ledger(40 * T + 2 * fee, 40 * T, 50),
+            Nat::from(0u32)
+        );
+    }
+
+    #[test]
+    fn to_send_is_limited_by_the_percentage_when_the_gap_is_larger() {
+        // Ledger at 45T, target 120T: the 75T gap is more than 50% of the 90T above the reserve.
+        let to_send = cycles_to_send(
+            &Nat::from(45u128 * T),
+            &Nat::from(120u128 * T),
+            &Nat::from(100u128 * T),
+            &Nat::from(10u128 * T),
+            50,
+        );
+        assert_eq!(to_send, Nat::from(45u128 * T));
+    }
+
+    #[test]
+    fn to_send_is_zero_when_the_ledger_is_at_or_above_the_target() {
+        for ledger_balance in [120u128 * T, 130u128 * T] {
+            let to_send = cycles_to_send(
+                &Nat::from(ledger_balance),
+                &Nat::from(120u128 * T),
+                &Nat::from(300u128 * T),
+                &Nat::from(10u128 * T),
+                50,
+            );
+            assert_eq!(to_send, Nat::from(0u32));
+        }
+    }
+
     #[test]
     fn to_send_uses_only_the_balance_above_the_reserve() {
         // The motivating example: 80T balance, 40T reserve, default 50%.
         // Old behaviour sent 40T (50% of total); now it sends 20T (50% of the 40T surplus).
-        let to_send = cycles_to_send(&Nat::from(80u128 * T), &Nat::from(40u128 * T), 50);
+        let to_send = to_send_with_empty_ledger(80 * T, 40 * T, 50);
         assert_eq!(to_send, Nat::from(20u128 * T));
     }
 
@@ -800,7 +907,7 @@ mod tests {
     fn to_send_always_leaves_at_least_the_reserve() {
         let backend_cycles = Nat::from(80u128 * T);
         let reserve = Nat::from(40u128 * T);
-        let to_send = cycles_to_send(&backend_cycles, &reserve, 50);
+        let to_send = to_send_with_empty_ledger(80 * T, 40 * T, 50);
         let retained = backend_cycles - to_send;
         assert!(retained >= reserve);
     }
@@ -809,12 +916,12 @@ mod tests {
     fn to_send_is_zero_at_or_below_the_reserve() {
         // Exactly at the reserve.
         assert_eq!(
-            cycles_to_send(&Nat::from(40u128 * T), &Nat::from(40u128 * T), 50),
+            to_send_with_empty_ledger(40 * T, 40 * T, 50),
             Nat::from(0u32)
         );
         // Below the reserve.
         assert_eq!(
-            cycles_to_send(&Nat::from(30u128 * T), &Nat::from(40u128 * T), 50),
+            to_send_with_empty_ledger(30 * T, 40 * T, 50),
             Nat::from(0u32)
         );
     }
@@ -822,7 +929,7 @@ mod tests {
     #[test]
     fn to_send_just_above_the_reserve_sends_a_fraction_of_the_small_surplus() {
         // 40T + 10T surplus, 50% → 5T sent, reserve fully retained.
-        let to_send = cycles_to_send(&Nat::from(50u128 * T), &Nat::from(40u128 * T), 50);
+        let to_send = to_send_with_empty_ledger(50 * T, 40 * T, 50);
         assert_eq!(to_send, Nat::from(5u128 * T));
     }
 }

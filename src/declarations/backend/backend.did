@@ -1641,7 +1641,8 @@ type TopUpCyclesLedgerError = variant {
 type TopUpCyclesLedgerRequest = record {
 	// If the cycles ledger account balance is below this threshold, top it up.
 	threshold : opt nat;
-	// The percentage of the backend canister's own cycles to send to the cycles ledger.
+	// The most to send to the cycles ledger, as a percentage of the backend canister's cycles
+	// above its frozen reserve.
 	percentage : opt nat8
 };
 // Possible successful responses when topping up the cycles ledger.

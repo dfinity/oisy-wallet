@@ -2641,7 +2641,8 @@ export interface TopUpCyclesLedgerRequest {
 	 */
 	threshold: [] | [bigint];
 	/**
-	 * The percentage of the backend canister's own cycles to send to the cycles ledger.
+	 * The most to send to the cycles ledger, as a percentage of the backend canister's cycles
+	 * above its frozen reserve.
 	 */
 	percentage: [] | [number];
 }
