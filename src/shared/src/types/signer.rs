@@ -70,7 +70,8 @@ pub mod topup {
     pub struct TopUpCyclesLedgerRequest {
         /// If the cycles ledger account balance is below this threshold, top it up.
         pub threshold: Option<Nat>,
-        /// The percentage of the backend canister's own cycles to send to the cycles ledger.
+        /// The most to send to the cycles ledger, as a percentage of the backend canister's cycles
+        /// above its frozen reserve.
         pub percentage: Option<u8>,
     }
     impl TopUpCyclesLedgerRequest {
