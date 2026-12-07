@@ -1,3 +1,4 @@
+import { NFLXX_DECIMALS, NFLXX_TOKEN } from '$env/tokens/tokens-spl/tokens.nflxx.env';
 import { USDC_TOKEN } from '$env/tokens/tokens-spl/tokens.usdc.env';
 import { ICP_TOKEN } from '$env/tokens/tokens.icp.env';
 import { SOLANA_TOKEN } from '$env/tokens/tokens.sol.env';
@@ -20,11 +21,15 @@ import {
 } from '$lib/utils/export-data.utils';
 import { loadOlderSolTransactions } from '$sol/services/sol-history-pagers.services';
 import { solUnreadableTransactionsStore } from '$sol/stores/sol-unreadable-transactions.store';
+import { splScaledUiAmountStore } from '$sol/stores/spl-scaled-ui-amount.store';
+import { SolanaNetworks } from '$sol/types/network';
+import type { SolTransactionUi } from '$sol/types/sol-transaction';
 import en from '$tests/mocks/i18n.mock';
 import { mockValidDip20Token, mockValidIcrcToken } from '$tests/mocks/ic-tokens.mock';
 import { createMockIcTransactionsUi } from '$tests/mocks/ic-transactions.mock';
 import { mockIdentity } from '$tests/mocks/identity.mock';
 import { mockSolSignatureResponse } from '$tests/mocks/sol-signatures.mock';
+import { createMockSolTransactionsUi } from '$tests/mocks/sol-transactions.mock';
 
 vi.mock('$icp/services/ic-transactions.services', () => ({
 	loadNextIcTransactionsByOldest: vi.fn()
@@ -230,6 +235,55 @@ describe('export-data.services', () => {
 				resultStatus: 'error',
 				errorCode: 'no_identity'
 			});
+		});
+
+		it('hands Solana rows over in the scaled terms of a mint with a scaled UI amount', async () => {
+			splScaledUiAmountStore.set({
+				network: SolanaNetworks.mainnet,
+				reads: {
+					[NFLXX_TOKEN.address]: {
+						config: {
+							multiplier: 1,
+							newMultiplier: 10,
+							newMultiplierEffectiveTimestamp: 0,
+							decimals: NFLXX_TOKEN.decimals
+						},
+						slot: 1n
+					}
+				}
+			});
+
+			const [base] = createMockSolTransactionsUi(1);
+			const received = {
+				tokenAddress: NFLXX_TOKEN.address,
+				decimals: NFLXX_DECIMALS,
+				delta: 100_000_000n
+			};
+			const transaction: SolTransactionUi = {
+				...base,
+				type: 'receive',
+				value: 100_000_000n,
+				summary: { kind: 'receive', received },
+				netChanges: [received]
+			};
+
+			mockBuildTransactionRows.mockReturnValue([transactionRow]);
+			mockSortTransactionRows.mockImplementation((rows) => rows);
+
+			await exportTransactionsCsv({
+				...defaultTransactionParams(),
+				buildTransactions: () => [{ component: 'solana', transaction, token: NFLXX_TOKEN }],
+				variant: 'basic'
+			});
+
+			const [[{ transactions }]] = mockBuildTransactionRows.mock.calls;
+			const [exported] = transactions;
+
+			expect(exported?.component).toBe('solana');
+			expect((exported?.transaction as SolTransactionUi).netChanges).toStrictEqual([
+				{ ...received, delta: 1_000_000_000n }
+			]);
+			expect(transaction.netChanges).toStrictEqual([received]);
 		});
 
 		it('keeps exporting after one paginated token loader fails', async () => {

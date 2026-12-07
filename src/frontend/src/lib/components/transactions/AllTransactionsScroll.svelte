@@ -4,6 +4,7 @@
 	import { normalizeTimestampToSeconds } from '$icp/utils/date.utils';
 	import InfiniteScroll from '$lib/components/ui/InfiniteScroll.svelte';
 	import { WALLET_PAGINATION } from '$lib/constants/app.constants';
+	import { ethAddress } from '$lib/derived/address.derived';
 	import { transactionsFilterStore } from '$lib/stores/transactions-filter.store';
 	import type { AllTransactionUiWithCmp } from '$lib/types/transaction-ui';
 	import type { ResultSuccess } from '$lib/types/utils';
@@ -61,6 +62,16 @@
 		dryAtLength = undefined;
 	});
 
+	// Tokens of Ethereum and the EVM networks ask nothing while the address is unknown, which the cache
+	// can show rows before, so a round that loaded nothing then says nothing about their history. Kept,
+	// it stopped the list until a new row arrived, even when the first load after the address brought
+	// none.
+	$effect.pre(() => {
+		[$ethAddress];
+
+		dryAtLength = undefined;
+	});
+
 	// Only rows down to the floor. Tokens load whole pages, so some bring rows from beyond it while the
 	// token whose own oldest row set it has none there. Shown straight away, those rows left that
 	// token's older transactions out between them until the end of the list asked every chain again.
@@ -104,6 +115,7 @@
 
 		const lengthBeforeFetch = revealable.length;
 		const floorBeforeFetch = floor;
+		const addressBeforeFetch = $ethAddress;
 
 		loading = true;
 
@@ -133,6 +145,12 @@
 		if (result.success) {
 			pages++;
 
+			return true;
+		}
+
+		// The address came in during the round, which asked those tokens nothing, and the reset above
+		// already ran: going dry now would stop the list until a new row arrived. Ask again at once.
+		if ($ethAddress !== addressBeforeFetch) {
 			return true;
 		}
 
