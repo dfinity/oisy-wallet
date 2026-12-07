@@ -729,7 +729,8 @@ describe('SwapIcpForm', () => {
 			// Reversed for the Buy-side cases: spending the *quote* token is what makes
 			// `min_notional` answerable without an order book.
 			sourceToken = icpToken,
-			destinationToken = usdcToken
+			destinationToken = usdcToken,
+			quoteError
 		}: {
 			swaps?: SwapMappedResult[];
 			amountForSwap: number;
@@ -738,6 +739,7 @@ describe('SwapIcpForm', () => {
 			isSourceTokenIcrc2?: boolean;
 			sourceToken?: typeof icpToken;
 			destinationToken?: typeof usdcToken;
+			quoteError?: SwapQuoteError;
 		}) => {
 			oisyTradeStore.setPairs(pairs);
 
@@ -759,7 +761,7 @@ describe('SwapIcpForm', () => {
 			icTokenFeeStore.setIcTokenFee({ tokenSymbol: sourceToken.symbol, fee: 1000n });
 
 			const amountsStore = initSwapAmountsStore();
-			amountsStore.setSwaps({ swaps, amountForSwap, selectedProvider: swaps[0] });
+			amountsStore.setSwaps({ swaps, amountForSwap, selectedProvider: swaps[0], quoteError });
 			mockContext.set(SWAP_AMOUNTS_CONTEXT_KEY, { store: amountsStore });
 
 			return render(SwapIcpForm, {
@@ -770,6 +772,23 @@ describe('SwapIcpForm', () => {
 
 		afterEach(() => {
 			oisyTradeStore.reset();
+		});
+
+		// Both reasons are true at once, so neither may hide the other: the amount error and
+		// the paused ICPSwap pool each get a box.
+		it('names a paused ICPSwap pool next to the lot grid', async () => {
+			const { container, getByText } = renderWithOisyTradePair({
+				amountForSwap: 0.005,
+				quoteError: { type: 'icp-swap-pool-paused' }
+			});
+
+			await enterAmount({ container, value: '0.005' });
+
+			await waitFor(() => {
+				expect(getByText(lotMessage)).toBeInTheDocument();
+			});
+
+			expect(getByText(en.swap.text.icp_swap_pool_paused_info)).toBeInTheDocument();
 		});
 
 		it('names the lot grid when the amount is below one lot', async () => {

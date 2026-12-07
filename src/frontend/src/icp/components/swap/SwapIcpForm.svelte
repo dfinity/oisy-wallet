@@ -266,8 +266,6 @@
 			: undefined
 	);
 
-	let messageBoxInfo = $derived(infoMessage ?? icpSwapPoolPausedMessage);
-
 	const customValidate = (userAmount: bigint): TokenActionErrorType => {
 		if (isNullish($sourceToken)) {
 			return undefined;
@@ -346,11 +344,18 @@
 	bind:errorType
 >
 	{#snippet message()}
-		{#if nonNullish(messageBoxError) || nonNullish(messageBoxInfo)}
+		{#if nonNullish(messageBoxError) || nonNullish(infoMessage)}
 			<div in:fade>
 				<MessageBox level={nonNullish(messageBoxError) ? 'error' : 'info'}>
-					{messageBoxError ?? messageBoxInfo}
+					{messageBoxError ?? infoMessage}
 				</MessageBox>
+			</div>
+		{/if}
+
+		<!-- A box of its own: an OISY Trade amount error can stand at the same time, and both are true. -->
+		{#if nonNullish(icpSwapPoolPausedMessage)}
+			<div in:fade>
+				<MessageBox level="info">{icpSwapPoolPausedMessage}</MessageBox>
 			</div>
 		{/if}
 	{/snippet}
