@@ -7,7 +7,10 @@ import {
 } from '$eth/derived/harvest-autopilots.derived';
 import { isTokenErc20 } from '$eth/utils/erc20.utils';
 import { ZERO } from '$lib/constants/app.constants';
-import { EARNING_TOP_RATE_HIGHLIGHT_MIN_APY } from '$lib/constants/earning.constants';
+import {
+	EARNING_TOP_RATE_HIGHLIGHT_MIN_APY,
+	EARNING_TOP_RATES_COUNT
+} from '$lib/constants/earning.constants';
 import { LIQUIDIUM_PROVIDER_ID } from '$lib/constants/liquidium.constants';
 import { AppPath, VAULT_PARAM } from '$lib/constants/routes.constants';
 import { HARVEST_AUTOPILOT_PROVIDER_ID } from '$lib/derived/harvest-autopilot-earning.derived';
@@ -23,7 +26,7 @@ import { earningProviders } from '$lib/providers/earning.providers';
 import type { EarningTopRate } from '$lib/types/earning';
 import type { EarningData, EarningProviderData } from '$lib/types/earning-provider';
 import type { TokenId } from '$lib/types/token';
-import { liquidiumMarketToken } from '$lib/utils/liquidium.utils';
+import { liquidiumMarketToken, liquidiumTopRateId } from '$lib/utils/liquidium.utils';
 import { isNullish, nonNullish } from '@dfinity/utils';
 import { derived, type Readable } from 'svelte/store';
 
@@ -125,7 +128,7 @@ const liquidiumTopRates: Readable<Omit<EarningTopRate, 'earningPotentialUsd'>[]>
 	]) =>
 		$liquidiumSupplyMarkets.reduce<Omit<EarningTopRate, 'earningPotentialUsd'>[]>(
 			(acc, { poolId, asset, chain, supplyApy }) => {
-				const id = `${LIQUIDIUM_PROVIDER_ID}-${poolId}`;
+				const id = liquidiumTopRateId(poolId);
 
 				const token = liquidiumMarketToken({ chain, asset, tokens: $tokens });
 
@@ -221,6 +224,16 @@ export const earningTopRates: Readable<EarningTopRate[]> = derived(
 				...topRate,
 				earningPotentialUsd: ($earningUninvestedUsd * topRate.apy) / 100
 			}))
+);
+
+// Liquidium's best supply rates, whatever the rate, for the Liquidium page: one entry per pool the
+// user can supply, best first.
+export const liquidiumTopEarnRates: Readable<EarningTopRate[]> = derived(
+	[earningTopRates],
+	([$earningTopRates]) =>
+		$earningTopRates
+			.filter(({ providerId }) => providerId === LIQUIDIUM_PROVIDER_ID)
+			.slice(0, EARNING_TOP_RATES_COUNT)
 );
 
 // The best top rate for each token it can be entered with, for the tag beside a token in the Tokens

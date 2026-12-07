@@ -2939,6 +2939,7 @@
 			"health_at_risk": "",
 			"health_critical": "",
 			"net_value": "净值",
+			"top_earn_rates": "",
 			"markets": "市场",
 			"total_supplied": "总供应量",
 			"no_assets_supplied": "尚未提供任何资产",

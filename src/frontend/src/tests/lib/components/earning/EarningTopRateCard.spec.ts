@@ -54,6 +54,21 @@ describe('EarningTopRateCard', () => {
 		);
 	});
 
+	it("leaves the provider tag out on the provider's own page", () => {
+		const { container } = render(EarningTopRateCard, {
+			props: {
+				topRate: topRate(),
+				uninvestedUsd: 1_000,
+				showProvider: false
+			}
+		});
+
+		expect(container).toHaveTextContent('USDT');
+		expect(container).not.toHaveTextContent(
+			lendBorrowProvidersConfig[LendBorrowProvider.LIQUIDIUM].name
+		);
+	});
+
 	it('shows the Autopilot tag for an Autopilot vault', () => {
 		const { container } = render(EarningTopRateCard, {
 			props: {

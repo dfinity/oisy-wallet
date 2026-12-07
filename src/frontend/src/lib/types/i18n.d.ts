@@ -2479,6 +2479,7 @@ interface I18nLiquidium {
 		health_at_risk: string;
 		health_critical: string;
 		net_value: string;
+		top_earn_rates: string;
 		markets: string;
 		total_supplied: string;
 		no_assets_supplied: string;

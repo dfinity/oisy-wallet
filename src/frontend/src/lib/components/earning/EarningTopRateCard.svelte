@@ -22,9 +22,11 @@
 		topRate: EarningTopRate;
 		// The user's balance outside any earning position, which the yearly amount is based on.
 		uninvestedUsd: number;
+		// Off on the provider's own page, where the tag would only repeat it.
+		showProvider?: boolean;
 	}
 
-	let { topRate, uninvestedUsd }: Props = $props();
+	let { topRate, uninvestedUsd, showProvider = true }: Props = $props();
 
 	let { token, symbol, providerId, networkIcons, networkNames, apy, earningPotentialUsd } =
 		$derived(topRate);
@@ -49,8 +51,18 @@
 	const compactLogo = isMobile();
 </script>
 
+{#snippet providerTag()}
+	{#if providerId === LIQUIDIUM_PROVIDER_ID}
+		<LiquidiumProviderTag />
+	{:else}
+		<span class="hidden sm:inline-block">
+			<ProviderTag name={$i18n.vaults.text.autopilot} styleClass="ml-2 mb-1" />
+		</span>
+	{/if}
+{/snippet}
+
 <div class="flex w-full flex-col">
-	<LogoButton onClick={() => topRate.action()}>
+	<LogoButton onClick={() => topRate.action()} subtitle={showProvider ? providerTag : undefined}>
 		{#snippet logo()}
 			<!-- One width for every row, so the gap to the text never depends on the number of networks:
 			     the token logo (36 or 52px) plus two networks, the most a Liquidium pool has, sticking out
@@ -74,16 +86,6 @@
 
 		{#snippet title()}
 			<span class="text-sm sm:text-lg">{symbol}</span>
-		{/snippet}
-
-		{#snippet subtitle()}
-			{#if providerId === LIQUIDIUM_PROVIDER_ID}
-				<LiquidiumProviderTag />
-			{:else}
-				<span class="hidden sm:inline-block">
-					<ProviderTag name={$i18n.vaults.text.autopilot} styleClass="ml-2 mb-1" />
-				</span>
-			{/if}
 		{/snippet}
 
 		{#snippet description()}
