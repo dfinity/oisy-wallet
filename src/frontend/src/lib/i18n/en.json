@@ -11,8 +11,7 @@
 			"active_loans": "Active loans",
 			"no_active_loans": "no active loans",
 			"amount_borrowed": "$amount borrowed",
-			"apr": "APR",
-			"borrow_apr_from": "Borrow APR from"
+			"borrow_apy_from": "Borrow APY from"
 		},
 		"cards": {
 			"liquidium": {
@@ -2817,7 +2816,9 @@
 		"text": {
 			"next_slide": "Next slide",
 			"prev_slide": "Previous slide",
-			"indicator": "Jump to slide $index"
+			"indicator": "Jump to slide $index",
+			"liquidium_top_rate_title": "Earn $apy APY on $token with Liquidium",
+			"liquidium_top_rate_cta": "Supply $token"
 		}
 	},
 	"agreements": {
@@ -2891,6 +2892,8 @@
 			"tab_title": "Earning",
 			"tab_title_short": "Earn",
 			"earning_opportunities": "Earning opportunities",
+			"top_rates": "Top rates",
+			"top_rate_tag": "$apy on Earn",
 			"header_title": "Welcome to Earn!",
 			"header_description": "Grow your digital assets portfolio by allocating your tokens to earning opportunities.",
 			"go_to_earn": "Go to Earn"
@@ -2929,13 +2932,14 @@
 	},
 	"liquidium": {
 		"text": {
-			"description": "Supply Bitcoin. Borrow Stablecoins. Stay Native.",
+			"description": "Earn on your stablecoins. Borrow natively across chains.",
 			"health_factor": "Health factor",
 			"health_no_debt": "No debt",
 			"health_healthy": "Healthy",
 			"health_at_risk": "At risk",
 			"health_critical": "Critical",
 			"net_value": "Net value",
+			"top_earn_rates": "Top earn rates",
 			"markets": "Markets",
 			"total_supplied": "Total supplied",
 			"no_assets_supplied": "no assets supplied",
@@ -3078,6 +3082,7 @@
 			"active_earning": "Active earning",
 			"active_earning_per_year": "$amount/year",
 			"active_earning_per_year_short": "$amount/yr",
+			"potential_earning_per_year_short": "up to $amount/yr",
 			"unproductive_assets": "Available",
 			"invested_assets": "Allocated",
 			"visit_provider": "Visit website",

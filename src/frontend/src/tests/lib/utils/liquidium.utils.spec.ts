@@ -17,6 +17,7 @@ import {
 	liquidiumFreeCollateralUsd,
 	liquidiumHealthFactorPercent,
 	liquidiumHealthLevel,
+	liquidiumHeldSupplyMarket,
 	liquidiumMarketToken,
 	liquidiumMaxBorrowBaseUnits,
 	liquidiumMaxLtv,
@@ -31,6 +32,8 @@ import {
 	liquidiumResultingLtvPercent,
 	liquidiumSupplyInterestUsd,
 	liquidiumSupportedRails,
+	liquidiumTopRateId,
+	liquidiumTopRateSupplyMarket,
 	mapLiquidiumMarket,
 	mapLiquidiumMarketRails,
 	mapLiquidiumPortfolio,
@@ -44,6 +47,7 @@ import {
 	mockLiquidiumRepaySubaccount,
 	mockLiquidiumSupplySubaccount
 } from '$tests/mocks/liquidium-inflow.mock';
+import { nonNullish } from '@dfinity/utils';
 import { Principal } from '@icp-sdk/core/principal';
 import {
 	HEALTH_FACTOR_DECIMALS,
@@ -169,6 +173,22 @@ describe('liquidium.utils', () => {
 				frozen: false,
 				available: true
 			});
+		});
+
+		it('shows the APYs, not the APRs', () => {
+			// 4.81% APR compounds to about 4.93% APY.
+			const market = mapLiquidiumMarket(
+				buildPool({
+					rateDecimals: 4n,
+					lendingRate: 481n,
+					estimatedLendingApy: 493n,
+					borrowingRate: 800n,
+					estimatedBorrowingApy: 833n
+				})
+			);
+
+			expect(market.supplyApy).toBeCloseTo(4.93);
+			expect(market.borrowApy).toBeCloseTo(8.33);
 		});
 
 		it('maps maxLtv from basis points to a 0–1 ratio', () => {
@@ -451,9 +471,9 @@ describe('liquidium.utils', () => {
 	describe('liquidiumMaxSupplyApy', () => {
 		it('returns the best APY across available pools, ignoring unavailable ones', () => {
 			const markets = [
-				mapLiquidiumMarket(buildPool({ id: 'a', lendingRate: 3n })),
-				mapLiquidiumMarket(buildPool({ id: 'b', lendingRate: 7n })),
-				mapLiquidiumMarket(buildPool({ id: 'c', lendingRate: 9n, frozen: true }))
+				mapLiquidiumMarket(buildPool({ id: 'a', estimatedLendingApy: 3n })),
+				mapLiquidiumMarket(buildPool({ id: 'b', estimatedLendingApy: 7n })),
+				mapLiquidiumMarket(buildPool({ id: 'c', estimatedLendingApy: 9n, frozen: true }))
 			];
 
 			expect(liquidiumMaxSupplyApy(markets)).toBeCloseTo(7);
@@ -467,9 +487,9 @@ describe('liquidium.utils', () => {
 	describe('liquidiumMinBorrowApy', () => {
 		it('returns the lowest borrow APY across available pools, ignoring unavailable ones', () => {
 			const markets = [
-				mapLiquidiumMarket(buildPool({ id: 'a', borrowingRate: 9n })),
-				mapLiquidiumMarket(buildPool({ id: 'b', borrowingRate: 4n })),
-				mapLiquidiumMarket(buildPool({ id: 'c', borrowingRate: 1n, frozen: true }))
+				mapLiquidiumMarket(buildPool({ id: 'a', estimatedBorrowingApy: 9n })),
+				mapLiquidiumMarket(buildPool({ id: 'b', estimatedBorrowingApy: 4n })),
+				mapLiquidiumMarket(buildPool({ id: 'c', estimatedBorrowingApy: 1n, frozen: true }))
 			];
 
 			expect(liquidiumMinBorrowApy(markets)).toBeCloseTo(4);
@@ -888,6 +908,28 @@ describe('liquidium.utils', () => {
 			});
 		});
 
+		it('shows the APYs, not the APRs', () => {
+			const reserve: UserReserve = {
+				position: buildPosition(),
+				pool: buildPool({
+					rateDecimals: 4n,
+					lendingRate: 481n,
+					estimatedLendingApy: 493n,
+					borrowingRate: 800n,
+					estimatedBorrowingApy: 833n
+				}),
+				priceUsd: 60_000,
+				suppliedUsd: ZERO,
+				borrowedUsd: ZERO,
+				usdDecimals: 2n
+			};
+
+			const { supplyApy, borrowApy } = mapLiquidiumReserve(reserve);
+
+			expect(supplyApy).toBeCloseTo(4.93);
+			expect(borrowApy).toBeCloseTo(8.33);
+		});
+
 		it("takes the debt's USD value from the SDK as reported, without adding the interest", () => {
 			const reserve: UserReserve = {
 				position: buildPosition({ borrowed: 5_000n, borrowedDecimals: 6n, debtInterest: 1_000n }),
@@ -1240,6 +1282,168 @@ describe('liquidium.utils', () => {
 
 			expect(
 				liquidiumEnabledRailToken({ chain: 'SOL', asset: 'SOL', enabledTokens: [ckSolToken] })
+			).toBeUndefined();
+		});
+	});
+
+	describe('liquidiumHeldSupplyMarket', () => {
+		const ckUsdtToken = {
+			...mockValidIcCkToken,
+			id: parseTokenId('ckUSDT'),
+			symbol: 'ckUSDT',
+			decimals: 6,
+			network: ICP_TOKEN.network
+		} as Token;
+
+		const usdtMarket = (chain: string): LiquidiumMarket => ({
+			poolId: 'pool-usdt',
+			asset: 'USDT',
+			chain,
+			supplyApy: 6.5,
+			borrowApy: 9,
+			frozen: false,
+			available: true
+		});
+
+		const btcMarket: LiquidiumMarket = { ...usdtMarket('BTC'), poolId: 'pool-btc', asset: 'BTC' };
+
+		const markets = [usdtMarket('ETH'), usdtMarket('ICP'), btcMarket];
+
+		const balances = ({ usdt, ckUsdt }: { usdt?: bigint; ckUsdt?: bigint }) => ({
+			...(nonNullish(usdt) ? { [USDT_TOKEN.id]: { data: usdt, certified: true } } : {}),
+			...(nonNullish(ckUsdt) ? { [ckUsdtToken.id]: { data: ckUsdt, certified: true } } : {}),
+			[BTC_MAINNET_TOKEN.id]: { data: 100_000_000_000n, certified: true }
+		});
+
+		const enabledTokens = [USDT_TOKEN, ckUsdtToken, BTC_MAINNET_TOKEN];
+
+		it('picks the network where the user holds the most of the asset', () => {
+			expect(
+				liquidiumHeldSupplyMarket({
+					markets,
+					asset: 'USDT',
+					enabledTokens,
+					balances: balances({ usdt: 1_000_000n, ckUsdt: 2_000_000n })
+				})
+			).toEqual(usdtMarket('ICP'));
+
+			expect(
+				liquidiumHeldSupplyMarket({
+					markets,
+					asset: 'USDT',
+					enabledTokens,
+					balances: balances({ usdt: 3_000_000n, ckUsdt: 2_000_000n })
+				})
+			).toEqual(usdtMarket('ETH'));
+		});
+
+		it('ignores a network whose token is not enabled', () => {
+			expect(
+				liquidiumHeldSupplyMarket({
+					markets,
+					asset: 'USDT',
+					enabledTokens: [USDT_TOKEN],
+					balances: balances({ usdt: 1_000_000n, ckUsdt: 2_000_000n })
+				})
+			).toEqual(usdtMarket('ETH'));
+		});
+
+		it('returns undefined when the user holds none of the asset', () => {
+			expect(
+				liquidiumHeldSupplyMarket({
+					markets,
+					asset: 'USDT',
+					enabledTokens,
+					balances: balances({ usdt: ZERO })
+				})
+			).toBeUndefined();
+
+			expect(
+				liquidiumHeldSupplyMarket({ markets, asset: 'USDT', enabledTokens, balances: undefined })
+			).toBeUndefined();
+		});
+	});
+
+	describe('liquidiumTopRateId', () => {
+		it("names a pool's top rate after the provider and the pool", () => {
+			expect(liquidiumTopRateId('pool-usdt')).toBe('liquidium-pool-usdt');
+		});
+	});
+
+	describe('liquidiumTopRateSupplyMarket', () => {
+		const pool = ({ poolId, chain }: { poolId: string; chain: string }): LiquidiumMarket => ({
+			poolId,
+			asset: 'USDT',
+			chain,
+			supplyApy: 6.5,
+			borrowApy: 9,
+			frozen: false,
+			available: true
+		});
+
+		// Two pools of the same asset, on the same networks.
+		const markets = [
+			pool({ poolId: 'pool-a', chain: 'ETH' }),
+			pool({ poolId: 'pool-b', chain: 'ETH' }),
+			pool({ poolId: 'pool-b', chain: 'ICP' })
+		];
+
+		const held = { [USDT_TOKEN.id]: { data: 1_000_000n, certified: true } };
+
+		it("opens the rate's own pool on the network where the user holds its asset", () => {
+			expect(
+				liquidiumTopRateSupplyMarket({
+					markets,
+					topRateId: liquidiumTopRateId('pool-b'),
+					asset: 'USDT',
+					enabledTokens: [USDT_TOKEN],
+					balances: held
+				})
+			).toEqual(pool({ poolId: 'pool-b', chain: 'ETH' }));
+		});
+
+		it("opens the pool's first enabled network when the user holds none of its asset", () => {
+			const ckUsdtToken = {
+				...mockValidIcCkToken,
+				id: parseTokenId('ckUSDT'),
+				symbol: 'ckUSDT',
+				decimals: 6,
+				network: ICP_TOKEN.network
+			} as Token;
+
+			// Ethereum is off: the pool's first network can't be supplied from, its ICP one can.
+			expect(
+				liquidiumTopRateSupplyMarket({
+					markets,
+					topRateId: liquidiumTopRateId('pool-b'),
+					asset: 'USDT',
+					enabledTokens: [ckUsdtToken],
+					balances: undefined
+				})
+			).toEqual(pool({ poolId: 'pool-b', chain: 'ICP' }));
+		});
+
+		it("opens no network when none of the pool's networks is enabled", () => {
+			expect(
+				liquidiumTopRateSupplyMarket({
+					markets,
+					topRateId: liquidiumTopRateId('pool-b'),
+					asset: 'USDT',
+					enabledTokens: [],
+					balances: undefined
+				})
+			).toBeUndefined();
+		});
+
+		it('opens nothing for a pool without supply markets', () => {
+			expect(
+				liquidiumTopRateSupplyMarket({
+					markets,
+					topRateId: liquidiumTopRateId('pool-c'),
+					asset: 'USDT',
+					enabledTokens: [USDT_TOKEN],
+					balances: held
+				})
 			).toBeUndefined();
 		});
 	});

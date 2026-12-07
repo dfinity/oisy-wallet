@@ -11,8 +11,7 @@
 			"active_loans": "Aktywne pożyczki",
 			"no_active_loans": "brak aktywnych pożyczek",
 			"amount_borrowed": "",
-			"apr": "APR",
-			"borrow_apr_from": "APR pożyczki od"
+			"borrow_apy_from": ""
 		},
 		"cards": {
 			"liquidium": {
@@ -2817,7 +2816,9 @@
 		"text": {
 			"next_slide": "Następny slajd",
 			"prev_slide": "Poprzedni slajd",
-			"indicator": "Przejdź do slajdu $index"
+			"indicator": "Przejdź do slajdu $index",
+			"liquidium_top_rate_title": "",
+			"liquidium_top_rate_cta": ""
 		}
 	},
 	"agreements": {
@@ -2891,6 +2892,8 @@
 			"tab_title": "Zarabianie",
 			"tab_title_short": "Zarabiaj",
 			"earning_opportunities": "Możliwości zarabiania",
+			"top_rates": "",
+			"top_rate_tag": "",
 			"header_title": "Witaj w sekcji Zarabiaj!",
 			"header_description": "Rozwijaj swoje portfolio aktywów cyfrowych, przydzielając tokeny do możliwości zarabiania.",
 			"go_to_earn": "Przejdź do Zarabiaj"
@@ -2929,13 +2932,14 @@
 	},
 	"liquidium": {
 		"text": {
-			"description": "Dostarcz Bitcoin. Pożycz stablecoiny. Pozostań natywny.",
+			"description": "Zarabiaj na swoich stablecoinach. Pożyczaj natywnie na wielu łańcuchach.",
 			"health_factor": "Wskaźnik zdrowia",
-			"health_no_debt": "",
-			"health_healthy": "",
-			"health_at_risk": "",
-			"health_critical": "",
+			"health_no_debt": "Brak długu",
+			"health_healthy": "Zdrowy",
+			"health_at_risk": "Zagrożony",
+			"health_critical": "Krytyczny",
 			"net_value": "Wartość netto",
+			"top_earn_rates": "Najwyższe oprocentowanie",
 			"markets": "Rynki",
 			"total_supplied": "Łącznie dostarczono",
 			"no_assets_supplied": "brak dostarczonych aktywów",
@@ -2952,10 +2956,10 @@
 			"action_repay": "Spłać",
 			"action_withdraw": "Wypłać",
 			"transaction_failed": "Transakcja nie powiodła się",
-			"select_supply_token": "",
-			"select_borrow_token": "",
-			"select_withdraw_token": "",
-			"select_repay_token": "",
+			"select_supply_token": "Wybierz token do dostarczenia",
+			"select_borrow_token": "Wybierz token do pożyczenia",
+			"select_withdraw_token": "Wybierz token do wypłaty",
+			"select_repay_token": "Wybierz token do spłaty",
 			"supply_review": "Sprawdź dostarczenie",
 			"supply_review_subtitle": "Dostarczasz",
 			"supplying": "Trwa dostarczanie",
@@ -2987,8 +2991,8 @@
 			"borrow_at_risk_warning": "Ta pożyczka wyraźnie obniża twój wskaźnik zdrowia.",
 			"borrow_exceeds_power": "Kwota przekracza twoją zdolność pożyczkową.",
 			"borrow_below_minimum": "Kwota jest niższa niż minimalna pożyczka.",
-			"minimum_withdraw": "",
-			"withdraw_below_minimum": "",
+			"minimum_withdraw": "Minimalna wypłata",
+			"withdraw_below_minimum": "Kwota jest niższa niż minimalna wypłata.",
 			"borrow_prices_unavailable": "Ceny są tymczasowo niedostępne. Pożyczanie jest wyłączone do czasu ich wczytania.",
 			"borrow_high_risk_warning": "Ta pożyczka zbliża twoją pozycję do likwidacji.",
 			"borrow_risk_confirm": "Rozumiem, że ta pożyczka zwiększa moje ryzyko likwidacji.",
@@ -3000,7 +3004,7 @@
 			"starting_to_withdraw": "Wysyłanie twojej wypłaty…",
 			"withdraw_started": "Twoja wypłata jest teraz przetwarzana.",
 			"supplied_label": "Dostarczono",
-			"withdrawable": "",
+			"withdrawable": "Do wypłaty",
 			"reserved_by_debt": "Zarezerwowane przez otwarty dług",
 			"withdraw_exceeds_free_collateral": "Nie możesz wypłacić więcej niż twoje wolne zabezpieczenie, dopóki dług jest otwarty.",
 			"withdraw_exceeds_supplied": "Kwota przekracza twoje dostarczone saldo.",
@@ -3019,7 +3023,7 @@
 			"interest_accrued": "Naliczone odsetki",
 			"debt_after_repay": "Dług po spłacie",
 			"repay_exceeds_debt": "Kwota przekracza twój zaległy dług.",
-			"repay_below_native_minimum": "",
+			"repay_below_native_minimum": "Spłata w SOL musi wynosić co najmniej $amount, najmniejszą kwotę, jaką Liquidium zalicza. Aby spłacić mniej, użyj ckSOL.",
 			"repay_prices_unavailable": "Ceny są tymczasowo niedostępne. Spłacanie jest wyłączone do czasu ich wczytania.",
 			"repay_debt_unavailable": "Twój zaległy dług jest tymczasowo niedostępny. Spłacanie jest wyłączone do czasu jego wczytania.",
 			"repay_pending_covers_debt": "Spłata tej pozycji jest nadal przetwarzana. Możesz spłacić więcej, gdy się zakończy."
@@ -3078,6 +3082,7 @@
 			"active_earning": "Aktywne zarabianie",
 			"active_earning_per_year": "$amount/rok",
 			"active_earning_per_year_short": "$amount/rok",
+			"potential_earning_per_year_short": "",
 			"unproductive_assets": "Dostępne",
 			"invested_assets": "Przydzielone",
 			"visit_provider": "Odwiedź stronę",

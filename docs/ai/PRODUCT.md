@@ -1227,6 +1227,32 @@ When a row reaches a terminal state it refreshes the wallet and reports into the
 
 ---
 
+## Earn
+
+### Top rates
+
+A top rate is an earning opportunity, whatever its APY: each place that shows top rates picks its best ones. Each Liquidium pool the user can supply counts once, with all the networks it can be supplied from, because they share one rate; a pool the user borrows from is left out, since it cannot be supplied. Each Autopilot vault counts on its own network. The best rate comes first.
+
+Each top rate shows what the user's balance outside any earning position would earn in a year at that rate. That balance is the same for every top rate, so they differ only by rate: the wallet total less the Autopilot vault tokens the wallet counts. A Liquidium supply has already left the wallet, so nothing is taken off for it.
+
+Tapping a Liquidium top rate opens the Liquidium page, where the user supplies; tapping an Autopilot one opens that vault's page.
+
+A top rate's row shows the token's symbol with its name below. On the right it shows, in bold blue, what the rate could earn in a year ("up to +$64.70/yr") and, below it, the APY. That yearly amount shows only while the total not invested is at least $50; below it, the amount would be close to zero, so the row shows only the APY.
+
+The Earn page lists the best three in a **Top rates** box above the earning opportunities, and leaves the box out when there are none. A row shows the token with every network it applies to and the provider, with the APY and yearly amount on the right as above.
+
+The Earning tab on Assets lists the best three top rates the user has no position in yet (no Liquidium supply in the pool, none of the vault's tokens), under a **Top rates** heading below their positions, or below the empty-tab message when they have none. The tab's search filters them by token, as it does the positions, and looks through all of them, not only the three shown. With a network selected, an Autopilot rate shows only when it is its vault's network, as the vault positions do; a Liquidium rate, which spans several networks, shows on any of them, as the Liquidium positions do. With top rates below it, the empty-tab message takes less room: a small image sits beside the text, and the sentence below is left out. Tapping a row works as on the Earn page.
+
+In the Tokens list, a token the user holds and can enter a top rate of at least 3% with gets a tag with that rate (the best one, if there are several) on the right, just before its balance and centred with it. A token group gets the best rate among its tokens the user holds. Tapping the tag opens the Earn page; tapping the rest of the row opens the token or the group as before. The tag is left out while the Earn page is turned off.
+
+The Assets carousel shows a Liquidium card with Liquidium's best top rate when it is at least 3%, such as "Earn 6.47% APY on USDT with Liquidium" and "Supply USDT". The carousel takes its cards once, when it shows, so it waits until Liquidium has answered (or failed to) and takes the card as it is then. It waits 3 seconds at most: past that, it shows without the card, and a later answer does not add it. Without a Liquidium top rate of at least 3% there is no card. If a later answer takes the card's pool out of the top rates (for example once Liquidium knows the user's borrows, or when its rate drops below 3%), the card leaves the carousel, without being hidden for good. Tapping it opens the Liquidium page. Closing it hides it for good, like the other cards.
+
+Wherever a row names Liquidium with a provider tag (the Earn page's and the Earning tab's top rates, the Earning and Borrowing tabs' positions), the tag shows Liquidium's logo in its frame instead of the name, at Liquidium's request. The logo takes the text color, so it reads in both themes, and screen readers still hear "Liquidium". The Autopilot tag stays text.
+
+The Liquidium page shows a **Top earn rates** section above its markets, with Liquidium's three best supply rates among the pools the user can supply, whatever the rate. Its rows are the Earn page's, without the provider tag. Tapping one opens the supply dialog on that rate's own pool, on the network where the user holds the most of its token, or on its first network the user enabled when they hold none. When none of its networks is enabled, the dialog opens without a token, on its token picker.
+
+---
+
 ## Trade (OISY Trade)
 
 ### Price warnings on a limit order
@@ -1244,6 +1270,8 @@ A **fill-or-kill** order is the exception to all of this: it can only execute by
 ---
 
 ## Lend and borrow (Liquidium)
+
+Liquidium's supply and borrow rates show as APYs, like Harvest's, so the two compare like for like. Liquidium reports APRs; OISY shows the APYs Liquidium's SDK estimates from them, compounded as the protocol does (a supply every 15 seconds, a debt every second, over a 365-day year). A 4.81% supply APR shows as 4.93% APY. Every Liquidium rate in OISY is one of these and is labelled APY, including the Borrow page's "Borrow APY from", its Active loans card and the borrowed positions, which used to say APR. Every yearly amount is worked out from them.
 
 ### SOL (staging)
 

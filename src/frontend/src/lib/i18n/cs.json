@@ -11,8 +11,7 @@
 			"active_loans": "Aktivní půjčky",
 			"no_active_loans": "žádné aktivní půjčky",
 			"amount_borrowed": "",
-			"apr": "APR",
-			"borrow_apr_from": "APR půjčky od"
+			"borrow_apy_from": ""
 		},
 		"cards": {
 			"liquidium": {
@@ -2817,7 +2816,9 @@
 		"text": {
 			"next_slide": "Další snímek",
 			"prev_slide": "Předchozí snímek",
-			"indicator": "Přejít na snímek $index"
+			"indicator": "Přejít na snímek $index",
+			"liquidium_top_rate_title": "",
+			"liquidium_top_rate_cta": ""
 		}
 	},
 	"agreements": {
@@ -2891,6 +2892,8 @@
 			"tab_title": "Vydělávání",
 			"tab_title_short": "Vydělávat",
 			"earning_opportunities": "Příležitosti k výdělku",
+			"top_rates": "",
+			"top_rate_tag": "",
 			"header_title": "Vítejte v sekci Vydělávat!",
 			"header_description": "Rozšiřujte své portfolio digitálních aktiv přidělováním tokenů do výdělečných příležitostí.",
 			"go_to_earn": "Přejít na Vydělávat"
@@ -2929,13 +2932,14 @@
 	},
 	"liquidium": {
 		"text": {
-			"description": "Poskytni Bitcoin. Půjč si stablecoiny. Zůstaň nativní.",
+			"description": "Vydělávej na svých stablecoinech. Půjčuj si nativně napříč chainy.",
 			"health_factor": "Faktor zdraví",
-			"health_no_debt": "",
-			"health_healthy": "",
-			"health_at_risk": "",
-			"health_critical": "",
+			"health_no_debt": "Bez dluhu",
+			"health_healthy": "Zdravý",
+			"health_at_risk": "Ohrožený",
+			"health_critical": "Kritický",
 			"net_value": "Čistá hodnota",
+			"top_earn_rates": "Nejlepší výnosové sazby",
 			"markets": "Trhy",
 			"total_supplied": "Celkem poskytnuto",
 			"no_assets_supplied": "žádná poskytnutá aktiva",
@@ -2952,10 +2956,10 @@
 			"action_repay": "Splatit",
 			"action_withdraw": "Vybrat",
 			"transaction_failed": "Transakce se nezdařila",
-			"select_supply_token": "",
-			"select_borrow_token": "",
-			"select_withdraw_token": "",
-			"select_repay_token": "",
+			"select_supply_token": "Vyber token k poskytnutí",
+			"select_borrow_token": "Vyber token k půjčení",
+			"select_withdraw_token": "Vyber token k výběru",
+			"select_repay_token": "Vyber token ke splacení",
 			"supply_review": "Zkontrolovat poskytnutí",
 			"supply_review_subtitle": "Poskytuješ",
 			"supplying": "Probíhá poskytnutí",
@@ -2987,8 +2991,8 @@
 			"borrow_at_risk_warning": "Tato půjčka citelně sníží tvůj faktor zdraví.",
 			"borrow_exceeds_power": "Částka přesahuje tvůj úvěrový rámec.",
 			"borrow_below_minimum": "Částka je nižší než minimální výše půjčky.",
-			"minimum_withdraw": "",
-			"withdraw_below_minimum": "",
+			"minimum_withdraw": "Minimální výběr",
+			"withdraw_below_minimum": "Částka je nižší než minimální výběr.",
 			"borrow_prices_unavailable": "Ceny jsou dočasně nedostupné. Půjčování je deaktivováno, dokud se nenačtou.",
 			"borrow_high_risk_warning": "Tato půjčka přibližuje tvou pozici k likvidaci.",
 			"borrow_risk_confirm": "Rozumím, že tato půjčka zvyšuje mé riziko likvidace.",
@@ -3000,7 +3004,7 @@
 			"starting_to_withdraw": "Tvůj výběr se odesílá…",
 			"withdraw_started": "Tvůj výběr se nyní zpracovává.",
 			"supplied_label": "Poskytnuto",
-			"withdrawable": "",
+			"withdrawable": "K výběru",
 			"reserved_by_debt": "Rezervováno kvůli otevřenému dluhu",
 			"withdraw_exceeds_free_collateral": "Dokud máš otevřený dluh, nemůžeš vybrat více než své volné zajištění.",
 			"withdraw_exceeds_supplied": "Částka přesahuje tvůj poskytnutý zůstatek.",
@@ -3019,7 +3023,7 @@
 			"interest_accrued": "Narostlý úrok",
 			"debt_after_repay": "Dluh po splacení",
 			"repay_exceeds_debt": "Částka přesahuje tvůj nesplacený dluh.",
-			"repay_below_native_minimum": "",
+			"repay_below_native_minimum": "Splátka v SOL musí být alespoň $amount, nejmenší částka, kterou Liquidium připíše. Pro menší splátku použij ckSOL.",
 			"repay_prices_unavailable": "Ceny jsou dočasně nedostupné. Splácení je deaktivováno, dokud se nenačtou.",
 			"repay_debt_unavailable": "Tvůj nesplacený dluh je dočasně nedostupný. Splácení je deaktivováno, dokud se nenačte.",
 			"repay_pending_covers_debt": "Splátka této pozice se stále zpracovává. Splatit víc můžeš, jakmile se dokončí."
@@ -3078,6 +3082,7 @@
 			"active_earning": "Aktivní výdělek",
 			"active_earning_per_year": "$amount/rok",
 			"active_earning_per_year_short": "$amount/rok",
+			"potential_earning_per_year_short": "",
 			"unproductive_assets": "Dostupné",
 			"invested_assets": "Alokováno",
 			"visit_provider": "Navštívit web",

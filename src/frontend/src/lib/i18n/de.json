@@ -11,8 +11,7 @@
 			"active_loans": "Aktive Kredite",
 			"no_active_loans": "keine aktiven Kredite",
 			"amount_borrowed": "",
-			"apr": "APR",
-			"borrow_apr_from": "Kredit-APR ab"
+			"borrow_apy_from": ""
 		},
 		"cards": {
 			"liquidium": {
@@ -2817,7 +2816,9 @@
 		"text": {
 			"next_slide": "Nächste Folie",
 			"prev_slide": "Vorherige Folie",
-			"indicator": "Zur Folie $index springen"
+			"indicator": "Zur Folie $index springen",
+			"liquidium_top_rate_title": "",
+			"liquidium_top_rate_cta": ""
 		}
 	},
 	"agreements": {
@@ -2891,6 +2892,8 @@
 			"tab_title": "Verdienst",
 			"tab_title_short": "Verdienst",
 			"earning_opportunities": "Verdienstmöglichkeiten",
+			"top_rates": "",
+			"top_rate_tag": "",
 			"header_title": "Willkommen bei Verdienen!",
 			"header_description": "Erweitern Sie Ihr digitales Asset-Portfolio, indem Sie Ihre Token Verdienstmöglichkeiten zuweisen.",
 			"go_to_earn": "Zu Verdienen"
@@ -2929,13 +2932,14 @@
 	},
 	"liquidium": {
 		"text": {
-			"description": "Bitcoin bereitstellen. Stablecoins leihen. Nativ bleiben.",
+			"description": "Verdiene mit deinen Stablecoins. Leihe nativ über Blockchains hinweg.",
 			"health_factor": "Gesundheitsfaktor",
-			"health_no_debt": "",
-			"health_healthy": "",
-			"health_at_risk": "",
-			"health_critical": "",
+			"health_no_debt": "Keine Schulden",
+			"health_healthy": "Gesund",
+			"health_at_risk": "Gefährdet",
+			"health_critical": "Kritisch",
 			"net_value": "Nettowert",
+			"top_earn_rates": "Beste Renditen",
 			"markets": "Märkte",
 			"total_supplied": "Insgesamt bereitgestellt",
 			"no_assets_supplied": "keine Assets bereitgestellt",
@@ -2952,10 +2956,10 @@
 			"action_repay": "Zurückzahlen",
 			"action_withdraw": "Abheben",
 			"transaction_failed": "Transaktion fehlgeschlagen",
-			"select_supply_token": "",
-			"select_borrow_token": "",
-			"select_withdraw_token": "",
-			"select_repay_token": "",
+			"select_supply_token": "Token zum Verleihen auswählen",
+			"select_borrow_token": "Token zum Leihen auswählen",
+			"select_withdraw_token": "Token zum Abheben auswählen",
+			"select_repay_token": "Token zum Zurückzahlen auswählen",
 			"supply_review": "Bereitstellung prüfen",
 			"supply_review_subtitle": "Du stellst bereit",
 			"supplying": "Bereitstellung läuft",
@@ -2987,8 +2991,8 @@
 			"borrow_at_risk_warning": "Diese Kreditaufnahme senkt deinen Gesundheitsfaktor spürbar.",
 			"borrow_exceeds_power": "Der Betrag übersteigt deinen Kreditrahmen.",
 			"borrow_below_minimum": "Der Betrag liegt unter dem Mindestkreditbetrag.",
-			"minimum_withdraw": "",
-			"withdraw_below_minimum": "",
+			"minimum_withdraw": "Mindestabhebung",
+			"withdraw_below_minimum": "Der Betrag liegt unter der Mindestabhebung.",
 			"borrow_prices_unavailable": "Preise sind vorübergehend nicht verfügbar. Ausleihen ist deaktiviert, bis sie geladen sind.",
 			"borrow_high_risk_warning": "Diese Kreditaufnahme bringt deine Position nahe an die Liquidation.",
 			"borrow_risk_confirm": "Mir ist bewusst, dass diese Kreditaufnahme mein Liquidationsrisiko erhöht.",
@@ -3000,7 +3004,7 @@
 			"starting_to_withdraw": "Deine Abhebung wird übermittelt…",
 			"withdraw_started": "Deine Abhebung wird jetzt bearbeitet.",
 			"supplied_label": "Bereitgestellt",
-			"withdrawable": "",
+			"withdrawable": "Abhebbar",
 			"reserved_by_debt": "Durch offene Schulden reserviert",
 			"withdraw_exceeds_free_collateral": "Solange Schulden offen sind, kannst du nicht mehr als deine freie Sicherheit abheben.",
 			"withdraw_exceeds_supplied": "Der Betrag übersteigt dein bereitgestelltes Guthaben.",
@@ -3019,7 +3023,7 @@
 			"interest_accrued": "Aufgelaufene Zinsen",
 			"debt_after_repay": "Schulden nach Rückzahlung",
 			"repay_exceeds_debt": "Der Betrag übersteigt deine ausstehenden Schulden.",
-			"repay_below_native_minimum": "",
+			"repay_below_native_minimum": "Eine Rückzahlung in SOL muss mindestens $amount betragen, der kleinste Betrag, den Liquidium gutschreibt. Um weniger zurückzuzahlen, nutze ckSOL.",
 			"repay_prices_unavailable": "Preise sind vorübergehend nicht verfügbar. Zurückzahlen ist deaktiviert, bis sie geladen sind.",
 			"repay_debt_unavailable": "Deine ausstehenden Schulden sind vorübergehend nicht verfügbar. Zurückzahlen ist deaktiviert, bis sie geladen sind.",
 			"repay_pending_covers_debt": "Eine Rückzahlung für diese Position wird noch bearbeitet. Du kannst mehr zurückzahlen, sobald sie abgeschlossen ist."
@@ -3078,6 +3082,7 @@
 			"active_earning": "Aktiver Verdienst",
 			"active_earning_per_year": "$amount/Jahr",
 			"active_earning_per_year_short": "$amount/J.",
+			"potential_earning_per_year_short": "",
 			"unproductive_assets": "Verfügbar",
 			"invested_assets": "Zugewiesen",
 			"visit_provider": "Website besuchen",

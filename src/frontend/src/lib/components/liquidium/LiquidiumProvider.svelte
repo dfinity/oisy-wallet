@@ -9,6 +9,7 @@
 	import LiquidiumMarketCard from '$lib/components/liquidium/LiquidiumMarketCard.svelte';
 	import LiquidiumProviderHero from '$lib/components/liquidium/LiquidiumProviderHero.svelte';
 	import LiquidiumSuppliedRow from '$lib/components/liquidium/LiquidiumSuppliedRow.svelte';
+	import LiquidiumTopEarnRates from '$lib/components/liquidium/LiquidiumTopEarnRates.svelte';
 	import LiquidiumRepayModal from '$lib/components/liquidium/repay/LiquidiumRepayModal.svelte';
 	import LiquidiumWithdrawModal from '$lib/components/liquidium/withdraw/LiquidiumWithdrawModal.svelte';
 	import StakeContentSection from '$lib/components/stake/StakeContentSection.svelte';
@@ -128,6 +129,10 @@
 			{#if $modalLiquidiumRepay && $modalStore?.id === repayModalId}
 				<LiquidiumRepayModal />
 			{/if}
+		{/if}
+
+		{#if LIQUIDIUM_ENABLED}
+			<LiquidiumTopEarnRates />
 		{/if}
 
 		{#if LIQUIDIUM_ENABLED && $liquidiumMarkets.length > 0}

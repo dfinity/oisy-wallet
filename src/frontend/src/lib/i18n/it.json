@@ -11,8 +11,7 @@
 			"active_loans": "Prestiti attivi",
 			"no_active_loans": "nessun prestito attivo",
 			"amount_borrowed": "",
-			"apr": "APR",
-			"borrow_apr_from": "APR prestito da"
+			"borrow_apy_from": ""
 		},
 		"cards": {
 			"liquidium": {
@@ -2817,7 +2816,9 @@
 		"text": {
 			"next_slide": "Slide successiva",
 			"prev_slide": "Slide precedente",
-			"indicator": "Vai alla slide $index"
+			"indicator": "Vai alla slide $index",
+			"liquidium_top_rate_title": "",
+			"liquidium_top_rate_cta": ""
 		}
 	},
 	"agreements": {
@@ -2891,6 +2892,8 @@
 			"tab_title": "Guadagnando",
 			"tab_title_short": "Guadagna",
 			"earning_opportunities": "Opportunità di guadagno",
+			"top_rates": "",
+			"top_rate_tag": "",
 			"header_title": "Benvenuto in Guadagnare!",
 			"header_description": "Fai crescere il tuo portafoglio di asset digitali allocando i tuoi token in opportunità di guadagno.",
 			"go_to_earn": "Vai a Guadagnare"
@@ -2929,13 +2932,14 @@
 	},
 	"liquidium": {
 		"text": {
-			"description": "Fornisci Bitcoin. Prendi in prestito stablecoin. Resta nativo.",
+			"description": "Guadagna con le tue stablecoin. Prendi in prestito in modo nativo su più chain.",
 			"health_factor": "Fattore di salute",
-			"health_no_debt": "",
-			"health_healthy": "",
-			"health_at_risk": "",
-			"health_critical": "",
+			"health_no_debt": "Nessun debito",
+			"health_healthy": "Sano",
+			"health_at_risk": "A rischio",
+			"health_critical": "Critico",
 			"net_value": "Valore netto",
+			"top_earn_rates": "Migliori rendimenti",
 			"markets": "Mercati",
 			"total_supplied": "Totale fornito",
 			"no_assets_supplied": "nessun asset fornito",
@@ -2952,10 +2956,10 @@
 			"action_repay": "Rimborsa",
 			"action_withdraw": "Preleva",
 			"transaction_failed": "Transazione non riuscita",
-			"select_supply_token": "",
-			"select_borrow_token": "",
-			"select_withdraw_token": "",
-			"select_repay_token": "",
+			"select_supply_token": "Seleziona il token da fornire",
+			"select_borrow_token": "Seleziona il token da prendere in prestito",
+			"select_withdraw_token": "Seleziona il token da prelevare",
+			"select_repay_token": "Seleziona il token da rimborsare",
 			"supply_review": "Rivedi fornitura",
 			"supply_review_subtitle": "Fornisci",
 			"supplying": "Fornitura in corso",
@@ -2987,8 +2991,8 @@
 			"borrow_at_risk_warning": "Questo prestito riduce notevolmente il tuo fattore di salute.",
 			"borrow_exceeds_power": "L'importo supera la tua capacità di prestito.",
 			"borrow_below_minimum": "L'importo è inferiore al prestito minimo.",
-			"minimum_withdraw": "",
-			"withdraw_below_minimum": "",
+			"minimum_withdraw": "Prelievo minimo",
+			"withdraw_below_minimum": "L'importo è inferiore al prelievo minimo.",
 			"borrow_prices_unavailable": "I prezzi non sono temporaneamente disponibili. Il prestito è disabilitato finché non vengono caricati.",
 			"borrow_high_risk_warning": "Questo prestito avvicina la tua posizione alla liquidazione.",
 			"borrow_risk_confirm": "Comprendo che questo prestito aumenta il mio rischio di liquidazione.",
@@ -3000,7 +3004,7 @@
 			"starting_to_withdraw": "Invio del tuo prelievo…",
 			"withdraw_started": "Il tuo prelievo è in fase di elaborazione.",
 			"supplied_label": "Fornito",
-			"withdrawable": "",
+			"withdrawable": "Prelevabile",
 			"reserved_by_debt": "Riservato per debito aperto",
 			"withdraw_exceeds_free_collateral": "Non puoi prelevare più della tua garanzia libera finché è aperto un debito.",
 			"withdraw_exceeds_supplied": "L'importo supera il tuo saldo fornito.",
@@ -3019,7 +3023,7 @@
 			"interest_accrued": "Interessi maturati",
 			"debt_after_repay": "Debito dopo il rimborso",
 			"repay_exceeds_debt": "L'importo supera il tuo debito residuo.",
-			"repay_below_native_minimum": "",
+			"repay_below_native_minimum": "Un rimborso in SOL deve essere di almeno $amount, l'importo minimo che Liquidium accredita. Per rimborsare meno, usa ckSOL.",
 			"repay_prices_unavailable": "I prezzi non sono temporaneamente disponibili. Il rimborso è disabilitato finché non vengono caricati.",
 			"repay_debt_unavailable": "Il tuo debito residuo non è temporaneamente disponibile. Il rimborso è disabilitato finché non viene caricato.",
 			"repay_pending_covers_debt": "Un rimborso per questa posizione è ancora in elaborazione. Potrai rimborsare di più una volta completato."
@@ -3078,6 +3082,7 @@
 			"active_earning": "Guadagno attivo",
 			"active_earning_per_year": "$amount/anno",
 			"active_earning_per_year_short": "$amount/anno",
+			"potential_earning_per_year_short": "",
 			"unproductive_assets": "Disponibile",
 			"invested_assets": "Allocato",
 			"visit_provider": "Visita il sito web",

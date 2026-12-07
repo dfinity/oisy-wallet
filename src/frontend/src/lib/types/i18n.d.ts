@@ -14,8 +14,7 @@ interface I18nBorrow {
 		active_loans: string;
 		no_active_loans: string;
 		amount_borrowed: string;
-		apr: string;
-		borrow_apr_from: string;
+		borrow_apy_from: string;
 	};
 	cards: { liquidium: { title: string; description: string; action: string } };
 	provider_unavailable: { title: string; description: string };
@@ -2385,7 +2384,13 @@ interface I18nSigner {
 }
 
 interface I18nCarousel {
-	text: { next_slide: string; prev_slide: string; indicator: string };
+	text: {
+		next_slide: string;
+		prev_slide: string;
+		indicator: string;
+		liquidium_top_rate_title: string;
+		liquidium_top_rate_cta: string;
+	};
 }
 
 interface I18nAgreements {
@@ -2440,6 +2445,8 @@ interface I18nEarning {
 		tab_title: string;
 		tab_title_short: string;
 		earning_opportunities: string;
+		top_rates: string;
+		top_rate_tag: string;
 		header_title: string;
 		header_description: string;
 		go_to_earn: string;
@@ -2472,6 +2479,7 @@ interface I18nLiquidium {
 		health_at_risk: string;
 		health_critical: string;
 		net_value: string;
+		top_earn_rates: string;
 		markets: string;
 		total_supplied: string;
 		no_assets_supplied: string;
@@ -2613,6 +2621,7 @@ interface I18nStake {
 		active_earning: string;
 		active_earning_per_year: string;
 		active_earning_per_year_short: string;
+		potential_earning_per_year_short: string;
 		unproductive_assets: string;
 		invested_assets: string;
 		visit_provider: string;

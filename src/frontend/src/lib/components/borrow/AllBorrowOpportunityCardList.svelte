@@ -14,7 +14,7 @@
 		{#each borrowProviders as provider, i (`${provider.id}-${i}`)}
 			{#if nonNullish($borrowData[provider.id])}
 				<DefaultEarningOpportunityCard
-					badgeLabelKey="borrow.text.borrow_apr_from"
+					badgeLabelKey="borrow.text.borrow_apy_from"
 					badgeValueClass="text-warning-primary"
 					cardData={provider.card}
 					cardFields={$borrowData[provider.id]}

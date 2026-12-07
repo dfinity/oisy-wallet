@@ -11,8 +11,7 @@
 			"active_loans": "Khoản vay đang hoạt động",
 			"no_active_loans": "không có khoản vay đang hoạt động",
 			"amount_borrowed": "",
-			"apr": "APR",
-			"borrow_apr_from": "APR vay từ"
+			"borrow_apy_from": ""
 		},
 		"cards": {
 			"liquidium": {
@@ -2817,7 +2816,9 @@
 		"text": {
 			"next_slide": "Trang chiếu tiếp theo",
 			"prev_slide": "Trang chiếu trước",
-			"indicator": "Chuyển đến trang chiếu $index"
+			"indicator": "Chuyển đến trang chiếu $index",
+			"liquidium_top_rate_title": "",
+			"liquidium_top_rate_cta": ""
 		}
 	},
 	"agreements": {
@@ -2891,6 +2892,8 @@
 			"tab_title": "Đang kiếm tiền",
 			"tab_title_short": "Kiếm tiền",
 			"earning_opportunities": "Cơ hội kiếm tiền",
+			"top_rates": "",
+			"top_rate_tag": "",
 			"header_title": "Chào mừng đến với Kiếm tiền!",
 			"header_description": "Phát triển danh mục tài sản kỹ thuật số của bạn bằng cách phân bổ token vào các cơ hội kiếm tiền.",
 			"go_to_earn": "Đi đến Kiếm tiền"
@@ -2929,13 +2932,14 @@
 	},
 	"liquidium": {
 		"text": {
-			"description": "Cung cấp Bitcoin. Vay stablecoin. Giữ nguyên bản địa.",
+			"description": "Kiếm lợi nhuận từ stablecoin của bạn. Vay tài sản gốc trên nhiều chuỗi.",
 			"health_factor": "Hệ số sức khỏe",
-			"health_no_debt": "",
-			"health_healthy": "",
-			"health_at_risk": "",
-			"health_critical": "",
+			"health_no_debt": "Không có nợ",
+			"health_healthy": "An toàn",
+			"health_at_risk": "Có rủi ro",
+			"health_critical": "Nguy hiểm",
 			"net_value": "Giá trị ròng",
+			"top_earn_rates": "Lãi suất cao nhất",
 			"markets": "Thị trường",
 			"total_supplied": "Tổng đã cung cấp",
 			"no_assets_supplied": "chưa có tài sản nào được cung cấp",
@@ -2952,10 +2956,10 @@
 			"action_repay": "Hoàn trả",
 			"action_withdraw": "Rút tiền",
 			"transaction_failed": "Giao dịch thất bại",
-			"select_supply_token": "",
-			"select_borrow_token": "",
-			"select_withdraw_token": "",
-			"select_repay_token": "",
+			"select_supply_token": "Chọn token để cung cấp",
+			"select_borrow_token": "Chọn token để vay",
+			"select_withdraw_token": "Chọn token để rút",
+			"select_repay_token": "Chọn token để hoàn trả",
 			"supply_review": "Xem lại khoản cung cấp",
 			"supply_review_subtitle": "Bạn cung cấp",
 			"supplying": "Đang cung cấp",
@@ -2987,8 +2991,8 @@
 			"borrow_at_risk_warning": "Khoản vay này làm giảm đáng kể hệ số sức khỏe của bạn.",
 			"borrow_exceeds_power": "Số tiền vượt quá hạn mức vay của bạn.",
 			"borrow_below_minimum": "Số tiền thấp hơn khoản vay tối thiểu.",
-			"minimum_withdraw": "",
-			"withdraw_below_minimum": "",
+			"minimum_withdraw": "Mức rút tối thiểu",
+			"withdraw_below_minimum": "Số tiền thấp hơn mức rút tối thiểu.",
 			"borrow_prices_unavailable": "Giá tạm thời không khả dụng. Việc vay bị vô hiệu hóa cho đến khi giá được tải.",
 			"borrow_high_risk_warning": "Khoản vay này đưa vị thế của bạn đến gần mức thanh lý.",
 			"borrow_risk_confirm": "Tôi hiểu rằng khoản vay này làm tăng rủi ro thanh lý của tôi.",
@@ -3000,7 +3004,7 @@
 			"starting_to_withdraw": "Đang gửi khoản rút của bạn…",
 			"withdraw_started": "Khoản rút của bạn hiện đang được xử lý.",
 			"supplied_label": "Đã cung cấp",
-			"withdrawable": "",
+			"withdrawable": "Có thể rút",
 			"reserved_by_debt": "Được giữ lại do khoản nợ chưa thanh toán",
 			"withdraw_exceeds_free_collateral": "Bạn không thể rút nhiều hơn tài sản thế chấp tự do trong khi vẫn còn khoản nợ chưa thanh toán.",
 			"withdraw_exceeds_supplied": "Số tiền vượt quá số dư đã cung cấp của bạn.",
@@ -3019,7 +3023,7 @@
 			"interest_accrued": "Lãi phát sinh",
 			"debt_after_repay": "Khoản nợ sau khi hoàn trả",
 			"repay_exceeds_debt": "Số tiền vượt quá khoản nợ chưa thanh toán của bạn.",
-			"repay_below_native_minimum": "",
+			"repay_below_native_minimum": "Khoản hoàn trả bằng SOL phải tối thiểu $amount, mức nhỏ nhất mà Liquidium ghi nhận. Để hoàn trả ít hơn, hãy dùng ckSOL.",
 			"repay_prices_unavailable": "Giá tạm thời không khả dụng. Việc hoàn trả bị vô hiệu hóa cho đến khi giá được tải.",
 			"repay_debt_unavailable": "Khoản nợ chưa thanh toán của bạn tạm thời không khả dụng. Việc hoàn trả bị vô hiệu hóa cho đến khi khoản nợ được tải.",
 			"repay_pending_covers_debt": "Một khoản hoàn trả cho vị thế này vẫn đang được xử lý. Bạn có thể hoàn trả thêm khi khoản này hoàn tất."
@@ -3078,6 +3082,7 @@
 			"active_earning": "Kiếm tiền đang hoạt động",
 			"active_earning_per_year": "$amount/năm",
 			"active_earning_per_year_short": "$amount/năm",
+			"potential_earning_per_year_short": "",
 			"unproductive_assets": "Khả dụng",
 			"invested_assets": "Đã phân bổ",
 			"visit_provider": "Truy cập trang web",

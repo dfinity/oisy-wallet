@@ -11,8 +11,7 @@
 			"active_loans": "",
 			"no_active_loans": "",
 			"amount_borrowed": "",
-			"apr": "",
-			"borrow_apr_from": ""
+			"borrow_apy_from": ""
 		},
 		"cards": {
 			"liquidium": {
@@ -2817,7 +2816,9 @@
 		"text": {
 			"next_slide": "الشريحة التالية",
 			"prev_slide": "الشريحة السابقة",
-			"indicator": "انتقل إلى الشريحة $index"
+			"indicator": "انتقل إلى الشريحة $index",
+			"liquidium_top_rate_title": "",
+			"liquidium_top_rate_cta": ""
 		}
 	},
 	"agreements": {
@@ -2891,6 +2892,8 @@
 			"tab_title": "",
 			"tab_title_short": "",
 			"earning_opportunities": "",
+			"top_rates": "",
+			"top_rate_tag": "",
 			"header_title": "",
 			"header_description": "",
 			"go_to_earn": ""
@@ -2936,6 +2939,7 @@
 			"health_at_risk": "",
 			"health_critical": "",
 			"net_value": "",
+			"top_earn_rates": "",
 			"markets": "",
 			"total_supplied": "",
 			"no_assets_supplied": "",
@@ -3078,6 +3082,7 @@
 			"active_earning": "",
 			"active_earning_per_year": "",
 			"active_earning_per_year_short": "",
+			"potential_earning_per_year_short": "",
 			"unproductive_assets": "",
 			"invested_assets": "",
 			"visit_provider": "",

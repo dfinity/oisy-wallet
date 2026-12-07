@@ -11,8 +11,7 @@
 			"active_loans": "活跃借款",
 			"no_active_loans": "暂无活跃借款",
 			"amount_borrowed": "",
-			"apr": "APR",
-			"borrow_apr_from": "借款APR 低至"
+			"borrow_apy_from": ""
 		},
 		"cards": {
 			"liquidium": {
@@ -2817,7 +2816,9 @@
 		"text": {
 			"next_slide": "下一张幻灯片",
 			"prev_slide": "上一张幻灯片",
-			"indicator": "跳转到第 $index 幻灯片"
+			"indicator": "跳转到第 $index 幻灯片",
+			"liquidium_top_rate_title": "",
+			"liquidium_top_rate_cta": ""
 		}
 	},
 	"agreements": {
@@ -2891,6 +2892,8 @@
 			"tab_title": "赚取中",
 			"tab_title_short": "赚取",
 			"earning_opportunities": "赚取机会",
+			"top_rates": "",
+			"top_rate_tag": "",
 			"header_title": "欢迎来到赚取！",
 			"header_description": "将您的代币分配到赚取机会中，发展您的数字资产投资组合。",
 			"go_to_earn": "前往赚取"
@@ -2929,13 +2932,14 @@
 	},
 	"liquidium": {
 		"text": {
-			"description": "提供 Bitcoin。借入稳定币。保持原生。",
+			"description": "用您的稳定币赚取收益。跨链原生借款。",
 			"health_factor": "健康系数",
-			"health_no_debt": "",
-			"health_healthy": "",
-			"health_at_risk": "",
-			"health_critical": "",
+			"health_no_debt": "无债务",
+			"health_healthy": "健康",
+			"health_at_risk": "有风险",
+			"health_critical": "危险",
 			"net_value": "净值",
+			"top_earn_rates": "最高收益率",
 			"markets": "市场",
 			"total_supplied": "总供应量",
 			"no_assets_supplied": "尚未提供任何资产",
@@ -2952,10 +2956,10 @@
 			"action_repay": "还款",
 			"action_withdraw": "提取",
 			"transaction_failed": "交易失败",
-			"select_supply_token": "",
-			"select_borrow_token": "",
-			"select_withdraw_token": "",
-			"select_repay_token": "",
+			"select_supply_token": "选择要提供的代币",
+			"select_borrow_token": "选择要借入的代币",
+			"select_withdraw_token": "选择要提取的代币",
+			"select_repay_token": "选择要偿还的代币",
 			"supply_review": "查看提供详情",
 			"supply_review_subtitle": "您提供",
 			"supplying": "提供中",
@@ -2987,8 +2991,8 @@
 			"borrow_at_risk_warning": "此笔借款会明显降低您的健康系数。",
 			"borrow_exceeds_power": "金额超过您的可借额度。",
 			"borrow_below_minimum": "金额低于最低借款额。",
-			"minimum_withdraw": "",
-			"withdraw_below_minimum": "",
+			"minimum_withdraw": "最低提取额",
+			"withdraw_below_minimum": "金额低于最低提取额。",
 			"borrow_prices_unavailable": "价格暂时不可用。加载完成前，借款功能已禁用。",
 			"borrow_high_risk_warning": "此笔借款会使您的仓位接近清算。",
 			"borrow_risk_confirm": "我理解此笔借款会增加我的清算风险。",
@@ -3000,7 +3004,7 @@
 			"starting_to_withdraw": "正在提交您的提取请求…",
 			"withdraw_started": "您的提取请求正在处理中。",
 			"supplied_label": "已提供",
-			"withdrawable": "",
+			"withdrawable": "可提取",
 			"reserved_by_debt": "因未偿债务而被保留",
 			"withdraw_exceeds_free_collateral": "在债务未偿清前，您无法提取超过自由抵押品的金额。",
 			"withdraw_exceeds_supplied": "金额超过您已提供的余额。",
@@ -3019,7 +3023,7 @@
 			"interest_accrued": "累计利息",
 			"debt_after_repay": "还款后债务",
 			"repay_exceeds_debt": "金额超过您的未偿债务。",
-			"repay_below_native_minimum": "",
+			"repay_below_native_minimum": "SOL 还款金额至少为 $amount，这是 Liquidium 可入账的最低金额。如需还款更少，请使用 ckSOL。",
 			"repay_prices_unavailable": "价格暂时不可用。加载完成前，还款功能已禁用。",
 			"repay_debt_unavailable": "您的未偿债务暂时不可用。加载完成前，还款功能已禁用。",
 			"repay_pending_covers_debt": "此仓位的一笔还款仍在处理中。完成后您可以继续还款。"
@@ -3078,6 +3082,7 @@
 			"active_earning": "活跃收益",
 			"active_earning_per_year": "$amount/年",
 			"active_earning_per_year_short": "$amount/年",
+			"potential_earning_per_year_short": "",
 			"unproductive_assets": "可用",
 			"invested_assets": "已分配",
 			"visit_provider": "访问网站",
