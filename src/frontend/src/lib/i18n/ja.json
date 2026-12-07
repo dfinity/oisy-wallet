@@ -2816,7 +2816,9 @@
 		"text": {
 			"next_slide": "次のスライド",
 			"prev_slide": "前のスライド",
-			"indicator": "スライド$indexにジャンプ"
+			"indicator": "スライド$indexにジャンプ",
+			"liquidium_top_rate_title": "",
+			"liquidium_top_rate_cta": ""
 		}
 	},
 	"agreements": {

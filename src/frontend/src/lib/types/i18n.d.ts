@@ -2384,7 +2384,13 @@ interface I18nSigner {
 }
 
 interface I18nCarousel {
-	text: { next_slide: string; prev_slide: string; indicator: string };
+	text: {
+		next_slide: string;
+		prev_slide: string;
+		indicator: string;
+		liquidium_top_rate_title: string;
+		liquidium_top_rate_cta: string;
+	};
 }
 
 interface I18nAgreements {
