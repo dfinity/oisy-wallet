@@ -12,9 +12,11 @@ import {
 import { MULTICALL_HASH } from '$eth/constants/multicall.constants';
 import * as tokenDerived from '$eth/derived/token.derived';
 import type { InfuraProvider } from '$eth/providers/infura.providers';
+import { loadErc20ScaledUiAmount } from '$eth/services/erc20-scaled-ui-amount.services';
 import * as feeServices from '$eth/services/fee.services';
 import { erc20CustomTokensStore } from '$eth/stores/erc20-custom-tokens.store';
 import { erc20DefaultTokensStore } from '$eth/stores/erc20-default-tokens.store';
+import { erc20ScaledUiAmountStore } from '$eth/stores/erc20-scaled-ui-amount.store';
 import { ckEthMinterInfoStore } from '$icp-eth/stores/cketh.store';
 import WalletConnectSend from '$lib/components/wallet-connect/WalletConnectSend.svelte';
 import { MAX_UINT_256 } from '$lib/constants/app.constants';
@@ -35,6 +37,12 @@ import { readable } from 'svelte/store';
 vi.mock(import('$icp-eth/services/cketh.services'), async (importOriginal) => ({
 	...(await importOriginal()),
 	loadCkEthMinterInfo: vi.fn()
+}));
+
+// No token scales its amounts here. Reading one would ask its contract.
+vi.mock(import('$eth/services/erc20-scaled-ui-amount.services'), async (importOriginal) => ({
+	...(await importOriginal()),
+	loadErc20ScaledUiAmount: vi.fn()
 }));
 
 // What the review renders is covered against the components themselves. What is covered here is the
@@ -114,6 +122,13 @@ describe('an eth_sendTransaction request reaching the review', () => {
 
 		erc20DefaultTokensStore.add(USDC_TOKEN);
 		erc20CustomTokensStore.setAll([{ data: { ...USDC_TOKEN, enabled: true }, certified: false }]);
+
+		erc20ScaledUiAmountStore.reset();
+		vi.mocked(loadErc20ScaledUiAmount).mockImplementation(({ token }) => {
+			erc20ScaledUiAmountStore.set({ tokenId: token.id, multiplier: null });
+
+			return Promise.resolve(undefined);
+		});
 	});
 
 	// The reported shape: calldata granting an unlimited allowance, delivered as a request whose

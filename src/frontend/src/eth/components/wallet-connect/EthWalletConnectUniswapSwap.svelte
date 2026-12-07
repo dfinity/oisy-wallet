@@ -2,8 +2,10 @@
 	import { nonNullish } from '@dfinity/utils';
 	import type { Snippet } from 'svelte';
 	import { UNISWAP_FULL_PRECISION_DENOMINATOR } from '$eth/constants/uniswap.constants';
+	import { erc20ScaledUiAmountStore } from '$eth/stores/erc20-scaled-ui-amount.store';
 	import type { EthereumNetwork } from '$eth/types/network';
 	import type { UniswapSwap, UniswapSwapFee } from '$eth/types/uniswap';
+	import { toDisplayedErc20Amount } from '$eth/utils/erc20-scaled-ui-amount.utils';
 	import { getExplorerUrl } from '$eth/utils/eth.utils';
 	import SendDataApplication from '$lib/components/send/SendDataApplication.svelte';
 	import SendDataSpender from '$lib/components/send/SendDataSpender.svelte';
@@ -51,9 +53,18 @@
 	};
 
 	// Every amount is stated in full: rounded, it could read as more than a minimum the router
-	// enforces, or as less than what the wallet pays, a fee or an allowance.
-	const inFull = ({ amount, token: { decimals } }: { amount: bigint; token: Token }): string =>
-		formatToken({ value: amount, unitName: decimals, displayDecimals: decimals });
+	// enforces, or as less than what the wallet pays, a fee or an allowance. A token with a scaled UI
+	// amount is stated in its scaled terms, as its balance is.
+	const inFull = ({ amount, token }: { amount: bigint; token: Token }): string =>
+		formatToken({
+			value: toDisplayedErc20Amount({
+				amount,
+				token,
+				scaledUiAmounts: $erc20ScaledUiAmountStore
+			}),
+			unitName: token.decimals,
+			displayDecimals: token.decimals
+		});
 
 	// A share of what the router holds is stated as a percentage: the amount it comes to is only known
 	// once the swap has run.

@@ -19,9 +19,11 @@ import {
 import { ETH_BASE_FEE } from '$eth/constants/eth.constants';
 import { MULTICALL_HASH } from '$eth/constants/multicall.constants';
 import { UNISWAP_COMMANDS, UNISWAP_RECIPIENT_ROUTER } from '$eth/constants/uniswap.constants';
+import { loadErc20ScaledUiAmount } from '$eth/services/erc20-scaled-ui-amount.services';
 import { loadUnlistedErc20TokenData } from '$eth/services/erc20-unlisted.services';
 import { erc20CustomTokensStore } from '$eth/stores/erc20-custom-tokens.store';
 import { erc20DefaultTokensStore } from '$eth/stores/erc20-default-tokens.store';
+import { erc20ScaledUiAmountStore } from '$eth/stores/erc20-scaled-ui-amount.store';
 import {
 	ETH_FEE_CONTEXT_KEY,
 	initEthFeeContext,
@@ -79,6 +81,11 @@ import type { Pool } from '@liquidium/client';
 import { fireEvent, render, waitFor, within } from '@testing-library/svelte';
 import { AbiCoder, Interface } from 'ethers/abi';
 import { writable } from 'svelte/store';
+
+vi.mock('$eth/services/erc20-scaled-ui-amount.services', async (importOriginal) => ({
+	...(await importOriginal()),
+	loadErc20ScaledUiAmount: vi.fn()
+}));
 
 vi.mock('$eth/services/erc20-unlisted.services', () => ({
 	loadUnlistedErc20TokenData: vi.fn()
@@ -166,6 +173,14 @@ describe('EthWalletConnectSendReview', () => {
 
 		// A contract that answers nothing, unless a case says otherwise.
 		vi.mocked(loadUnlistedErc20TokenData).mockResolvedValue(undefined);
+
+		// Every token reads as one without a scaled UI amount, unless a case says otherwise.
+		erc20ScaledUiAmountStore.reset();
+		vi.mocked(loadErc20ScaledUiAmount).mockImplementation(({ token }) => {
+			erc20ScaledUiAmountStore.set({ tokenId: token.id, multiplier: null });
+
+			return Promise.resolve(undefined);
+		});
 	});
 
 	it('should render the token, the decoded recipient and the decoded amount of an ERC20 transfer', () => {
@@ -287,6 +302,79 @@ describe('EthWalletConnectSendReview', () => {
 		expect(getByRole('button', { name: en.core.text.approve })).toBeDisabled();
 	});
 
+	describe('a listed token with a scaled UI amount', () => {
+		const renderTransfer = () => {
+			const data = encodeCall({ selector: ERC20_TRANSFER_HASH, to: RECIPIENT, value: 1_500_000n });
+
+			return render(EthWalletConnectSendReview, {
+				props: {
+					...props,
+					call: classifyWalletConnectEthCall(data),
+					data,
+					destination: USDC_TOKEN.address
+				},
+				context: mockContext
+			});
+		};
+
+		const renderUnlimitedApproval = () => {
+			const data = encodeCall({ selector: ERC20_APPROVE_HASH, to: RECIPIENT, value: MAX_UINT_256 });
+
+			return render(EthWalletConnectSendReview, {
+				props: {
+					...props,
+					call: classifyWalletConnectEthCall(data),
+					data,
+					destination: USDC_TOKEN.address
+				},
+				context: mockContext
+			});
+		};
+
+		const fourfold = 4_000_000_000_000_000_000n;
+
+		it('should state the amount in its scaled terms, as its balance is', () => {
+			erc20ScaledUiAmountStore.set({ tokenId: USDC_TOKEN.id, multiplier: fourfold });
+
+			const { getByText, queryByText, getByRole } = renderTransfer();
+
+			expect(getByText(`6 ${USDC_SYMBOL}`)).toBeInTheDocument();
+			expect(queryByText(`1.5 ${USDC_SYMBOL}`)).not.toBeInTheDocument();
+			expect(getByRole('button', { name: en.core.text.approve })).not.toBeDisabled();
+			expect(loadErc20ScaledUiAmount).not.toHaveBeenCalled();
+		});
+
+		it('should keep an approval of the largest amount unlimited', () => {
+			erc20ScaledUiAmountStore.set({ tokenId: USDC_TOKEN.id, multiplier: fourfold });
+
+			const { getByText } = renderUnlimitedApproval();
+
+			expect(getByText(`Unlimited ${USDC_SYMBOL}`)).toBeInTheDocument();
+		});
+
+		it('should read a token not read yet, and hold approval until it is', () => {
+			vi.mocked(loadErc20ScaledUiAmount).mockReturnValue(new Promise(() => {}));
+
+			const { getByTestId, queryByText, getByRole } = renderTransfer();
+
+			expect(loadErc20ScaledUiAmount).toHaveBeenCalledExactlyOnceWith({
+				token: expect.objectContaining({ address: USDC_TOKEN.address })
+			});
+			expect(getByTestId('wallet-connect-scaled-ui-amount-loading')).toBeInTheDocument();
+			expect(queryByText(`1.5 ${USDC_SYMBOL}`)).not.toBeInTheDocument();
+			expect(getByRole('button', { name: en.core.text.approve })).toBeDisabled();
+		});
+
+		it('should warn and disable approval when the token cannot be read', async () => {
+			vi.mocked(loadErc20ScaledUiAmount).mockRejectedValue(new Error('no multiplier'));
+
+			const { findByTestId, getByRole } = renderTransfer();
+
+			await expect(findByTestId(warningTestId)).resolves.toBeInTheDocument();
+			expect(getByRole('button', { name: en.core.text.approve })).toBeDisabled();
+		});
+	});
+
 	describe('a token OISY does not list', () => {
 		const PAXG_ADDRESS = '0x45804880De22913dAFE09f4980848ECE6EcbAf78';
 
@@ -376,6 +464,35 @@ describe('EthWalletConnectSendReview', () => {
 			await expect(findByText('< 0.00000001 Unknown token (PAXG)')).resolves.toBeInTheDocument();
 			expect(queryByText('0 Unknown token (PAXG)')).not.toBeInTheDocument();
 			expect(getByRole('button', { name: en.core.text.approve })).not.toBeDisabled();
+		});
+
+		it('should state a transfer of a token with a scaled UI amount in its scaled terms', async () => {
+			vi.mocked(loadUnlistedErc20TokenData).mockResolvedValue({
+				decimals: 18,
+				symbol: 'PAXG',
+				balance: 12_000_000_000_000_000_000n,
+				multiplier: 4_000_000_000_000_000_000n
+			});
+
+			const { findByText, queryByText } = renderUnlisted({
+				selector: ERC20_TRANSFER_HASH,
+				value: 1_500_000_000_000_000_000n
+			});
+
+			await expect(findByText('6 Unknown token (PAXG)')).resolves.toBeInTheDocument();
+			expect(queryByText('1.5 Unknown token (PAXG)')).not.toBeInTheDocument();
+		});
+
+		it('should keep an unlimited approval of a token with a scaled UI amount unlimited', async () => {
+			vi.mocked(loadUnlistedErc20TokenData).mockResolvedValue({
+				decimals: 18,
+				symbol: 'PAXG',
+				multiplier: 4_000_000_000_000_000_000n
+			});
+
+			const { findByText } = renderUnlisted({ selector: ERC20_APPROVE_HASH, value: MAX_UINT_256 });
+
+			await expect(findByText('Unlimited Unknown token (PAXG)')).resolves.toBeInTheDocument();
 		});
 
 		it('should state a transfer to its recipient, with the token address in a row of its own', async () => {
@@ -916,6 +1033,18 @@ describe('EthWalletConnectSendReview', () => {
 			});
 
 		const renderSwap = (data: string) => renderSwapWithValue({ data, value: ZERO });
+
+		it('should state the amounts of a token with a scaled UI amount in its scaled terms', () => {
+			erc20ScaledUiAmountStore.set({
+				tokenId: BASE_USDC_TOKEN.id,
+				multiplier: 2_000_000_000_000_000_000n
+			});
+
+			const { container } = renderSwap(encodeUniswapEurcToUsdc({ deadline: inAnHour() }));
+
+			expect(container.querySelector('#swap-pay')).toHaveTextContent('1 EURC');
+			expect(container.querySelector('#swap-receive')).toHaveTextContent('2.175614 USDC');
+		});
 
 		it('should state what the swap pays, what it receives at least and until when', () => {
 			const deadline = inAnHour();
