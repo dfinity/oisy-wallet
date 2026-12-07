@@ -1192,6 +1192,7 @@ export const idlFactory = ({ IDL }) => {
 		get_contacts_page: IDL.Func([IDL.Opt(IDL.Nat64)], [GetContactsPageResult]),
 		get_exchange_rate: IDL.Func([TokenId], [IDL.Opt(ExchangeRate)]),
 		get_exchange_rates: IDL.Func([], [IDL.Vec(IDL.Tuple(TokenId, IDL.Opt(ExchangeRate)))], []),
+		get_frontend_api_key_rotators: IDL.Func([], [IDL.Vec(IDL.Principal)]),
 		get_frontend_api_keys: IDL.Func([AllowSigningRequest], [GetFrontendApiKeysResult], []),
 		get_my_tips: IDL.Func([], [GetMyTipsResult]),
 		get_personal_note_share: IDL.Func([IDL.Text], [GetPersonalNoteShareResult]),

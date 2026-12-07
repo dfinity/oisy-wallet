@@ -3373,6 +3373,13 @@ export interface _SERVICE {
 	 */
 	get_exchange_rates: ActorMethod<[], Array<[TokenId, [] | [ExchangeRate]]>>;
 	/**
+	 * Returns the list of principals who may call [`set_frontend_api_keys`].
+	 *
+	 * For the same callers as [`set_frontend_api_keys`], because the backend is the only record of
+	 * the list.
+	 */
+	get_frontend_api_key_rotators: ActorMethod<[], Array<Principal>>;
+	/**
 	 * Returns the API keys the frontend sends to third-party providers, where the backend has one.
 	 *
 	 * They are not secrets: every browser that runs OISY sends them. Still, only callers signed in
