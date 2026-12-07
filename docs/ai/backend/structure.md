@@ -13,6 +13,10 @@ members:
 | `ic-cycles-ledger-pic`    | `src/cycles_ledger/pic/`    | Pocket-IC helpers for cycles-ledger.                                   |
 | `ic-cycles-ledger-types`  | `src/cycles_ledger/types/`  | Types for the cycles-ledger.                                           |
 
+One more member is test-only: `bitcoin-canister-stub`
+(`src/backend/tests/bitcoin_canister_stub/`), the stand-in for the Bitcoin
+canister in the `pocket-ic` tests.
+
 **Don't add a new crate without explicit user approval.**
 
 The `backend` crate's public API surface is the **Candid file**
