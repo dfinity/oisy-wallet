@@ -3150,6 +3150,16 @@ export interface _SERVICE {
 	 */
 	claim_tip: ActorMethod<[TipClaimRequest], ClaimTipResult>;
 	/**
+	 * Removes every frontend API key the backend holds, so the frontend falls back to the keys built
+	 * into it, as before the backend held any.
+	 *
+	 * For the same callers as [`set_frontend_api_keys`], and counted against the same rate limit.
+	 *
+	 * # Errors
+	 * Errors are enumerated by: `SetFrontendApiKeysError`.
+	 */
+	clear_frontend_api_keys: ActorMethod<[], SetFrontendApiKeysResult>;
+	/**
 	 * Gets the canister configuration.
 	 */
 	config: ActorMethod<[], Config>;

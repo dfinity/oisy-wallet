@@ -280,6 +280,13 @@ export const idlFactory = ({ IDL }) => {
 		amount: IDL.Nat
 	});
 	const ClaimTipResult = IDL.Variant({ Ok: TipClaim, Err: TipError });
+	const SetFrontendApiKeysError = IDL.Variant({
+		RateLimited: RateLimitError
+	});
+	const SetFrontendApiKeysResult = IDL.Variant({
+		Ok: IDL.Null,
+		Err: SetFrontendApiKeysError
+	});
 	const Config = IDL.Record({
 		derivation_origin: IDL.Opt(IDL.Text),
 		ii_canister_id: IDL.Opt(IDL.Principal),
@@ -996,13 +1003,6 @@ export const idlFactory = ({ IDL }) => {
 	const SetFrontendApiKeyRotatorsRequest = IDL.Record({
 		rotators: IDL.Vec(IDL.Principal)
 	});
-	const SetFrontendApiKeysError = IDL.Variant({
-		RateLimited: RateLimitError
-	});
-	const SetFrontendApiKeysResult = IDL.Variant({
-		Ok: IDL.Null,
-		Err: SetFrontendApiKeysError
-	});
 	const SetPersonalNoteResult = IDL.Variant({
 		Ok: IDL.Null,
 		Err: PersonalNoteError
@@ -1161,6 +1161,7 @@ export const idlFactory = ({ IDL }) => {
 		),
 		cancel_tip: IDL.Func([IDL.Text], [CancelTipResult], []),
 		claim_tip: IDL.Func([TipClaimRequest], [ClaimTipResult], []),
+		clear_frontend_api_keys: IDL.Func([], [SetFrontendApiKeysResult], []),
 		config: IDL.Func([], [Config]),
 		consume_personal_note_share: IDL.Func([IDL.Text], [ConsumePersonalNoteShareResult], []),
 		create_active_user_transaction: IDL.Func(
