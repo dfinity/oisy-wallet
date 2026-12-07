@@ -141,7 +141,8 @@ thread_local! {
     /// Rate-limits `create_tip`. The sender is an authenticated principal, so the
     /// per-caller tiers (20/min, 200/hour) carry most of the weight; the global
     /// tiers (300/min, 3000/hour) are what a per-caller limit cannot see, namely
-    /// a flood spread across many principals.
+    /// a flood spread across many principals. A call reaches them only after the
+    /// Internet Identity check, see [`TieredRateLimiter::check_caller_verified`].
     ///
     /// The global numbers are generous on purpose. Each call makes two ledger
     /// *queries* — a few million cycles when the ledger's reply is small, three
@@ -184,8 +185,9 @@ thread_local! {
         TieredRateLimiter::without_shared_tiers(20, 200);
 
     /// Rate-limits `get_personal_notes_encrypted_vetkey` — the paid vetKD
-    /// derivation. Per-caller (2/min, 10/hour) is checked before a shared
-    /// global (20/min, 100/hour). See [`TieredRateLimiter`].
+    /// derivation. Per-caller (2/min, 10/hour), then the Internet Identity check,
+    /// then a shared global (20/min, 100/hour). See
+    /// [`TieredRateLimiter::check_caller_verified`].
     pub(crate) static GET_PERSONAL_NOTES_ENCRYPTED_VETKEY_RATE_LIMITER: TieredRateLimiter =
         TieredRateLimiter::new();
 
@@ -207,6 +209,8 @@ thread_local! {
     /// and at 2/min a third reload inside a minute failed — which silently cost
     /// that tip its recoverable link. The hourly tiers are untouched, so
     /// worst-case cycle spend is unchanged.
+    ///
+    /// The shared tiers come after the Internet Identity check, as for notes.
     pub(crate) static GET_TIP_ENCRYPTED_VETKEY_RATE_LIMITER: TieredRateLimiter =
         TieredRateLimiter::with_caller_burst(5);
 
@@ -445,6 +449,10 @@ impl RateLimiter {
 /// fixed key, capping aggregate load against a many-principals flood the
 /// per-caller tiers cannot see.
 ///
+/// Principals cost nothing to make, so an endpoint with global tiers checks them
+/// with [`Self::check_caller_verified`]: the Internet Identity check runs between
+/// the caller's own tiers and the global ones.
+///
 /// **Requires an authenticated caller.** That fixed key is
 /// `Principal::anonymous()`, so on an endpoint the anonymous principal can reach
 /// the per-caller and global tiers become the same bucket: they consume each
@@ -579,6 +587,48 @@ impl TieredRateLimiter {
         Ok(())
     }
 
+    /// [`Self::check_verified_at`] for the current IC caller at the current IC time.
+    pub fn check_caller_verified(
+        &self,
+        verify: impl FnOnce(Principal, u64) -> Result<(), String>,
+    ) -> Result<(), VerifiedCallRefusal> {
+        self.check_verified_at(msg_caller(), ic_cdk::api::time(), verify)
+    }
+
+    /// Checks the caller's own tiers, then `verify`, then the shared tiers, for an
+    /// endpoint whose shared tiers cap paid work: only a caller that passes `verify`
+    /// (the Internet Identity check) reaches them, so keys made by a script cannot
+    /// use them up for every other caller.
+    ///
+    /// - A full tier records nothing, as in [`Self::check_at`].
+    /// - A caller `verify` refuses is charged one call on its own tiers and none on the shared
+    ///   ones. Charged, because a check can cost more than the call it guards: a chain that fails
+    ///   it is checked in full every time it is sent.
+    /// - A call that passes is recorded in every tier.
+    ///
+    /// Exposed for testability (inject the caller and timestamp).
+    pub fn check_verified_at(
+        &self,
+        caller: Principal,
+        now_ns: u64,
+        verify: impl FnOnce(Principal, u64) -> Result<(), String>,
+    ) -> Result<(), VerifiedCallRefusal> {
+        for tier in self.caller_tiers() {
+            tier.check_only(caller, now_ns)
+                .map_err(VerifiedCallRefusal::RateLimited)?;
+        }
+
+        if let Err(msg) = verify(caller, now_ns) {
+            for tier in self.caller_tiers() {
+                tier.record(caller, now_ns);
+            }
+            return Err(VerifiedCallRefusal::Unverified(msg));
+        }
+
+        self.check_at(caller, now_ns)
+            .map_err(VerifiedCallRefusal::RateLimited)
+    }
+
     fn caller_tiers(&self) -> impl Iterator<Item = &RateLimiter> {
         [
             Some(&self.caller_minute),
@@ -602,8 +652,19 @@ impl Default for TieredRateLimiter {
     }
 }
 
+/// Why [`TieredRateLimiter::check_verified_at`] turned a call away.
+pub(crate) enum VerifiedCallRefusal {
+    /// A tier is full.
+    RateLimited(RateLimitError),
+    /// The check between the caller's own tiers and the shared ones refused the
+    /// caller, with its reason.
+    Unverified(String),
+}
+
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
+
     use candid::Principal;
     use pretty_assertions::assert_eq;
     use shared::types::{
@@ -612,7 +673,7 @@ mod tests {
     };
 
     use super::{
-        RateLimiter, TieredRateLimiter, BTC_UTXO_PAGES_RATE_LIMITER,
+        RateLimiter, TieredRateLimiter, VerifiedCallRefusal, BTC_UTXO_PAGES_RATE_LIMITER,
         BTC_UTXO_TIP_PAGES_RATE_LIMITER, CANCEL_TIP_RATE_LIMITER, CLAIM_TIP_RATE_LIMITER,
         GET_PERSONAL_NOTES_VETKEY_PUBLIC_KEY_RATE_LIMITER, SET_TIP_SECRET_RATE_LIMITER,
     };
@@ -1392,5 +1453,97 @@ mod tests {
                 );
             }
         });
+    }
+
+    #[expect(clippy::unnecessary_wraps)]
+    fn passes(_: Principal, _: u64) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn fails(_: Principal, _: u64) -> Result<(), String> {
+        Err("no session".to_string())
+    }
+
+    #[test]
+    fn callers_the_check_refuses_never_reach_the_shared_tiers() {
+        let rl = TieredRateLimiter::new();
+
+        // Far more callers than the shared minute tier holds (20), each refused.
+        for id in 1..=200u8 {
+            assert!(
+                matches!(
+                    rl.check_verified_at(test_principal(id), ONE_SEC, fails),
+                    Err(VerifiedCallRefusal::Unverified(msg)) if msg == "no session"
+                ),
+                "caller {id}"
+            );
+        }
+
+        // The shared tiers are untouched: 20 checked callers still fit in the minute.
+        for id in 201..=220u8 {
+            assert!(
+                rl.check_verified_at(test_principal(id), ONE_SEC, passes)
+                    .is_ok(),
+                "checked caller {id}"
+            );
+        }
+        let Err(VerifiedCallRefusal::RateLimited(err)) =
+            rl.check_verified_at(test_principal(221), ONE_SEC, passes)
+        else {
+            panic!("the 21st checked caller finds the shared minute tier full");
+        };
+        assert_eq!((err.max_calls, err.caller), (20, test_principal(221)));
+    }
+
+    #[test]
+    fn a_caller_the_check_refuses_spends_its_own_budget() {
+        let rl = TieredRateLimiter::new();
+        let caller = test_principal(1);
+        let checks = Cell::new(0);
+        let counted_fail = |caller, now_ns| {
+            checks.set(checks.get() + 1);
+            fails(caller, now_ns)
+        };
+
+        // The own minute tier holds 2: two refusals spend it.
+        for _ in 0..2 {
+            assert!(matches!(
+                rl.check_verified_at(caller, ONE_SEC, counted_fail),
+                Err(VerifiedCallRefusal::Unverified(_))
+            ));
+        }
+
+        // The third is turned away by the caller's own tier, before any check runs.
+        let Err(VerifiedCallRefusal::RateLimited(err)) =
+            rl.check_verified_at(caller, ONE_SEC, counted_fail)
+        else {
+            panic!("the caller's own minute tier is full");
+        };
+        assert_eq!((err.max_calls, err.window_ns), (2, 60 * ONE_SEC));
+        assert_eq!(checks.get(), 2);
+    }
+
+    #[test]
+    fn a_full_shared_tier_records_nothing_for_a_checked_caller() {
+        let rl = TieredRateLimiter::new();
+
+        for id in 1..=20u8 {
+            assert!(
+                rl.check_verified_at(test_principal(id), ONE_SEC, passes)
+                    .is_ok(),
+                "caller {id}"
+            );
+        }
+
+        // Turned away by the full shared tier, which leaves the caller's own budget
+        // as it was: a minute later both of its calls pass.
+        let caller = test_principal(21);
+        assert!(matches!(
+            rl.check_verified_at(caller, ONE_SEC, passes),
+            Err(VerifiedCallRefusal::RateLimited(_))
+        ));
+        let later = 61 * ONE_SEC;
+        assert!(rl.check_verified_at(caller, later, passes).is_ok());
+        assert!(rl.check_verified_at(caller, later, passes).is_ok());
     }
 }

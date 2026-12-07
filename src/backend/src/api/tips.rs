@@ -1,6 +1,7 @@
 use ic_cdk::{query, update};
 use serde_bytes::ByteBuf;
 use shared::types::{
+    delegation::IIDelegationChain,
     result_types::{
         CancelTipResult, ClaimTipResult, CreateTipResult, GetMyTipsResult, GetTipDetailsResult,
         GetTipResult, GetTipSecretResult, SetTipSecretResult, TipVetkeyResult,
@@ -9,12 +10,13 @@ use shared::types::{
 };
 
 use crate::{
+    delegation,
     tips::{secrets, service},
     utils::{
         guards::{caller_is_not_anonymous, caller_is_registered_user},
         rate_limiter::{
-            self, TieredRateLimiter, CANCEL_TIP_RATE_LIMITER, CLAIM_TIP_RATE_LIMITER,
-            CREATE_TIP_RATE_LIMITER, GET_TIP_ENCRYPTED_VETKEY_RATE_LIMITER,
+            self, TieredRateLimiter, VerifiedCallRefusal, CANCEL_TIP_RATE_LIMITER,
+            CLAIM_TIP_RATE_LIMITER, CREATE_TIP_RATE_LIMITER, GET_TIP_ENCRYPTED_VETKEY_RATE_LIMITER,
             GET_TIP_VETKEY_PUBLIC_KEY_RATE_LIMITER, SET_TIP_SECRET_RATE_LIMITER,
         },
     },
@@ -26,16 +28,28 @@ use crate::{
 /// No tokens move here, and none are held: the amount stays in the caller's
 /// account until someone claims it, and lapses in place if nobody does.
 ///
+/// The caller's own rate-limit tiers come first, then the Internet Identity check
+/// on the request's `ii_delegation_chain` (controllers need none), then the
+/// tiers shared by all senders.
+///
 /// # Errors
 /// Errors are enumerated by `TipError` (e.g. `Uncovered` when the allowance does
 /// not cover the amount plus its fee, or the amount is wider than any allowance
 /// can be, `TooManyTips`, `AmountTooSmall`, `InvalidExpiry`, `DuplicateTipId`,
-/// `RateLimited`).
+/// `RateLimited`, `InvalidDelegationChain`).
 #[update(guard = "caller_is_registered_user")]
 #[must_use]
 pub async fn create_tip(request: CreateTipRequest) -> CreateTipResult {
-    if let Err(e) = CREATE_TIP_RATE_LIMITER.with(TieredRateLimiter::check_caller) {
-        return CreateTipResult::Err(TipError::RateLimited(e));
+    if let Err(refusal) = CREATE_TIP_RATE_LIMITER.with(|limiter| {
+        limiter.check_caller_verified(|caller, now_ns| {
+            delegation::require_caller_ii_delegation(
+                request.ii_delegation_chain.as_ref(),
+                caller,
+                now_ns,
+            )
+        })
+    }) {
+        return CreateTipResult::Err(tip_refusal(refusal));
     }
     service::create_tip(request).await.into()
 }
@@ -169,15 +183,34 @@ pub fn get_tip_secret(tip_id: String) -> GetTipSecretResult {
 /// Derives the caller's vetKey for the tip-secrets store, secured to a
 /// browser-supplied transport public key.
 ///
+/// The caller's own rate-limit tiers come first, then the Internet Identity check
+/// on `ii_delegation_chain` (controllers need none), then the tiers shared by all
+/// callers.
+///
 /// # Errors
-/// Errors are enumerated by `TipError` (`RateLimited`, `InternalError`).
+/// Errors are enumerated by `TipError` (`RateLimited`, `InvalidDelegationChain`,
+/// `InternalError`).
 #[update(guard = "caller_is_registered_user")]
 #[must_use]
-pub async fn get_tip_encrypted_vetkey(transport_key: ByteBuf) -> TipVetkeyResult {
-    if let Err(e) = GET_TIP_ENCRYPTED_VETKEY_RATE_LIMITER.with(TieredRateLimiter::check_caller) {
-        return TipVetkeyResult::Err(TipError::RateLimited(e));
+pub async fn get_tip_encrypted_vetkey(
+    transport_key: ByteBuf,
+    ii_delegation_chain: Option<IIDelegationChain>,
+) -> TipVetkeyResult {
+    if let Err(refusal) = GET_TIP_ENCRYPTED_VETKEY_RATE_LIMITER.with(move |limiter| {
+        limiter.check_caller_verified(move |caller, now_ns| {
+            delegation::require_caller_ii_delegation(ii_delegation_chain.as_ref(), caller, now_ns)
+        })
+    }) {
+        return TipVetkeyResult::Err(tip_refusal(refusal));
     }
     secrets::get_encrypted_vetkey(transport_key).await.into()
+}
+
+fn tip_refusal(refusal: VerifiedCallRefusal) -> TipError {
+    match refusal {
+        VerifiedCallRefusal::RateLimited(e) => TipError::RateLimited(e),
+        VerifiedCallRefusal::Unverified(msg) => TipError::InvalidDelegationChain { msg },
+    }
 }
 
 /// The vetKey verification key for the tip-secrets store. Identical for every

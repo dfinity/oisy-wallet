@@ -1,6 +1,7 @@
 use ic_cdk::{query, update};
 use serde_bytes::ByteBuf;
 use shared::types::{
+    delegation::IIDelegationChain,
     personal_note::{DeletePersonalNoteRequest, PersonalNoteError, SetPersonalNoteRequest},
     result_types::{
         DeletePersonalNoteResult, GetPersonalNotesCountResult, GetPersonalNotesResult,
@@ -9,11 +10,12 @@ use shared::types::{
 };
 
 use crate::{
+    delegation,
     personal_notes::service,
     utils::{
         guards::{caller_is_not_anonymous, caller_is_registered_user},
         rate_limiter::{
-            self, TieredRateLimiter, DELETE_PERSONAL_NOTE_RATE_LIMITER,
+            self, VerifiedCallRefusal, DELETE_PERSONAL_NOTE_RATE_LIMITER,
             GET_PERSONAL_NOTES_ENCRYPTED_VETKEY_RATE_LIMITER,
             GET_PERSONAL_NOTES_VETKEY_PUBLIC_KEY_RATE_LIMITER, SET_PERSONAL_NOTE_RATE_LIMITER,
         },
@@ -76,18 +78,33 @@ pub fn get_personal_notes_count() -> GetPersonalNotesCountResult {
 /// This is an `update` because it makes an inter-canister call to the vetKD
 /// system API.
 ///
+/// The caller's own rate-limit tiers come first, then the Internet Identity check
+/// on `ii_delegation_chain` (controllers need none), then the tiers shared by all
+/// callers.
+///
 /// # Errors
-/// Errors are enumerated by `PersonalNoteError`.
+/// Errors are enumerated by `PersonalNoteError` (`RateLimited`,
+/// `InvalidDelegationChain`, `InternalError`).
 #[update(guard = "caller_is_registered_user")]
 pub async fn get_personal_notes_encrypted_vetkey(
     transport_key: ByteBuf,
+    ii_delegation_chain: Option<IIDelegationChain>,
 ) -> PersonalNotesVetkeyResult {
-    if let Err(e) =
-        GET_PERSONAL_NOTES_ENCRYPTED_VETKEY_RATE_LIMITER.with(TieredRateLimiter::check_caller)
-    {
-        return PersonalNotesVetkeyResult::Err(PersonalNoteError::RateLimited(e));
+    if let Err(refusal) = GET_PERSONAL_NOTES_ENCRYPTED_VETKEY_RATE_LIMITER.with(move |limiter| {
+        limiter.check_caller_verified(move |caller, now_ns| {
+            delegation::require_caller_ii_delegation(ii_delegation_chain.as_ref(), caller, now_ns)
+        })
+    }) {
+        return PersonalNotesVetkeyResult::Err(note_refusal(refusal));
     }
     service::get_encrypted_vetkey(transport_key).await.into()
+}
+
+fn note_refusal(refusal: VerifiedCallRefusal) -> PersonalNoteError {
+    match refusal {
+        VerifiedCallRefusal::RateLimited(e) => PersonalNoteError::RateLimited(e),
+        VerifiedCallRefusal::Unverified(msg) => PersonalNoteError::InvalidDelegationChain { msg },
+    }
 }
 
 /// Returns the personal-notes vetKey verification (public) key. The browser uses

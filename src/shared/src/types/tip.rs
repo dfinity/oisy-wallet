@@ -11,7 +11,7 @@
 use candid::{CandidType, Deserialize, Nat, Principal};
 use serde_bytes::ByteBuf;
 
-use super::signer::RateLimitError;
+use super::{delegation::IIDelegationChain, signer::RateLimitError};
 
 /// Maximum number of *active* (unexpired, unclaimed, uncancelled) tips one
 /// sender may have outstanding. Each active tip holds an allowance against the
@@ -144,6 +144,9 @@ pub struct CreateTipRequest {
     pub message: Option<String>,
     /// SHA-256 of the claim code held in the link fragment.
     pub claim_code_hash: ByteBuf,
+    /// The sender's Internet Identity delegation chain, checked before the
+    /// limit shared by all senders. Controllers need none.
+    pub ii_delegation_chain: Option<IIDelegationChain>,
 }
 
 /// Identifies a tip **and** proves the caller holds its link.
@@ -336,6 +339,11 @@ pub enum TipError {
     },
     RateLimited(RateLimitError),
     InternalError {
+        msg: String,
+    },
+    /// The caller's Internet Identity delegation chain is missing or did not
+    /// pass the check that comes before creating a tip or deriving its vetKey.
+    InvalidDelegationChain {
         msg: String,
     },
 }
