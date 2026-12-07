@@ -824,7 +824,7 @@ mod tests {
 
     #[test]
     fn to_send_fills_the_gap_to_the_target_however_many_cycles_the_backend_holds() {
-        // Ledger at 99T, just below the 100T threshold, target 120T: 21T, not 50% of the backend.
+        // Ledger at 99T, target 120T: the 21T gap, not 50% of the backend.
         for backend_cycles in [300u128 * T, 3_000u128 * T] {
             let to_send = cycles_to_send(
                 &Nat::from(99u128 * T),
