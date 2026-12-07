@@ -12,6 +12,7 @@ import type {
 	CustomToken,
 	DeletePersonalNoteRequest,
 	ExchangeRate,
+	FrontendApiKeys,
 	GetActiveUserTransactionsResponse,
 	GetAllowedCyclesResponse,
 	MyTip,
@@ -39,6 +40,7 @@ import {
 	mapBtcGetPendingTransactionsError,
 	mapBtcGetSpendableUtxosError,
 	mapGetAllowedCyclesError,
+	mapGetFrontendApiKeysError,
 	mapPersonalNotesVetkeyError,
 	mapSignOnramperWidgetUrlError
 } from '$lib/canisters/backend.errors';
@@ -63,6 +65,7 @@ import type {
 	BtcGetSpendableUtxosParams,
 	CreateActiveUserTransactionParams,
 	CreateUserProfileResponse,
+	GetFrontendApiKeysParams,
 	GetPendingTransactionsOutcome,
 	GetUserProfileResponse,
 	GetUserTransactionsParams,
@@ -246,6 +249,20 @@ export class BackendCanister extends Canister<BackendService> {
 		const { exchange_rate_enabled } = this.caller({ certified });
 
 		return exchange_rate_enabled();
+	};
+
+	getFrontendApiKeys = async ({
+		iiDelegationChain
+	}: GetFrontendApiKeysParams): Promise<FrontendApiKeys> => {
+		const { get_frontend_api_keys } = this.caller({ certified: true });
+
+		const response = await get_frontend_api_keys({ ii_delegation_chain: iiDelegationChain });
+
+		if ('Ok' in response) {
+			return response.Ok;
+		}
+
+		throw mapGetFrontendApiKeysError(response.Err);
 	};
 
 	btcAddPendingTransaction = async ({

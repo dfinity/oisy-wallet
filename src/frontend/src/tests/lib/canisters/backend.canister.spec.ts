@@ -2184,6 +2184,47 @@ describe('backend.canister', () => {
 		});
 	});
 
+	describe('getFrontendApiKeys', () => {
+		const keys = { etherscan_api_key: ['ETHERSCANKEY'] as [string] };
+		const params = { iiDelegationChain: mockIIDelegationChain };
+
+		it('should send the delegation chain and return the keys the backend holds', async () => {
+			service.get_frontend_api_keys.mockResolvedValue({ Ok: keys });
+
+			const { getFrontendApiKeys } = await createBackendCanister({ serviceOverride: service });
+
+			const result = await getFrontendApiKeys(params);
+
+			expect(result).toEqual(keys);
+			expect(service.get_frontend_api_keys).toHaveBeenCalledExactlyOnceWith({
+				ii_delegation_chain: mockIIDelegationChain
+			});
+		});
+
+		it('should throw when the backend refuses the delegation chain', async () => {
+			service.get_frontend_api_keys.mockResolvedValue({
+				Err: { InvalidDelegationChain: { msg: 'II delegation chain is required' } }
+			});
+
+			const { getFrontendApiKeys } = await createBackendCanister({ serviceOverride: service });
+
+			await expect(getFrontendApiKeys(params)).rejects.toThrow(
+				'II delegation chain verification failed: II delegation chain is required'
+			);
+		});
+
+		it('should throw an error if the service throws', async () => {
+			service.get_frontend_api_keys.mockImplementation(async () => {
+				await Promise.resolve();
+				throw mockResponseError;
+			});
+
+			const { getFrontendApiKeys } = await createBackendCanister({ serviceOverride: service });
+
+			await expect(getFrontendApiKeys(params)).rejects.toThrow(mockResponseError);
+		});
+	});
+
 	describe('createActiveUserTransaction', () => {
 		const errorResponse = { Err: mockActiveUserTransactionErrorNotFound };
 

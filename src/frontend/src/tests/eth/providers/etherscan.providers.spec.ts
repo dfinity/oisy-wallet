@@ -13,6 +13,7 @@ import type {
 	EtherscanProviderTransaction
 } from '$eth/types/etherscan-transaction';
 import type { EthereumNetwork } from '$eth/types/network';
+import * as frontendApiKeysServices from '$lib/services/frontend-api-keys.services';
 import type { Transaction } from '$lib/types/transaction';
 import * as consoleUtils from '$lib/utils/console.utils';
 import { replacePlaceholders } from '$lib/utils/i18n.utils';
@@ -28,6 +29,7 @@ import en from '$tests/mocks/i18n.mock';
 import { isNullish } from '@dfinity/utils';
 import { EtherscanProvider as EtherscanProviderLib, Network } from 'ethers/providers';
 import { assertArgument } from 'ethers/utils';
+import { mock } from 'vitest-mock-extended';
 
 // Exposed as a getter, not a plain property, so a test can `vi.spyOn(..., 'get')` it — the
 // pattern `exchange.derived.spec` uses for `EXCHANGE_DISABLED`.
@@ -151,6 +153,19 @@ describe('etherscan.providers', () => {
 			expect(requestedUrls[0]).toContain('action=txlist');
 			expect(requestedUrls[0]).toContain(`address=${mockEthAddress}`);
 			expect(requestedUrls[0]).toContain(`apikey=${ETHERSCAN_API_KEY}`);
+		});
+
+		it('should send the key the backend holds instead of the built-in one', async () => {
+			vi.spyOn(frontendApiKeysServices, 'frontendApiKey').mockResolvedValue('BACKENDKEY');
+			rejectUnlistedChain();
+			respondWith({ status: '1', message: 'OK', result: [] });
+
+			const provider = new EtherscanProvider(unlistedNetwork, unlistedChainId);
+
+			await provider.transactions({ address: mockEthAddress });
+
+			expect(requestedUrls[0]).toContain('apikey=BACKENDKEY');
+			expect(requestedUrls[0]).not.toContain(ETHERSCAN_API_KEY);
 		});
 
 		it('should omit nullish parameters from the query', async () => {
@@ -321,6 +336,71 @@ describe('etherscan.providers', () => {
 
 			expect(provider).toBeDefined();
 			expect(EtherscanProviderLib).toHaveBeenCalledWith(network, ETHERSCAN_API_KEY);
+		});
+
+		describe('API key', () => {
+			// The suite-wide mock's instances carry no key. These keep the one they were built
+			// with, as ethers' own provider does, so that reusing a provider can be seen.
+			const keepKeys = (count: number) => {
+				for (let i = 0; i < count; i++) {
+					// Vitest builds a class mock with `new`, so this must be a regular function.
+					// eslint-disable-next-line prefer-arrow/prefer-arrow-functions,prefer-arrow-callback
+					vi.mocked(EtherscanProviderLib).mockImplementationOnce(function (...args) {
+						return mock<EtherscanProviderLib>({ apiKey: args[1] ?? null, fetch: mockFetch });
+					});
+				}
+			};
+
+			beforeEach(() => {
+				mockFetch.mockResolvedValue([]);
+			});
+
+			afterEach(() => {
+				vi.restoreAllMocks();
+			});
+
+			it('should ask for the key with the built-in one as the fallback', async () => {
+				const spy = vi.spyOn(frontendApiKeysServices, 'frontendApiKey');
+
+				await new EtherscanProvider(network, chainId).transactions({ address });
+
+				expect(spy).toHaveBeenCalledWith({
+					name: 'etherscan_api_key',
+					fallback: ETHERSCAN_API_KEY
+				});
+			});
+
+			it('should send the key the backend holds', async () => {
+				vi.spyOn(frontendApiKeysServices, 'frontendApiKey').mockResolvedValue('BACKENDKEY');
+
+				await new EtherscanProvider(network, chainId).transactions({ address });
+
+				expect(EtherscanProviderLib).toHaveBeenLastCalledWith(network, 'BACKENDKEY');
+			});
+
+			it('should keep one provider per key, and build a new one once the key is rotated', async () => {
+				// The provider built with the built-in key, one for the backend key, one for the
+				// rotated key: exactly three if every request with the same key reuses its provider.
+				keepKeys(3);
+				const keySpy = vi
+					.spyOn(frontendApiKeysServices, 'frontendApiKey')
+					.mockResolvedValue('BACKENDKEY');
+
+				const provider = new EtherscanProvider(network, chainId);
+
+				await provider.transactions({ address });
+				await provider.transactions({ address });
+
+				expect(EtherscanProviderLib).toHaveBeenCalledTimes(2);
+				expect(EtherscanProviderLib).toHaveBeenLastCalledWith(network, 'BACKENDKEY');
+
+				keySpy.mockResolvedValue('ROTATEDKEY');
+
+				await provider.transactions({ address });
+
+				expect(EtherscanProviderLib).toHaveBeenCalledTimes(3);
+				expect(EtherscanProviderLib).toHaveBeenLastCalledWith(network, 'ROTATEDKEY');
+			});
 		});
 
 		describe('transactions method', () => {

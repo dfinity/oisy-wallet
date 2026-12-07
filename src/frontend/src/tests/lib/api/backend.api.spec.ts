@@ -11,6 +11,7 @@ import {
 	getBtcBalance,
 	getExchangeRate,
 	getExchangeRates,
+	getFrontendApiKeys,
 	getPendingBtcTransactions,
 	getSpendableBtcUtxos,
 	getUserProfile,
@@ -37,6 +38,7 @@ import type {
 	BtcGetPendingTransactionParams,
 	CreateActiveUserTransactionParams,
 	CreateUserProfileResponse,
+	GetFrontendApiKeysParams,
 	GetUserProfileResponse,
 	GetUserTransactionsParams,
 	SaveUserTransactionsParams,
@@ -324,6 +326,31 @@ describe('backend.api', () => {
 
 		it('should throw an error if identity is undefined', async () => {
 			await expect(newUserSignupsAllowed({ ...mockParams, identity: undefined })).rejects.toThrow();
+		});
+	});
+
+	describe('getFrontendApiKeys', () => {
+		const mockParams: CanisterApiFunctionParams<GetFrontendApiKeysParams> = {
+			...baseParams,
+			iiDelegationChain: mockIIDelegationChain
+		};
+		const keys = { etherscan_api_key: ['ETHERSCANKEY'] as [string] };
+
+		beforeEach(() => {
+			backendCanisterMock.getFrontendApiKeys.mockResolvedValue(keys);
+		});
+
+		it('should successfully call getFrontendApiKeys endpoint', async () => {
+			const result = await getFrontendApiKeys(mockParams);
+
+			expect(result).toEqual(keys);
+			expect(backendCanisterMock.getFrontendApiKeys).toHaveBeenCalledExactlyOnceWith({
+				iiDelegationChain: mockIIDelegationChain
+			});
+		});
+
+		it('should throw an error if identity is undefined', async () => {
+			await expect(getFrontendApiKeys({ ...mockParams, identity: undefined })).rejects.toThrow();
 		});
 	});
 

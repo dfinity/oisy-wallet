@@ -18,6 +18,7 @@ import type {
 	EtherscanProviderTransaction
 } from '$eth/types/etherscan-transaction';
 import type { EthereumChainId } from '$eth/types/network';
+import { frontendApiKey } from '$lib/services/frontend-api-keys.services';
 import { i18n } from '$lib/stores/i18n.store';
 import type { Address } from '$lib/types/address';
 import type { NetworkId } from '$lib/types/network';
@@ -57,6 +58,11 @@ const ETHERSCAN_V2_API_URL = 'https://api.etherscan.io/v2/api';
 // retrying a request Etherscan answered with a rate-limit payload.
 const ETHERSCAN_THROTTLE_MS = 2000;
 
+// The key the backend holds, so that it can be rotated without a release, or the one built into
+// the frontend while the backend has none.
+const etherscanApiKey = (): Promise<string | undefined> =>
+	frontendApiKey({ name: 'etherscan_api_key', fallback: ETHERSCAN_API_KEY });
+
 /**
  * Etherscan transport for a chain `ethers` does not list.
  *
@@ -84,7 +90,9 @@ class EtherscanV2Provider implements EtherscanFetcher {
 		module: string;
 		params: Record<string, unknown>;
 	}): Promise<T> => {
-		if (!ETHERSCAN_API_KEY) {
+		const apiKey = await etherscanApiKey();
+
+		if (!apiKey) {
 			throw new Error('Etherscan API key is not configured: set VITE_ETHERSCAN_API_KEY.');
 		}
 
@@ -94,7 +102,7 @@ class EtherscanV2Provider implements EtherscanFetcher {
 		);
 
 		const request = new FetchRequest(
-			`${ETHERSCAN_V2_API_URL}?chainid=${this.chainId}&module=${module}${query}&apikey=${ETHERSCAN_API_KEY}`
+			`${ETHERSCAN_V2_API_URL}?chainid=${this.chainId}&module=${module}${query}&apikey=${apiKey}`
 		);
 		request.setThrottleParams({ slotInterval: 1000 });
 
@@ -157,11 +165,24 @@ const etherscanFetcher = ({
 	chainId: EthereumChainId;
 }): EtherscanFetcher => {
 	try {
-		const provider = new EtherscanProviderLib(network, ETHERSCAN_API_KEY);
+		let provider = new EtherscanProviderLib(network, ETHERSCAN_API_KEY);
 
 		// Adapted rather than returned directly, so both branches share one object-shaped
-		// signature; the library's own call stays positional.
-		return { fetch: async ({ module, params }) => await provider.fetch(module, params) };
+		// signature; the library's own call stays positional. The library takes the key only at
+		// construction, so a key that differs from the provider's (the backend's, or a rotated
+		// one) gets a provider of its own.
+		return {
+			fetch: async ({ module, params }) => {
+				const apiKey = await etherscanApiKey();
+
+				// The library stores a missing key as `null`.
+				if (provider.apiKey !== (apiKey ?? null)) {
+					provider = new EtherscanProviderLib(network, apiKey);
+				}
+
+				return await provider.fetch(module, params);
+			}
+		};
 	} catch (err: unknown) {
 		const { code } = (err ?? {}) as { code?: string };
 

@@ -7,6 +7,7 @@ import type {
 	BtcGetPendingTransactionsError,
 	BtcGetSpendableUtxosError,
 	GetAllowedCyclesError,
+	GetFrontendApiKeysError,
 	PersonalNoteError,
 	RateLimitError,
 	SignOnramperWidgetUrlError
@@ -128,6 +129,20 @@ export const mapBtcGetPendingTransactionsError = (
 	}
 
 	return assertNeverOr(err, new CanisterInternalError('Unknown BtcGetPendingTransactionsError'));
+};
+
+export const mapGetFrontendApiKeysError = (err: GetFrontendApiKeysError): CanisterInternalError => {
+	if ('RateLimited' in err) {
+		return mapRateLimitError(err.RateLimited);
+	}
+
+	if ('InvalidDelegationChain' in err) {
+		return new CanisterInternalError(
+			`II delegation chain verification failed: ${err.InvalidDelegationChain.msg}`
+		);
+	}
+
+	return assertNeverOr(err, new CanisterInternalError('Unknown GetFrontendApiKeysError'));
 };
 
 export const mapBtcGetSpendableUtxosError = (
