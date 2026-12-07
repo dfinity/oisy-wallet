@@ -29,6 +29,7 @@ import en from '$tests/mocks/i18n.mock';
 import { isNullish } from '@dfinity/utils';
 import { EtherscanProvider as EtherscanProviderLib, Network } from 'ethers/providers';
 import { assertArgument } from 'ethers/utils';
+import { mock } from 'vitest-mock-extended';
 
 // Exposed as a getter, not a plain property, so a test can `vi.spyOn(..., 'get')` it — the
 // pattern `exchange.derived.spec` uses for `EXCHANGE_DISABLED`.
@@ -342,16 +343,11 @@ describe('etherscan.providers', () => {
 			// with, as ethers' own provider does, so that reusing a provider can be seen.
 			const keepKeys = (count: number) => {
 				for (let i = 0; i < count; i++) {
-					vi.mocked(EtherscanProviderLib).mockImplementationOnce(
-						class {
-							readonly apiKey: string | null;
-							fetch = mockFetch;
-
-							constructor(...args: [Network, (string | null)?]) {
-								this.apiKey = args[1] ?? null;
-							}
-						} as unknown as typeof EtherscanProviderLib
-					);
+					// Vitest builds a class mock with `new`, so this must be a regular function.
+					// eslint-disable-next-line prefer-arrow/prefer-arrow-functions,prefer-arrow-callback
+					vi.mocked(EtherscanProviderLib).mockImplementationOnce(function (...args) {
+						return mock<EtherscanProviderLib>({ apiKey: args[1] ?? null, fetch: mockFetch });
+					});
 				}
 			};
 
