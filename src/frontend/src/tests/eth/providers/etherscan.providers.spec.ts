@@ -4,6 +4,8 @@ import { ICP_NETWORK_ID } from '$env/networks/networks.icp.env';
 import * as etherscanEnv from '$env/rest/etherscan.env';
 import { EtherscanProvider, etherscanProviders } from '$eth/providers/etherscan.providers';
 import type {
+	EtherscanHistoryCursor,
+	EtherscanHistoryPage,
 	EtherscanProviderErc1155TokenTransferTransaction,
 	EtherscanProviderErc721TokenTransferTransaction,
 	EtherscanProviderInternalTransaction,
@@ -23,6 +25,7 @@ import {
 	createMockEtherscanTransactions
 } from '$tests/mocks/etherscan.mock';
 import en from '$tests/mocks/i18n.mock';
+import { isNullish } from '@dfinity/utils';
 import { EtherscanProvider as EtherscanProviderLib, Network } from 'ethers/providers';
 import { assertArgument } from 'ethers/utils';
 
@@ -733,6 +736,294 @@ describe('etherscan.providers', () => {
 							contract: mockValidErc1155Token
 						})
 					).rejects.toThrow('Network error');
+				});
+			});
+		});
+
+		describe('transactionsPage', () => {
+			const normalRow = ({
+				block,
+				failed = false
+			}: {
+				block: number;
+				failed?: boolean;
+			}): EtherscanProviderTransaction => ({
+				...createMockEtherscanTransactions(1)[0],
+				blockNumber: `${block}`,
+				hash: `0xnormal-${block}`,
+				...(failed && { isError: '1', txreceipt_status: '0' })
+			});
+
+			const internalRow = ({
+				block,
+				index = 0,
+				failed = false
+			}: {
+				block: number;
+				index?: number;
+				failed?: boolean;
+			}): EtherscanProviderInternalTransaction => ({
+				...createMockEtherscanInternalTransactions(1)[0],
+				blockNumber: `${block}`,
+				hash: `0xinternal-${block}-${index}`,
+				traceId: `${index}`,
+				...(failed && { isError: '1' })
+			});
+
+			// Etherscan as far as the two lists go: each answered newest first, from `endblock` down, and
+			// cut off after `cap` rows. Etherscan itself cuts at 10,000; a few rows show the same here.
+			const serveLists = ({
+				normal,
+				internal,
+				cap
+			}: {
+				normal: EtherscanProviderTransaction[];
+				internal: EtherscanProviderInternalTransaction[];
+				cap: number;
+			}) =>
+				// eslint-disable-next-line local-rules/prefer-object-params
+				mockFetch.mockImplementation((_, { action, endblock }) => {
+					const rows: { blockNumber: string }[] =
+						action === 'txlist' ? normal : action === 'txlistinternal' ? internal : [];
+
+					return rows
+						.filter(({ blockNumber }) => isNullish(endblock) || Number(blockNumber) <= endblock)
+						.slice(0, cap);
+				});
+
+			const hashes = (pages: EtherscanHistoryPage[]): Transaction['hash'][] =>
+				pages.flatMap(({ transactions }) => transactions.map(({ hash }) => hash));
+
+			// Pages until the cursor runs out, as a list does that is scrolled to its end.
+			const pageToTheEnd = async ({
+				provider,
+				cursor,
+				pages = []
+			}: {
+				provider: EtherscanProvider;
+				cursor?: EtherscanHistoryCursor;
+				pages?: EtherscanHistoryPage[];
+			}): Promise<EtherscanHistoryPage[]> => {
+				const page = await provider.transactionsPage({ address, cursor });
+
+				const read = [...pages, page];
+
+				return isNullish(page.cursor) || read.length >= 20
+					? read
+					: await pageToTheEnd({ provider, cursor: page.cursor, pages: read });
+			};
+
+			it('should read both lists newest first from their newest rows without a cursor', async () => {
+				serveLists({ normal: [], internal: [], cap: 3 });
+
+				const provider = new EtherscanProvider(network, chainId);
+
+				await provider.transactionsPage({ address });
+
+				expect(mockFetch).toHaveBeenCalledTimes(2);
+				expect(mockFetch).toHaveBeenCalledWith('account', {
+					action: 'txlist',
+					address,
+					startblock: 0,
+					sort: 'desc'
+				});
+				expect(mockFetch).toHaveBeenCalledWith('account', {
+					action: 'txlistinternal',
+					address,
+					startblock: 0,
+					sort: 'desc'
+				});
+			});
+
+			it('should read both lists from the given block down without a cursor', async () => {
+				serveLists({ normal: [], internal: [], cap: 3 });
+
+				const provider = new EtherscanProvider(network, chainId);
+
+				await provider.transactionsPage({ address, endBlock: 99 });
+
+				expect(mockFetch).toHaveBeenCalledWith('account', {
+					action: 'txlist',
+					address,
+					startblock: 0,
+					endblock: 99,
+					sort: 'desc'
+				});
+				expect(mockFetch).toHaveBeenCalledWith('account', {
+					action: 'txlistinternal',
+					address,
+					startblock: 0,
+					endblock: 99,
+					sort: 'desc'
+				});
+			});
+
+			// The internal list is cut off three blocks down, while the normal one reaches ninety blocks
+			// further back. Measured for WETH over blocks 20,000,000 to 20,020,000 on 2026-12-03, the
+			// normal list reached back 10,587 blocks and the internal list only 318.
+			describe('when one list reaches further back than the other', () => {
+				const normal = [100, 50, 10].map((block) => normalRow({ block }));
+				const internal = [99, 98, 97, 96, 95].map((block) => internalRow({ block }));
+
+				beforeEach(() => {
+					serveLists({ normal, internal, cap: 3 });
+				});
+
+				it('should hold the rows below the cut back until the other list reaches them', async () => {
+					const provider = new EtherscanProvider(network, chainId);
+
+					const page = await provider.transactionsPage({ address });
+
+					expect(hashes([page])).toEqual(['0xnormal-100', '0xinternal-99-0', '0xinternal-98-0']);
+					expect(page.cursor).toEqual({
+						endBlocks: { txlist: 10, txlistinternal: 97 },
+						pending: [expect.objectContaining({ hash: '0xnormal-50' })]
+					});
+				});
+
+				it('should carry the shorter list on from where its own answer stopped', async () => {
+					const provider = new EtherscanProvider(network, chainId);
+
+					const { cursor } = await provider.transactionsPage({ address });
+
+					mockFetch.mockClear();
+
+					const page = await provider.transactionsPage({ address, cursor });
+
+					expect(mockFetch).toHaveBeenCalledExactlyOnceWith('account', {
+						action: 'txlistinternal',
+						address,
+						startblock: 0,
+						endblock: 97,
+						sort: 'desc'
+					});
+
+					expect(hashes([page])).toEqual(['0xinternal-97-0', '0xinternal-96-0']);
+				});
+
+				it('should yield every row of both lists once, newest first, when paged to the end', async () => {
+					const pages = await pageToTheEnd({ provider: new EtherscanProvider(network, chainId) });
+
+					expect(hashes(pages)).toEqual([
+						'0xnormal-100',
+						'0xinternal-99-0',
+						'0xinternal-98-0',
+						'0xinternal-97-0',
+						'0xinternal-96-0',
+						'0xinternal-95-0',
+						'0xnormal-50',
+						'0xnormal-10'
+					]);
+
+					expect(pages.at(-1)?.cursor).toBeUndefined();
+				});
+			});
+
+			it('should ask again for the oldest block of an answer the cut went through', async () => {
+				serveLists({
+					normal: [],
+					internal: [
+						internalRow({ block: 99 }),
+						...[0, 1, 2].map((index) => internalRow({ block: 97, index }))
+					],
+					cap: 3
+				});
+
+				const pages = await pageToTheEnd({ provider: new EtherscanProvider(network, chainId) });
+
+				expect(hashes(pages)).toEqual([
+					'0xinternal-99-0',
+					'0xinternal-97-0',
+					'0xinternal-97-1',
+					'0xinternal-97-2'
+				]);
+			});
+
+			// Etherscan filters by whole blocks and refuses a `page` × `offset` above its cap, so the rows
+			// of a block past a whole answer stay unread: here the fourth row of block 97.
+			it('should move on to the older blocks below a block that is the whole answer', async () => {
+				serveLists({
+					normal: [],
+					internal: [
+						...[0, 1, 2, 3].map((index) => internalRow({ block: 97, index })),
+						internalRow({ block: 50 })
+					],
+					cap: 3
+				});
+
+				const provider = new EtherscanProvider(network, chainId);
+
+				const first = await provider.transactionsPage({ address });
+
+				expect(first.cursor?.endBlocks).toEqual({ txlistinternal: 96 });
+
+				const pages = await pageToTheEnd({ provider, cursor: first.cursor });
+
+				expect(hashes([first, ...pages])).toEqual([
+					'0xinternal-97-0',
+					'0xinternal-97-1',
+					'0xinternal-97-2',
+					'0xinternal-50-0'
+				]);
+			});
+
+			it('should go on past an answer that held only transactions that failed', async () => {
+				serveLists({
+					normal: [normalRow({ block: 101, failed: true })],
+					internal: [
+						...[100, 99, 98].map((block) => internalRow({ block, failed: true })),
+						internalRow({ block: 50 })
+					],
+					cap: 3
+				});
+
+				const provider = new EtherscanProvider(network, chainId);
+
+				const first = await provider.transactionsPage({ address });
+
+				expect(first.transactions).toEqual([]);
+				expect(first.cursor?.endBlocks).toEqual({ txlist: 100, txlistinternal: 98 });
+
+				const pages = await pageToTheEnd({ provider, cursor: first.cursor });
+
+				expect(hashes(pages)).toEqual(['0xinternal-50-0']);
+			});
+
+			it('should not ask a list that came back with no rows again', async () => {
+				serveLists({
+					normal: [],
+					internal: [99, 98].map((block) => internalRow({ block })),
+					cap: 3
+				});
+
+				await pageToTheEnd({ provider: new EtherscanProvider(network, chainId) });
+
+				expect(mockFetch.mock.calls.filter(([, { action }]) => action === 'txlist')).toHaveLength(
+					1
+				);
+			});
+
+			it('should return the newest block either list answered with, failed rows included', async () => {
+				serveLists({
+					normal: [normalRow({ block: 90 })],
+					internal: [internalRow({ block: 95, failed: true })],
+					cap: 3
+				});
+
+				const provider = new EtherscanProvider(network, chainId);
+
+				const { newestBlock } = await provider.transactionsPage({ address });
+
+				expect(newestBlock).toBe(95);
+			});
+
+			it('should end once both lists came back with no rows', async () => {
+				serveLists({ normal: [], internal: [], cap: 3 });
+
+				const provider = new EtherscanProvider(network, chainId);
+
+				await expect(provider.transactionsPage({ address })).resolves.toEqual({
+					transactions: []
 				});
 			});
 		});
