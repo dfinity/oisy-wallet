@@ -23,6 +23,17 @@ export const ERC20_PERMIT_ABI = [
 	'function DOMAIN_SEPARATOR() view returns (bytes32)'
 ];
 
+// ERC-8056, the scaled UI amount of an ERC-20: its issuer sets a multiplier by which one unit on chain
+// is worth that many units of the token, while every ERC-20 function keeps counting raw units.
+// https://eips.ethereum.org/EIPS/eip-8056
+export const ERC20_SCALED_UI_AMOUNT_ABI = [
+	'function supportsInterface(bytes4 interfaceId) view returns (bool)',
+	'function uiMultiplier() view returns (uint256)'
+];
+
+// The multiplier has 18 decimals: this is a multiplier of one.
+export const ERC20_SCALED_UI_AMOUNT_MULTIPLIER_ONE = 10n ** 18n;
+
 // The ERC20 approve contract function prefix is 0x095ea7b3
 // https://etherscan.io/tx/0x9a5c9c548a71b839682919b4632bc77b401a5f8992fc866134fc363d22f8b5a0
 export const ERC20_APPROVE_HASH = '0x095ea7b3';
