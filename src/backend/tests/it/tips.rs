@@ -837,35 +837,128 @@ fn a_swept_tip_drops_its_recoverable_claim_code() {
 
 #[test]
 fn storing_claim_codes_is_rate_limited() {
-    // `set_tip_secret` writes to stable memory and is deliberately not gated on
-    // the tip existing, so without a limiter one registered caller could grow the
-    // store without creating a single tip. That is exactly what this loop does.
+    // `set_tip_secret` writes to stable memory, so a loop rewriting the code of
+    // one tip is held back after the per-caller minute's worth.
     let env = setup_tips();
+    let tip_id = "tip-rewritten-code";
+    env.reserve(tip_id, "claim-code-rewritten", TIP_AMOUNT);
 
+    let mut stored = 0;
     let mut limited = false;
-    for i in 0..40u32 {
+    for _ in 0..40u32 {
         let result: SetTipSecretResult = env
             .pic_setup
             .update(
                 env.sender,
                 "set_tip_secret",
                 SetTipSecretRequest {
-                    tip_id: format!("no-such-tip-{i}"),
+                    tip_id: tip_id.to_string(),
                     encrypted_claim_code: ByteBuf::from(vec![1u8; 32]),
                 },
             )
             .expect("the endpoint answers");
 
-        if matches!(result, SetTipSecretResult::Err(TipError::RateLimited(_))) {
-            limited = true;
-            break;
+        match result {
+            SetTipSecretResult::Ok => stored += 1,
+            SetTipSecretResult::Err(TipError::RateLimited(_)) => {
+                limited = true;
+                break;
+            }
+            other @ SetTipSecretResult::Err(_) => {
+                panic!("a code for the sender's own tip is stored: {other:?}")
+            }
         }
     }
 
-    assert!(
-        limited,
-        "storing claim codes without limit is how the secrets store grows unbounded"
+    assert!(limited, "rewriting a code without limit is held back");
+    assert_eq!(stored, 20, "after the per-caller minute's worth");
+}
+
+#[test]
+fn a_claim_code_is_stored_only_for_the_callers_own_tip() {
+    // Each stored code belongs to one of the caller's tips and goes with it, so
+    // the store holds no more codes than there are tips.
+    let env = setup_tips();
+    let tip_id = "tip-own-code";
+    env.reserve(tip_id, "claim-code-own", TIP_AMOUNT);
+
+    let store = |caller: Principal, tip_id: &str| -> SetTipSecretResult {
+        env.pic_setup
+            .update(
+                caller,
+                "set_tip_secret",
+                SetTipSecretRequest {
+                    tip_id: tip_id.to_string(),
+                    encrypted_claim_code: ByteBuf::from(vec![3u8; 32]),
+                },
+            )
+            .expect("set_tip_secret should reach the handler")
+    };
+    let read = |caller: Principal, tip_id: &str| -> GetTipSecretResult {
+        env.pic_setup
+            .query(caller, "get_tip_secret", tip_id.to_string())
+            .expect("get_tip_secret should reach the handler")
+    };
+
+    assert_eq!(
+        store(env.sender, "no-such-tip"),
+        SetTipSecretResult::Err(TipError::NotFound)
     );
+    assert_eq!(
+        read(env.sender, "no-such-tip"),
+        GetTipSecretResult::Ok(None)
+    );
+
+    let stranger = Principal::self_authenticating("tip-code-stranger");
+    env.pic_setup.ensure_user_profile(stranger);
+    assert_eq!(
+        store(stranger, tip_id),
+        SetTipSecretResult::Err(TipError::NotYourTip)
+    );
+    assert_eq!(read(stranger, tip_id), GetTipSecretResult::Ok(None));
+
+    assert_eq!(store(env.sender, tip_id), SetTipSecretResult::Ok);
+}
+
+#[test]
+fn wrong_codes_from_many_principals_leave_the_claim_open() {
+    // A wrong code is turned down from state alone, and a code cannot be guessed,
+    // so claims share no budget between callers: a minute of wrong codes from 300
+    // principals leaves the holder of the right one free to claim.
+    let env = setup_tips();
+    let tip_id = "tip-many-wrong-codes";
+    let claim_code = "claim-code-right";
+    env.reserve(tip_id, claim_code, TIP_AMOUNT);
+
+    let wrong: Vec<RawMessageId> = (0..300u32)
+        .map(|i| {
+            env.pic_setup
+                .pic
+                .submit_call(
+                    env.pic_setup.canister_id(),
+                    Principal::self_authenticating(format!("wrong-code-{i}")),
+                    "claim_tip",
+                    encode_one(TipClaimRequest {
+                        tip_id: tip_id.to_string(),
+                        claim_code: format!("wrong-code-{i}"),
+                    })
+                    .unwrap(),
+                )
+                .expect("claim_tip should be accepted")
+        })
+        .collect();
+    for message in wrong {
+        let reply = env.pic_setup.pic.await_call(message).unwrap();
+        assert_eq!(
+            decode_one::<Result<TipClaim, TipError>>(&reply).unwrap(),
+            Err(TipError::NotFound)
+        );
+    }
+
+    let claimer = Principal::self_authenticating("holds-the-right-code");
+    env.claim(claimer, tip_id, claim_code)
+        .expect("the claim is paid");
+    assert_eq!(env.balance(claimer), Nat::from(TIP_AMOUNT));
 }
 
 #[test]

@@ -254,3 +254,35 @@ fn delete_personal_note_rate_limits_repeated_callers() {
         "the delete exceeding the limit should be rate limited; got {limited:?}"
     );
 }
+
+// -------------------------------------------------------------------------------------------------
+// - Verification key
+// -------------------------------------------------------------------------------------------------
+
+#[test]
+fn every_caller_gets_the_verification_key_however_many_ask() {
+    // The key is the same for everyone and is fetched once, so it shares no
+    // budget between callers: 25 users asking in the same minute all get it.
+    let pic_setup = setup();
+
+    let keys: Vec<ByteBuf> = (0..25u8)
+        .map(|i| {
+            let caller = Principal::self_authenticating([b'n', b'k', i]);
+            pic_setup.ensure_user_profile(caller);
+            pic_setup
+                .update::<Result<ByteBuf, PersonalNoteError>>(
+                    caller,
+                    "get_personal_notes_vetkey_public_key",
+                    (),
+                )
+                .expect("get_personal_notes_vetkey_public_key should reach the handler")
+                .unwrap_or_else(|e| panic!("user {i} gets the key: {e:?}"))
+        })
+        .collect();
+
+    assert!(!keys[0].is_empty());
+    assert!(
+        keys.iter().all(|key| *key == keys[0]),
+        "every caller gets the same key"
+    );
+}
