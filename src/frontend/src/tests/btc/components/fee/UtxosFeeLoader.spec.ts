@@ -344,6 +344,43 @@ describe('UtxosFeeLoader', () => {
 		});
 	});
 
+	it('should price again for the same amount once an input of its selection leaves the list', async () => {
+		const prepareBtcSendSpy = mockPrepareBtcSend();
+		mockAuthStore();
+		setupStoresWithData();
+
+		utxosFeeStore.setUtxosFee({
+			utxosFee: {
+				feeSatoshis: 100n,
+				feeRateMiliSatoshisPerVByte: 4000n,
+				utxos: [mockUtxo]
+			},
+			amountForFee: amount
+		});
+
+		render(UtxosFeeLoader, {
+			props,
+			context: mockContext({ utxosFeeStore })
+		});
+
+		await runResolvedPromises();
+
+		expect(prepareBtcSendSpy).not.toHaveBeenCalled();
+
+		// Another send reserves the selected input: the list is read again without it.
+		const free = {
+			...mockUtxo,
+			outpoint: { ...mockUtxo.outpoint, vout: mockUtxo.outpoint.vout + 1 }
+		};
+		allUtxosStore.setAllUtxos({ allUtxos: [free] });
+
+		await waitFor(() => {
+			expect(prepareBtcSendSpy).toHaveBeenCalledExactlyOnceWith(
+				expect.objectContaining({ amount, allUtxos: [free] })
+			);
+		});
+	});
+
 	it.each([
 		{ label: 'the same amount', amount },
 		{ label: 'no amount', amount: undefined }

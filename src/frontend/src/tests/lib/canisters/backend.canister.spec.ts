@@ -14,6 +14,7 @@ import type {
 import { BackendCanister } from '$lib/canisters/backend.canister';
 import {
 	BtcBroadcastTransactionCanisterError,
+	BtcSpendableUtxosRateLimitedError,
 	CanisterInternalError,
 	OnramperRateLimitedError,
 	OnramperSecretNotConfiguredError
@@ -735,7 +736,7 @@ describe('backend.canister', () => {
 			// Unlike the pending transactions, there is nothing to fall back on.
 			{
 				Err: { RateLimited: { max_calls: 15, window_ns: 60_000_000_000n, caller: mockPrincipal } },
-				error: new CanisterInternalError(
+				error: new BtcSpendableUtxosRateLimitedError(
 					'Rate limit exceeded. Maximum of 15 calls allowed every 60 seconds.'
 				)
 			}
@@ -746,7 +747,10 @@ describe('backend.canister', () => {
 				serviceOverride: service
 			});
 
-			await expect(btcGetSpendableUtxos(btcGetPendingTransactionParams)).rejects.toThrow(error);
+			const call = btcGetSpendableUtxos(btcGetPendingTransactionParams);
+
+			await expect(call).rejects.toThrow(error);
+			await expect(call).rejects.toBeInstanceOf(error.constructor);
 		});
 
 		it('should throw if btc_get_spendable_utxos throws', async () => {

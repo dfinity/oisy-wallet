@@ -8,6 +8,9 @@ import type { Erc4626Token } from '$eth/types/erc4626';
 import type { Erc721Token } from '$eth/types/erc721';
 import type { EtherscanProviderTokenId } from '$eth/types/etherscan-token';
 import type {
+	EtherscanHistoryAction,
+	EtherscanHistoryCursor,
+	EtherscanHistoryPage,
 	EtherscanProviderErc1155TokenTransferTransaction,
 	EtherscanProviderErc721TokenTransferTransaction,
 	EtherscanProviderInternalTransaction,
@@ -23,7 +26,7 @@ import type { Transaction } from '$lib/types/transaction';
 import { consoleWarn } from '$lib/utils/console.utils';
 import { replacePlaceholders } from '$lib/utils/i18n.utils';
 import { parseNftId } from '$lib/validation/nft.validation';
-import { assertNonNullish, nonNullish } from '@dfinity/utils';
+import { assertNonNullish, isNullish, nonNullish } from '@dfinity/utils';
 import {
 	EtherscanProvider as EtherscanProviderLib,
 	Network,
@@ -200,6 +203,64 @@ const isSuccessfulInternalTransaction = ({
 	isError
 }: EtherscanProviderInternalTransaction): boolean => isError !== '1';
 
+const ETHERSCAN_HISTORY_ACTIONS: EtherscanHistoryAction[] = ['txlist', 'txlistinternal'];
+
+// One answer of one of the two lists of the native history.
+interface EtherscanHistoryAnswer {
+	// The rows of the answer that succeeded.
+	transactions: Transaction[];
+	// The blocks of the answer's oldest and newest rows, the failed ones included. Absent when the
+	// answer held no row.
+	span?: { oldest: number; newest: number };
+}
+
+const blockSpan = (rows: { blockNumber: string }[]): EtherscanHistoryAnswer['span'] =>
+	rows.reduce<EtherscanHistoryAnswer['span']>((span, { blockNumber }) => {
+		const block = parseInt(blockNumber);
+
+		return isNullish(span)
+			? { oldest: block, newest: block }
+			: { oldest: Math.min(span.oldest, block), newest: Math.max(span.newest, block) };
+	}, undefined);
+
+/**
+ * The highest block the next request for a list asks for, from the span of its last answer.
+ *
+ * Etherscan cuts an answer off at a fixed number of rows, which can split the oldest block it
+ * reached, so that block is asked for again. Not when it is the whole answer: asking again would
+ * return the same rows, so the list moves on below it, and the rows of that block past the answer
+ * stay unread. Etherscan has no way to page within a block: it filters by whole blocks, and refuses
+ * a `page` × `offset` above 10,000. Below `endBlock` either way, so that every answer moves the list
+ * on. `undefined` once the list holds nothing more: its answer held no row, or only rows of block 0.
+ */
+const nextEndBlock = ({
+	span,
+	endBlock
+}: {
+	span: EtherscanHistoryAnswer['span'];
+	endBlock: number | undefined;
+}): number | undefined => {
+	if (isNullish(span)) {
+		return undefined;
+	}
+
+	const { oldest, newest } = span;
+
+	const again = oldest === newest ? oldest - 1 : oldest;
+
+	const next = nonNullish(endBlock) ? Math.min(again, endBlock - 1) : again;
+
+	return next >= 0 ? next : undefined;
+};
+
+// The newest of the blocks the lists still being read are asked for next. Above it, both lists have
+// been read whole.
+const cutBlock = (endBlocks: EtherscanHistoryCursor['endBlocks']): number | undefined => {
+	const blocks = Object.values(endBlocks).filter(nonNullish);
+
+	return blocks.length > 0 ? Math.max(...blocks) : undefined;
+};
+
 export class EtherscanProvider {
 	private readonly provider: EtherscanFetcher;
 
@@ -219,7 +280,7 @@ export class EtherscanProvider {
 		startBlock,
 		endBlock,
 		sort
-	}: TransactionsParams): Promise<Transaction[]> {
+	}: TransactionsParams): Promise<EtherscanHistoryAnswer> {
 		const params = {
 			action: 'txlist',
 			address,
@@ -235,7 +296,7 @@ export class EtherscanProvider {
 
 		const succeeded = result.filter(isSuccessfulTransaction);
 
-		return succeeded.map(
+		const transactions = succeeded.map(
 			({
 				blockNumber,
 				timeStamp,
@@ -263,6 +324,8 @@ export class EtherscanProvider {
 				data
 			})
 		);
+
+		return { transactions, span: blockSpan(result) };
 	}
 
 	// Docs: https://docs.etherscan.io/etherscan-v2/api-endpoints/accounts#get-a-list-of-internal-transactions-by-address
@@ -271,7 +334,7 @@ export class EtherscanProvider {
 		startBlock,
 		endBlock,
 		sort
-	}: TransactionsParams): Promise<Transaction[]> {
+	}: TransactionsParams): Promise<EtherscanHistoryAnswer> {
 		const params = {
 			action: 'txlistinternal',
 			address,
@@ -287,7 +350,7 @@ export class EtherscanProvider {
 
 		const succeeded = result.filter(isSuccessfulInternalTransaction);
 
-		return succeeded.map(
+		const transactions = succeeded.map(
 			({
 				blockNumber,
 				timeStamp,
@@ -310,12 +373,109 @@ export class EtherscanProvider {
 				data
 			})
 		);
+
+		return { transactions, span: blockSpan(result) };
 	}
 
 	transactions = async (params: TransactionsParams): Promise<Transaction[]> => {
-		const results = await Promise.all([this.getHistory(params), this.getInternalHistory(params)]);
+		const answers = await Promise.all([this.getHistory(params), this.getInternalHistory(params)]);
 
-		return results.flat();
+		return answers.flatMap(({ transactions }) => transactions);
+	};
+
+	/**
+	 * Pages through the native history newest first, as one list of the two Etherscan keeps of it:
+	 * `txlist` and `txlistinternal`, each read on from where its own last answer stopped.
+	 *
+	 * Etherscan cuts every answer off at a fixed number of rows, so the two lists reach back to
+	 * different blocks. A page therefore ends at the cut: the newest of the blocks the lists still
+	 * being read are asked for next. Above it, every row of both lists has been read. At or below it,
+	 * one of them may still hold rows, so the rows read there wait in the cursor until a page reaches
+	 * them. Only a list at the cut is asked: one that reached further back already holds everything
+	 * the next page can return from it. Paging to the end yields both lists whole, with no holes.
+	 *
+	 * Without a cursor, both lists are read from `endBlock` down, or from their newest row when that
+	 * is absent too. Only a missing cursor in the result means the end: a page can be empty while a
+	 * list is still being read, for instance past rows that all failed.
+	 */
+	transactionsPage = async ({
+		address,
+		endBlock,
+		cursor
+	}: {
+		address: EthAddress;
+		endBlock?: number;
+		cursor?: EtherscanHistoryCursor;
+	}): Promise<EtherscanHistoryPage> => {
+		const previousCut = nonNullish(cursor) ? cutBlock(cursor.endBlocks) : undefined;
+
+		const requests = isNullish(cursor)
+			? ETHERSCAN_HISTORY_ACTIONS.map((action) => ({ action, endBlock }))
+			: ETHERSCAN_HISTORY_ACTIONS.filter(
+					(action) => nonNullish(previousCut) && cursor.endBlocks[action] === previousCut
+				).map((action) => ({ action, endBlock: previousCut }));
+
+		const answers = await Promise.all(
+			requests.map(async ({ action, endBlock: listEndBlock }) => {
+				const params: TransactionsParams = { address, endBlock: listEndBlock, sort: 'desc' };
+
+				const { transactions, span } =
+					action === 'txlist'
+						? await this.getHistory(params)
+						: await this.getInternalHistory(params);
+
+				return {
+					action,
+					transactions,
+					span,
+					next: nextEndBlock({ span, endBlock: listEndBlock })
+				};
+			})
+		);
+
+		const newestBlocks = answers.map(({ span }) => span?.newest).filter(nonNullish);
+
+		const newest = newestBlocks.length > 0 && { newestBlock: Math.max(...newestBlocks) };
+
+		const endBlocks = ETHERSCAN_HISTORY_ACTIONS.reduce<EtherscanHistoryCursor['endBlocks']>(
+			(acc, action) => {
+				const answer = answers.find(({ action: answered }) => answered === action);
+
+				const next = nonNullish(answer) ? answer.next : cursor?.endBlocks[action];
+
+				return nonNullish(next) ? { ...acc, [action]: next } : acc;
+			},
+			{}
+		);
+
+		// A list asks again for the block its answer may have split, so the rows it read there come
+		// back with its next answer instead of being kept twice.
+		const read = answers.flatMap(({ transactions, next }) =>
+			isNullish(next)
+				? transactions
+				: transactions.filter(({ blockNumber }) => nonNullish(blockNumber) && blockNumber > next)
+		);
+
+		// Newest first. Nothing tells the order of the two lists' rows within one block.
+		const rows = [...(cursor?.pending ?? []), ...read].sort(
+			({ blockNumber: blockA }, { blockNumber: blockB }) => (blockB ?? 0) - (blockA ?? 0)
+		);
+
+		const cut = cutBlock(endBlocks);
+
+		// Both lists have been read to their end.
+		if (isNullish(cut)) {
+			return { transactions: rows, ...newest };
+		}
+
+		const isAboveCut = ({ blockNumber }: Transaction): boolean =>
+			nonNullish(blockNumber) && blockNumber > cut;
+
+		return {
+			transactions: rows.filter(isAboveCut),
+			cursor: { endBlocks, pending: rows.filter((row) => !isAboveCut(row)) },
+			...newest
+		};
 	};
 
 	// Docs: https://docs.etherscan.io/etherscan-v2/api-endpoints/accounts#get-a-list-of-erc20-token-transfer-events-by-address
