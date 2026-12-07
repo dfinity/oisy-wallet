@@ -136,5 +136,28 @@ describe('LogoButton', () => {
 
 			expect(getByTestId('row').parentElement).toHaveClass('child-pressed:bg-brand-subtle-20');
 		});
+
+		it('keeps the focused row button when the end action comes or goes', async () => {
+			const onClick = vi.fn();
+
+			const { getByTestId, rerender } = render(LogoButton, {
+				props: { onClick, title, testId: 'row' }
+			});
+
+			const rowButton = getByTestId('row');
+			rowButton.focus();
+
+			await rerender({ onClick, title, endAction, testId: 'row' });
+
+			expect(getByTestId('row')).toBe(rowButton);
+			expect(rowButton).toHaveFocus();
+			expect(rowButton).toHaveAccessibleName('USDT');
+
+			await rerender({ onClick, title, endAction: undefined, testId: 'row' });
+
+			expect(getByTestId('row')).toBe(rowButton);
+			expect(rowButton).toHaveFocus();
+			expect(rowButton).toHaveTextContent('USDT');
+		});
 	});
 });

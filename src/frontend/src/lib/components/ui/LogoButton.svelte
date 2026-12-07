@@ -167,37 +167,31 @@
 	class:rounded-lg={rounded}
 	class:w-full={dividers || fullWidth}
 >
+	<!-- One row button whether or not there is an end action, so a focused row keeps its focus when the
+	     action comes or goes, e.g. once the rates load. With an end action, the button covers the row
+	     from underneath and takes its name from the rest of the row, which lets presses through to it
+	     everywhere except on the end action. -->
+	<button
+		style="--focus-outline-offset: -3px"
+		class={nonNullish(endAction)
+			? 'absolute inset-0 rounded-lg border-0'
+			: 'flex w-full rounded-lg border-0 px-2'}
+		class:cursor-default={isNullish(onClick)}
+		class:cursor-not-allowed={disabled}
+		aria-expanded={expanded}
+		aria-labelledby={nonNullish(endAction) ? rowLabelledBy : undefined}
+		aria-pressed={selected}
+		data-tid={testId}
+		{disabled}
+		onclick={onClick}
+	>
+		{#if isNullish(endAction)}
+			{@render content()}
+		{/if}
+	</button>
 	{#if nonNullish(endAction)}
-		<!-- The button covers the row from underneath and takes its name from the rest of the row, which
-		     lets presses through to it everywhere except on the end action. -->
-		<button
-			style="--focus-outline-offset: -3px"
-			class="absolute inset-0 rounded-lg border-0"
-			class:cursor-default={isNullish(onClick)}
-			class:cursor-not-allowed={disabled}
-			aria-expanded={expanded}
-			aria-labelledby={rowLabelledBy}
-			aria-pressed={selected}
-			data-tid={testId}
-			{disabled}
-			onclick={onClick}
-		></button>
 		<span class="pointer-events-none relative flex w-full px-2">
 			{@render content()}
 		</span>
-	{:else}
-		<button
-			style="--focus-outline-offset: -3px"
-			class="flex w-full rounded-lg border-0 px-2"
-			class:cursor-default={isNullish(onClick)}
-			class:cursor-not-allowed={disabled}
-			aria-expanded={expanded}
-			aria-pressed={selected}
-			data-tid={testId}
-			{disabled}
-			onclick={onClick}
-		>
-			{@render content()}
-		</button>
 	{/if}
 </div>
