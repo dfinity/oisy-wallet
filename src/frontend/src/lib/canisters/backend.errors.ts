@@ -298,6 +298,12 @@ export const mapPersonalNotesVetkeyError = (err: PersonalNoteError): CanisterInt
 		return new CanisterInternalError(err.InternalError.msg);
 	}
 
+	if ('InvalidDelegationChain' in err) {
+		return new CanisterInternalError(
+			`II delegation chain verification failed: ${err.InvalidDelegationChain.msg}`
+		);
+	}
+
 	// The remaining PersonalNoteError variants (note size / count / id) are not
 	// reachable from the vetKey endpoints; surface them as a generic failure.
 	return new CanisterInternalError('The personal-notes vetKey could not be retrieved.');

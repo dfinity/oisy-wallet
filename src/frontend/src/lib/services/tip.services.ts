@@ -25,6 +25,7 @@ import {
 } from '$lib/services/tip.vetkeys';
 import type { CanisterIdText } from '$lib/types/canister';
 import { consoleError, consoleWarn } from '$lib/utils/console.utils';
+import { extractIIDelegationChain } from '$lib/utils/delegation.utils';
 import { isNullish, nonNullish, toNullable } from '@dfinity/utils';
 import type { DerivedKeyMaterial } from '@dfinity/vetkeys';
 import { AnonymousIdentity, type Identity } from '@icp-sdk/core/agent';
@@ -489,7 +490,8 @@ export const reserveTip = async ({
 			amount,
 			expires_at_ns: expiresAtNs,
 			message: toNullable(message),
-			claim_code_hash: await claimCodeHash(draft.claimCode)
+			claim_code_hash: await claimCodeHash(draft.claimCode),
+			ii_delegation_chain: extractIIDelegationChain(identity)
 		});
 	} catch (err: unknown) {
 		if (!isDuplicateTipId(err)) {

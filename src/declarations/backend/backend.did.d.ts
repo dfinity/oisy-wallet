@@ -1048,6 +1048,11 @@ export interface CreateTipRequest {
 	 */
 	tip_id: string;
 	/**
+	 * The sender's Internet Identity delegation chain, checked before the
+	 * limit shared by all senders. Controllers need none.
+	 */
+	ii_delegation_chain: [] | [IIDelegationChain];
+	/**
 	 * SHA-256 of the claim code held in the link fragment.
 	 */
 	claim_code_hash: Uint8Array;
@@ -1900,6 +1905,13 @@ export type PersonalNoteError =
 	  }
 	| {
 			/**
+			 * The caller's Internet Identity delegation chain is missing or did not
+			 * pass the check that comes before a vetKD derivation.
+			 */
+			InvalidDelegationChain: { msg: string };
+	  }
+	| {
+			/**
 			 * The caller exceeded the per-caller write rate limit.
 			 */
 			RateLimited: RateLimitError;
@@ -2398,6 +2410,13 @@ export type TipError =
 			 * The `tip_id` is empty or exceeds [`MAX_TIP_ID_BYTES`].
 			 */
 			InvalidTipId: null;
+	  }
+	| {
+			/**
+			 * The caller's Internet Identity delegation chain is missing or did not
+			 * pass the check that comes before creating a tip or deriving its vetKey.
+			 */
+			InvalidDelegationChain: { msg: string };
 	  }
 	| { RateLimited: RateLimitError }
 	| {
@@ -3215,11 +3234,15 @@ export interface _SERVICE {
 	 * No tokens move here, and none are held: the amount stays in the caller's
 	 * account until someone claims it, and lapses in place if nobody does.
 	 *
+	 * The caller's own rate-limit tiers come first, then the Internet Identity check
+	 * on the request's `ii_delegation_chain` (controllers need none), then the
+	 * tiers shared by all senders.
+	 *
 	 * # Errors
 	 * Errors are enumerated by `TipError` (e.g. `Uncovered` when the allowance does
 	 * not cover the amount plus its fee, or the amount is wider than any allowance
 	 * can be, `TooManyTips`, `AmountTooSmall`, `InvalidExpiry`, `DuplicateTipId`,
-	 * `RateLimited`).
+	 * `RateLimited`, `InvalidDelegationChain`).
 	 */
 	create_tip: ActorMethod<[CreateTipRequest], CancelTipResult>;
 	/**
@@ -3459,16 +3482,25 @@ export interface _SERVICE {
 	 * This is an `update` because it makes an inter-canister call to the vetKD
 	 * system API.
 	 *
+	 * The caller's own rate-limit tiers come first, then the Internet Identity check
+	 * on `ii_delegation_chain` (controllers need none), then the tiers shared by all
+	 * callers.
+	 *
 	 * # Errors
-	 * Errors are enumerated by `PersonalNoteError`.
+	 * Errors are enumerated by `PersonalNoteError` (`RateLimited`,
+	 * `InvalidDelegationChain`, `InternalError`).
 	 */
-	get_personal_notes_encrypted_vetkey: ActorMethod<[Uint8Array], PersonalNotesVetkeyResult>;
+	get_personal_notes_encrypted_vetkey: ActorMethod<
+		[Uint8Array, [] | [IIDelegationChain]],
+		PersonalNotesVetkeyResult
+	>;
 	/**
 	 * Returns the personal-notes vetKey verification (public) key. The browser uses
-	 * it to verify the derived vetKey. Same value for every user.
+	 * it to verify the derived vetKey. Same value for every user, so the canister
+	 * fetches it once and caches it.
 	 *
-	 * This is an `update` because it makes an inter-canister call to the vetKD
-	 * system API.
+	 * This is an `update` because the first call makes an inter-canister call to
+	 * the vetKD system API.
 	 *
 	 * # Errors
 	 * Errors are enumerated by `PersonalNoteError`.
@@ -3510,10 +3542,15 @@ export interface _SERVICE {
 	 * Derives the caller's vetKey for the tip-secrets store, secured to a
 	 * browser-supplied transport public key.
 	 *
+	 * The caller's own rate-limit tiers come first, then the Internet Identity check
+	 * on `ii_delegation_chain` (controllers need none), then the tiers shared by all
+	 * callers.
+	 *
 	 * # Errors
-	 * Errors are enumerated by `TipError` (`RateLimited`, `InternalError`).
+	 * Errors are enumerated by `TipError` (`RateLimited`, `InvalidDelegationChain`,
+	 * `InternalError`).
 	 */
-	get_tip_encrypted_vetkey: ActorMethod<[Uint8Array], TipVetkeyResult>;
+	get_tip_encrypted_vetkey: ActorMethod<[Uint8Array, [] | [IIDelegationChain]], TipVetkeyResult>;
 	/**
 	 * The caller's encrypted claim code for one of their own tips, if stored.
 	 *
@@ -3717,7 +3754,7 @@ export interface _SERVICE {
 	 *
 	 * # Errors
 	 * Errors are enumerated by `TipError` (`RateLimited`, `InvalidTipId`,
-	 * `SecretCiphertextTooLarge`, `InternalError`).
+	 * `SecretCiphertextTooLarge`, `NotFound`, `NotYourTip`, `InternalError`).
 	 */
 	set_tip_secret: ActorMethod<[SetTipSecretRequest], CancelTipResult>;
 	/**

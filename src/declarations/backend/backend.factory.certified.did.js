@@ -259,6 +259,7 @@ export const idlFactory = ({ IDL }) => {
 		NotYourTip: IDL.Null,
 		InvalidClaimCodeHash: IDL.Null,
 		InvalidTipId: IDL.Null,
+		InvalidDelegationChain: IDL.Record({ msg: IDL.Text }),
 		RateLimited: RateLimitError,
 		DuplicateTipId: IDL.Null,
 		NotCancellable: IDL.Null,
@@ -553,6 +554,7 @@ export const idlFactory = ({ IDL }) => {
 	});
 	const CreateTipRequest = IDL.Record({
 		tip_id: IDL.Text,
+		ii_delegation_chain: IDL.Opt(IIDelegationChain),
 		claim_code_hash: IDL.Vec(IDL.Nat8),
 		message: IDL.Opt(IDL.Text),
 		ledger_canister_id: IDL.Principal,
@@ -663,6 +665,7 @@ export const idlFactory = ({ IDL }) => {
 	const PersonalNoteError = IDL.Variant({
 		NoteCiphertextTooLarge: IDL.Null,
 		TooManyNotes: IDL.Null,
+		InvalidDelegationChain: IDL.Record({ msg: IDL.Text }),
 		RateLimited: RateLimitError,
 		NoteIdTooLong: IDL.Null,
 		InternalError: IDL.Record({ msg: IDL.Text })
@@ -1201,14 +1204,18 @@ export const idlFactory = ({ IDL }) => {
 		get_personal_notes: IDL.Func([], [GetPersonalNotesResult]),
 		get_personal_notes_count: IDL.Func([], [GetPersonalNotesCountResult]),
 		get_personal_notes_encrypted_vetkey: IDL.Func(
-			[IDL.Vec(IDL.Nat8)],
+			[IDL.Vec(IDL.Nat8), IDL.Opt(IIDelegationChain)],
 			[PersonalNotesVetkeyResult],
 			[]
 		),
 		get_personal_notes_vetkey_public_key: IDL.Func([], [PersonalNotesVetkeyResult], []),
 		get_tip: IDL.Func([IDL.Text], [GetTipResult]),
 		get_tip_details: IDL.Func([TipClaimRequest], [GetTipDetailsResult]),
-		get_tip_encrypted_vetkey: IDL.Func([IDL.Vec(IDL.Nat8)], [TipVetkeyResult], []),
+		get_tip_encrypted_vetkey: IDL.Func(
+			[IDL.Vec(IDL.Nat8), IDL.Opt(IIDelegationChain)],
+			[TipVetkeyResult],
+			[]
+		),
 		get_tip_secret: IDL.Func([IDL.Text], [GetTipSecretResult]),
 		get_tip_vetkey_public_key: IDL.Func([], [TipVetkeyResult], []),
 		get_user_agreement_history: IDL.Func([], [GetAgreementHistoryResult]),
