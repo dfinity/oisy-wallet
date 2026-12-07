@@ -660,6 +660,19 @@ impl PicCanisterTrait for PicBackend {
     }
 }
 impl PicBackend {
+    /// Lets the work the backend starts on timers at install finish: the first Bitcoin fee update,
+    /// the cycles ledger top-up and the first price refresh. Their calls land within about 10
+    /// rounds, and a larger build lands them a round or two later, so a test that counts cycles or
+    /// needs the price-refresh lock free must not start before.
+    ///
+    /// The backend exposes nothing that says when this work is done, hence a fixed number of
+    /// rounds, twice what it takes today.
+    pub fn wait_for_startup_work(&self) {
+        for _ in 0..20 {
+            self.pic.tick();
+        }
+    }
+
     /// Creates toy users with the given range of principals.
     pub fn create_users<R>(&self, range: R) -> Vec<OisyUser>
     where
