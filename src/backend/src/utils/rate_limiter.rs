@@ -61,8 +61,18 @@ thread_local! {
     ///
     /// A page holds up to 1,000 UTXOs and the backend pays for each one: this budget keeps the
     /// backend's cost per caller bounded however many UTXOs the address holds. 20 a minute lets
-    /// the wallet read about 10,000 UTXOs twice a minute.
+    /// the wallet read about 10,000 UTXOs twice a minute. A read that runs out continues on the
+    /// caller's next call from the page it stopped at (`bitcoin::api::get_all_utxos`).
     pub(crate) static BTC_UTXO_PAGES_RATE_LIMITER: RateLimiter =
+        RateLimiter::new(20, 60 * 1_000_000_000);
+
+    /// Rate-limits the pages of a pruning's read at the chain tip, after the first page of a call:
+    /// max 20 per caller per minute, apart from `BTC_UTXO_PAGES_RATE_LIMITER`. The tip is read only
+    /// while a pending transaction older than an hour still spends a listed UTXO
+    /// (`BtcUserPendingTransactionsModel::needs_tip_utxos`), so this adds cost only then. With its
+    /// own budget, the read at the other floor, which starts over 5 minutes after it finishes,
+    /// never takes the pages the tip read needs to finish within the hour it can be continued.
+    pub(crate) static BTC_UTXO_TIP_PAGES_RATE_LIMITER: RateLimiter =
         RateLimiter::new(20, 60 * 1_000_000_000);
 
     /// Rate-limits `btc_get_balance`: max 20 calls per caller per minute. The wallet reads the
@@ -122,10 +132,12 @@ thread_local! {
     /// a flood spread across many principals.
     ///
     /// The global numbers are generous on purpose. Each call makes two ledger
-    /// *queries* — a few million cycles, three orders of magnitude below a vetKD
-    /// derivation — so the ceiling is here to stop a runaway, not to ration
-    /// ordinary use. Any value is stricter than what this had before, which was
-    /// no global ceiling at all.
+    /// *queries* — a few million cycles when the ledger's reply is small, three
+    /// orders of magnitude below a vetKD derivation — so the ceiling is here to
+    /// stop a runaway, not to ration ordinary use. A ledger whose reply is
+    /// oversized is paid for at most five times before `tips::icrc2` stops
+    /// calling it. Any value is stricter than what this had before, which was no
+    /// global ceiling at all.
     pub(crate) static CREATE_TIP_RATE_LIMITER: TieredRateLimiter =
         TieredRateLimiter::with_tiers(20, 200, 300, 3000);
 
@@ -570,7 +582,10 @@ mod tests {
         signer::{topup::TopUpCyclesLedgerError, AllowSigningError, GetAllowedCyclesError},
     };
 
-    use super::{RateLimiter, TieredRateLimiter, BTC_UTXO_PAGES_RATE_LIMITER};
+    use super::{
+        RateLimiter, TieredRateLimiter, BTC_UTXO_PAGES_RATE_LIMITER,
+        BTC_UTXO_TIP_PAGES_RATE_LIMITER,
+    };
 
     fn test_principal(id: u8) -> Principal {
         Principal::from_slice(&[id])
@@ -822,6 +837,28 @@ mod tests {
 
             rl.check_at(test_principal(43), 2 * ONE_SEC).unwrap();
             rl.check_at(caller, 61 * ONE_SEC).unwrap();
+        });
+    }
+
+    #[test]
+    fn btc_utxo_tip_pages_have_their_own_budget_of_20_per_caller_per_minute() {
+        let caller = test_principal(44);
+
+        BTC_UTXO_PAGES_RATE_LIMITER.with(|rl| {
+            for _ in 0..20 {
+                rl.check_at(caller, ONE_SEC).unwrap();
+            }
+            assert!(rl.check_at(caller, 2 * ONE_SEC).is_err());
+        });
+
+        BTC_UTXO_TIP_PAGES_RATE_LIMITER.with(|rl| {
+            for _ in 0..20 {
+                rl.check_at(caller, 2 * ONE_SEC).unwrap();
+            }
+
+            let err = rl.check_at(caller, 3 * ONE_SEC).unwrap_err();
+            assert_eq!(err.max_calls, 20);
+            assert_eq!(err.window_ns, 60 * ONE_SEC);
         });
     }
 

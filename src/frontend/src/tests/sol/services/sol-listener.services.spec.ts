@@ -9,12 +9,16 @@ import {
 	syncWalletError,
 	syncWalletFromCache
 } from '$sol/services/sol-listener.services';
+import * as solTransactionsServices from '$sol/services/sol-transactions.services';
 import { reportUnreadableSolTransactions } from '$sol/services/sol-unreadable-transactions.services';
 import {
 	solTransactionsStore,
 	type SolCertifiedTransaction
 } from '$sol/stores/sol-transactions.store';
+import { splScaledUiAmountStore } from '$sol/stores/spl-scaled-ui-amount.store';
+import { splTokenMetadataStore } from '$sol/stores/spl-token-metadata.store';
 import type { SolAddress } from '$sol/types/address';
+import { SolanaNetworks } from '$sol/types/network';
 import type { SolNetworkBalances } from '$sol/types/sol-balance';
 import type {
 	SolPostMessageDataResponseWallet,
@@ -36,6 +40,7 @@ import {
 import { isNullish, jsonReplacer } from '@dfinity/utils';
 import { SOLANA_ERROR__JSON_RPC__SERVER_ERROR_UNSUPPORTED_TRANSACTION_VERSION } from '@solana/kit';
 import { get } from 'svelte/store';
+import type { MockInstance } from 'vitest';
 
 vi.mock(import('$lib/api/idb-transactions.api'), async (importOriginal) => ({
 	...(await importOriginal()),
@@ -106,6 +111,8 @@ describe('sol-listener.services', () => {
 			balancesStore.reset(tokenId);
 			solTransactionsStore.reset(tokenId);
 		});
+
+		splScaledUiAmountStore.reset();
 	});
 
 	afterEach(() => {
@@ -125,6 +132,262 @@ describe('sol-listener.services', () => {
 			expect(balances?.[nativeTokenId]).toEqual({ data: 1000n, certified: false });
 			expect(balances?.[splTokenId]).toEqual({ data: 5n, certified: false });
 			expect(balances?.[splTokenId2]).toEqual({ data: 7n, certified: false });
+		});
+
+		it('should keep the scaled UI amounts the balances were read with, per network', () => {
+			const config = {
+				multiplier: 1,
+				newMultiplier: 10,
+				newMultiplierEffectiveTimestamp: 0,
+				decimals: 8
+			};
+
+			syncWallet({
+				data: mockPostMessage({
+					balances: { ...mockBalances, scaledUiAmounts: { [mint]: { config, slot: 1n } } }
+				}),
+				routing
+			});
+
+			expect(get(splScaledUiAmountStore)[SolanaNetworks.mainnet]?.[mint]).toStrictEqual(config);
+			expect(get(splScaledUiAmountStore)[SolanaNetworks.devnet]?.[mint]).toBeUndefined();
+		});
+
+		it('should keep the scaled UI amounts the worker read for its records, under a later read of the balances', () => {
+			const read = {
+				multiplier: 1,
+				newMultiplier: 1,
+				newMultiplierEffectiveTimestamp: 0,
+				decimals: 8
+			};
+			const latest = {
+				multiplier: 1,
+				newMultiplier: 10,
+				newMultiplierEffectiveTimestamp: 0,
+				decimals: 8
+			};
+
+			const { wallet } = mockPostMessage({
+				balances: { ...mockBalances, scaledUiAmounts: { [mint]: { config: latest, slot: 2n } } }
+			});
+
+			syncWallet({
+				data: {
+					wallet: {
+						...wallet,
+						transactionsScaledUiAmounts: {
+							[mint]: { config: read, slot: 1n },
+							[mockAtaAddress3]: { config: read, slot: 1n }
+						}
+					}
+				},
+				routing
+			});
+
+			const scaled = get(splScaledUiAmountStore)[SolanaNetworks.mainnet];
+
+			expect(scaled?.[mockAtaAddress3]).toStrictEqual(read);
+			expect(scaled?.[mint]).toStrictEqual(latest);
+		});
+
+		it('should leave a read of a later slot in place when the worker posts an older one, and state the balance with it', () => {
+			vi.useFakeTimers();
+
+			const later = {
+				multiplier: 20,
+				newMultiplier: 20,
+				newMultiplierEffectiveTimestamp: 0,
+				decimals: 8
+			};
+
+			splScaledUiAmountStore.set({
+				network: SolanaNetworks.mainnet,
+				reads: { [mint]: { config: later, slot: 200n } }
+			});
+
+			const receivedAt = splScaledUiAmountStore.receivedAt({
+				network: SolanaNetworks.mainnet,
+				address: mint
+			});
+
+			vi.advanceTimersByTime(30_000);
+
+			// 100,000,000 raw units of an 8-decimal mint, which the worker scaled tenfold.
+			const { wallet } = mockPostMessage({
+				balances: {
+					...mockBalances,
+					spl: { ...mockBalances.spl, [mint]: 1_000_000_000n },
+					scaledUiAmounts: {
+						[mint]: {
+							config: { ...later, multiplier: 10, newMultiplier: 10 },
+							slot: 100n
+						}
+					},
+					rawAmounts: { [mint]: 100_000_000n }
+				}
+			});
+
+			// What the listener writes: the store flushes its writes later, with another test's timers.
+			const spyBatchSet = vi.spyOn(balancesStore, 'batchSet');
+
+			syncWallet({
+				data: {
+					wallet: {
+						...wallet,
+						transactionsScaledUiAmounts: {
+							[mint]: { config: { ...later, multiplier: 10, newMultiplier: 10 }, slot: 150n }
+						}
+					}
+				},
+				routing
+			});
+
+			expect(get(splScaledUiAmountStore)[SolanaNetworks.mainnet]?.[mint]).toStrictEqual(later);
+			expect(
+				splScaledUiAmountStore.receivedAt({ network: SolanaNetworks.mainnet, address: mint })
+			).toBe(receivedAt);
+
+			// Twentyfold, as the multiplier the UI keeps and converts what the user types with.
+			expect(spyBatchSet).toHaveBeenCalledWith({
+				id: splTokenId,
+				data: { data: 2_000_000_000n, certified: false }
+			});
+
+			spyBatchSet.mockRestore();
+		});
+
+		it('should keep the names the worker read for its records', () => {
+			const named = { name: 'Named Token', symbol: 'NAMED' };
+
+			const { wallet } = mockPostMessage({});
+
+			syncWallet({
+				data: { wallet: { ...wallet, transactionsTokenMetadata: { [mockAtaAddress3]: named } } },
+				routing
+			});
+
+			expect(get(splTokenMetadataStore)[SolanaNetworks.mainnet]?.[mockAtaAddress3]).toStrictEqual(
+				named
+			);
+		});
+
+		it('should keep a name the UI holds when the worker posts its mint as unnamed', () => {
+			const named = { name: 'Named Token', symbol: 'NAMED' };
+
+			splTokenMetadataStore.set({
+				network: SolanaNetworks.mainnet,
+				metadata: { [mockAtaAddress3]: named }
+			});
+
+			// What the worker holds for a mint whose read came back without its account.
+			const { wallet } = mockPostMessage({});
+
+			syncWallet({
+				data: {
+					wallet: {
+						...wallet,
+						transactionsTokenMetadata: { [mockAtaAddress3]: { name: '', symbol: '' } }
+					}
+				},
+				routing
+			});
+
+			expect(get(splTokenMetadataStore)[SolanaNetworks.mainnet]?.[mockAtaAddress3]).toStrictEqual(
+				named
+			);
+		});
+
+		// A mint can be removed at zero supply and created again at its address with the other
+		// configuration, so a read without a multiplier and a read with one can follow each other.
+		describe('a mint created again with the other configuration', () => {
+			const tenfold = {
+				multiplier: 10,
+				newMultiplier: 10,
+				newMultiplierEffectiveTimestamp: 0,
+				decimals: 8
+			};
+
+			const syncPlainBalance = (slot: bigint) =>
+				syncWallet({
+					data: mockPostMessage({
+						balances: {
+							...mockBalances,
+							spl: { ...mockBalances.spl, [mint]: 100_000_000n },
+							scaledUiAmounts: { [mint]: { config: null, slot } },
+							rawAmounts: { [mint]: 100_000_000n }
+						}
+					}),
+					routing
+				});
+
+			it('should drop an older multiplier for a later read without one, and state the balance as posted', () => {
+				splScaledUiAmountStore.set({
+					network: SolanaNetworks.mainnet,
+					reads: { [mint]: { config: tenfold, slot: 100n } }
+				});
+
+				const spyBatchSet = vi.spyOn(balancesStore, 'batchSet');
+
+				syncPlainBalance(200n);
+
+				expect(get(splScaledUiAmountStore)[SolanaNetworks.mainnet]?.[mint]).toBeNull();
+				expect(spyBatchSet).toHaveBeenCalledWith({
+					id: splTokenId,
+					data: { data: 100_000_000n, certified: false }
+				});
+
+				spyBatchSet.mockRestore();
+			});
+
+			it('should state a balance read without a multiplier with a later one, from its raw amount', () => {
+				splScaledUiAmountStore.set({
+					network: SolanaNetworks.mainnet,
+					reads: { [mint]: { config: tenfold, slot: 200n } }
+				});
+
+				const spyBatchSet = vi.spyOn(balancesStore, 'batchSet');
+
+				syncPlainBalance(100n);
+
+				expect(get(splScaledUiAmountStore)[SolanaNetworks.mainnet]?.[mint]).toStrictEqual(tenfold);
+				// Tenfold, as the multiplier the UI keeps and converts what the user types with.
+				expect(spyBatchSet).toHaveBeenCalledWith({
+					id: splTokenId,
+					data: { data: 1_000_000_000n, certified: false }
+				});
+
+				spyBatchSet.mockRestore();
+			});
+
+			it('should state an older scaled balance unscaled after a later read without a multiplier', () => {
+				splScaledUiAmountStore.set({
+					network: SolanaNetworks.mainnet,
+					reads: { [mint]: { config: null, slot: 200n } }
+				});
+
+				const spyBatchSet = vi.spyOn(balancesStore, 'batchSet');
+
+				// Read at slot 100, while the mint still scaled tenfold.
+				syncWallet({
+					data: mockPostMessage({
+						balances: {
+							...mockBalances,
+							spl: { ...mockBalances.spl, [mint]: 1_000_000_000n },
+							scaledUiAmounts: { [mint]: { config: tenfold, slot: 100n } },
+							rawAmounts: { [mint]: 100_000_000n }
+						}
+					}),
+					routing
+				});
+
+				expect(get(splScaledUiAmountStore)[SolanaNetworks.mainnet]?.[mint]).toBeNull();
+				expect(spyBatchSet).toHaveBeenCalledWith({
+					id: splTokenId,
+					data: { data: 100_000_000n, certified: false }
+				});
+
+				spyBatchSet.mockRestore();
+			});
 		});
 
 		// The balances leave out a mint whose account could not be read, so as not to report zero for a
@@ -398,10 +661,54 @@ describe('sol-listener.services', () => {
 	});
 
 	describe('syncWalletFromCache', () => {
+		let spyLoadSolTransactionMints: MockInstance<
+			typeof solTransactionsServices.loadSolTransactionMints
+		>;
+
 		beforeEach(() => {
 			mockAuthStore();
 
 			vi.mocked(getIdbBalances).mockResolvedValue(undefined);
+
+			spyLoadSolTransactionMints = vi
+				.spyOn(solTransactionsServices, 'loadSolTransactionMints')
+				.mockResolvedValue();
+		});
+
+		afterEach(() => {
+			spyLoadSolTransactionMints.mockRestore();
+		});
+
+		// Cached records reach the activity without the main thread reading their mints.
+		it('should read the names and scaled UI amounts of the mints cached records mention', async () => {
+			const [cached] = createMockSolTransactionsUi(1);
+
+			vi.mocked(getIdbSolTransactions).mockResolvedValue([
+				{
+					...cached,
+					summary: { kind: 'receive' as const },
+					netChanges: [{ tokenAddress: mockAtaAddress3, delta: 1n }]
+				}
+			]);
+
+			await syncWalletFromCache({ tokenId: nativeTokenId, networkId: SOLANA_MAINNET_NETWORK_ID });
+
+			expect(spyLoadSolTransactionMints).toHaveBeenCalledExactlyOnceWith({
+				tokenAddresses: [mockAtaAddress3],
+				network: SolanaNetworks.mainnet
+			});
+		});
+
+		it('should read nothing for cached records that mention no mint', async () => {
+			const [cached] = createMockSolTransactionsUi(1);
+
+			vi.mocked(getIdbSolTransactions).mockResolvedValue([
+				{ ...cached, summary: { kind: 'send' as const } }
+			]);
+
+			await syncWalletFromCache({ tokenId: nativeTokenId, networkId: SOLANA_MAINNET_NETWORK_ID });
+
+			expect(spyLoadSolTransactionMints).not.toHaveBeenCalled();
 		});
 
 		// Earlier versions cached the backend copy of a record, which has no summary. It is not
@@ -419,6 +726,42 @@ describe('sol-listener.services', () => {
 
 			expect(storedTransactions(nativeTokenId)).toEqual([
 				{ data: derivedRecord, certified: false }
+			]);
+		});
+
+		// Earlier versions read a self-transfer of a token without its decimals, and the row states
+		// its amount in the wrong ones. Deriving it again reads them from the token balances.
+		it('should leave out cached self-transfers of a token without its decimals', async () => {
+			const [scaled, unscaled, native] = createMockSolTransactionsUi(3);
+			const scaledRecord = {
+				...scaled,
+				summary: {
+					kind: 'self' as const,
+					spent: { delta: -1_000_000_000n, tokenAddress: mockSplAddress, decimals: 6 }
+				}
+			};
+			const nativeRecord = {
+				...native,
+				summary: { kind: 'self' as const, spent: { delta: -2_000_000_000n } }
+			};
+
+			vi.mocked(getIdbSolTransactions).mockResolvedValue([
+				scaledRecord,
+				{
+					...unscaled,
+					summary: {
+						kind: 'self' as const,
+						spent: { delta: -1_000_000_000n, tokenAddress: mockSplAddress }
+					}
+				},
+				nativeRecord
+			]);
+
+			await syncWalletFromCache({ tokenId: nativeTokenId, networkId: SOLANA_MAINNET_NETWORK_ID });
+
+			expect(storedTransactions(nativeTokenId)).toEqual([
+				{ data: scaledRecord, certified: false },
+				{ data: nativeRecord, certified: false }
 			]);
 		});
 	});

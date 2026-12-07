@@ -206,12 +206,17 @@ const readLifiSolTransaction = async ({
 		feeTokenAccounts: feeAccounts
 	};
 
-	const { computeUnitLimit, computeUnitPrice, createdAccounts, closesWrappedSolAccount } =
-		assertLifiSolInstructions({
-			instructions: transactionMessage.instructions,
-			binding,
-			accounts
-		});
+	const {
+		computeUnitLimit,
+		computeUnitPrice,
+		createdAccounts,
+		closesWrappedSolAccount,
+		routePlanLength
+	} = assertLifiSolInstructions({
+		instructions: transactionMessage.instructions,
+		binding,
+		accounts
+	});
 
 	const networkFee = lifiSolNetworkFee({
 		computeUnitLimit,
@@ -255,7 +260,8 @@ const readLifiSolTransaction = async ({
 		rentExemptMinimum,
 		networkFee,
 		ceiling,
-		closesWrappedSolAccount
+		closesWrappedSolAccount,
+		routePlanLength
 	};
 };
 
@@ -306,7 +312,8 @@ export const assertLifiSolTransaction = async ({
 		wrappedSolAccount,
 		rentExemptMinimum,
 		networkFee,
-		ceiling
+		ceiling,
+		routePlanLength
 	} = await readLifiSolTransaction({ quote, request, displayedToAmountMin });
 	const { userAddress } = binding;
 	const network = SolanaNetworks.mainnet;
@@ -325,7 +332,7 @@ export const assertLifiSolTransaction = async ({
 		consistentSnapshot: true
 	});
 
-	assertLifiSolSimulation({ result, binding, wrappedSolAccount, ceiling });
+	assertLifiSolSimulation({ result, binding, wrappedSolAccount, ceiling, routePlanLength });
 
 	return { simulationSlot: result?.slot };
 };

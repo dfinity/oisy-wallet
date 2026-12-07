@@ -1,4 +1,6 @@
 import { BONK_TOKEN } from '$env/tokens/tokens-spl/tokens.bonk.env';
+import { NFLXX_DECIMALS, NFLXX_TOKEN } from '$env/tokens/tokens-spl/tokens.nflxx.env';
+import { USDC_DECIMALS, USDC_TOKEN } from '$env/tokens/tokens-spl/tokens.usdc.env';
 import { SOLANA_TOKEN } from '$env/tokens/tokens.sol.env';
 import { ckSolDepositAddressesStore, ckSolMinterAddressStore } from '$icp/stores/cksol.store';
 import { ZERO } from '$lib/constants/app.constants';
@@ -6,13 +8,30 @@ import { authStore } from '$lib/stores/auth.store';
 import { i18n } from '$lib/stores/i18n.store';
 import { formatToken, shortenWithMiddleEllipsis } from '$lib/utils/format.utils';
 import { replacePlaceholders } from '$lib/utils/i18n.utils';
+import * as solanaApi from '$sol/api/solana.api';
 import SolTransactionModal from '$sol/components/transactions/SolTransactionModal.svelte';
+import { fetchSolTransactionsForSignature } from '$sol/services/sol-transactions.services';
+import * as splScaledUiAmountServices from '$sol/services/spl-scaled-ui-amount.services';
+import * as splTokenMetadataServices from '$sol/services/spl-token-metadata.services';
+import { splDefaultTokensStore } from '$sol/stores/spl-default-tokens.store';
+import { splScaledUiAmountStore } from '$sol/stores/spl-scaled-ui-amount.store';
 import { splTokenMetadataStore } from '$sol/stores/spl-token-metadata.store';
 import { SolanaNetworks } from '$sol/types/network';
+import type { SolTransactionUi } from '$sol/types/sol-transaction';
 import en from '$tests/mocks/i18n.mock';
 import { mockIdentity } from '$tests/mocks/identity.mock';
-import { createMockSolTransactionsUi } from '$tests/mocks/sol-transactions.mock';
-import { mockSolAddress2, mockSolAddress3, mockSplAddress } from '$tests/mocks/sol.mock';
+import { mockSolSignatureResponse } from '$tests/mocks/sol-signatures.mock';
+import {
+	createMockSolTransactionsUi,
+	createMockSolTransferToOwnAccountDetail,
+	mockSolTransactionDetail
+} from '$tests/mocks/sol-transactions.mock';
+import {
+	mockSolAddress,
+	mockSolAddress2,
+	mockSolAddress3,
+	mockSplAddress
+} from '$tests/mocks/sol.mock';
 import { capitalizeFirstLetter } from '$tests/utils/string-utils';
 import { fireEvent, render, waitFor } from '@testing-library/svelte';
 import { get } from 'svelte/store';
@@ -397,6 +416,137 @@ describe('SolTransactionModal', () => {
 			await fireEvent.click(getByText(en.transaction.text.tab_balance_changes));
 
 			expect(getByText(`+2.5 ${named}`)).toBeInTheDocument();
+		});
+	});
+
+	// An unchecked transfer states no decimals, and one to another account of the user's own moves
+	// nothing on balance, so the details read the record the service makes of it from the chain.
+	describe('an unchecked transfer to another token account of the user', () => {
+		const transferToOwnAccount = async ({
+			mint,
+			decimals
+		}: {
+			mint: string;
+			decimals: number;
+		}): Promise<SolTransactionUi> => {
+			vi.spyOn(solanaApi, 'fetchTransactionDetailForSignature').mockResolvedValueOnce(
+				createMockSolTransferToOwnAccountDetail({ mint, decimals, amount: 1_000_000_000n })
+			);
+			// Naming and scaling the record's mints asks the network, and neither changes the decimals
+			// the amount is stated in.
+			vi.spyOn(splTokenMetadataServices, 'loadSplTokenMetadata').mockResolvedValueOnce(undefined);
+			vi.spyOn(splScaledUiAmountServices, 'loadSplScaledUiAmounts').mockResolvedValueOnce(
+				undefined
+			);
+
+			const [transaction] = await fetchSolTransactionsForSignature({
+				signature: { ...mockSolSignatureResponse(), signature: mockSolTransactionDetail.signature },
+				network: 'mainnet',
+				address: mockSolAddress
+			});
+
+			return transaction;
+		};
+
+		afterEach(() => {
+			splDefaultTokensStore.reset();
+		});
+
+		it('should state the amount in the decimals of a listed token', async () => {
+			splDefaultTokensStore.set([USDC_TOKEN]);
+
+			const transaction = await transferToOwnAccount({
+				mint: USDC_TOKEN.address,
+				decimals: USDC_DECIMALS
+			});
+
+			const { getByText, getByTestId } = render(SolTransactionModal, {
+				props: { transaction, token: USDC_TOKEN }
+			});
+
+			expect(getByText('Self-transfer 1000 USDC')).toBeInTheDocument();
+			expect(getByText('1000 USDC')).toBeInTheDocument();
+
+			await fireEvent.click(getByText(en.transaction.text.tab_instructions));
+
+			expect(getByTestId('sol-instructions-list')).toHaveTextContent('Send 1000 USDC to');
+		});
+
+		it('should state the amount in the decimals of a token the wallet does not list', async () => {
+			const transaction = await transferToOwnAccount({ mint: mockSplAddress, decimals: 6 });
+
+			const { getByText, getByTestId } = render(SolTransactionModal, {
+				props: { transaction, token: SOLANA_TOKEN }
+			});
+
+			const unknownToken = en.transaction.text.unknown_token;
+
+			expect(getByText(`Self-transfer 1000 ${unknownToken}`)).toBeInTheDocument();
+			expect(getByText(`1000 ${unknownToken}`)).toBeInTheDocument();
+
+			await fireEvent.click(getByText(en.transaction.text.tab_instructions));
+
+			expect(getByTestId('sol-instructions-list')).toHaveTextContent(
+				`Send 1000 ${unknownToken} to`
+			);
+		});
+	});
+
+	describe('a swap into a mint with a scaled UI amount', () => {
+		const received = {
+			tokenAddress: NFLXX_TOKEN.address,
+			decimals: NFLXX_DECIMALS,
+			delta: 100_000_000n
+		};
+
+		const transaction = {
+			...mockSolTransactionUi,
+			summary: { kind: 'swap' as const, spent: { delta: -500_000_000n }, received },
+			netChanges: [{ delta: -500_000_000n }, received]
+		};
+
+		const setMultiplier = (multiplier: number) =>
+			splScaledUiAmountStore.set({
+				network: SolanaNetworks.mainnet,
+				reads: {
+					[NFLXX_TOKEN.address]: {
+						config: {
+							multiplier,
+							newMultiplier: multiplier,
+							newMultiplierEffectiveTimestamp: 0,
+							decimals: NFLXX_TOKEN.decimals
+						},
+						slot: 1n
+					}
+				}
+			});
+
+		beforeEach(() => {
+			setMultiplier(10);
+		});
+
+		afterEach(() => {
+			splScaledUiAmountStore.reset();
+		});
+
+		it('should show the amounts of the mint in its scaled terms', () => {
+			const { getByText } = render(SolTransactionModal, {
+				props: { transaction, token: NFLXX_TOKEN }
+			});
+
+			expect(getByText(/^0\.5 SOL → 10 /)).toBeInTheDocument();
+		});
+
+		it('should follow a new multiplier while open', async () => {
+			const { getByText } = render(SolTransactionModal, {
+				props: { transaction, token: NFLXX_TOKEN }
+			});
+
+			setMultiplier(25);
+
+			await waitFor(() => {
+				expect(getByText(/^0\.5 SOL → 25 /)).toBeInTheDocument();
+			});
 		});
 	});
 

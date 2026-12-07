@@ -189,6 +189,29 @@ allowance already consumed by the spender and charges another approval fee.
 for replenishing signing allowances; do not generalise this to retries of a
 one-shot approval, which should preserve their transaction identity.
 
+## Calls to a canister the caller names — short deadline, capped, small reply
+
+While a call waits for its reply, the system holds the cycles set aside for that
+reply. A canister the caller names (the token ledger of a tip, for example)
+answers when it likes and with what it likes, so:
+
+- Use `Call::bounded_wait` with a deadline of its own, well below the 300 s
+  default. The deadline bounds how long one call holds its reservation.
+- Cap how many such calls are open at once, and turn a request away before its
+  call leaves the canister when the cap is reached. How many calls are open
+  follows the request rate, so only a cap bounds what is held in total.
+- Check the reply's size before decoding it, and stop calling a canister whose
+  reply was over the limit. The caller pays for every byte of a reply when it
+  arrives (up to 2 MiB, over 5B cycles on a 34-node subnet), so turning the
+  reply down saves nothing; not calling that canister again does. Calls already
+  open to it by then still pay, so also cap the calls open to any one canister.
+
+Worked example: `LEDGER_CALL_TIMEOUT_SECONDS`, `LedgerCallSlot` and
+`MAX_LEDGER_REPLY_BYTES` with `check_reply_size` in
+[`tips/icrc2.rs`](../../../src/backend/src/tips/icrc2.rs), with the caps
+`MAX_OPEN_TIP_LEDGER_CALLS` and `MAX_OPEN_CALLS_PER_TIP_LEDGER` in
+[`shared::types::tip`](../../../src/shared/src/types/tip.rs).
+
 ## Threshold signatures — chain-fusion signer only
 
 - Direct calls to `sign_with_ecdsa` / `sign_with_schnorr` are forbidden

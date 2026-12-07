@@ -13,6 +13,10 @@ members:
 | `ic-cycles-ledger-pic`    | `src/cycles_ledger/pic/`    | Pocket-IC helpers for cycles-ledger.                                   |
 | `ic-cycles-ledger-types`  | `src/cycles_ledger/types/`  | Types for the cycles-ledger.                                           |
 
+One more member is test-only: `bitcoin-canister-stub`
+(`src/backend/tests/bitcoin_canister_stub/`), the stand-in for the Bitcoin
+canister in the `pocket-ic` tests.
+
 **Don't add a new crate without explicit user approval.**
 
 The `backend` crate's public API surface is the **Candid file**
@@ -52,9 +56,10 @@ src/backend/src/
 │   └── service.rs      allow_signing, get_allowed_cycles, top-up flow
 │
 ├── bitcoin/            BTC domain logic: fee-percentiles cache, pending-tx
-│                       reservations, and the pure validator of signed
-│                       transactions (`tx_validator.rs`) the backend checks
-│                       before it pays for a broadcast. UTXO selection lives on the frontend
+│                       reservations, UTXO reads a caller continues over
+│                       several calls (`utxo_read_model.rs`), and the pure
+│                       validator of signed transactions (`tx_validator.rs`)
+│                       the backend checks before it pays for a broadcast. UTXO selection lives on the frontend
 │                       (`prepareBtcSend` in `$btc/services/btc-utxos.service.ts`
 │                       orchestrates the flow; `calculateUtxoSelection` in
 │                       `$btc/utils/btc-utxos.utils.ts` picks the UTXOs).

@@ -709,6 +709,22 @@ describe('btc-send.services', () => {
 			await expect(validateBtcSend(defaultValidateParams)).resolves.not.toThrow();
 		});
 
+		it('should throw PendingTransactionsNotAvailable when the backend rate-limits the reload, even with pending transactions loaded before', async () => {
+			// `getPendingTransactionUtxoOutpoints` still returns the reservations loaded before, none.
+			vi.spyOn(
+				btcPendingSentTransactionsServices,
+				'loadBtcPendingSentTransactions'
+			).mockResolvedValue({ success: false, rateLimited: true });
+
+			const validation = validateBtcSend(defaultValidateParams);
+
+			await expect(validation).rejects.toBeInstanceOf(BtcValidationError);
+			await expect(validation).rejects.toHaveProperty(
+				'type',
+				BtcSendValidationError.PendingTransactionsNotAvailable
+			);
+		});
+
 		describe('InvalidFeeCalculation validation', () => {
 			it('should throw InvalidFeeCalculation error when fee is too low', async () => {
 				const params = {

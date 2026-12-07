@@ -1,7 +1,9 @@
+import { SOLANA_MAINNET_NETWORK } from '$env/networks/networks.sol.env';
 import { SOL_WALLET_TIMER_INTERVAL_MILLIS, WALLET_PAGINATION } from '$lib/constants/app.constants';
 import { AuthClientProvider } from '$lib/providers/auth-client.providers';
 import type { PostMessageDataRequestSol } from '$lib/types/post-message';
 import * as consoleUtils from '$lib/utils/console.utils';
+import { parseTokenId } from '$lib/validation/token.validation';
 import { fetchSignatures } from '$sol/api/solana.api';
 import {
 	SOLANA_HEAD_CHECK_MAX_PAGES_PER_TICK,
@@ -10,16 +12,23 @@ import {
 } from '$sol/constants/sol.constants';
 import { SolWalletScheduler } from '$sol/schedulers/sol-wallet.scheduler';
 import { loadSolNetworkBalances } from '$sol/services/sol-balances.services';
+import { syncWallet } from '$sol/services/sol-listener.services';
 import {
 	mapSolSourcesToTokens,
 	resolveSolSignatures
 } from '$sol/services/sol-resolve-signatures.services';
 import { getSolSignatures } from '$sol/services/sol-signatures.services';
+import { loadSolTransactionMints } from '$sol/services/sol-transactions.services';
 import { saveSolFinalizedTransactions } from '$sol/services/sol-user-transactions.services';
+import * as splScaledUiAmountServices from '$sol/services/spl-scaled-ui-amount.services';
+import * as splTokenMetadataServices from '$sol/services/spl-token-metadata.services';
+import { splScaledUiAmountStore } from '$sol/stores/spl-scaled-ui-amount.store';
+import { splTokenMetadataStore } from '$sol/stores/spl-token-metadata.store';
 import type { SolAddress } from '$sol/types/address';
 import { SolanaNetworks } from '$sol/types/network';
 import type { SolSignaturesCursor } from '$sol/types/sol-api';
 import type { SolNetworkBalances } from '$sol/types/sol-balance';
+import type { SolWalletRouting } from '$sol/types/sol-post-message';
 import type {
 	SolResolvedSignatures,
 	SolResolvedTransaction,
@@ -37,8 +46,10 @@ import {
 	mockSolAddress2,
 	mockSplAddress
 } from '$tests/mocks/sol.mock';
+import { runResolvedPromises } from '$tests/utils/timers.test-utils';
 import { isNullish, jsonReviver, nonNullish } from '@dfinity/utils';
 import { SOLANA_ERROR__JSON_RPC__SERVER_ERROR_UNSUPPORTED_TRANSACTION_VERSION } from '@solana/kit';
+import { get } from 'svelte/store';
 import type { MockInstance } from 'vitest';
 
 vi.mock('$lib/utils/time.utils', () => ({
@@ -219,6 +230,10 @@ describe('sol-wallet.scheduler', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		vi.useFakeTimers();
+
+		// What the history read is kept for the session, so each test starts without it.
+		splScaledUiAmountStore.reset();
+		splTokenMetadataStore.reset();
 
 		mockAuthStore();
 
@@ -867,6 +882,348 @@ describe('sol-wallet.scheduler', () => {
 			expect(posts).toHaveLength(1);
 			expect(posts[0].data.wallet.balances).toEqual(balances);
 			expect(postedTransactions(posts[0])).toEqual([]);
+		});
+
+		it('should post the balances when only a scaled UI amount changed', async () => {
+			const scaled = {
+				...mockBalances,
+				scaledUiAmounts: {
+					[mint]: {
+						config: {
+							multiplier: 1,
+							newMultiplier: 1,
+							newMultiplierEffectiveTimestamp: 0,
+							decimals: 8
+						},
+						slot: 1n
+					}
+				}
+			};
+
+			vi.mocked(loadSolNetworkBalances).mockResolvedValue(scaled);
+
+			await scheduler.trigger(data);
+
+			const rescheduled = {
+				...scaled,
+				scaledUiAmounts: {
+					[mint]: {
+						config: {
+							multiplier: 1,
+							newMultiplier: 10,
+							newMultiplierEffectiveTimestamp: 2_000_000_000,
+							decimals: 8
+						},
+						slot: 2n
+					}
+				}
+			};
+			vi.mocked(loadSolNetworkBalances).mockResolvedValue(rescheduled);
+			postMessageMock.mockClear();
+
+			await scheduler.trigger(data);
+
+			const posts = walletPosts();
+
+			expect(posts).toHaveLength(1);
+			expect(posts[0].data.wallet.balances).toEqual(rescheduled);
+		});
+
+		it('should post the scaled UI amounts it read for the mints its new records mention', async () => {
+			const config = {
+				multiplier: 1,
+				newMultiplier: 10,
+				newMultiplierEffectiveTimestamp: 0,
+				decimals: 8
+			};
+
+			// What reading the history left in the worker's store: a mint the records mention, and one
+			// they do not.
+			splScaledUiAmountStore.set({
+				network: SolanaNetworks.mainnet,
+				reads: { [mint2]: { config, slot: 1n }, [mint]: { config: null, slot: 1n } }
+			});
+
+			vi.mocked(resolveSolSignatures).mockImplementation(({ signatures }) =>
+				Promise.resolve({
+					transactions: toResolved(signatures).map(({ transaction, sources }) => ({
+						transaction: { ...transaction, netChanges: [{ tokenAddress: mint2, delta: 7n }] },
+						sources
+					})),
+					unreadable: []
+				})
+			);
+
+			await scheduler.trigger(data);
+
+			expect(walletPosts()[0].data.wallet.transactionsScaledUiAmounts).toStrictEqual({
+				[mint2]: { config, slot: 1n }
+			});
+		});
+
+		it('should post the multiplier a read under way for a mint of its new records returns', async () => {
+			const held = {
+				multiplier: 1,
+				newMultiplier: 1,
+				newMultiplierEffectiveTimestamp: 0,
+				decimals: 8
+			};
+			const read = { ...held, newMultiplier: 10 };
+
+			splScaledUiAmountStore.set({
+				network: SolanaNetworks.mainnet,
+				reads: { [mint2]: { config: held, slot: 1n } }
+			});
+
+			let finishRead: () => void = () => undefined;
+
+			const spyLoadSplScaledUiAmounts = vi
+				.spyOn(splScaledUiAmountServices, 'loadSplScaledUiAmounts')
+				.mockImplementation(
+					() =>
+						new Promise((resolve) => {
+							finishRead = () => {
+								splScaledUiAmountStore.set({
+									network: SolanaNetworks.mainnet,
+									reads: { [mint2]: { config: read, slot: 2n } }
+								});
+
+								resolve();
+							};
+						})
+				);
+			const spyLoadSplTokenMetadata = vi
+				.spyOn(splTokenMetadataServices, 'loadSplTokenMetadata')
+				.mockResolvedValue(undefined);
+
+			// The read resolving a record of the mint starts, still under way when resolving returns.
+			const reading = loadSolTransactionMints({
+				tokenAddresses: [mint2],
+				network: SolanaNetworks.mainnet
+			});
+
+			vi.mocked(resolveSolSignatures).mockImplementation(({ signatures }) =>
+				Promise.resolve({
+					transactions: toResolved(signatures).map(({ transaction, sources }) => ({
+						transaction: { ...transaction, netChanges: [{ tokenAddress: mint2, delta: 7n }] },
+						sources
+					})),
+					unreadable: []
+				})
+			);
+
+			const tick = scheduler.trigger(data);
+
+			await runResolvedPromises();
+
+			finishRead();
+
+			await Promise.all([tick, reading]);
+
+			expect(walletPosts()[0].data.wallet.transactionsScaledUiAmounts).toStrictEqual({
+				[mint2]: { config: read, slot: 2n }
+			});
+
+			spyLoadSplScaledUiAmounts.mockRestore();
+			spyLoadSplTokenMetadata.mockRestore();
+		});
+
+		it('should post no scaled UI amounts for records that mention no mint it read', async () => {
+			splScaledUiAmountStore.set({
+				network: SolanaNetworks.mainnet,
+				reads: {
+					[mint2]: {
+						config: {
+							multiplier: 1,
+							newMultiplier: 10,
+							newMultiplierEffectiveTimestamp: 0,
+							decimals: 8
+						},
+						slot: 1n
+					}
+				}
+			});
+
+			await scheduler.trigger(data);
+
+			expect(walletPosts()[0].data.wallet).not.toHaveProperty('transactionsScaledUiAmounts');
+		});
+
+		it('should post the names it read for the mints its new records mention', async () => {
+			const named = { name: 'Named Token', symbol: 'NAMED' };
+
+			// What reading the history left in the worker's store: a mint the records mention, and one
+			// they do not.
+			splTokenMetadataStore.set({
+				network: SolanaNetworks.mainnet,
+				metadata: { [mint2]: named, [mint]: { name: 'Other Token', symbol: 'OTHER' } }
+			});
+
+			vi.mocked(resolveSolSignatures).mockImplementation(({ signatures }) =>
+				Promise.resolve({
+					transactions: toResolved(signatures).map(({ transaction, sources }) => ({
+						transaction: { ...transaction, netChanges: [{ tokenAddress: mint2, delta: 7n }] },
+						sources
+					})),
+					unreadable: []
+				})
+			);
+
+			await scheduler.trigger(data);
+
+			expect(walletPosts()[0].data.wallet.transactionsTokenMetadata).toStrictEqual({
+				[mint2]: named
+			});
+		});
+
+		it('should post no names for records that mention no mint it named', async () => {
+			splTokenMetadataStore.set({
+				network: SolanaNetworks.mainnet,
+				metadata: { [mint2]: { name: 'Named Token', symbol: 'NAMED' } }
+			});
+
+			await scheduler.trigger(data);
+
+			expect(walletPosts()[0].data.wallet).not.toHaveProperty('transactionsTokenMetadata');
+		});
+
+		it('should not post when the same scaled UI amounts come again', async () => {
+			vi.mocked(loadSolNetworkBalances).mockResolvedValue({
+				...mockBalances,
+				scaledUiAmounts: {
+					[mint]: {
+						config: {
+							multiplier: 1,
+							newMultiplier: 10,
+							newMultiplierEffectiveTimestamp: 0,
+							decimals: 8
+						},
+						slot: 1n
+					}
+				}
+			});
+
+			await scheduler.trigger(data);
+
+			postMessageMock.mockClear();
+
+			await scheduler.trigger(data);
+
+			expect(walletPosts()).toHaveLength(0);
+		});
+
+		it('should post a read of the same scaled UI amount at a later slot', async () => {
+			const config = {
+				multiplier: 1,
+				newMultiplier: 10,
+				newMultiplierEffectiveTimestamp: 0,
+				decimals: 8
+			};
+
+			vi.mocked(loadSolNetworkBalances).mockResolvedValueOnce({
+				...mockBalances,
+				scaledUiAmounts: { [mint]: { config, slot: 1n } }
+			});
+
+			await scheduler.trigger(data);
+
+			expect(walletPosts()).toHaveLength(1);
+
+			const later = { ...mockBalances, scaledUiAmounts: { [mint]: { config, slot: 2n } } };
+
+			vi.mocked(loadSolNetworkBalances).mockResolvedValueOnce(later);
+			postMessageMock.mockClear();
+
+			await scheduler.trigger(data);
+
+			const posts = walletPosts();
+
+			expect(posts).toHaveLength(1);
+			expect(posts[0].data.wallet.balances).toEqual(later);
+			expect(postMessageMock).not.toHaveBeenCalledWith(
+				expect.objectContaining({ msg: 'syncSolWalletError' })
+			);
+		});
+
+		// The UI reads a mint on its own too, so it can hold a read from between two of this worker's:
+		// here of a schedule the mint's authority replaced and put back in that time.
+		it('should bring the UI a later read of the same schedule over a read of its own in between', async () => {
+			const schedule = (newMultiplier: number) => ({
+				multiplier: 1,
+				newMultiplier,
+				newMultiplierEffectiveTimestamp: 2_000_000_000,
+				decimals: 8
+			});
+
+			const tick = (slot: bigint): SolNetworkBalances => ({
+				...mockBalances,
+				scaledUiAmounts: { [mint]: { config: schedule(2), slot } }
+			});
+
+			const routing: SolWalletRouting = {
+				network: SOLANA_MAINNET_NETWORK,
+				nativeTokenId: parseTokenId('nativeTokenId'),
+				splTokenIds: new Map([[mint, parseTokenId('splTokenId')]]),
+				sourceTokens
+			};
+
+			// What the UI does with each post.
+			const deliver = () =>
+				walletPosts().forEach(({ data: posted }) => syncWallet({ data: posted, routing }));
+
+			vi.mocked(loadSolNetworkBalances).mockResolvedValueOnce(tick(100n));
+
+			await scheduler.trigger(data);
+
+			deliver();
+
+			splScaledUiAmountStore.set({
+				network: SolanaNetworks.mainnet,
+				reads: { [mint]: { config: schedule(3), slot: 150n } }
+			});
+
+			vi.mocked(loadSolNetworkBalances).mockResolvedValueOnce(tick(200n));
+			postMessageMock.mockClear();
+
+			await scheduler.trigger(data);
+
+			deliver();
+
+			expect(get(splScaledUiAmountStore)[SolanaNetworks.mainnet]?.[mint]).toEqual(schedule(2));
+			expect(
+				splScaledUiAmountStore.slotOf({ network: SolanaNetworks.mainnet, address: mint })
+			).toBe(200n);
+		});
+
+		it('should post the balances when only the raw amount of a scaled balance changed', async () => {
+			const config = {
+				multiplier: 0.5,
+				newMultiplier: 0.5,
+				newMultiplierEffectiveTimestamp: 0,
+				decimals: 0
+			};
+
+			// Three raw units and two both state one unit at half each, rounded down.
+			const tick = (raw: bigint) => ({
+				...mockBalances,
+				spl: { ...mockBalances.spl, [mint]: 1n },
+				scaledUiAmounts: { [mint]: { config, slot: 1n } },
+				rawAmounts: { [mint]: raw }
+			});
+
+			vi.mocked(loadSolNetworkBalances).mockResolvedValueOnce(tick(3n));
+
+			await scheduler.trigger(data);
+
+			vi.mocked(loadSolNetworkBalances).mockResolvedValueOnce(tick(2n));
+			postMessageMock.mockClear();
+
+			await scheduler.trigger(data);
+
+			const posts = walletPosts();
+
+			expect(posts).toHaveLength(1);
+			expect(posts[0].data.wallet.balances.rawAmounts).toEqual({ [mint]: 2n });
 		});
 	});
 

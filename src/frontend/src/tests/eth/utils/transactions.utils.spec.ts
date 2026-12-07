@@ -38,6 +38,7 @@ import {
 	isErc20TransactionIncreaseAllowance,
 	isErc20TransactionTransfer,
 	isErcTransactionSetApprovalForAll,
+	isEthHistoryRow,
 	isMaxUint256,
 	mapAddressToName,
 	mapEthTransactionUi,
@@ -1035,6 +1036,19 @@ describe('transactions.utils', () => {
 			expect(isMaxUint256(null)).toBeFalsy();
 
 			expect(isMaxUint256(undefined)).toBeFalsy();
+		});
+	});
+
+	describe('isEthHistoryRow', () => {
+		it('should count a row from the history', () => {
+			expect(isEthHistoryRow({ data: transaction })).toBeTruthy();
+		});
+
+		// Whatever block number the provider gave it, also the block it was already mined in.
+		it('should not count a row the send flow added', () => {
+			expect(
+				isEthHistoryRow({ data: { ...transaction, pendingTimestamp: 1670000001 } })
+			).toBeFalsy();
 		});
 	});
 });
