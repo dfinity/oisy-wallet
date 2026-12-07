@@ -1,14 +1,18 @@
-use candid::Principal;
+use candid::{decode_one, encode_args, encode_one, Principal};
+use ic_vetkeys::TransportSecretKey;
 use pretty_assertions::assert_eq;
 use serde_bytes::ByteBuf;
-use shared::types::personal_note::{
-    DeletePersonalNoteRequest, PersonalNoteEntry, PersonalNoteError, SetPersonalNoteRequest,
-    MAX_PERSONAL_NOTE_CIPHERTEXT_BYTES,
+use shared::types::{
+    delegation::IIDelegationChain,
+    personal_note::{
+        DeletePersonalNoteRequest, PersonalNoteEntry, PersonalNoteError, SetPersonalNoteRequest,
+        MAX_PERSONAL_NOTE_CIPHERTEXT_BYTES,
+    },
 };
 
 use crate::utils::{
     mock::CALLER,
-    pocketic::{setup, PicBackend, PicCanisterTrait},
+    pocketic::{setup, setup_with_ii, PicBackend, PicCanisterTrait},
 };
 
 // These tests deliberately share a small number of `setup()` calls (each spins
@@ -285,4 +289,61 @@ fn every_caller_gets_the_verification_key_however_many_ask() {
         keys.iter().all(|key| *key == keys[0]),
         "every caller gets the same key"
     );
+}
+
+// -------------------------------------------------------------------------------------------------
+// - vetKey derivation
+// -------------------------------------------------------------------------------------------------
+
+#[test]
+fn the_notes_vetkey_is_derived_only_with_an_internet_identity_session() {
+    // The derivation limit shared by all callers holds 20 a minute. Keys made by
+    // a script are refused before it, so 25 of them leave it whole for a user
+    // signed in with Internet Identity.
+    let (pic_setup, ii) = setup_with_ii();
+    let transport_key = ByteBuf::from(
+        TransportSecretKey::from_seed(vec![9; 32])
+            .unwrap()
+            .public_key(),
+    );
+    let derive = |caller: Principal, args: Vec<u8>| -> Result<ByteBuf, PersonalNoteError> {
+        let reply = pic_setup
+            .pic
+            .update_call(
+                pic_setup.canister_id(),
+                caller,
+                "get_personal_notes_encrypted_vetkey",
+                args,
+            )
+            .expect("get_personal_notes_encrypted_vetkey should reach the handler");
+        decode_one(&reply).unwrap()
+    };
+
+    for i in 0..25u8 {
+        let script_key = Principal::self_authenticating([b's', b'k', i]);
+        pic_setup.ensure_user_profile(script_key);
+        assert!(
+            matches!(
+                derive(
+                    script_key,
+                    encode_args((transport_key.clone(), None::<IIDelegationChain>)).unwrap()
+                ),
+                Err(PersonalNoteError::InvalidDelegationChain { .. })
+            ),
+            "key {i} made by a script is refused"
+        );
+    }
+
+    let (user, chain) = ii.sign_in("notes-user", None);
+    pic_setup.ensure_user_profile(user);
+
+    // A wallet released before the check sends the transport key alone.
+    assert!(matches!(
+        derive(user, encode_one(transport_key.clone()).unwrap()),
+        Err(PersonalNoteError::InvalidDelegationChain { .. })
+    ));
+
+    let vetkey = derive(user, encode_args((transport_key, Some(chain))).unwrap())
+        .expect("the user signed in with Internet Identity gets the vetKey");
+    assert!(!vetkey.is_empty());
 }
