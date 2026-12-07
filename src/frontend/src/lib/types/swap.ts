@@ -126,6 +126,9 @@ export type SwapSlippageStatus = 'valid' | 'warning' | 'invalid';
  *
  * `intermediateToken` is the token OISY lists that a provider routes the pair through in a shape
  * OISY cannot verify: the user can make the swap as two separate swaps through it.
+ *
+ * `icp-swap-pool-paused`: ICPSwap's pool for the pair quoted, but it is paused, so it takes no
+ * deposit until ICPSwap resumes it.
  */
 export type SwapQuoteError =
 	| {
@@ -136,6 +139,9 @@ export type SwapQuoteError =
 			type: 'two-swaps';
 			intermediateToken: Token;
 			provider: SwapProvider;
+	  }
+	| {
+			type: 'icp-swap-pool-paused';
 	  };
 
 export type SwapMappedResult =
@@ -249,13 +255,7 @@ interface BaseSwapProvider<T extends SwapProvider, QuoteResult, QuoteMapParams> 
 
 type KongSwapProvider = BaseSwapProvider<SwapProvider.KONG_SWAP, SwapAmountsReply, KongQuoteParams>;
 
-// `getQuote` may resolve to `undefined` — a paused pool is a non-offer, not an
-// error — so `fetchSwapAmountsICP` maps only when a quote actually came back.
-type IcpSwapProvider = BaseSwapProvider<
-	SwapProvider.ICP_SWAP,
-	ICPSwapResult | undefined,
-	IcpQuoteParams
->;
+type IcpSwapProvider = BaseSwapProvider<SwapProvider.ICP_SWAP, ICPSwapResult, IcpQuoteParams>;
 
 // `getQuote` may resolve to `undefined` — an unorderable amount or an unpaired
 // token is a non-offer, not an error — so `fetchSwapAmountsICP` maps only when a

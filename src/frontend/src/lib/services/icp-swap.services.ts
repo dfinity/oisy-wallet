@@ -3,6 +3,7 @@ import { getAllPools, getPoolCanister } from '$lib/api/icp-swap-factory.api';
 import { getAvailabilityState, getQuote } from '$lib/api/icp-swap-pool.api';
 import { ICP_SWAP_POOL_FEE } from '$lib/constants/swap.constants';
 import type { ICPSwapAmountReply, ICPSwapQuoteParams } from '$lib/types/api';
+import { IcpSwapPoolPausedError } from '$lib/types/errors';
 import { SwapProvider, type SwapQuoteObserver } from '$lib/types/swap';
 import type { Identity } from '@icp-sdk/core/agent';
 
@@ -13,7 +14,7 @@ export const icpSwapAmounts = async ({
 	sourceAmount,
 	onProviderParticipating,
 	fee = ICP_SWAP_POOL_FEE // The only supported pool fee on ICPSwap at the moment (0.3%)
-}: ICPSwapQuoteParams & SwapQuoteObserver): Promise<ICPSwapAmountReply | undefined> => {
+}: ICPSwapQuoteParams & SwapQuoteObserver): Promise<ICPSwapAmountReply> => {
 	// A quote moves no funds, and this pool is never reused: the swap resolves its own, certified,
 	// before approving or depositing anything. The quote itself comes from an uncertified pool
 	// query, so certifying this lookup alone would not make it trustworthy - it would only slow
@@ -33,7 +34,9 @@ export const icpSwapAmounts = async ({
 
 	const canisterId = pool.canisterId.toString();
 
-	// A paused pool still answers quotes but refuses the deposit, so its quote is no offer.
+	// A paused pool still answers quotes but refuses the deposit, so its quote is no offer. The
+	// pause is thrown rather than returned empty, so the form can name it when nothing else is
+	// offered.
 	const [quote, { available }] = await Promise.all([
 		getQuote({
 			identity,
@@ -46,7 +49,7 @@ export const icpSwapAmounts = async ({
 	]);
 
 	if (!available) {
-		return;
+		throw new IcpSwapPoolPausedError();
 	}
 
 	return { receiveAmount: quote };

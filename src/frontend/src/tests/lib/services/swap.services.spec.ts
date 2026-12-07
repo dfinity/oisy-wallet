@@ -87,6 +87,7 @@ import { exchangeStore } from '$lib/stores/exchange.store';
 import { kongSwapTokensStore } from '$lib/stores/kong-swap-tokens.store';
 import type { ICPSwapAmountReply } from '$lib/types/api';
 import {
+	IcpSwapPoolPausedError,
 	SwapAmountTooLowError,
 	SwapViaIntermediateTokenError,
 	VeloraSwapRejectedError
@@ -616,13 +617,8 @@ describe('swap.services', () => {
 			expect(result[0].provider).toBe(SwapProvider.KONG_SWAP);
 		});
 
-		it('should drop the ICPSwap offer when its pool is paused', async () => {
-			const kongSwapResponse = { receive_amount: 950n, slippage: 0.5 } as SwapAmountsReply;
-
-			vi.mocked(kongBackendApi.kongSwapAmounts).mockResolvedValue(kongSwapResponse);
-			vi.mocked(icpSwapBackend.icpSwapAmounts).mockResolvedValue(undefined);
-
-			const result = await fetchSwapAmounts({
+		describe('with a paused ICPSwap pool', () => {
+			const fetchParams = {
 				identity: mockIdentity,
 				sourceToken,
 				destinationToken,
@@ -634,10 +630,35 @@ describe('swap.services', () => {
 				userSolAddress: undefined,
 				userBtcAddress: undefined,
 				userXrpAddress: undefined
+			};
+
+			beforeEach(() => {
+				vi.mocked(icpSwapBackend.icpSwapAmounts).mockRejectedValue(new IcpSwapPoolPausedError());
 			});
 
-			expect(result).toHaveLength(1);
-			expect(result[0].provider).toBe(SwapProvider.KONG_SWAP);
+			it('should keep the other offers', async () => {
+				const kongSwapResponse = { receive_amount: 950n, slippage: 0.5 } as SwapAmountsReply;
+				vi.mocked(kongBackendApi.kongSwapAmounts).mockResolvedValue(kongSwapResponse);
+
+				const result = await fetchSwapAmounts(fetchParams);
+
+				expect(result).toHaveLength(1);
+				expect(result[0].provider).toBe(SwapProvider.KONG_SWAP);
+			});
+
+			it('should name the pause when nothing else is offered', async () => {
+				vi.mocked(kongBackendApi.kongSwapAmounts).mockRejectedValue(new Error('No pool'));
+
+				await expect(fetchSwapAmounts(fetchParams)).rejects.toBeInstanceOf(IcpSwapPoolPausedError);
+			});
+
+			it('should not name the pause for a source without ICRC-2, which ICPSwap never offers', async () => {
+				vi.mocked(kongBackendApi.kongSwapAmounts).mockRejectedValue(new Error('No pool'));
+
+				await expect(
+					fetchSwapAmounts({ ...fetchParams, isSourceTokenIcrc2: false })
+				).resolves.toEqual([]);
+			});
 		});
 
 		it('should filter out providers with receiveAmount = 0', async () => {

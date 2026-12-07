@@ -19,6 +19,7 @@ import { ZERO } from '$lib/constants/app.constants';
 import { ICP_SWAP_POOL_FEE } from '$lib/constants/swap.constants';
 import { icpSwapAmounts, icpSwapSupportedTokens } from '$lib/services/icp-swap.services';
 import { fetchIcpSwap } from '$lib/services/swap.services';
+import { IcpSwapPoolPausedError } from '$lib/types/errors';
 import { SwapErrorCodes, SwapProvider } from '$lib/types/swap';
 import * as swapUtils from '$lib/utils/swap.utils';
 import { isSwapError } from '$lib/utils/swap.utils';
@@ -56,14 +57,14 @@ describe('icp-swap.services', () => {
 			});
 		});
 
-		it('returns no offer when the pool is paused', async () => {
+		it('names the pause instead of offering when the pool is paused', async () => {
 			vi.spyOn(factoryApi, 'getPoolCanister').mockResolvedValue(mockPool);
 			vi.spyOn(poolApi, 'getQuote').mockResolvedValue(999n);
 			const getAvailabilityStateSpy = vi
 				.spyOn(poolApi, 'getAvailabilityState')
 				.mockResolvedValue({ available: false, whiteList: [] });
 
-			await expect(icpSwapAmounts(params)).resolves.toBeUndefined();
+			await expect(icpSwapAmounts(params)).rejects.toBeInstanceOf(IcpSwapPoolPausedError);
 
 			expect(getAvailabilityStateSpy).toHaveBeenCalledExactlyOnceWith({
 				identity: mockIdentity,
@@ -108,7 +109,7 @@ describe('icp-swap.services', () => {
 
 			const result = await icpSwapAmounts(params);
 
-			expect(result?.receiveAmount).toBe(999n);
+			expect(result.receiveAmount).toBe(999n);
 		});
 
 		it('resolves the pool with a query, since a quote moves no funds', async () => {
