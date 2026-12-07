@@ -57,7 +57,7 @@
 
 		<div class="text-sm text-tertiary sm:text-base">
 			{#if hasDebt}
-				{$i18n.borrow.text.apr}
+				{$i18n.liquidium.text.apy_suffix}
 				<EarningYearlyAmount
 					showMinusSign
 					{showWithShortenedLabel}
