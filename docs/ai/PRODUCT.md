@@ -1243,6 +1243,8 @@ The Earn page lists the best three in a **Top rates** box above the earning oppo
 
 The Earning tab on Assets lists the best three top rates the user has no position in yet (no Liquidium supply in the pool, none of the vault's tokens), under a **Top rates** heading below their positions, or below the empty-tab message when they have none. The tab's search filters them by token, as it does the positions, and looks through all of them, not only the three shown. With a network selected, an Autopilot rate shows only when it is its vault's network, as the vault positions do; a Liquidium rate, which spans several networks, shows on any of them, as the Liquidium positions do. With top rates below it, the empty-tab message takes less room: a small image sits beside the text, and the sentence below is left out. Tapping a row works as on the Earn page.
 
+In the Tokens list, a token the user holds and can enter a top rate of at least 3% with gets a tag with that rate (the best one, if there are several) on the right, just before its balance and centred with it. A token group gets the best rate among its tokens the user holds. Tapping the tag opens the Earn page; tapping the rest of the row opens the token or the group as before. The tag is left out while the Earn page is turned off.
+
 ---
 
 ## Trade (OISY Trade)
