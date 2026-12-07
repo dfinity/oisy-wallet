@@ -9,8 +9,8 @@ use serde_bytes::ByteBuf;
 use shared::types::{
     delegation::IIDelegationChain,
     frontend_api_keys::{
-        GetFrontendApiKeysError, GetFrontendApiKeysRequest, SetFrontendApiKeyRotatorsRequest,
-        SetFrontendApiKeysError, SetFrontendApiKeysRequest,
+        FrontendApiKeys, GetFrontendApiKeysError, GetFrontendApiKeysRequest,
+        SetFrontendApiKeyRotatorsRequest, SetFrontendApiKeysError, SetFrontendApiKeysRequest,
     },
     result_types::{GetFrontendApiKeysResult, SetFrontendApiKeysResult},
 };
@@ -177,6 +177,26 @@ pub fn set_frontend_api_keys(request: SetFrontendApiKeysRequest) -> SetFrontendA
             stored.keys.etherscan_api_key = Some(key);
         }
     });
+
+    SetFrontendApiKeysResult::Ok
+}
+
+/// Removes every frontend API key the backend holds, so the frontend falls back to the keys built
+/// into it, as before the backend held any.
+///
+/// For the same callers as [`set_frontend_api_keys`], and counted against the same rate limit.
+///
+/// # Errors
+/// Errors are enumerated by: `SetFrontendApiKeysError`.
+#[update(guard = "caller_is_frontend_api_key_rotator")]
+pub fn clear_frontend_api_keys() -> SetFrontendApiKeysResult {
+    if let Err(err) =
+        SET_FRONTEND_API_KEYS_RATE_LIMITER.with(rate_limiter::RateLimiter::check_caller)
+    {
+        return SetFrontendApiKeysResult::Err(SetFrontendApiKeysError::RateLimited(err));
+    }
+
+    mutate_frontend_api_keys(|stored| stored.keys = FrontendApiKeys::default());
 
     SetFrontendApiKeysResult::Ok
 }

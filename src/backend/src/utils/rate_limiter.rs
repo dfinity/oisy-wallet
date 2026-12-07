@@ -95,8 +95,9 @@ thread_local! {
     pub(crate) static GET_FRONTEND_API_KEYS_RATE_LIMITER: RateLimiter =
         RateLimiter::new(10, 60 * 1_000_000_000);
 
-    /// Rate-limits `set_frontend_api_keys`: max 10 calls per caller per hour. Only rotators and
-    /// controllers get past its guard, and rotating keys takes one call.
+    /// Rate-limits `set_frontend_api_keys` and `clear_frontend_api_keys` together: max 10 calls
+    /// per caller per hour. Only rotators and controllers get past their guard, and rotating or
+    /// clearing the keys takes one call.
     pub(crate) static SET_FRONTEND_API_KEYS_RATE_LIMITER: RateLimiter =
         RateLimiter::new(10, 60 * 60 * 1_000_000_000);
 

@@ -58,6 +58,13 @@ fn set_keys(
     pic_setup.update::<SetFrontendApiKeysResult>(caller, "set_frontend_api_keys", request)
 }
 
+fn clear_keys(
+    pic_setup: &PicBackend,
+    caller: Principal,
+) -> Result<SetFrontendApiKeysResult, String> {
+    pic_setup.update::<SetFrontendApiKeysResult>(caller, "clear_frontend_api_keys", ())
+}
+
 fn get_keys(
     pic_setup: &PicBackend,
     caller: Principal,
@@ -413,6 +420,66 @@ fn set_frontend_api_keys_rate_limits_a_rotator() {
             ))
         ),
         "the call over the limit should be rate limited; got {limited:?}"
+    );
+    assert_eq!(
+        stored_etherscan_key(&pic_setup),
+        Some(ETHERSCAN_KEY.to_string())
+    );
+}
+
+#[test]
+fn clear_frontend_api_keys_lets_a_rotator_remove_the_key() {
+    let pic_setup = setup();
+    set_rotators(&pic_setup, vec![rotator()]).expect("controller should set the rotators");
+    set_keys(&pic_setup, rotator(), etherscan_key(ETHERSCAN_KEY)).expect("rotator should set");
+
+    assert_eq!(
+        clear_keys(&pic_setup, rotator()),
+        Ok(SetFrontendApiKeysResult::Ok)
+    );
+    assert_eq!(stored_etherscan_key(&pic_setup), None);
+}
+
+#[test]
+fn clear_frontend_api_keys_rejects_callers_off_the_rotators_list() {
+    let pic_setup = setup();
+    set_rotators(&pic_setup, vec![rotator()]).expect("controller should set the rotators");
+    set_keys(&pic_setup, rotator(), etherscan_key(ETHERSCAN_KEY)).expect("rotator should set");
+
+    for caller in [user(), Principal::anonymous()] {
+        assert!(
+            clear_keys(&pic_setup, caller).is_err(),
+            "{caller} is not a rotator and should be rejected by the guard"
+        );
+    }
+    assert_eq!(
+        stored_etherscan_key(&pic_setup),
+        Some(ETHERSCAN_KEY.to_string())
+    );
+}
+
+#[test]
+fn clear_frontend_api_keys_shares_the_rate_limit_of_setting_them() {
+    let pic_setup = setup();
+    set_rotators(&pic_setup, vec![rotator()]).expect("controller should set the rotators");
+
+    for _ in 0..10 {
+        assert_eq!(
+            set_keys(&pic_setup, rotator(), etherscan_key(ETHERSCAN_KEY)),
+            Ok(SetFrontendApiKeysResult::Ok)
+        );
+    }
+
+    let limited = clear_keys(&pic_setup, rotator());
+
+    assert!(
+        matches!(
+            limited,
+            Ok(SetFrontendApiKeysResult::Err(
+                SetFrontendApiKeysError::RateLimited(_)
+            ))
+        ),
+        "the clear over the limit should be rate limited; got {limited:?}"
     );
     assert_eq!(
         stored_etherscan_key(&pic_setup),
