@@ -91,17 +91,18 @@ pub async fn get_personal_notes_encrypted_vetkey(
 }
 
 /// Returns the personal-notes vetKey verification (public) key. The browser uses
-/// it to verify the derived vetKey. Same value for every user.
+/// it to verify the derived vetKey. Same value for every user, so the canister
+/// fetches it once and caches it.
 ///
-/// This is an `update` because it makes an inter-canister call to the vetKD
-/// system API.
+/// This is an `update` because the first call makes an inter-canister call to
+/// the vetKD system API.
 ///
 /// # Errors
 /// Errors are enumerated by `PersonalNoteError`.
 #[update(guard = "caller_is_registered_user")]
 pub async fn get_personal_notes_vetkey_public_key() -> PersonalNotesVetkeyResult {
-    if let Err(e) =
-        GET_PERSONAL_NOTES_VETKEY_PUBLIC_KEY_RATE_LIMITER.with(TieredRateLimiter::check_caller)
+    if let Err(e) = GET_PERSONAL_NOTES_VETKEY_PUBLIC_KEY_RATE_LIMITER
+        .with(rate_limiter::RateLimiter::check_caller)
     {
         return PersonalNotesVetkeyResult::Err(PersonalNoteError::RateLimited(e));
     }

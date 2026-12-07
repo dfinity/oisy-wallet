@@ -153,35 +153,35 @@ thread_local! {
     pub(crate) static CREATE_TIP_RATE_LIMITER: TieredRateLimiter =
         TieredRateLimiter::with_tiers(20, 200, 300, 3000);
 
-    /// Rate-limits `claim_tip`. Per-caller (20/min, 200/hour) is what makes
-    /// brute-forcing a claim code expensive — a wrong code is rejected from state
-    /// alone, before any ledger call — and unlike `consume_personal_note_share` a
-    /// claim always has a real principal to charge it to, since the payout needs
-    /// a destination.
+    /// Rate-limits `claim_tip`, per caller only (20/min, 200/hour), and unlike
+    /// `consume_personal_note_share` a claim always has a real principal to
+    /// charge it to, since the payout needs a destination.
     ///
-    /// The global tiers (300/min, 3000/hour) bound what that cannot: a guessing
-    /// campaign spread over many fresh identities, which are free to create.
+    /// No shared tier. A wrong code is turned down from state alone, before any
+    /// ledger call, and a claim code carries 128 random bits, so no number of
+    /// principals can guess one. The ledger calls of a claim with the right code
+    /// are bounded by the open-call places in `tips::icrc2`. A shared tier would
+    /// add no bound, only a budget that principals made for nothing could use up
+    /// for every claimer.
     pub(crate) static CLAIM_TIP_RATE_LIMITER: TieredRateLimiter =
-        TieredRateLimiter::with_tiers(20, 200, 300, 3000);
+        TieredRateLimiter::without_shared_tiers(20, 200);
 
-    /// Rate-limits `cancel_tip`. Cheap state-only work, so the tiers exist to
-    /// keep a loop from writing to stable memory without limit rather than to
-    /// bound cycles.
+    /// Rate-limits `cancel_tip`, per caller only. Cheap state-only work on the
+    /// caller's own tips, so the tiers exist to keep a loop from writing to
+    /// stable memory without limit rather than to bound cycles, and a shared
+    /// tier would bound nothing a caller can reach.
     pub(crate) static CANCEL_TIP_RATE_LIMITER: TieredRateLimiter =
-        TieredRateLimiter::with_tiers(30, 300, 400, 4000);
+        TieredRateLimiter::without_shared_tiers(30, 300);
 
-    /// Rate-limits `set_tip_secret`. Not about cycles: the endpoint writes a
-    /// 512-byte entry to stable memory, and nothing else bounds how many a caller
-    /// may write. `MAX_TIPS_PER_USER` counts *active* tips, not stored codes, and
-    /// the endpoint is deliberately not gated on the tip existing — so before this
-    /// limiter a single registered caller could grow the store at ingress speed
-    /// without creating a single tip.
+    /// Rate-limits `set_tip_secret`, per caller only. The endpoint stores a code
+    /// only for one of the caller's own tips, so the store is bounded by the
+    /// tips themselves; the tiers keep a loop from rewriting it without limit.
     ///
-    /// Same tiers as `CREATE_TIP_RATE_LIMITER` because the browser calls this
-    /// exactly once per created tip: anything a legitimate sender can do here is
-    /// already bounded by what they can create.
+    /// Same per-caller tiers as `CREATE_TIP_RATE_LIMITER` because the browser
+    /// calls this exactly once per created tip: anything a legitimate sender can
+    /// do here is already bounded by what they can create.
     pub(crate) static SET_TIP_SECRET_RATE_LIMITER: TieredRateLimiter =
-        TieredRateLimiter::with_tiers(20, 200, 300, 3000);
+        TieredRateLimiter::without_shared_tiers(20, 200);
 
     /// Rate-limits `get_personal_notes_encrypted_vetkey` — the paid vetKD
     /// derivation. Per-caller (2/min, 10/hour) is checked before a shared
@@ -189,11 +189,14 @@ thread_local! {
     pub(crate) static GET_PERSONAL_NOTES_ENCRYPTED_VETKEY_RATE_LIMITER: TieredRateLimiter =
         TieredRateLimiter::new();
 
-    /// Rate-limits `get_personal_notes_vetkey_public_key`, with the same tiers
-    /// as the encrypted endpoint but its own independent counters. See
-    /// [`TieredRateLimiter`].
-    pub(crate) static GET_PERSONAL_NOTES_VETKEY_PUBLIC_KEY_RATE_LIMITER: TieredRateLimiter =
-        TieredRateLimiter::new();
+    /// Verification-key reads for the personal-notes store.
+    ///
+    /// An ordinary limiter, as `GET_TIP_VETKEY_PUBLIC_KEY_RATE_LIMITER`: the
+    /// endpoint returns a caller-independent constant that the canister caches
+    /// after the first call, so it costs no vetKD derivation and there is nothing
+    /// for a shared budget to bound.
+    pub(crate) static GET_PERSONAL_NOTES_VETKEY_PUBLIC_KEY_RATE_LIMITER: RateLimiter =
+        RateLimiter::new(30, 60 * 1_000_000_000);
 
     /// vetKD derivation for the tip-secrets store. Its own limiter rather than a
     /// shared one, so a sender recovering tip links cannot exhaust the budget for
@@ -424,8 +427,8 @@ impl RateLimiter {
 
 /// Tiered rate limiter: per-caller minute and hour tiers, plus either shared
 /// global minute and hour tiers ([`Self::new`], [`Self::with_tiers`],
-/// [`Self::with_caller_burst`]) or a per-caller day tier and no shared budget
-/// ([`Self::per_caller`]).
+/// [`Self::with_caller_burst`]), a per-caller day tier and no shared budget
+/// ([`Self::per_caller`]), or nothing more ([`Self::without_shared_tiers`]).
 ///
 /// The per-caller tiers bound one principal; the global tiers bound aggregate
 /// load, the only thing that stops a flood spread across many principals. Built
@@ -502,6 +505,20 @@ impl TieredRateLimiter {
             caller_minute: RateLimiter::new(caller_minute, Self::MINUTE_NS),
             caller_hour: RateLimiter::new(caller_hour, Self::HOUR_NS),
             caller_day: Some(RateLimiter::new(caller_day, Self::DAY_NS)),
+            global_minute: None,
+            global_hour: None,
+        }
+    }
+
+    /// Only per-caller minute and hour tiers: no day tier and no shared budget.
+    /// For cheap work, where a shared budget would bound no cost and only let one
+    /// person with many principals turn every other caller away.
+    #[must_use]
+    pub fn without_shared_tiers(caller_minute: u32, caller_hour: u32) -> Self {
+        Self {
+            caller_minute: RateLimiter::new(caller_minute, Self::MINUTE_NS),
+            caller_hour: RateLimiter::new(caller_hour, Self::HOUR_NS),
+            caller_day: None,
             global_minute: None,
             global_hour: None,
         }
@@ -596,7 +613,8 @@ mod tests {
 
     use super::{
         RateLimiter, TieredRateLimiter, BTC_UTXO_PAGES_RATE_LIMITER,
-        BTC_UTXO_TIP_PAGES_RATE_LIMITER,
+        BTC_UTXO_TIP_PAGES_RATE_LIMITER, CANCEL_TIP_RATE_LIMITER, CLAIM_TIP_RATE_LIMITER,
+        GET_PERSONAL_NOTES_VETKEY_PUBLIC_KEY_RATE_LIMITER, SET_TIP_SECRET_RATE_LIMITER,
     };
 
     fn test_principal(id: u8) -> Principal {
@@ -1287,5 +1305,92 @@ mod tests {
                 .count(),
             3
         );
+        assert_eq!(
+            TieredRateLimiter::without_shared_tiers(20, 200)
+                .caller_tiers()
+                .count(),
+            2
+        );
+    }
+
+    #[test]
+    fn without_shared_tiers_limits_each_caller_per_minute_and_per_hour() {
+        let rl = TieredRateLimiter::without_shared_tiers(20, 200);
+        let caller = test_principal(1);
+
+        for call in 0..20 {
+            assert!(rl.check_at(caller, ONE_SEC).is_ok(), "call {call}");
+        }
+        let err = rl.check_at(caller, ONE_SEC).unwrap_err();
+        assert_eq!((err.max_calls, err.window_ns), (20, 60 * ONE_SEC));
+
+        // 20 a minute reaches the hourly 200 in the tenth minute (20 are in already).
+        for minute in 1..10 {
+            for call in 0..20 {
+                let at = minute * TieredRateLimiter::MINUTE_NS + ONE_SEC;
+                assert!(
+                    rl.check_at(caller, at).is_ok(),
+                    "minute {minute} call {call}"
+                );
+            }
+        }
+        let err = rl
+            .check_at(caller, 10 * TieredRateLimiter::MINUTE_NS + ONE_SEC)
+            .unwrap_err();
+        assert_eq!((err.max_calls, err.window_ns), (200, 60 * 60 * ONE_SEC));
+    }
+
+    #[test]
+    fn without_shared_tiers_lets_any_number_of_callers_in() {
+        let rl = TieredRateLimiter::without_shared_tiers(20, 200);
+
+        // 255 callers using their whole minute: 5,100 calls in one second, far
+        // past any shared tier this limiter could have had.
+        for id in 1..=255u8 {
+            for call in 0..20 {
+                assert!(
+                    rl.check_at(test_principal(id), ONE_SEC).is_ok(),
+                    "caller {id} call {call}"
+                );
+            }
+        }
+        assert_eq!(rl.global_tiers().count(), 0);
+    }
+
+    #[test]
+    fn claims_cancels_and_stored_codes_share_no_budget_between_callers() {
+        assert_eq!(
+            CLAIM_TIP_RATE_LIMITER.with(|rl| rl.global_tiers().count()),
+            0
+        );
+        assert_eq!(
+            CANCEL_TIP_RATE_LIMITER.with(|rl| rl.global_tiers().count()),
+            0
+        );
+        assert_eq!(
+            SET_TIP_SECRET_RATE_LIMITER.with(|rl| rl.global_tiers().count()),
+            0
+        );
+    }
+
+    #[test]
+    fn the_notes_verification_key_is_limited_per_caller_only() {
+        GET_PERSONAL_NOTES_VETKEY_PUBLIC_KEY_RATE_LIMITER.with(|rl| {
+            let caller = test_principal(1);
+
+            for call in 0..30 {
+                assert!(rl.check_at(caller, ONE_SEC).is_ok(), "call {call}");
+            }
+            let err = rl.check_at(caller, ONE_SEC).unwrap_err();
+            assert_eq!((err.max_calls, err.window_ns), (30, 60 * ONE_SEC));
+
+            // Other callers in the same second are untouched by the first one.
+            for id in 2..=255u8 {
+                assert!(
+                    rl.check_at(test_principal(id), ONE_SEC).is_ok(),
+                    "caller {id}"
+                );
+            }
+        });
     }
 }
