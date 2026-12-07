@@ -111,6 +111,18 @@ describe('EarningTopRateCard', () => {
 		expect(container).not.toHaveTextContent(usd(1_000));
 	});
 
+	it('shows only the APY, without a yearly amount, for a negative APY', () => {
+		const { container, getByText } = render(EarningTopRateCard, {
+			props: {
+				topRate: topRate({ providerId: 'harvest-autopilot', apy: -1.2, earningPotentialUsd: -12 }),
+				uninvestedUsd: 1_000
+			}
+		});
+
+		expect(getByText(`${formatStakeApyNumber(-1.2)}% ${en.earning.card_fields.apy}`)).toBeVisible();
+		expect(container).not.toHaveTextContent(usd(12));
+	});
+
 	it('opens the opportunity when clicked', async () => {
 		const action = vi.fn().mockResolvedValue(undefined);
 

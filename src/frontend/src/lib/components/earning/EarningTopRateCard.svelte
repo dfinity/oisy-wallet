@@ -39,8 +39,10 @@
 	);
 
 	// With little outside earning positions the yearly amount would be close to zero, so the row then
-	// shows only the APY.
-	let showEarning = $derived(uninvestedUsd >= EARNING_TOP_RATE_MIN_UNINVESTED_USD);
+	// shows only the APY. A vault's APY can also be negative, and there is nothing to earn from it.
+	let showEarning = $derived(
+		uninvestedUsd >= EARNING_TOP_RATE_MIN_UNINVESTED_USD && earningPotentialUsd > 0
+	);
 
 	let apyLabel = $derived(`${formatStakeApyNumber(apy)}% ${$i18n.earning.card_fields.apy}`);
 
