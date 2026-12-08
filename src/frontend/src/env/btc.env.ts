@@ -6,4 +6,4 @@ export const BTC_EXTENSION_FEATURE_FLAG_ENABLED = true;
 // new endpoint would block every BTC flow until a new release. Off on staging too while the backend
 // lets each of these endpoints take only 5 calls per caller and 20 in all per hour, which the
 // wallet's balance polling alone goes past.
-export const BTC_SEND_VIA_BACKEND_ENABLED = false;
+export const BTC_SEND_VIA_BACKEND_ENABLED = false as boolean;

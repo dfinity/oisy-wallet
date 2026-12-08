@@ -13,7 +13,7 @@ export const LIFI_SWAP_ENABLED = true;
 // Feature flag: LI.FI also quotes swaps from native BTC. It takes effect only while
 // `BTC_SEND_VIA_BACKEND_ENABLED` is on too: the swap relies on what that flag switches, the backend's
 // spendable UTXOs, the input cap and the broadcast through the backend. Off while that flag is.
-export const LIFI_BTC_SWAP_ENABLED = false;
+export const LIFI_BTC_SWAP_ENABLED = false as boolean;
 
 // Scoped to an origin allow-list on LI.FI's partner portal, with a separate key per environment, so
 // shipping it in the bundle does not expose another environment's quota.
