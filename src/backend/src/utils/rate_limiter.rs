@@ -54,10 +54,57 @@ thread_local! {
     pub(crate) static BTC_GET_SPENDABLE_UTXOS_RATE_LIMITER: RateLimiter =
         RateLimiter::new(15, 60 * 1_000_000_000);
 
+    /// Rate-limits the `bitcoin_get_utxos` pages the backend reads for a caller after the first
+    /// page of a call: max 20 per caller per minute, shared by `btc_add_pending_transaction`,
+    /// `btc_broadcast_transaction`, `btc_get_pending_transactions` and `btc_get_spendable_utxos`.
+    /// Each endpoint's own limiter covers the first page of its calls.
+    ///
+    /// A page holds up to 1,000 UTXOs and the backend pays for each one: this budget keeps the
+    /// backend's cost per caller bounded however many UTXOs the address holds. 20 a minute lets
+    /// the wallet read about 10,000 UTXOs twice a minute. A read that runs out continues on the
+    /// caller's next call from the page it stopped at (`bitcoin::api::get_all_utxos`).
+    pub(crate) static BTC_UTXO_PAGES_RATE_LIMITER: RateLimiter =
+        RateLimiter::new(20, 60 * 1_000_000_000);
+
+    /// Rate-limits the pages of a pruning's read at the chain tip, after the first page of a call:
+    /// max 20 per caller per minute, apart from `BTC_UTXO_PAGES_RATE_LIMITER`. The tip is read only
+    /// while a pending transaction older than an hour still spends a listed UTXO
+    /// (`BtcUserPendingTransactionsModel::needs_tip_utxos`), so this adds cost only then. With its
+    /// own budget, the read at the other floor, which starts over 5 minutes after it finishes,
+    /// never takes the pages the tip read needs to finish within the hour it can be continued.
+    pub(crate) static BTC_UTXO_TIP_PAGES_RATE_LIMITER: RateLimiter =
+        RateLimiter::new(20, 60 * 1_000_000_000);
+
+    /// Rate-limits `btc_get_balance`: max 20 calls per caller per minute. The wallet reads the
+    /// balance every 30 seconds for each Bitcoin network it shows, in each open tab. Each call
+    /// costs the backend's own cycles: about 54M with a delegation chain it has already checked
+    /// (`bitcoin_get_balance` is about 10M of that on mainnet), and about 1.19B with a new one,
+    /// whose signature check costs about 1.15B.
+    pub(crate) static BTC_GET_BALANCE_RATE_LIMITER: RateLimiter =
+        RateLimiter::new(20, 60 * 1_000_000_000);
+
     /// Rate-limits `sign_onramper_widget_url`: max 30 calls per caller per minute. The widget
     /// re-signs on reactive input changes, so the limit is generous for legitimate use while still
     /// bounding abuse of the endpoint as a signing oracle for the shared `OnRamper` secret.
     pub(crate) static SIGN_ONRAMPER_WIDGET_URL_RATE_LIMITER: RateLimiter =
+        RateLimiter::new(30, 60 * 1_000_000_000);
+
+    /// Rate-limits `get_frontend_api_keys`: max 10 calls per caller per minute. The wallet reads
+    /// the keys once every 5 minutes in each open tab. A call whose delegation chain the backend
+    /// has already checked costs little; a new chain costs about 1.15B cycles to check.
+    pub(crate) static GET_FRONTEND_API_KEYS_RATE_LIMITER: RateLimiter =
+        RateLimiter::new(10, 60 * 1_000_000_000);
+
+    /// Rate-limits `set_frontend_api_keys` and `clear_frontend_api_keys` together: max 10 calls
+    /// per caller per hour. Only rotators and controllers get past their guard, and rotating or
+    /// clearing the keys takes one call.
+    pub(crate) static SET_FRONTEND_API_KEYS_RATE_LIMITER: RateLimiter =
+        RateLimiter::new(10, 60 * 60 * 1_000_000_000);
+
+    /// Rate-limits `save_user_transactions`: max 30 calls per caller per minute. The wallet
+    /// saves only newly finalized transactions, one call per token, and a refused save is
+    /// sent again with the next load.
+    pub(crate) static SAVE_USER_TRANSACTIONS_RATE_LIMITER: RateLimiter =
         RateLimiter::new(30, 60 * 1_000_000_000);
 
     /// Rate-limits `set_personal_note`: max 30 calls per caller per minute.
@@ -97,10 +144,12 @@ thread_local! {
     /// a flood spread across many principals.
     ///
     /// The global numbers are generous on purpose. Each call makes two ledger
-    /// *queries* — a few million cycles, three orders of magnitude below a vetKD
-    /// derivation — so the ceiling is here to stop a runaway, not to ration
-    /// ordinary use. Any value is stricter than what this had before, which was
-    /// no global ceiling at all.
+    /// *queries* — a few million cycles when the ledger's reply is small, three
+    /// orders of magnitude below a vetKD derivation — so the ceiling is here to
+    /// stop a runaway, not to ration ordinary use. A ledger whose reply is
+    /// oversized is paid for at most five times before `tips::icrc2` stops
+    /// calling it. Any value is stricter than what this had before, which was no
+    /// global ceiling at all.
     pub(crate) static CREATE_TIP_RATE_LIMITER: TieredRateLimiter =
         TieredRateLimiter::with_tiers(20, 200, 300, 3000);
 
@@ -545,7 +594,10 @@ mod tests {
         signer::{topup::TopUpCyclesLedgerError, AllowSigningError, GetAllowedCyclesError},
     };
 
-    use super::{RateLimiter, TieredRateLimiter};
+    use super::{
+        RateLimiter, TieredRateLimiter, BTC_UTXO_PAGES_RATE_LIMITER,
+        BTC_UTXO_TIP_PAGES_RATE_LIMITER,
+    };
 
     fn test_principal(id: u8) -> Principal {
         Principal::from_slice(&[id])
@@ -779,6 +831,47 @@ mod tests {
         assert_eq!(e.max_calls, 1);
         assert_eq!(e.window_ns, 60 * ONE_SEC);
         assert_eq!(e.caller, caller);
+    }
+
+    #[test]
+    fn btc_utxo_pages_allow_20_per_caller_per_minute() {
+        let caller = test_principal(42);
+
+        BTC_UTXO_PAGES_RATE_LIMITER.with(|rl| {
+            for _ in 0..20 {
+                rl.check_at(caller, ONE_SEC).unwrap();
+            }
+
+            let err = rl.check_at(caller, 2 * ONE_SEC).unwrap_err();
+            assert_eq!(err.max_calls, 20);
+            assert_eq!(err.window_ns, 60 * ONE_SEC);
+            assert_eq!(err.caller, caller);
+
+            rl.check_at(test_principal(43), 2 * ONE_SEC).unwrap();
+            rl.check_at(caller, 61 * ONE_SEC).unwrap();
+        });
+    }
+
+    #[test]
+    fn btc_utxo_tip_pages_have_their_own_budget_of_20_per_caller_per_minute() {
+        let caller = test_principal(44);
+
+        BTC_UTXO_PAGES_RATE_LIMITER.with(|rl| {
+            for _ in 0..20 {
+                rl.check_at(caller, ONE_SEC).unwrap();
+            }
+            assert!(rl.check_at(caller, 2 * ONE_SEC).is_err());
+        });
+
+        BTC_UTXO_TIP_PAGES_RATE_LIMITER.with(|rl| {
+            for _ in 0..20 {
+                rl.check_at(caller, 2 * ONE_SEC).unwrap();
+            }
+
+            let err = rl.check_at(caller, 3 * ONE_SEC).unwrap_err();
+            assert_eq!(err.max_calls, 20);
+            assert_eq!(err.window_ns, 60 * ONE_SEC);
+        });
     }
 
     #[test]

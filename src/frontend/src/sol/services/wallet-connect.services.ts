@@ -20,7 +20,11 @@ import type { OptionWalletConnectListener } from '$lib/types/wallet-connect';
 import { consoleWarn } from '$lib/utils/console.utils';
 import { replacePlaceholders } from '$lib/utils/i18n.utils';
 import { waitForMilliseconds } from '$lib/utils/timeout.utils';
-import { estimatePriorityFee, getAccountInfo, getSolCreateAccountFee } from '$sol/api/solana.api';
+import {
+	estimatePriorityFee,
+	getMultipleAccountsInfo,
+	getSolCreateAccountFee
+} from '$sol/api/solana.api';
 import {
 	SOLANA_SIMULATION_TIMEOUT_MILLISECONDS,
 	TOKEN_2022_PROGRAM_ADDRESS,
@@ -39,6 +43,7 @@ import {
 import { signTransaction as executeSign } from '$sol/services/sol-sign.services';
 import { simulateSolTransaction } from '$sol/services/sol-simulation.services';
 import { calculateAssociatedTokenAddress } from '$sol/services/spl-accounts.services';
+import { loadSplScaledUiAmounts } from '$sol/services/spl-scaled-ui-amount.services';
 import { loadSplTokenMetadata } from '$sol/services/spl-token-metadata.services';
 import type { OptionSolAddress, SolAddress } from '$sol/types/address';
 import type { SolanaNetworkType } from '$sol/types/network';
@@ -55,6 +60,7 @@ import {
 	type CreateSignerParams
 } from '$sol/utils/sol-sign.utils';
 import { solUnreviewedNotDescribed } from '$sol/utils/sol-simulation.utils';
+import { flattenInstructions } from '$sol/utils/sol-transaction-summary.utils';
 import {
 	countSolRequiredSignatures,
 	decodeTransactionMessage,
@@ -173,7 +179,11 @@ export const decode = async ({
 		transactionMessage: parsedTransactionMessage,
 		address,
 		network: solNetwork,
-		rentExemptMinimumRequest
+		rentExemptMinimumRequest,
+		// Read at one slot. Across two, a multiplier the issuer changed in between would read as one
+		// the request changes, which the review refuses, and whatever else reached the user's
+		// accounts would be folded into the deltas.
+		consistentSnapshot: true
 	});
 
 	const rentExemptMinimum = await rentExemptMinimumRequest;
@@ -200,8 +210,33 @@ export const decode = async ({
 		unreadPrograms,
 		opensAccountBeyondRent,
 		keepsBatchWhole,
-		signsForMultisig
+		signsForMultisig,
+		createdMints = {},
+		rescaledMints = []
 	} = simulation ?? {};
+
+	const previewTokenAddresses = [
+		...(preview?.tokenDeltas ?? []).map(({ tokenAddress }) => tokenAddress),
+		...(preview?.controlChanges ?? [])
+			.map(({ allowance }) => allowance?.tokenAddress)
+			.filter(nonNullish)
+	];
+
+	// No one multiplier states the amounts of a mint whose multiplier the request changes. At the one
+	// before the run, what the user receives can be far more than what they hold once it has run; at
+	// the one after, what they send can be made to look as small as the request likes, and the
+	// multiplier set back right after. So such a review is not computed, as for a mint that cannot be
+	// read. A request that changes a multiplier without moving that mint states no amount of it.
+	const statesRescaledAmount = [
+		...previewTokenAddresses,
+		...flattenInstructions(simulatedInstructions ?? [])
+			.filter(({ amount, wrapped }) => nonNullish(amount) || nonNullish(wrapped))
+			.map(({ tokenAddress }) => tokenAddress)
+	].some((tokenAddress) => nonNullish(tokenAddress) && rescaledMints.includes(tokenAddress));
+
+	if (statesRescaledAmount) {
+		throw new Error('The request changes the scaled UI amount of a mint whose amounts it states.');
+	}
 
 	// Name the mints and the programs the review is about to show. Best effort and awaited, since
 	// the review is synchronous and a name that landed after the modal opened would arrive too late
@@ -217,13 +252,18 @@ export const decode = async ({
 			network: solNetwork
 		}),
 		// An allowance names its token too, and moves no balance that would name it otherwise.
-		loadSplTokenMetadata({
+		loadSplTokenMetadata({ tokenAddresses: previewTokenAddresses, network: solNetwork }),
+		// The review shows each amount of a mint that scales its amounts in its scaled terms. Not best
+		// effort: a mint left unread would show its raw amount as a scaled one, so without them the
+		// review is not computed and cannot be approved. A mint the request creates has no account to
+		// read until it runs, so the review takes the run's read of it instead, handed on below.
+		loadSplScaledUiAmounts({
 			tokenAddresses: [
-				...(preview?.tokenDeltas ?? []).map(({ tokenAddress }) => tokenAddress),
-				...(preview?.controlChanges ?? [])
-					.map(({ allowance }) => allowance?.tokenAddress)
+				...previewTokenAddresses,
+				...flattenInstructions(simulatedInstructions ?? [])
+					.map(({ tokenAddress }) => tokenAddress)
 					.filter(nonNullish)
-			],
+			].filter((tokenAddress) => !(tokenAddress in createdMints)),
 			network: solNetwork
 		})
 	]);
@@ -269,9 +309,9 @@ export const decode = async ({
 	// programs, which the message states none of; without one, the message's own top-level
 	// instructions are still worth listing, and the review says which of the two it got.
 	//
-	// The message carries its instructions as raw bytes, so none of them can be read into an
-	// effect and every line here is an unrecognised one naming its program. That is the whole
-	// point of listing them: without it this fallback produced nothing at all.
+	// Read from the message, the instructions of the programs OISY knows become effects, a token
+	// transfer with its amount among them, and every other one a line naming its program, which
+	// `includeUnrecognised` keeps: without it, this fallback listed nothing OISY cannot read.
 	const instructions = nonNullish(simulatedInstructions)
 		? namedInstructions
 		: await loadSolProgramNames({
@@ -282,11 +322,29 @@ export const decode = async ({
 					innerInstructions: [],
 					ownedAddresses: owned?.ownedAddresses ?? [],
 					userAddress: address,
+					// The source account as read above, before the message runs: an unchecked transfer out
+					// of it moves this mint without naming it, until the message closes the account.
+					...(isNullish(mapped.tokenAddress) &&
+						nonNullish(mapped.source) &&
+						nonNullish(tokenAddress) && {
+							accountMintsBefore: { [mapped.source]: tokenAddress }
+						}),
 					rentExemptMinimum,
 					includeUnrecognised: true
 				}),
 				network: solNetwork
 			});
+
+	// Such a list states amounts of mints no run named, so their scaled UI amounts are read as
+	// well, and for the same reason not best effort.
+	if (isNullish(simulatedInstructions)) {
+		await loadSplScaledUiAmounts({
+			tokenAddresses: flattenInstructions(instructions)
+				.map(({ tokenAddress }) => tokenAddress)
+				.filter(nonNullish),
+			network: solNetwork
+		});
+	}
 
 	return {
 		...mapped,
@@ -312,6 +370,9 @@ export const decode = async ({
 		...(keepsBatchWhole === true && { keepsBatchWhole }),
 		...(signsForMultisig === true && { signsForMultisig }),
 		...(feePaidByOthers && { feePaidByOthers }),
+		// For this review alone, laid over what the store holds: the request may never run, and the
+		// store keeps only what the network answered.
+		...(Object.keys(createdMints).length > 0 && { createdMints }),
 		parties
 	};
 };
@@ -427,7 +488,10 @@ const resolveSplTokenAddress = async ({
 	}
 
 	try {
-		const { value } = await getAccountInfo({ address, network });
+		// Read afresh, not through `getAccountInfo`, which keeps an account it found for the rest of
+		// the session: this is the source as it stands before the message, and an account closed
+		// since a previous read would still count as in place.
+		const [value] = await getMultipleAccountsInfo({ addresses: [address], network });
 
 		if (nonNullish(value) && 'parsed' in value.data) {
 			const { mint } = value.data.parsed.info as { mint?: SplTokenAddress };

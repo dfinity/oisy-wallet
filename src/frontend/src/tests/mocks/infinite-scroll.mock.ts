@@ -192,3 +192,38 @@ export class IntersectionObserverManual implements IntersectionObserver {
 		this.callback(targets.map(intersectingEntry), this);
 	}
 }
+
+/**
+ * Calls back once on `observe`, in a later task as a browser does, and not again while the end of the
+ * list stays in view. The doubles above call back within `observe`, so a component reading state in
+ * its callback makes that state a dependency of the effect that observed, and observes again on its
+ * own whenever it changes, which a browser never does.
+ */
+export class IntersectionObserverDeferred implements IntersectionObserver {
+	public readonly root: Element | Document | null = null;
+	public readonly rootMargin: string = '';
+	public readonly thresholds: ReadonlyArray<number> = [];
+	public takeRecords: () => IntersectionObserverEntry[] = () => [];
+
+	private targets = new Set<Element>();
+
+	constructor(private callback: IntersectionObserverCallback) {}
+
+	observe(element: Element) {
+		this.targets.add(element);
+
+		setTimeout(() => {
+			if (this.targets.has(element)) {
+				this.callback([intersectingEntry(element)], this);
+			}
+		});
+	}
+
+	unobserve(element: Element) {
+		this.targets.delete(element);
+	}
+
+	disconnect() {
+		this.targets.clear();
+	}
+}

@@ -14,6 +14,7 @@ import type {
 import { BackendCanister } from '$lib/canisters/backend.canister';
 import {
 	BtcBroadcastTransactionCanisterError,
+	BtcSpendableUtxosRateLimitedError,
 	CanisterInternalError,
 	OnramperRateLimitedError,
 	OnramperSecretNotConfiguredError
@@ -459,6 +460,73 @@ describe('backend.canister', () => {
 		});
 	});
 
+	describe('btc_get_balance', () => {
+		const params = { ...btcGetPendingTransactionParams, minConfirmations: 1 };
+
+		it('should return the balance, asked with the confirmation floor and delegation chain', async () => {
+			service.btc_get_balance.mockResolvedValue({ Ok: { balance: 12_345n } });
+
+			const { btcGetBalance } = await createBackendCanister({ serviceOverride: service });
+
+			await expect(btcGetBalance(params)).resolves.toBe(12_345n);
+
+			expect(service.btc_get_balance).toHaveBeenCalledExactlyOnceWith({
+				...btcGetPendingTransactionEndpointParams,
+				min_confirmations: [1]
+			});
+		});
+
+		it('should leave the confirmation floor to the Bitcoin canister when none is given', async () => {
+			service.btc_get_balance.mockResolvedValue({ Ok: { balance: ZERO } });
+
+			const { btcGetBalance } = await createBackendCanister({ serviceOverride: service });
+
+			await btcGetBalance(btcGetPendingTransactionParams);
+
+			expect(service.btc_get_balance).toHaveBeenCalledExactlyOnceWith({
+				...btcGetPendingTransactionEndpointParams,
+				min_confirmations: []
+			});
+		});
+
+		// A balance that could not be read is not a balance of zero.
+		it('should throw on a rate limit', async () => {
+			service.btc_get_balance.mockResolvedValue({
+				Err: {
+					RateLimited: { max_calls: 20, window_ns: 60_000_000_000n, caller: mockPrincipal }
+				}
+			});
+
+			const { btcGetBalance } = await createBackendCanister({ serviceOverride: service });
+
+			await expect(btcGetBalance(params)).rejects.toThrow(
+				new CanisterInternalError(
+					'Rate limit exceeded. Maximum of 20 calls allowed every 60 seconds.'
+				)
+			);
+		});
+
+		it('should throw when the Bitcoin canister does not answer', async () => {
+			service.btc_get_balance.mockResolvedValue({
+				Err: { BalanceUnavailable: { msg: 'canister rejected' } }
+			});
+
+			const { btcGetBalance } = await createBackendCanister({ serviceOverride: service });
+
+			await expect(btcGetBalance(params)).rejects.toThrow(
+				new CanisterInternalError('Bitcoin balance unavailable: canister rejected')
+			);
+		});
+
+		it('should throw if btc_get_balance throws', async () => {
+			service.btc_get_balance.mockRejectedValue(mockResponseError);
+
+			const { btcGetBalance } = await createBackendCanister({ serviceOverride: service });
+
+			await expect(btcGetBalance(params)).rejects.toThrow(mockResponseError);
+		});
+	});
+
 	describe('btc_get_pending_transactions', () => {
 		it('should return pending btc transactions with success response', async () => {
 			const response = {
@@ -668,7 +736,7 @@ describe('backend.canister', () => {
 			// Unlike the pending transactions, there is nothing to fall back on.
 			{
 				Err: { RateLimited: { max_calls: 15, window_ns: 60_000_000_000n, caller: mockPrincipal } },
-				error: new CanisterInternalError(
+				error: new BtcSpendableUtxosRateLimitedError(
 					'Rate limit exceeded. Maximum of 15 calls allowed every 60 seconds.'
 				)
 			}
@@ -679,7 +747,10 @@ describe('backend.canister', () => {
 				serviceOverride: service
 			});
 
-			await expect(btcGetSpendableUtxos(btcGetPendingTransactionParams)).rejects.toThrow(error);
+			const call = btcGetSpendableUtxos(btcGetPendingTransactionParams);
+
+			await expect(call).rejects.toThrow(error);
+			await expect(call).rejects.toBeInstanceOf(error.constructor);
 		});
 
 		it('should throw if btc_get_spendable_utxos throws', async () => {
@@ -2110,6 +2181,47 @@ describe('backend.canister', () => {
 			const { getExchangeRates } = await createBackendCanister({ serviceOverride: service });
 
 			await expect(getExchangeRates()).rejects.toThrow(mockResponseError);
+		});
+	});
+
+	describe('getFrontendApiKeys', () => {
+		const keys = { etherscan_api_key: ['ETHERSCANKEY'] as [string] };
+		const params = { iiDelegationChain: mockIIDelegationChain };
+
+		it('should send the delegation chain and return the keys the backend holds', async () => {
+			service.get_frontend_api_keys.mockResolvedValue({ Ok: keys });
+
+			const { getFrontendApiKeys } = await createBackendCanister({ serviceOverride: service });
+
+			const result = await getFrontendApiKeys(params);
+
+			expect(result).toEqual(keys);
+			expect(service.get_frontend_api_keys).toHaveBeenCalledExactlyOnceWith({
+				ii_delegation_chain: mockIIDelegationChain
+			});
+		});
+
+		it('should throw when the backend refuses the delegation chain', async () => {
+			service.get_frontend_api_keys.mockResolvedValue({
+				Err: { InvalidDelegationChain: { msg: 'II delegation chain is required' } }
+			});
+
+			const { getFrontendApiKeys } = await createBackendCanister({ serviceOverride: service });
+
+			await expect(getFrontendApiKeys(params)).rejects.toThrow(
+				'II delegation chain verification failed: II delegation chain is required'
+			);
+		});
+
+		it('should throw an error if the service throws', async () => {
+			service.get_frontend_api_keys.mockImplementation(async () => {
+				await Promise.resolve();
+				throw mockResponseError;
+			});
+
+			const { getFrontendApiKeys } = await createBackendCanister({ serviceOverride: service });
+
+			await expect(getFrontendApiKeys(params)).rejects.toThrow(mockResponseError);
 		});
 	});
 

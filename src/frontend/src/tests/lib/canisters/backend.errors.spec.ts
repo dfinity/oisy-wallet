@@ -2,14 +2,17 @@ import {
 	mapAllowSigningError,
 	mapBtcAddPendingTransactionError,
 	mapBtcBroadcastTransactionError,
+	mapBtcGetBalanceError,
 	mapBtcGetFeePercentilesError,
 	mapBtcGetPendingTransactionsError,
 	mapBtcGetSpendableUtxosError,
 	mapGetAllowedCyclesError,
+	mapGetFrontendApiKeysError,
 	mapSignOnramperWidgetUrlError
 } from '$lib/canisters/backend.errors';
 import {
 	BtcBroadcastTransactionCanisterError,
+	BtcSpendableUtxosRateLimitedError,
 	CanisterInternalError,
 	OnramperRateLimitedError,
 	OnramperSecretNotConfiguredError
@@ -155,6 +158,38 @@ describe('backend.errors', () => {
 		});
 	});
 
+	describe('mapGetFrontendApiKeysError', () => {
+		it('should map RateLimited', () => {
+			const err = mapGetFrontendApiKeysError({
+				RateLimited: { max_calls: 10, window_ns: 60_000_000_000n, caller: mockPrincipal }
+			});
+
+			expect(err).toBeInstanceOf(CanisterInternalError);
+			expect(err.message).toBe(
+				'Rate limit exceeded. Maximum of 10 calls allowed every 60 seconds.'
+			);
+		});
+
+		it('should map InvalidDelegationChain', () => {
+			const err = mapGetFrontendApiKeysError({
+				InvalidDelegationChain: { msg: 'II delegation chain is required' }
+			});
+
+			expect(err).toBeInstanceOf(CanisterInternalError);
+			expect(err.message).toBe(
+				'II delegation chain verification failed: II delegation chain is required'
+			);
+		});
+
+		it('should return unknown error for unrecognized variant', () => {
+			// @ts-expect-error testing unknown error variant
+			const err = mapGetFrontendApiKeysError({ SomeOther: null });
+
+			expect(err).toBeInstanceOf(CanisterInternalError);
+			expect(err.message).toBe('Unknown GetFrontendApiKeysError');
+		});
+	});
+
 	describe('mapBtcGetSpendableUtxosError', () => {
 		it('should map InternalError', () => {
 			const err = mapBtcGetSpendableUtxosError({ InternalError: { msg: 'reply too large' } });
@@ -163,12 +198,12 @@ describe('backend.errors', () => {
 			expect(err.message).toBe('reply too large');
 		});
 
-		it('should map RateLimited', () => {
+		it('should map RateLimited to its own error, which the send flows take as no answer yet', () => {
 			const err = mapBtcGetSpendableUtxosError({
 				RateLimited: { max_calls: 15, window_ns: 60_000_000_000n, caller: mockPrincipal }
 			});
 
-			expect(err).toBeInstanceOf(CanisterInternalError);
+			expect(err).toBeInstanceOf(BtcSpendableUtxosRateLimitedError);
 			expect(err.message).toBe(
 				'Rate limit exceeded. Maximum of 15 calls allowed every 60 seconds.'
 			);
@@ -189,6 +224,48 @@ describe('backend.errors', () => {
 
 			expect(err).toBeInstanceOf(CanisterInternalError);
 			expect(err.message).toBe('Unknown BtcGetSpendableUtxosError');
+		});
+	});
+
+	describe('mapBtcGetBalanceError', () => {
+		it('should map InternalError', () => {
+			const err = mapBtcGetBalanceError({ InternalError: { msg: 'no public key' } });
+
+			expect(err).toBeInstanceOf(CanisterInternalError);
+			expect(err.message).toBe('no public key');
+		});
+
+		it('should map BalanceUnavailable', () => {
+			const err = mapBtcGetBalanceError({ BalanceUnavailable: { msg: 'canister rejected' } });
+
+			expect(err).toBeInstanceOf(CanisterInternalError);
+			expect(err.message).toBe('Bitcoin balance unavailable: canister rejected');
+		});
+
+		it('should map RateLimited', () => {
+			const err = mapBtcGetBalanceError({
+				RateLimited: { max_calls: 20, window_ns: 60_000_000_000n, caller: mockPrincipal }
+			});
+
+			expect(err).toBeInstanceOf(CanisterInternalError);
+			expect(err.message).toBe(
+				'Rate limit exceeded. Maximum of 20 calls allowed every 60 seconds.'
+			);
+		});
+
+		it('should map InvalidDelegationChain', () => {
+			const err = mapBtcGetBalanceError({ InvalidDelegationChain: { msg: 'chain expired' } });
+
+			expect(err).toBeInstanceOf(CanisterInternalError);
+			expect(err.message).toBe('II delegation chain verification failed: chain expired');
+		});
+
+		it('should return unknown error for unrecognized variant', () => {
+			// @ts-expect-error testing unknown error variant
+			const err = mapBtcGetBalanceError({ SomeOther: null });
+
+			expect(err).toBeInstanceOf(CanisterInternalError);
+			expect(err.message).toBe('Unknown BtcGetBalanceError');
 		});
 	});
 

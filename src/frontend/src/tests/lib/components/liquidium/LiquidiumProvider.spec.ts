@@ -71,6 +71,24 @@ describe('LiquidiumProvider', () => {
 		expect(container).toHaveTextContent('BTC');
 	});
 
+	it("shows Liquidium's tagline in the header", () => {
+		liquidiumStore.set({ markets: [market], portfolio: null, assetPrices: {} });
+
+		const { container } = render(LiquidiumProvider);
+
+		expect(container).toHaveTextContent(en.liquidium.text.description);
+	});
+
+	it('shows the top earn rates above the markets', () => {
+		liquidiumStore.set({ markets: [market], portfolio: null, assetPrices: {} });
+
+		const { container } = render(LiquidiumProvider);
+
+		expect(container).toHaveTextContent(
+			new RegExp(`${en.liquidium.text.top_earn_rates}.*${en.liquidium.text.markets}`)
+		);
+	});
+
 	it('hides the positions section when there are no reserves', () => {
 		liquidiumStore.set({ markets: [market], portfolio: null, assetPrices: {} });
 

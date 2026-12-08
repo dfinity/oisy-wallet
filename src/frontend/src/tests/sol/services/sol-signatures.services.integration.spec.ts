@@ -9,6 +9,7 @@ import { SolanaNetworks } from '$sol/types/network';
 import type { SolSignaturesCursor, SolSignaturesPage } from '$sol/types/sol-api';
 import type { SolRpcTransaction, SolSignature, SolTransactionUi } from '$sol/types/sol-transaction';
 import { isSolNetBalanceChangeSol } from '$sol/utils/sol-net-changes.utils';
+import { toDisplayedSplAmount } from '$sol/utils/sol-scaled-ui-amount-display.utils';
 import {
 	fixtureSolAddresses,
 	fixtureSolAtaAddresses
@@ -297,17 +298,30 @@ describe('sol-signatures.services integration', () => {
 					ZERO
 				);
 
-				const { spl } = await loadSolNetworkBalances({
+				const { spl, scaledUiAmounts: reads } = await loadSolNetworkBalances({
 					address,
 					network: SolanaNetworks.mainnet,
 					tokens: walletTokens(address)
 				});
 
+				const scaledUiAmounts = Object.fromEntries(
+					Object.entries(reads ?? {}).map(([mint, read]) => [mint, read?.config])
+				);
+
 				const { [tokenAddress]: fetchedSplBalance } = spl;
 
 				// A token whose balance could not be read is left out, so it must be there to reconcile.
 				expect(fetchedSplBalance).toBeDefined();
-				expect(transactionBalance).toBe(fetchedSplBalance);
+
+				// The balance of a mint with a scaled UI amount is the scaled one, and the history it adds
+				// up to is scaled the same way.
+				expect(
+					toDisplayedSplAmount({
+						amount: transactionBalance,
+						tokenAddress,
+						scaledUiAmounts
+					})
+				).toBe(fetchedSplBalance);
 			},
 			600000
 		);

@@ -4,11 +4,14 @@ import {
 } from '$env/tokens/tokens-icrc/tokens.icrc.additional.env';
 import { IC_CKBTC_MINTER_CANISTER_ID } from '$env/tokens/tokens-icrc/tokens.icrc.ck.btc.env';
 import { ETHEREUM_TOKEN } from '$env/tokens/tokens.eth.env';
+import { IC_BUILTIN_TOKENS } from '$env/tokens/tokens.ic.env';
 import type { IcCkInterface, IcInterface } from '$icp/types/ic-token';
 import { getIcrcAccount } from '$icp/utils/icrc-account.utils';
 import {
 	CUSTOM_NAMES_BY_LEDGER_CANISTER_ID,
 	CUSTOM_SYMBOLS_BY_LEDGER_CANISTER_ID,
+	isEmbeddedImage,
+	isLocalOrInlineLogo,
 	isTokenDip20,
 	isTokenIc,
 	isTokenIcp,
@@ -62,6 +65,28 @@ describe('icrc.utils', () => {
 				[mockToken.ledgerCanisterId]: { ...mockToken, icon: 'https://icon.png' }
 			}
 		};
+
+		it('should preserve a supplied ID when ledger metadata is loaded', () => {
+			const [builtin] = IC_BUILTIN_TOKENS;
+			const token = mapIcrcToken({ ...mockParams, id: builtin.id });
+
+			expect(token?.id).toBe(builtin.id);
+			expect(token?.symbol).toBe(mockToken.symbol);
+		});
+
+		it('should give another ledger its own ID even when its symbol matches a built-in token', () => {
+			const [builtin] = IC_BUILTIN_TOKENS;
+			const token = mapIcrcToken({
+				...mockParams,
+				metadata: [
+					[IcrcMetadataResponseEntries.SYMBOL, { Text: builtin.symbol }],
+					...mockMetadata.slice(1)
+				]
+			});
+
+			expect(token?.id).not.toBe(builtin.id);
+			expect(token?.id.description).toBe(builtin.symbol);
+		});
 
 		it('should return undefined if metadata is empty', () => {
 			expect(mapIcrcToken({ ...mockParams, metadata: [] })).toBeUndefined();
@@ -215,6 +240,98 @@ describe('icrc.utils', () => {
 			});
 			expect(token?.id.description).toBe(mockToken.symbol);
 		});
+
+		it.each([
+			'//host.example/icon.png',
+			'/\\host.example/icon.png',
+			' //host.example/icon.png',
+			'http://host.example/icon.png'
+		])(
+			'should use the static icon for a metadata logo that loads from another host: %s',
+			(logo) => {
+				const token = mapIcrcToken({
+					...mockParams,
+					metadata: [
+						...mockMetadata.slice(0, mockMetadata.length - 1),
+						[IcrcMetadataResponseEntries.LOGO, { Text: logo }]
+					],
+					icrcCustomTokens: {}
+				});
+
+				expect(token?.icon).toBe(`/icons/icrc/${mockToken.ledgerCanisterId}.png`);
+			}
+		);
+
+		it('should keep an inline image logo from metadata', () => {
+			const logo = 'data:image/png;base64,iVBORw0KGgo=';
+
+			const token = mapIcrcToken({
+				...mockParams,
+				metadata: [
+					...mockMetadata.slice(0, mockMetadata.length - 1),
+					[IcrcMetadataResponseEntries.LOGO, { Text: logo }]
+				],
+				icrcCustomTokens: {}
+			});
+
+			expect(token?.icon).toBe(logo);
+		});
+
+		it.each([
+			'/icons/icrc/ryjl3-tyaaa-aaaaa-aaaba-cai.png',
+			'/_app/immutable/assets/icon.svg',
+			'icon.png'
+		])(
+			'should use the static icon for a metadata logo that is a file on OISY but not its icon for this ledger: %s',
+			(logo) => {
+				const token = mapIcrcToken({
+					...mockParams,
+					metadata: [
+						...mockMetadata.slice(0, mockMetadata.length - 1),
+						[IcrcMetadataResponseEntries.LOGO, { Text: logo }]
+					],
+					icrcCustomTokens: {}
+				});
+
+				expect(token?.icon).toBe(`/icons/icrc/${mockToken.ledgerCanisterId}.png`);
+			}
+		);
+
+		it.each([
+			`/icons/sns/${mockValidIcToken.ledgerCanisterId}.png`,
+			`/icons/icrc/${mockValidIcToken.ledgerCanisterId}.svg`
+		])('should keep OISY own icon file for this ledger from metadata: %s', (logo) => {
+			const token = mapIcrcToken({
+				...mockParams,
+				metadata: [
+					...mockMetadata.slice(0, mockMetadata.length - 1),
+					[IcrcMetadataResponseEntries.LOGO, { Text: logo }]
+				],
+				icrcCustomTokens: {}
+			});
+
+			expect(token?.icon).toBe(logo);
+		});
+
+		it.each([
+			`/icons/icrc/${mockValidIcToken.ledgerCanisterId}.png/../ryjl3-tyaaa-aaaaa-aaaba-cai.png`,
+			`/icons/icrc/${mockValidIcToken.ledgerCanisterId}.png/%2e%2e/ryjl3-tyaaa-aaaaa-aaaba-cai.png`,
+			`/icons/icrc/${mockValidIcToken.ledgerCanisterId}.png\\..\\ryjl3-tyaaa-aaaaa-aaaba-cai.png`
+		])(
+			'should use the static icon for a metadata logo that steps out of OISY own icon file for this ledger: %s',
+			(logo) => {
+				const token = mapIcrcToken({
+					...mockParams,
+					metadata: [
+						...mockMetadata.slice(0, mockMetadata.length - 1),
+						[IcrcMetadataResponseEntries.LOGO, { Text: logo }]
+					],
+					icrcCustomTokens: {}
+				});
+
+				expect(token?.icon).toBe(`/icons/icrc/${mockToken.ledgerCanisterId}.png`);
+			}
+		);
 
 		it('should prioritize the icon from icrcCustomTokens instead of the icon from metadata', () => {
 			const metadataIcon = 'https://metadata-icon.png';
@@ -567,6 +684,60 @@ describe('icrc.utils', () => {
 
 				expect(token?.mintingAccount).toBeUndefined();
 			});
+		});
+	});
+
+	describe('isEmbeddedImage', () => {
+		it.each([
+			'data:image/png;base64,iVBORw0KGgo=',
+			'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=',
+			'data:image/svg+xml,%3Csvg%3E%3C/svg%3E',
+			'DATA:IMAGE/PNG;base64,iVBORw0KGgo='
+		])('should accept an image embedded in the string: %s', (logo) => {
+			expect(isEmbeddedImage(logo)).toBeTruthy();
+		});
+
+		it.each([
+			'/icons/sns/ledger.png',
+			'/_app/immutable/assets/icon.svg',
+			'icon.png',
+			'https://host.example/icon.png',
+			'//host.example/icon.png',
+			'ipfs://bafy/icon.png',
+			'data:text/html;base64,PGgxPjwvaDE+'
+		])('should refuse a logo that is not an embedded image: %s', (logo) => {
+			expect(isEmbeddedImage(logo)).toBeFalsy();
+		});
+	});
+
+	describe('isLocalOrInlineLogo', () => {
+		it.each([
+			'/icons/sns/ledger.png',
+			'/_app/immutable/assets/icon.svg',
+			'icon.png',
+			'data:image/png;base64,iVBORw0KGgo=',
+			'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=',
+			'DATA:IMAGE/PNG;base64,iVBORw0KGgo='
+		])('should accept a logo that loads from OISY or from the string: %s', (logo) => {
+			expect(isLocalOrInlineLogo(logo)).toBeTruthy();
+		});
+
+		it.each([
+			'https://host.example/icon.png',
+			'http://host.example/icon.png',
+			'//host.example/icon.png',
+			'/\\host.example/icon.png',
+			'\\\\host.example/icon.png',
+			' //host.example/icon.png',
+			'/\t/host.example/icon.png',
+			'//oisy.invalid/icon.png',
+			'/\\oisy.invalid/icon.png',
+			'//relative-logo.invalid/icon.png',
+			'/\\relative-logo.invalid/icon.png',
+			'ipfs://bafybeigdyrzt/icon.png',
+			'data:text/html;base64,PGgxPjwvaDE+'
+		])('should refuse a logo that loads from anywhere else: %s', (logo) => {
+			expect(isLocalOrInlineLogo(logo)).toBeFalsy();
 		});
 	});
 

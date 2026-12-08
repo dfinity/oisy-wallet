@@ -79,6 +79,12 @@ in the same PR — that's the
   itself (HTTP outcall data, merged lists, server-set fields) must pass
   `Validate` before it is written. See `update_price` in
   [`exchange/mod.rs`](../../../src/backend/src/exchange/mod.rs).
+- **Keys must decode cheaply.** A `StableBTreeMap` decodes every key it
+  compares, so a lookup decodes a few keys in every node on its path.
+  Write a key's bytes by hand, as `StoredTokenId` and
+  the composite keys in
+  [`types/storable.rs`](../../../src/backend/src/types/storable.rs) do; a
+  `Candid<T>` key pays a full Candid decode, plus `Validate`, per comparison.
 - Adding, renaming, or repurposing a `MemoryId` is a state migration. See
   [`workflows/state-and-migrations.md`](./workflows/state-and-migrations.md)
   for the contract.
@@ -87,13 +93,20 @@ in the same PR — that's the
 
 Public update / query handlers should declare the right guard:
 
-| Caller class                                  | Guard                       | Defined in                        |
-| --------------------------------------------- | --------------------------- | --------------------------------- |
-| Anonymous OK                                  | _none_                      | —                                 |
-| Authenticated, profile may not yet exist      | `caller_is_not_anonymous`   | `src/backend/src/utils/guards.rs` |
-| Authenticated, must have a registered profile | `caller_is_registered_user` | same                              |
-| Controller-only (admin)                       | `caller_is_controller`      | same                              |
-| Allowed-callers list (admin / monitoring)     | `caller_is_allowed`         | same                              |
+| Caller class                                  | Guard                                | Defined in                        |
+| --------------------------------------------- | ------------------------------------ | --------------------------------- |
+| Anonymous OK                                  | _none_                               | —                                 |
+| Authenticated, profile may not yet exist      | `caller_is_not_anonymous`            | `src/backend/src/utils/guards.rs` |
+| Authenticated, must have a registered profile | `caller_is_registered_user`          | same                              |
+| Controller-only (admin)                       | `caller_is_controller`               | same                              |
+| Allowed-callers list (admin / monitoring)     | `caller_is_allowed`                  | same                              |
+| Frontend API key rotators, or a controller    | `caller_is_frontend_api_key_rotator` | same                              |
+| Query that must not run as an update          | `called_as_query`                    | same                              |
+
+Anyone can call a `#[query]` as an update: it then runs on every node, the
+canister pays for it, and its heap writes are discarded. Give a public query
+whose work is heavy, or that relies on a heap cache, the `called_as_query`
+guard (as `http_request` has).
 
 Apply with `#[update(guard = "caller_is_X")]` /
 `#[query(guard = "caller_is_X")]`. New guards live in
@@ -177,6 +190,29 @@ allowance already consumed by the spender and charges another approval fee.
 for replenishing signing allowances; do not generalise this to retries of a
 one-shot approval, which should preserve their transaction identity.
 
+## Calls to a canister the caller names — short deadline, capped, small reply
+
+While a call waits for its reply, the system holds the cycles set aside for that
+reply. A canister the caller names (the token ledger of a tip, for example)
+answers when it likes and with what it likes, so:
+
+- Use `Call::bounded_wait` with a deadline of its own, well below the 300 s
+  default. The deadline bounds how long one call holds its reservation.
+- Cap how many such calls are open at once, and turn a request away before its
+  call leaves the canister when the cap is reached. How many calls are open
+  follows the request rate, so only a cap bounds what is held in total.
+- Check the reply's size before decoding it, and stop calling a canister whose
+  reply was over the limit. The caller pays for every byte of a reply when it
+  arrives (up to 2 MiB, over 5B cycles on a 34-node subnet), so turning the
+  reply down saves nothing; not calling that canister again does. Calls already
+  open to it by then still pay, so also cap the calls open to any one canister.
+
+Worked example: `LEDGER_CALL_TIMEOUT_SECONDS`, `LedgerCallSlot` and
+`MAX_LEDGER_REPLY_BYTES` with `check_reply_size` in
+[`tips/icrc2.rs`](../../../src/backend/src/tips/icrc2.rs), with the caps
+`MAX_OPEN_TIP_LEDGER_CALLS` and `MAX_OPEN_CALLS_PER_TIP_LEDGER` in
+[`shared::types::tip`](../../../src/shared/src/types/tip.rs).
+
 ## Threshold signatures — chain-fusion signer only
 
 - Direct calls to `sign_with_ecdsa` / `sign_with_schnorr` are forbidden
@@ -218,9 +254,11 @@ one-shot approval, which should preserve their transaction identity.
   `ic_cdk::api::instruction_counter()` passes a budget well below the 40B
   limit, always after at least one item, and schedules the next batch from
   the last key it reached. Take the budget check as a closure so unit tests
-  can drive it. Examples: `contacts::migration::schedule_batch` and the tip
+  can drive it. Examples: `contacts::migration::schedule_batch`, the tip
   sweep (`utils::housekeeping::schedule_tip_sweep_batch` over
-  `tips::service::prune_expired_tips`).
+  `tips::service::prune_expired_tips`) and the share prune
+  (`utils::housekeeping::schedule_share_prune_batch` over
+  `personal_notes::share::service::prune_expired_shares`).
 - **Exchange rates:** Controllers store API keys via `set_api_keys`. Periodic
   refreshes are opt-in: they run only when `coingecko_api_key` is set and
   `exchange_rate_enabled` is `opt true` (`null` / unset is treated as disabled). See

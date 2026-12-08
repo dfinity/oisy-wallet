@@ -79,7 +79,15 @@ export interface BtcGetPendingTransactionParams {
 	iiDelegationChain: Nullable<IIDelegationChain>;
 }
 
+export interface GetFrontendApiKeysParams {
+	iiDelegationChain: Nullable<IIDelegationChain>;
+}
+
 export type BtcGetSpendableUtxosParams = BtcGetPendingTransactionParams;
+
+export interface BtcGetBalanceParams extends BtcGetPendingTransactionParams {
+	minConfirmations?: number;
+}
 
 export interface BtcBroadcastTransactionParams extends BtcGetPendingTransactionParams {
 	// Fully signed and consensus-serialized.

@@ -37,12 +37,18 @@ import {
 	buildLifiQuoteRequest,
 	findLifiIntermediateToken,
 	findLifiListedToken,
+	isLifiBtcInsufficientFundsError,
 	mapLifiSwapResult
 } from '$lib/utils/lifi-swap.utils';
 import { isNetworkIdSOLMainnet } from '$lib/utils/network.utils';
 import { resolveSwapTokenLookup } from '$lib/utils/swap-tokens-filter.utils';
 import { untilAborted } from '$lib/utils/timeout.utils';
 import { splTokens } from '$sol/derived/spl.derived';
+import {
+	toSplRawAmount,
+	toSplScaledAmount,
+	toStoredSplScaledAmount
+} from '$sol/services/spl-scaled-ui-amount.services';
 import { isNullish, nonNullish, notEmptyString } from '@dfinity/utils';
 import {
 	ChainId,
@@ -127,11 +133,20 @@ const SWAP_OFFER_ERROR_SEVERITIES: Partial<
 	[PLAUSIBLE_EVENT_SWAP_OFFER_ERROR_TYPES.REQUEST_FAILED]: PLAUSIBLE_EVENT_SEVERITIES.WARN
 };
 
+// LI.FI's no-route codes for a BTC source: `1002`, no route (HTTP 404); and `1008`, a bridge that
+// failed to quote or refused the address (HTTP 424). Its balance codes are
+// `isLifiBtcInsufficientFundsError`'s.
+const LIFI_BTC_NO_ROUTE_CODES = [1002, 1008];
+
 // LI.FI's error text can carry the request URL, and with it the user's address, so only an
 // allow-listed category and the HTTP status are reported.
-const toSwapOfferError = (
-	err: unknown
-): { type: PLAUSIBLE_EVENT_SWAP_OFFER_ERROR_TYPES; status?: number } => {
+const toSwapOfferError = ({
+	err,
+	request
+}: {
+	err: unknown;
+	request: QuoteRequestFromAmount;
+}): { type: PLAUSIBLE_EVENT_SWAP_OFFER_ERROR_TYPES; status?: number } => {
 	if (err instanceof LifiQuoteRejectedError) {
 		return { type: PLAUSIBLE_EVENT_SWAP_OFFER_ERROR_TYPES.QUOTE_REJECTED };
 	}
@@ -140,20 +155,35 @@ const toSwapOfferError = (
 	// a reason of its own.
 	if (err instanceof LifiRouteUnsupportedError) {
 		return nonNullish(err.cause)
-			? toSwapOfferError(err.cause)
+			? toSwapOfferError({ err: err.cause, request })
 			: { type: PLAUSIBLE_EVENT_SWAP_OFFER_ERROR_TYPES.NO_ROUTE };
 	}
 
 	// `LIFI_QUOTE_TIMEOUT_MS` aborts the fetch, and the SDK wraps that abort as it does any error; a
-	// Solana ceiling read that outlasts it rejects with the abort unwrapped.
+	// Solana read that outlasts it, of a ceiling or a mint, rejects with the abort unwrapped.
 	const abort = err instanceof SDKError ? err.cause : err;
 
 	if (abort instanceof DOMException && abort.name === 'TimeoutError') {
 		return { type: PLAUSIBLE_EVENT_SWAP_OFFER_ERROR_TYPES.TIMEOUT };
 	}
 
-	const status =
-		err instanceof SDKError && err.cause instanceof HTTPError ? err.cause.status : undefined;
+	const httpError =
+		err instanceof SDKError && err.cause instanceof HTTPError ? err.cause : undefined;
+	const status = httpError?.status;
+
+	// A BTC address whose UTXOs LI.FI finds missing or too small is the insufficient balance the swap
+	// form already explains from its own UTXO selection, not a missing route.
+	if (request.fromChain === ChainId.BTC) {
+		if (isLifiBtcInsufficientFundsError({ err, request })) {
+			return { type: PLAUSIBLE_EVENT_SWAP_OFFER_ERROR_TYPES.INSUFFICIENT_FUNDS, status };
+		}
+
+		const code = httpError?.responseBody?.code;
+
+		if (nonNullish(code) && LIFI_BTC_NO_ROUTE_CODES.includes(code)) {
+			return { type: PLAUSIBLE_EVENT_SWAP_OFFER_ERROR_TYPES.NO_ROUTE, status };
+		}
+	}
 
 	// 404 is "no available quotes"; 422 is "none of the available routes could generate a
 	// transaction" — both mean there is no route to offer.
@@ -191,8 +221,8 @@ const fetchTrustedLifiQuote = async ({
  * A Solana source's transaction is read as its binding reads it, which also gives the LI.FI ceiling
  * the form budgets (`loadLifiSolQuoteCeiling`).
  *
- * When an EVM source's best route goes through a bridge in a shape the calldata binding refuses
- * (Across behind a DEX swap, or any bridge followed by another step), LI.FI is asked once more
+ * When an EVM or BTC source's best route goes through a bridge in a shape `isLifiRouteExecutable`
+ * refuses (Across behind a DEX swap, or any bridge followed by another step), LI.FI is asked once more
  * without that bridge, so that another allowed one can serve the pair; that request is the one
  * execution re-quotes with. Both requests share the caller's deadline: the form waits for every
  * provider's answer.
@@ -288,7 +318,8 @@ const loadLifiIntermediateToken = async ({
 	if (
 		request.fromChain === request.toChain ||
 		request.toChain === ChainId.SOL ||
-		toSwapOfferError(err).type !== PLAUSIBLE_EVENT_SWAP_OFFER_ERROR_TYPES.NO_ROUTE
+		request.fromChain === ChainId.BTC ||
+		toSwapOfferError({ err, request }).type !== PLAUSIBLE_EVENT_SWAP_OFFER_ERROR_TYPES.NO_ROUTE
 	) {
 		return;
 	}
@@ -306,21 +337,110 @@ const loadLifiIntermediateToken = async ({
 	}
 };
 
-const loadLifiSwapQuote = async ({
+// LI.FI counts in raw amounts. A destination with a scaled UI amount is shown in its scaled terms;
+// the quote itself, which the swap binds and signs, keeps LI.FI's raw amounts.
+const toScaledLifiOffer = async ({
+	offer,
+	destinationToken
+}: {
+	offer: SwapMappedResult;
+	destinationToken: Token;
+}): Promise<SwapMappedResult> =>
+	offer.provider !== SwapProvider.LIFI
+		? offer
+		: {
+				...offer,
+				receiveAmount: await toSplScaledAmount({
+					token: destinationToken,
+					amount: offer.receiveAmount
+				}),
+				receiveOutMinimum: await toSplScaledAmount({
+					token: destinationToken,
+					amount: offer.receiveOutMinimum
+				})
+			};
+
+// An offer as `fetchLifiSwapQuote` serves it, cached or not: stated again from LI.FI's raw amounts
+// with the destination's multiplier in effect, which a scheduled switch or a newer read can change
+// within the cache window. The offer itself is served while that states it as it is, and also
+// without a multiplier in the store.
+const restateLifiOffer = ({
+	offer,
+	destinationToken
+}: {
+	offer: SwapMappedResult | undefined;
+	destinationToken: Token;
+}): SwapMappedResult | undefined => {
+	if (offer?.provider !== SwapProvider.LIFI) {
+		return offer;
+	}
+
+	const { toAmount, toAmountMin } = offer.swapDetails.estimate;
+
+	const receiveAmount = toStoredSplScaledAmount({
+		token: destinationToken,
+		amount: BigInt(toAmount)
+	});
+	const receiveOutMinimum = toStoredSplScaledAmount({
+		token: destinationToken,
+		amount: BigInt(toAmountMin)
+	});
+
+	return isNullish(receiveAmount) ||
+		isNullish(receiveOutMinimum) ||
+		(receiveAmount === offer.receiveAmount && receiveOutMinimum === offer.receiveOutMinimum)
+		? offer
+		: { ...offer, receiveAmount, receiveOutMinimum };
+};
+
+const trackLifiSwapOfferError = ({
+	err,
 	request,
 	sourceToken,
 	destinationToken,
 	amount
 }: Pick<LifiQuoteParams, 'sourceToken' | 'destinationToken' | 'amount'> & {
+	err: unknown;
 	request: QuoteRequestFromAmount;
+}) => {
+	const { type, status } = toSwapOfferError({ err, request });
+	const severity = SWAP_OFFER_ERROR_SEVERITIES[type];
+
+	trackSwapOffer({
+		sourceToken,
+		destinationToken,
+		amount,
+		metadata: {
+			result_status: PLAUSIBLE_EVENT_RESULT_STATUSES.ERROR,
+			result_error_type: type,
+			...(nonNullish(status) && { result_error_code: String(status) }),
+			...(nonNullish(severity) && { event_severity: severity })
+		}
+	});
+};
+
+const loadLifiSwapQuote = async ({
+	request,
+	sourceToken,
+	destinationToken,
+	amount,
+	signal
+}: Pick<LifiQuoteParams, 'sourceToken' | 'destinationToken' | 'amount'> & {
+	request: QuoteRequestFromAmount;
+	signal: AbortSignal;
 }): Promise<LifiQuoteOutcome> => {
 	const sourceNetworkId = sourceToken.network.id;
-	const signal = AbortSignal.timeout(LIFI_QUOTE_TIMEOUT_MS);
 
 	try {
-		const offer = mapLifiSwapResult(
-			await fetchExecutableLifiQuote({ request, sourceNetworkId, signal })
-		);
+		const executable = await fetchExecutableLifiQuote({ request, sourceNetworkId, signal });
+
+		// The mint read behind a scaled destination cannot be handed the signal either, so it is
+		// bounded from here as the ceiling is: the cache shares a request still in flight, however
+		// long it takes.
+		const offer = await untilAborted({
+			operation: toScaledLifiOffer({ offer: mapLifiSwapResult(executable), destinationToken }),
+			signal
+		});
 
 		const destinationUsdValue = get(exchanges)?.[destinationToken.id]?.usd;
 
@@ -338,20 +458,7 @@ const loadLifiSwapQuote = async ({
 
 		return { offer };
 	} catch (err: unknown) {
-		const { type, status } = toSwapOfferError(err);
-		const severity = SWAP_OFFER_ERROR_SEVERITIES[type];
-
-		trackSwapOffer({
-			sourceToken,
-			destinationToken,
-			amount,
-			metadata: {
-				result_status: PLAUSIBLE_EVENT_RESULT_STATUSES.ERROR,
-				result_error_type: type,
-				...(nonNullish(status) && { result_error_code: String(status) }),
-				...(nonNullish(severity) && { event_severity: severity })
-			}
-		});
+		trackLifiSwapOfferError({ err, request, sourceToken, destinationToken, amount });
 
 		return {
 			intermediateToken: await loadLifiIntermediateToken({
@@ -407,25 +514,48 @@ export const fetchLifiSwapQuote = async (
 		return;
 	}
 
-	const request = buildLifiQuoteRequest(params);
+	const formRequest = buildLifiQuoteRequest(params);
 
-	if (isNullish(request)) {
+	if (isNullish(formRequest)) {
 		return;
 	}
 
 	params.onProviderParticipating?.(SwapProvider.LIFI);
 
+	const { sourceToken, destinationToken, amount } = params;
+
+	// One deadline for the source's mint read and the quote that follows it.
+	const signal = AbortSignal.timeout(LIFI_QUOTE_TIMEOUT_MS);
+
+	let fromAmount: bigint;
+
+	try {
+		// LI.FI is asked for the raw amount: a source with a scaled UI amount is typed in its scaled
+		// terms. Its mint read cannot be handed the signal, so it is bounded from here.
+		fromAmount = await untilAborted({
+			operation: toSplRawAmount({ token: sourceToken, amount }),
+			signal
+		});
+	} catch (err: unknown) {
+		trackLifiSwapOfferError({ err, request: formRequest, sourceToken, destinationToken, amount });
+
+		return;
+	}
+
+	const request: QuoteRequestFromAmount = { ...formRequest, fromAmount: `${fromAmount}` };
+
 	const key = JSON.stringify(request);
 
 	if (nonNullish(quoteCache) && quoteCache.key === key && isFresh(quoteCache)) {
-		return toLifiSwapQuoteResult(await quoteCache.result);
+		return restateLifiOffer({
+			offer: toLifiSwapQuoteResult(await quoteCache.result),
+			destinationToken
+		});
 	}
-
-	const { sourceToken, destinationToken, amount } = params;
 
 	const entry: LifiQuoteCacheEntry = {
 		key,
-		result: loadLifiSwapQuote({ request, sourceToken, destinationToken, amount })
+		result: loadLifiSwapQuote({ request, sourceToken, destinationToken, amount, signal })
 	};
 
 	quoteCache = entry;
@@ -435,7 +565,7 @@ export const fetchLifiSwapQuote = async (
 
 	entry.settledAt = Date.now();
 
-	return toLifiSwapQuoteResult(outcome);
+	return restateLifiOffer({ offer: toLifiSwapQuoteResult(outcome), destinationToken });
 };
 
 /**

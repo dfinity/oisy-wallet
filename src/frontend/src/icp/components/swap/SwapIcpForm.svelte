@@ -258,6 +258,14 @@
 	// needs an offer to exist, and this message only appears when none did.
 	let messageBoxError = $derived(errorMessage ?? oisyTradeNotOfferedMessage);
 
+	// ICPSwap still quotes from a paused pool, but that quote is no offer. When nothing else is
+	// offered, the fan-out names the pause, and the form says so instead of "not offered".
+	let icpSwapPoolPausedMessage = $derived(
+		noOfferQuoted && $swapAmountsStore?.quoteError?.type === 'icp-swap-pool-paused'
+			? $i18n.swap.text.icp_swap_pool_paused_info
+			: undefined
+	);
+
 	const customValidate = (userAmount: bigint): TokenActionErrorType => {
 		if (isNullish($sourceToken)) {
 			return undefined;
@@ -324,7 +332,8 @@
 <SwapForm
 	fee={totalFee}
 	{isSwapAmountsLoading}
-	notOfferedExplained={nonNullish(oisyTradeNotOfferedMessage)}
+	notOfferedExplained={nonNullish(oisyTradeNotOfferedMessage) ||
+		nonNullish(icpSwapPoolPausedMessage)}
 	{onClose}
 	onCustomValidate={customValidate}
 	{onNext}
@@ -340,6 +349,13 @@
 				<MessageBox level={nonNullish(messageBoxError) ? 'error' : 'info'}>
 					{messageBoxError ?? infoMessage}
 				</MessageBox>
+			</div>
+		{/if}
+
+		<!-- A box of its own: an OISY Trade amount error can stand at the same time, and both are true. -->
+		{#if nonNullish(icpSwapPoolPausedMessage)}
+			<div in:fade>
+				<MessageBox level="info">{icpSwapPoolPausedMessage}</MessageBox>
 			</div>
 		{/if}
 	{/snippet}

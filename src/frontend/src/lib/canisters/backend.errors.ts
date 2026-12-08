@@ -2,16 +2,19 @@ import type {
 	AllowSigningError,
 	BtcAddPendingTransactionError,
 	BtcBroadcastTransactionError,
+	BtcGetBalanceError,
 	BtcGetFeePercentilesError,
 	BtcGetPendingTransactionsError,
 	BtcGetSpendableUtxosError,
 	GetAllowedCyclesError,
+	GetFrontendApiKeysError,
 	PersonalNoteError,
 	RateLimitError,
 	SignOnramperWidgetUrlError
 } from '$declarations/backend/backend.did';
 import {
 	BtcBroadcastTransactionCanisterError,
+	BtcSpendableUtxosRateLimitedError,
 	CanisterInternalError,
 	OnramperRateLimitedError,
 	OnramperSecretNotConfiguredError,
@@ -128,11 +131,47 @@ export const mapBtcGetPendingTransactionsError = (
 	return assertNeverOr(err, new CanisterInternalError('Unknown BtcGetPendingTransactionsError'));
 };
 
+export const mapGetFrontendApiKeysError = (err: GetFrontendApiKeysError): CanisterInternalError => {
+	if ('RateLimited' in err) {
+		return mapRateLimitError(err.RateLimited);
+	}
+
+	if ('InvalidDelegationChain' in err) {
+		return new CanisterInternalError(
+			`II delegation chain verification failed: ${err.InvalidDelegationChain.msg}`
+		);
+	}
+
+	return assertNeverOr(err, new CanisterInternalError('Unknown GetFrontendApiKeysError'));
+};
+
 export const mapBtcGetSpendableUtxosError = (
 	err: BtcGetSpendableUtxosError
 ): CanisterInternalError => {
 	if ('InternalError' in err) {
 		return new CanisterInternalError(err.InternalError.msg);
+	}
+
+	if ('RateLimited' in err) {
+		return new BtcSpendableUtxosRateLimitedError(mapRateLimitError(err.RateLimited).message);
+	}
+
+	if ('InvalidDelegationChain' in err) {
+		return new CanisterInternalError(
+			`II delegation chain verification failed: ${err.InvalidDelegationChain.msg}`
+		);
+	}
+
+	return assertNeverOr(err, new CanisterInternalError('Unknown BtcGetSpendableUtxosError'));
+};
+
+export const mapBtcGetBalanceError = (err: BtcGetBalanceError): CanisterInternalError => {
+	if ('InternalError' in err) {
+		return new CanisterInternalError(err.InternalError.msg);
+	}
+
+	if ('BalanceUnavailable' in err) {
+		return new CanisterInternalError(`Bitcoin balance unavailable: ${err.BalanceUnavailable.msg}`);
 	}
 
 	if ('RateLimited' in err) {
@@ -145,7 +184,7 @@ export const mapBtcGetSpendableUtxosError = (
 		);
 	}
 
-	return assertNeverOr(err, new CanisterInternalError('Unknown BtcGetSpendableUtxosError'));
+	return assertNeverOr(err, new CanisterInternalError('Unknown BtcGetBalanceError'));
 };
 
 export const mapBtcGetFeePercentilesError = (

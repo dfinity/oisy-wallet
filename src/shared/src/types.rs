@@ -16,6 +16,7 @@ pub mod dapp;
 pub mod delegation;
 pub mod exchange;
 pub mod experimental_feature;
+pub mod frontend_api_keys;
 pub mod network;
 pub mod notification;
 pub mod number;

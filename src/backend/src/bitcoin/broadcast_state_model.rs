@@ -394,7 +394,7 @@ mod tests {
         MAX_BROADCAST_ATTEMPTS,
     };
     use crate::{
-        bitcoin::pending_tx_model::BtcUserPendingTransactionsModel,
+        bitcoin::pending_tx_model::{BtcUserPendingTransactionsModel, TipUtxos},
         types::BtcUserPendingTransactionsMap,
     };
 
@@ -533,6 +533,7 @@ mod tests {
             principal(),
             ADDRESS,
             &[unrelated],
+            &TipUtxos::Unread,
             RESERVED_AT_NS + 1,
             RESERVED_AT_NS + 2,
         );

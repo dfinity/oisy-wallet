@@ -4,13 +4,47 @@ use candid::Principal;
 use ic_cdk_bitcoin_canister::{Txid, Utxo};
 use shared::types::bitcoin::StoredPendingTransaction;
 
-use crate::types::{BtcUserPendingTransactionsMap, Candid, StoredPrincipal};
+use crate::{
+    bitcoin::utxo_read_model::KEPT_UTXO_READ_TTL_NS,
+    types::{BtcUserPendingTransactionsMap, Candid, StoredPrincipal},
+};
 
 const MAX_PENDING_TRANSACTIONS: usize = 1000;
 
 const MAX_ADDRESS_COUNT_PER_USER: usize = 20;
 
 const HOUR_IN_NS: u64 = 60 * 60 * 1_000_000_000;
+
+/// How long past its hour a pending transaction waits for a read of the chain tip that can tell
+/// whether it is in a block. A read the page budget stops goes on in later calls for as long as it
+/// can be continued, which is this long after its first page, so one begun at the transaction's
+/// hour finishes within it if it can.
+const TIP_READ_WAIT_NS: u64 = KEPT_UTXO_READ_TTL_NS;
+
+/// What a pruning knows of an address's utxos at the chain tip (see
+/// [`BtcUserPendingTransactionsModel::prune_pending_transactions`]).
+pub enum TipUtxos {
+    /// Not read, or its read failed or cannot be continued by a later call.
+    Unread,
+    /// Its read stopped on the page budget, and a later call goes on with it.
+    Reading,
+    /// Read in full, as of `read_started_ns`.
+    Read {
+        outpoints: HashSet<(Txid, u32)>,
+        read_started_ns: u64,
+    },
+}
+
+impl TipUtxos {
+    /// The tip as `utxos`, read from `read_started_ns` on.
+    #[must_use]
+    pub fn read(utxos: &[Utxo], read_started_ns: u64) -> Self {
+        Self::Read {
+            outpoints: outpoints(utxos),
+            read_started_ns,
+        }
+    }
+}
 
 // With this structure, if multiple users share the same address
 // they wouldn't share the pending transactions.
@@ -86,24 +120,33 @@ impl<'a> BtcUserPendingTransactionsModel<'a> {
 
     /// Prunes pending transactions for a specific principal.
     /// A pending transaction can be pruned for two reasons:
-    /// - Transaction is older than 1 hour. We consider that if a pending transaction is older than
-    ///   one hour it means it failed, and we can free to utxos to be used again. This applies to
-    ///   every address of the principal.
+    /// - Transaction is older than 1 hour and not in a block. Its utxos are freed, so the user can
+    ///   send again, with a higher fee if needed, which replaces the transaction still waiting. A
+    ///   transaction already in a block is kept while one of its utxos is still in `current_utxos`:
+    ///   those are read at the confirmations a send waits for, so they still list a utxo spent in a
+    ///   block that is not that deep yet, and a send could pick it again. `tip_utxos` are the
+    ///   address's utxos at the chain tip, and a utxo listed in `current_utxos` but missing there
+    ///   is spent in such a block. A tip read before the transaction was an hour old cannot tell
+    ///   whether it waited the hour, nor can a tip still being read ([`TipUtxos::Reading`]), so the
+    ///   transaction stays until a tip read after its hour tells, for at most `TIP_READ_WAIT_NS`
+    ///   past its hour. Without a tip ([`TipUtxos::Unread`]), as when its read fails or cannot be
+    ///   kept for a later call, nothing counts as spent there and the transaction is freed after
+    ///   the hour as before: a tip that cannot be read never keeps a transaction.
     /// - None of the transaction's utxos are present in the current utxos list. We use the pending
     ///   transactions to avoid double spending. Once we know that an utxos is not available, we can
     ///   remove the pending transaction. Normally, all utxos of a pending transaction should be
     ///   present or not. Partial presence could happen if the utxos of a pending transaction were
     ///   not really used in the transaction. We don't remove in partial presence because, in the
-    ///   end, partial presence will be temporary for one hour.
+    ///   end, the first rule ends it.
     ///
-    /// The second rule matches utxos by outpoint, as every other reservation check does. A
-    /// reservation's value and height are whatever was reserved, and the height changes when a
-    /// reorg mines the funding transaction again, so they say nothing about whether the output is
-    /// spent.
+    /// Both rules match utxos by outpoint, as every other reservation check does. A reservation's
+    /// value and height are whatever was reserved, and the height changes when a reorg mines the
+    /// funding transaction again, so they say nothing about whether the output is spent.
     ///
-    /// The second rule applies only to the pending transactions of `utxos_address`, the address
+    /// Both rules apply only to the pending transactions of `utxos_address`, the address
     /// `current_utxos` were fetched for. The principal has one address per network, and the utxos
-    /// of one network say nothing about the reservations of another.
+    /// of one network say nothing about the reservations of another, so those wait for a call on
+    /// their own network.
     ///
     /// The second rule also skips pending transactions created at or after `snapshot_started_ns`,
     /// the time the caller started fetching `current_utxos`. Concurrent calls interleave across
@@ -121,6 +164,7 @@ impl<'a> BtcUserPendingTransactionsModel<'a> {
         principal: Principal,
         utxos_address: &str,
         current_utxos: &[Utxo],
+        tip_utxos: &TipUtxos,
         snapshot_started_ns: u64,
         now_ns: u64,
     ) {
@@ -133,19 +177,24 @@ impl<'a> BtcUserPendingTransactionsModel<'a> {
             return;
         };
 
-        let current_outpoints: HashSet<(Txid, u32)> = current_utxos
-            .iter()
-            .map(|u| (u.outpoint.txid, u.outpoint.vout))
-            .collect();
+        let current_outpoints = outpoints(current_utxos);
 
         let mut changed = false;
         let mut addresses_to_remove = Vec::new();
         for (address, transactions) in &mut address_map {
-            let current_utxos_apply = address == utxos_address && !current_utxos.is_empty();
+            let is_utxos_address = address == utxos_address;
+            let current_utxos_apply = is_utxos_address && !current_utxos.is_empty();
 
             let initial_len = transactions.len();
             transactions.retain(|pending_transaction| {
-                let is_old = pending_transaction.created_at_timestamp_ns + HOUR_IN_NS < now_ns;
+                let is_old = is_utxos_address
+                    && is_older_than_an_hour(pending_transaction, now_ns)
+                    && !stays_for_the_tip(
+                        pending_transaction,
+                        &current_outpoints,
+                        tip_utxos,
+                        now_ns,
+                    );
 
                 let none_of_tx_utxos_are_still_present = current_utxos_apply
                     && pending_transaction.created_at_timestamp_ns < snapshot_started_ns
@@ -179,6 +228,26 @@ impl<'a> BtcUserPendingTransactionsModel<'a> {
                     .insert(stored_principal, Candid(address_map));
             }
         }
+    }
+
+    /// Whether pruning `utxos_address` at `now_ns` needs the address's utxos at the chain tip: a
+    /// pending transaction there is older than an hour and one of its utxos is still in
+    /// `current_utxos`, so only the tip tells whether it is in a block (see
+    /// [`Self::prune_pending_transactions`]).
+    pub fn needs_tip_utxos(
+        &self,
+        principal: &Principal,
+        utxos_address: &str,
+        current_utxos: &[Utxo],
+        now_ns: u64,
+    ) -> bool {
+        let current_outpoints = outpoints(current_utxos);
+        self.get_pending_transactions(principal, utxos_address)
+            .iter()
+            .any(|transaction| {
+                is_older_than_an_hour(transaction, now_ns)
+                    && spends_listed_utxo(transaction, &current_outpoints)
+            })
     }
 
     /// Checks whether the provided UTXOs intersect with any existing pending
@@ -326,6 +395,71 @@ impl<'a> BtcUserPendingTransactionsModel<'a> {
     }
 }
 
+fn outpoints(utxos: &[Utxo]) -> HashSet<(Txid, u32)> {
+    utxos
+        .iter()
+        .map(|u| (u.outpoint.txid, u.outpoint.vout))
+        .collect()
+}
+
+fn is_older_than_an_hour(transaction: &StoredPendingTransaction, now_ns: u64) -> bool {
+    transaction.created_at_timestamp_ns + HOUR_IN_NS < now_ns
+}
+
+/// Whether `transaction` spends a utxo that `current_outpoints` still list.
+fn spends_listed_utxo(
+    transaction: &StoredPendingTransaction,
+    current_outpoints: &HashSet<(Txid, u32)>,
+) -> bool {
+    transaction
+        .utxos
+        .iter()
+        .any(|u| current_outpoints.contains(&(u.outpoint.txid, u.outpoint.vout)))
+}
+
+/// Whether `transaction` spends a utxo that `current_outpoints` still list but `tip_outpoints`
+/// lack, i.e. one spent in a block not yet deep enough to leave `current_outpoints`.
+fn spends_listed_utxo_missing_at_tip(
+    transaction: &StoredPendingTransaction,
+    current_outpoints: &HashSet<(Txid, u32)>,
+    tip_outpoints: &HashSet<(Txid, u32)>,
+) -> bool {
+    transaction.utxos.iter().any(|u| {
+        let outpoint = (u.outpoint.txid, u.outpoint.vout);
+        current_outpoints.contains(&outpoint) && !tip_outpoints.contains(&outpoint)
+    })
+}
+
+/// Whether `transaction`, older than an hour at `now_ns`, stays reserved for what `tip_utxos` show
+/// (see [`BtcUserPendingTransactionsModel::prune_pending_transactions`]): it is in a block, or the
+/// tip cannot tell yet and the transaction has waited less than `TIP_READ_WAIT_NS` past its hour.
+fn stays_for_the_tip(
+    transaction: &StoredPendingTransaction,
+    current_outpoints: &HashSet<(Txid, u32)>,
+    tip_utxos: &TipUtxos,
+    now_ns: u64,
+) -> bool {
+    let waits_for_the_tip = || {
+        spends_listed_utxo(transaction, current_outpoints)
+            && now_ns
+                < transaction
+                    .created_at_timestamp_ns
+                    .saturating_add(HOUR_IN_NS + TIP_READ_WAIT_NS)
+    };
+
+    match tip_utxos {
+        TipUtxos::Unread => false,
+        TipUtxos::Reading => waits_for_the_tip(),
+        TipUtxos::Read {
+            outpoints,
+            read_started_ns,
+        } => {
+            spends_listed_utxo_missing_at_tip(transaction, current_outpoints, outpoints)
+                || (!is_older_than_an_hour(transaction, *read_started_ns) && waits_for_the_tip())
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::{cell::RefCell, collections::HashMap, sync::LazyLock};
@@ -339,7 +473,7 @@ mod tests {
     use pretty_assertions::assert_eq;
     use shared::types::bitcoin::StoredPendingTransaction;
 
-    use super::{BtcUserPendingTransactionsModel, HOUR_IN_NS};
+    use super::{BtcUserPendingTransactionsModel, TipUtxos, HOUR_IN_NS, TIP_READ_WAIT_NS};
     use crate::types::{BtcUserPendingTransactionsMap, Candid, StoredPrincipal};
 
     const TXID_A: [u8; 32] = [0xAA; 32];
@@ -580,9 +714,17 @@ mod tests {
         let pending_txs = model.get_pending_transactions(&principal, ADDRESS_1);
         assert_eq!(pending_txs.len(), 2);
 
-        let all_utxos = &[(*UTXO_1).clone(), (*UTXO_2).clone()];
+        let all_utxos: &[Utxo] = &[(*UTXO_1).clone(), (*UTXO_2).clone()];
 
-        model.prune_pending_transactions(principal, ADDRESS_1, all_utxos, now_ns + 1, now_ns + 1);
+        // Still unspent at the tip: the old transaction is not in a block.
+        model.prune_pending_transactions(
+            principal,
+            ADDRESS_1,
+            all_utxos,
+            &TipUtxos::read(all_utxos, now_ns + 1),
+            now_ns + 1,
+            now_ns + 1,
+        );
 
         let pending_txs = model.get_pending_transactions(&principal, ADDRESS_1);
         assert_eq!(pending_txs.len(), 1);
@@ -623,6 +765,7 @@ mod tests {
             principal,
             ADDRESS_1,
             available_utxos,
+            &TipUtxos::Unread,
             now_ns + 1,
             now_ns + 1,
         );
@@ -666,6 +809,7 @@ mod tests {
             principal,
             ADDRESS_1,
             available_utxos,
+            &TipUtxos::Unread,
             now_ns + 1,
             now_ns + 1,
         );
@@ -694,7 +838,14 @@ mod tests {
             .add_pending_transaction(principal, ADDRESS_1.to_string(), pending.clone())
             .unwrap();
 
-        model.prune_pending_transactions(principal, ADDRESS_1, &[], now_ns + 1, now_ns + 1);
+        model.prune_pending_transactions(
+            principal,
+            ADDRESS_1,
+            &[],
+            &TipUtxos::Unread,
+            now_ns + 1,
+            now_ns + 1,
+        );
 
         let pending_txs = model.get_pending_transactions(&principal, ADDRESS_1);
         assert_eq!(pending_txs.len(), 1);
@@ -719,7 +870,14 @@ mod tests {
             .add_pending_transaction(principal, ADDRESS_1.to_string(), expired)
             .unwrap();
 
-        model.prune_pending_transactions(principal, ADDRESS_1, &[], now_ns, now_ns);
+        model.prune_pending_transactions(
+            principal,
+            ADDRESS_1,
+            &[],
+            &TipUtxos::Unread,
+            now_ns,
+            now_ns,
+        );
 
         let pending_txs = model.get_pending_transactions(&principal, ADDRESS_1);
         assert_eq!(pending_txs, vec![]);
@@ -756,6 +914,7 @@ mod tests {
             principal,
             ADDRESS_2,
             &[(*UTXO_5).clone()],
+            &TipUtxos::Unread,
             now_ns + 1,
             now_ns + 1,
         );
@@ -767,8 +926,10 @@ mod tests {
         assert_eq!(pending_txs, vec![]);
     }
 
+    // The utxos of one network say nothing about whether a transaction on another is in a block,
+    // so an old transaction waits for a call on its own network.
     #[test]
-    fn test_prune_other_address_still_prunes_expired() {
+    fn test_prune_other_address_keeps_old_until_its_own_address_is_fetched() {
         let (mut map, _mm) = setup();
         let mut model = BtcUserPendingTransactionsModel::new(&mut map, None, None);
         let principal = Principal::from_text(PRINCIPAL_TEXT_1).unwrap();
@@ -776,25 +937,265 @@ mod tests {
         let yesterday_ns = 1_000_000;
         let now_ns = yesterday_ns + HOUR_IN_NS + 1;
 
-        let expired = StoredPendingTransaction {
+        let old = StoredPendingTransaction {
             txid: vec![1, 2, 3],
             utxos: vec![(*UTXO_1).clone()],
             created_at_timestamp_ns: yesterday_ns,
         };
         model
-            .add_pending_transaction(principal, ADDRESS_1.to_string(), expired)
+            .add_pending_transaction(principal, ADDRESS_1.to_string(), old.clone())
             .unwrap();
 
+        let other_network_utxos: &[Utxo] = &[(*UTXO_5).clone()];
         model.prune_pending_transactions(
             principal,
             ADDRESS_2,
-            &[(*UTXO_1).clone()],
+            other_network_utxos,
+            &TipUtxos::read(other_network_utxos, now_ns),
+            now_ns,
+            now_ns,
+        );
+
+        let pending_txs = model.get_pending_transactions(&principal, ADDRESS_1);
+        assert_eq!(pending_txs, vec![old]);
+
+        let own_utxos: &[Utxo] = &[(*UTXO_1).clone()];
+        model.prune_pending_transactions(
+            principal,
+            ADDRESS_1,
+            own_utxos,
+            &TipUtxos::read(own_utxos, now_ns),
             now_ns,
             now_ns,
         );
 
         let pending_txs = model.get_pending_transactions(&principal, ADDRESS_1);
         assert_eq!(pending_txs, vec![]);
+    }
+
+    // A transaction in a block spends utxos that the confirmed view still lists until the block is
+    // deep enough. Freeing them by age alone would let the next send pick an input already spent.
+    #[test]
+    fn test_prune_keeps_old_transaction_in_a_block_until_its_utxos_leave_the_confirmed_view() {
+        let (mut map, _mm) = setup();
+        let mut model = BtcUserPendingTransactionsModel::new(&mut map, None, None);
+        let principal = Principal::from_text(PRINCIPAL_TEXT_1).unwrap();
+
+        let yesterday_ns = 1_000_000;
+        let now_ns = yesterday_ns + HOUR_IN_NS + 1;
+
+        let in_a_block = StoredPendingTransaction {
+            txid: vec![1, 2, 3],
+            utxos: vec![(*UTXO_1).clone()],
+            created_at_timestamp_ns: yesterday_ns,
+        };
+        model
+            .add_pending_transaction(principal, ADDRESS_1.to_string(), in_a_block.clone())
+            .unwrap();
+
+        model.prune_pending_transactions(
+            principal,
+            ADDRESS_1,
+            &[(*UTXO_1).clone(), (*UTXO_2).clone()],
+            &TipUtxos::read(&[(*UTXO_2).clone()], now_ns),
+            now_ns,
+            now_ns,
+        );
+
+        let pending_txs = model.get_pending_transactions(&principal, ADDRESS_1);
+        assert_eq!(pending_txs, vec![in_a_block]);
+
+        // Deep enough: the confirmed view no longer lists the input.
+        model.prune_pending_transactions(
+            principal,
+            ADDRESS_1,
+            &[(*UTXO_2).clone()],
+            &TipUtxos::read(&[(*UTXO_2).clone()], now_ns),
+            now_ns,
+            now_ns,
+        );
+
+        let pending_txs = model.get_pending_transactions(&principal, ADDRESS_1);
+        assert_eq!(pending_txs, vec![]);
+    }
+
+    /// An old transaction, created at `created_ns`, whose utxo the confirmed view still lists,
+    /// pruned at `now_ns` with `tip_utxos`. Returns whether it is still reserved.
+    fn old_transaction_stays(created_ns: u64, tip_utxos: &TipUtxos, now_ns: u64) -> bool {
+        let (mut map, _mm) = setup();
+        let mut model = BtcUserPendingTransactionsModel::new(&mut map, None, None);
+        let principal = Principal::from_text(PRINCIPAL_TEXT_1).unwrap();
+
+        model
+            .add_pending_transaction(
+                principal,
+                ADDRESS_1.to_string(),
+                StoredPendingTransaction {
+                    txid: vec![1, 2, 3],
+                    utxos: vec![(*UTXO_1).clone()],
+                    created_at_timestamp_ns: created_ns,
+                },
+            )
+            .unwrap();
+
+        model.prune_pending_transactions(
+            principal,
+            ADDRESS_1,
+            &[(*UTXO_1).clone(), (*UTXO_2).clone()],
+            tip_utxos,
+            now_ns,
+            now_ns,
+        );
+
+        !model
+            .get_pending_transactions(&principal, ADDRESS_1)
+            .is_empty()
+    }
+
+    // A tip read the page budget stopped goes on in later calls, so an old transaction it would
+    // decide waits for it, but no longer than the wait.
+    #[test]
+    fn test_prune_keeps_old_transaction_while_its_tip_is_still_being_read() {
+        let created_ns = 1_000_000;
+        let hour_passed_ns = created_ns + HOUR_IN_NS + 1;
+        let wait_over_ns = created_ns + HOUR_IN_NS + TIP_READ_WAIT_NS;
+
+        assert!(old_transaction_stays(
+            created_ns,
+            &TipUtxos::Reading,
+            hour_passed_ns
+        ));
+        assert!(old_transaction_stays(
+            created_ns,
+            &TipUtxos::Reading,
+            wait_over_ns - 1
+        ));
+        assert!(!old_transaction_stays(
+            created_ns,
+            &TipUtxos::Reading,
+            wait_over_ns
+        ));
+    }
+
+    // A tip read before the transaction was an hour old cannot show it waited the hour: the
+    // transaction may have entered a block since. It waits for a tip read after its hour, but no
+    // longer than the wait, while a tip read after its hour that lists its utxo frees it.
+    #[test]
+    fn test_prune_frees_old_transaction_only_on_a_tip_read_after_its_hour() {
+        let created_ns = 1_000_000;
+        let hour_passed_ns = created_ns + HOUR_IN_NS + 1;
+        let wait_over_ns = created_ns + HOUR_IN_NS + TIP_READ_WAIT_NS;
+        let unspent_at_tip = |read_started_ns| {
+            TipUtxos::read(&[(*UTXO_1).clone(), (*UTXO_2).clone()], read_started_ns)
+        };
+
+        let read_before_its_hour = unspent_at_tip(created_ns + HOUR_IN_NS);
+        assert!(old_transaction_stays(
+            created_ns,
+            &read_before_its_hour,
+            hour_passed_ns
+        ));
+        assert!(!old_transaction_stays(
+            created_ns,
+            &read_before_its_hour,
+            wait_over_ns
+        ));
+
+        assert!(!old_transaction_stays(
+            created_ns,
+            &unspent_at_tip(hour_passed_ns),
+            hour_passed_ns
+        ));
+
+        // Spent at the tip, it is in a block, whenever the tip was read.
+        assert!(old_transaction_stays(
+            created_ns,
+            &TipUtxos::read(&[(*UTXO_2).clone()], created_ns + HOUR_IN_NS),
+            wait_over_ns
+        ));
+    }
+
+    // A tip that cannot be read, as when its read fails or cannot be kept for a later call, keeps
+    // nothing: an old transaction is freed after the hour as before, so such a tip never locks its
+    // utxos.
+    #[test]
+    fn test_prune_releases_old_transaction_with_a_listed_utxo_when_the_tip_is_unknown() {
+        let (mut map, _mm) = setup();
+        let mut model = BtcUserPendingTransactionsModel::new(&mut map, None, None);
+        let principal = Principal::from_text(PRINCIPAL_TEXT_1).unwrap();
+
+        let yesterday_ns = 1_000_000;
+        let now_ns = yesterday_ns + HOUR_IN_NS + 1;
+
+        let old = StoredPendingTransaction {
+            txid: vec![1, 2, 3],
+            utxos: vec![(*UTXO_1).clone()],
+            created_at_timestamp_ns: yesterday_ns,
+        };
+        model
+            .add_pending_transaction(principal, ADDRESS_1.to_string(), old)
+            .unwrap();
+
+        model.prune_pending_transactions(
+            principal,
+            ADDRESS_1,
+            &[(*UTXO_1).clone()],
+            &TipUtxos::Unread,
+            now_ns,
+            now_ns,
+        );
+
+        let pending_txs = model.get_pending_transactions(&principal, ADDRESS_1);
+        assert_eq!(pending_txs, vec![]);
+    }
+
+    #[test]
+    fn test_needs_tip_utxos_only_for_an_old_transaction_with_a_listed_utxo() {
+        let (mut map, _mm) = setup();
+        let mut model = BtcUserPendingTransactionsModel::new(&mut map, None, None);
+        let principal = Principal::from_text(PRINCIPAL_TEXT_1).unwrap();
+
+        let yesterday_ns = 1_000_000;
+        let now_ns = yesterday_ns + HOUR_IN_NS + 1;
+
+        model
+            .add_pending_transaction(
+                principal,
+                ADDRESS_1.to_string(),
+                StoredPendingTransaction {
+                    txid: vec![1, 2, 3],
+                    utxos: vec![(*UTXO_1).clone()],
+                    created_at_timestamp_ns: yesterday_ns,
+                },
+            )
+            .unwrap();
+        model
+            .add_pending_transaction(
+                principal,
+                ADDRESS_1.to_string(),
+                StoredPendingTransaction {
+                    txid: vec![4, 5, 6],
+                    utxos: vec![(*UTXO_2).clone()],
+                    created_at_timestamp_ns: now_ns,
+                },
+            )
+            .unwrap();
+
+        // Old, and its utxo is listed.
+        assert!(model.needs_tip_utxos(&principal, ADDRESS_1, &[(*UTXO_1).clone()], now_ns));
+        // Only the young transaction's utxo is listed.
+        assert!(!model.needs_tip_utxos(&principal, ADDRESS_1, &[(*UTXO_2).clone()], now_ns));
+        // Nothing listed.
+        assert!(!model.needs_tip_utxos(&principal, ADDRESS_1, &[], now_ns));
+        // Not old yet.
+        assert!(!model.needs_tip_utxos(
+            &principal,
+            ADDRESS_1,
+            &[(*UTXO_1).clone()],
+            yesterday_ns + HOUR_IN_NS
+        ));
+        // Another address.
+        assert!(!model.needs_tip_utxos(&principal, ADDRESS_2, &[(*UTXO_1).clone()], now_ns));
     }
 
     // Regression: concurrent calls interleave across the utxo fetch. A snapshot that started
@@ -833,6 +1234,7 @@ mod tests {
             principal,
             ADDRESS_1,
             &[(*UTXO_5).clone()],
+            &TipUtxos::Unread,
             snapshot_started_ns,
             snapshot_started_ns + 2,
         );
@@ -1212,6 +1614,7 @@ mod tests {
             principal,
             ADDRESS_1,
             std::slice::from_ref(&reported),
+            &TipUtxos::Unread,
             2_000,
             3_000,
         );
@@ -1223,7 +1626,14 @@ mod tests {
         assert_eq!(model.spendable_utxos(principal, vec![reported], 10), vec![]);
 
         // Once the outpoint is gone, the reservation goes too.
-        model.prune_pending_transactions(principal, ADDRESS_1, &[(*UTXO_2).clone()], 2_000, 3_000);
+        model.prune_pending_transactions(
+            principal,
+            ADDRESS_1,
+            &[(*UTXO_2).clone()],
+            &TipUtxos::Unread,
+            2_000,
+            3_000,
+        );
         assert_eq!(
             model.get_pending_transactions(&principal, ADDRESS_1),
             vec![]

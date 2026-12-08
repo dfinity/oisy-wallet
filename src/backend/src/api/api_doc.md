@@ -12,7 +12,9 @@ Personal data and wallet-related records are generally scoped to that caller;
 never assume that a method can read or change another user's data. Some methods
 require a non-anonymous caller or an existing OISY user profile. Configuration
 and administrative methods are restricted to canister controllers and, for some
-read-only ones, configured allowed callers. Check the method comments and result
+read-only ones, configured allowed callers; `set_frontend_api_keys`,
+`clear_frontend_api_keys` and `get_frontend_api_key_rotators` are also open to
+the rotators the controllers list. Check the method comments and result
 variants in Candid before calling an endpoint.
 
 `has_user_profile` and `new_user_signups_allowed` are read-only queries that

@@ -10,6 +10,7 @@ import type {
 	CreateTipRequest,
 	CustomToken,
 	DeletePersonalNoteRequest,
+	FrontendApiKeys,
 	GetActiveUserTransactionsResponse,
 	GetAllowedCyclesResponse,
 	MyTip,
@@ -34,6 +35,7 @@ import type {
 	AllowSigningParams,
 	BtcAddPendingTransactionParams,
 	BtcBroadcastTransactionParams,
+	BtcGetBalanceParams,
 	BtcGetFeePercentilesParams,
 	BtcGetPendingTransactionParams,
 	BtcGetSpendableUtxosParams,
@@ -44,6 +46,7 @@ import type {
 	GetContactImagesParams,
 	GetContactParams,
 	GetContactsPageParams,
+	GetFrontendApiKeysParams,
 	GetPendingTransactionsOutcome,
 	GetUserProfileResponse,
 	GetUserTransactionsParams,
@@ -139,6 +142,15 @@ export const exchangeRateEnabled = async ({
 	return exchangeRateEnabled({ certified });
 };
 
+export const getFrontendApiKeys = async ({
+	identity,
+	...params
+}: CanisterApiFunctionParams<GetFrontendApiKeysParams>): Promise<FrontendApiKeys> => {
+	const { getFrontendApiKeys } = await backendCanister({ identity });
+
+	return getFrontendApiKeys(params);
+};
+
 export const addPendingBtcTransaction = async ({
 	identity,
 	...params
@@ -164,6 +176,15 @@ export const getPendingBtcTransactions = async ({
 	const { btcGetPendingTransactions } = await backendCanister({ identity });
 
 	return btcGetPendingTransactions(params);
+};
+
+export const getBtcBalance = async ({
+	identity,
+	...params
+}: CanisterApiFunctionParams<BtcGetBalanceParams>): Promise<bigint> => {
+	const { btcGetBalance } = await backendCanister({ identity });
+
+	return btcGetBalance(params);
 };
 
 export const getSpendableBtcUtxos = async ({

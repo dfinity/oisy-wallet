@@ -12,6 +12,7 @@ import type {
 	CustomToken,
 	DeletePersonalNoteRequest,
 	ExchangeRate,
+	FrontendApiKeys,
 	GetActiveUserTransactionsResponse,
 	GetAllowedCyclesResponse,
 	MyTip,
@@ -34,10 +35,12 @@ import {
 	mapAllowSigningError,
 	mapBtcAddPendingTransactionError,
 	mapBtcBroadcastTransactionError,
+	mapBtcGetBalanceError,
 	mapBtcGetFeePercentilesError,
 	mapBtcGetPendingTransactionsError,
 	mapBtcGetSpendableUtxosError,
 	mapGetAllowedCyclesError,
+	mapGetFrontendApiKeysError,
 	mapPersonalNotesVetkeyError,
 	mapSignOnramperWidgetUrlError
 } from '$lib/canisters/backend.errors';
@@ -56,11 +59,13 @@ import type {
 	AllowSigningParams,
 	BtcAddPendingTransactionParams,
 	BtcBroadcastTransactionParams,
+	BtcGetBalanceParams,
 	BtcGetFeePercentilesParams,
 	BtcGetPendingTransactionParams,
 	BtcGetSpendableUtxosParams,
 	CreateActiveUserTransactionParams,
 	CreateUserProfileResponse,
+	GetFrontendApiKeysParams,
 	GetPendingTransactionsOutcome,
 	GetUserProfileResponse,
 	GetUserTransactionsParams,
@@ -246,6 +251,20 @@ export class BackendCanister extends Canister<BackendService> {
 		return exchange_rate_enabled();
 	};
 
+	getFrontendApiKeys = async ({
+		iiDelegationChain
+	}: GetFrontendApiKeysParams): Promise<FrontendApiKeys> => {
+		const { get_frontend_api_keys } = this.caller({ certified: true });
+
+		const response = await get_frontend_api_keys({ ii_delegation_chain: iiDelegationChain });
+
+		if ('Ok' in response) {
+			return response.Ok;
+		}
+
+		throw mapGetFrontendApiKeysError(response.Err);
+	};
+
 	btcAddPendingTransaction = async ({
 		txId,
 		iiDelegationChain,
@@ -314,7 +333,8 @@ export class BackendCanister extends Canister<BackendService> {
 			return { response: transactions };
 		}
 
-		// In case of rate limit reached, we ignore the error and let the user continue (for now).
+		// In case of rate limit reached, we return no transactions with `rateLimitInfo` set. The send
+		// flows take that as no answer (`loadBtcPendingSentTransactions`); the balance polling goes on.
 		// TODO: improve placeholder with significant data, for now we do not use them
 		if ('RateLimited' in response.Err) {
 			return {
@@ -347,6 +367,27 @@ export class BackendCanister extends Canister<BackendService> {
 		// Unlike `btcGetPendingTransactions`, a rate limit throws too: an empty list would read as a
 		// wallet with nothing to spend.
 		throw mapBtcGetSpendableUtxosError(response.Err);
+	};
+
+	btcGetBalance = async ({
+		network,
+		minConfirmations,
+		iiDelegationChain
+	}: BtcGetBalanceParams): Promise<bigint> => {
+		const { btc_get_balance } = this.caller({ certified: true });
+
+		const response = await btc_get_balance({
+			network,
+			min_confirmations: toNullable(minConfirmations),
+			ii_delegation_chain: iiDelegationChain
+		});
+
+		if ('Ok' in response) {
+			return response.Ok.balance;
+		}
+
+		// A rate limit throws too: a balance that could not be read is not a balance of zero.
+		throw mapBtcGetBalanceError(response.Err);
 	};
 
 	btcGetCurrentFeePercentiles = async ({

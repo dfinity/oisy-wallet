@@ -4,8 +4,9 @@ use serde_bytes::ByteBuf;
 use super::{
     bitcoin::{
         BtcAddPendingTransactionError, BtcBroadcastTransactionError,
-        BtcBroadcastTransactionResponse, BtcGetPendingTransactionsError,
-        BtcGetPendingTransactionsReponse, BtcGetSpendableUtxosError, BtcGetSpendableUtxosResponse,
+        BtcBroadcastTransactionResponse, BtcGetBalanceError, BtcGetBalanceResponse,
+        BtcGetPendingTransactionsError, BtcGetPendingTransactionsReponse,
+        BtcGetSpendableUtxosError, BtcGetSpendableUtxosResponse,
     },
     dapp::AddDappSettingsError,
     notification::AddDismissedNotificationError,
@@ -22,6 +23,7 @@ use crate::types::{
     bitcoin::{BtcGetFeePercentilesError, BtcGetFeePercentilesResponse},
     contact::{Contact, ContactError, ContactImageEntry, ContactsPage},
     experimental_feature::UpdateExperimentalFeaturesSettingsError,
+    frontend_api_keys::{FrontendApiKeys, GetFrontendApiKeysError, SetFrontendApiKeysError},
     network::{SetTestnetsSettingsError, UpdateNetworksSettingsError},
     onramper::{SignOnramperWidgetUrlError, SignOnramperWidgetUrlResponse},
     personal_note::{PersonalNoteEntry, PersonalNoteError},
@@ -277,6 +279,22 @@ impl From<Result<BtcGetSpendableUtxosResponse, BtcGetSpendableUtxosError>>
         match result {
             Ok(response) => BtcGetSpendableUtxosResult::Ok(response),
             Err(err) => BtcGetSpendableUtxosResult::Err(err),
+        }
+    }
+}
+
+#[derive(CandidType, Deserialize, Clone, Eq, PartialEq, Debug)]
+pub enum BtcGetBalanceResult {
+    /// The balance was retrieved successfully.
+    Ok(BtcGetBalanceResponse),
+    /// The balance was not retrieved due to an error.
+    Err(BtcGetBalanceError),
+}
+impl From<Result<BtcGetBalanceResponse, BtcGetBalanceError>> for BtcGetBalanceResult {
+    fn from(result: Result<BtcGetBalanceResponse, BtcGetBalanceError>) -> Self {
+        match result {
+            Ok(response) => BtcGetBalanceResult::Ok(response),
+            Err(err) => BtcGetBalanceResult::Err(err),
         }
     }
 }
@@ -544,6 +562,19 @@ impl From<Result<SignOnramperWidgetUrlResponse, SignOnramperWidgetUrlError>>
             Err(err) => SignOnramperWidgetUrlResult::Err(err),
         }
     }
+}
+
+#[derive(CandidType, Deserialize, Clone, Eq, PartialEq, Debug)]
+pub enum GetFrontendApiKeysResult {
+    Ok(FrontendApiKeys),
+    Err(GetFrontendApiKeysError),
+}
+
+#[derive(CandidType, Deserialize, Clone, Eq, PartialEq, Debug)]
+pub enum SetFrontendApiKeysResult {
+    /// The keys given in the request were stored.
+    Ok,
+    Err(SetFrontendApiKeysError),
 }
 
 #[derive(CandidType, Deserialize, Clone, Eq, PartialEq, Debug)]

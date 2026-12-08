@@ -4,8 +4,10 @@ import { ZERO } from '$lib/constants/app.constants';
 import type { LifiQuoteRejectedError } from '$lib/types/errors';
 import { lifiRejectedError } from '$lib/utils/lifi-swap.utils';
 import {
+	ANCHOR_EVENT_IX_TAG,
 	JUPITER_ROUTE_V2_DISCRIMINATOR,
 	JUPITER_SHARED_ACCOUNTS_ROUTE_V2_DISCRIMINATOR,
+	JUPITER_SWAPS_EVENT_DISCRIMINATOR,
 	JUPITER_V6_PROGRAM,
 	LIFI_SOLANA_FEE_PROGRAM,
 	LIFI_SOLANA_FEE_PROGRAM_CLOCK,
@@ -25,6 +27,7 @@ import {
 } from '$sol/constants/sol.constants';
 import type { SolAddress } from '$sol/types/address';
 import type { SolInstruction } from '$sol/types/sol-instructions';
+import type { SolanaParsedAccountInfo, SolanaSimulatedInnerInstructions } from '$sol/types/sol-rpc';
 import type { SolSimulationResult } from '$sol/types/sol-simulation';
 import { calculateSolPrioritizationFee } from '$sol/utils/fee.utils';
 import { parseSolAtaInstruction } from '$sol/utils/sol-instructions-ata.utils';
@@ -32,6 +35,7 @@ import { parseSolComputeBudgetInstruction } from '$sol/utils/sol-instructions-co
 import { parseSolSystemInstruction } from '$sol/utils/sol-instructions-system.utils';
 import { parseSolToken2022Instruction } from '$sol/utils/sol-instructions-token-2022.utils';
 import { parseSolTokenInstruction } from '$sol/utils/sol-instructions-token.utils';
+import { parseTokenAccountState } from '$sol/utils/sol-simulation.utils';
 import { isNullish, nonNullish } from '@dfinity/utils';
 import { ComputeBudgetInstruction } from '@solana-program/compute-budget';
 import { SystemInstruction } from '@solana-program/system';
@@ -43,9 +47,13 @@ import {
 	type ExtensionArgs
 } from '@solana-program/token-2022';
 import {
+	getAddressDecoder,
+	getArrayDecoder,
 	getBase16Decoder,
+	getBase58Encoder,
 	getStructDecoder,
 	getU16Decoder,
+	getU32Decoder,
 	getU64Decoder,
 	isSignerRole,
 	isWritableRole,
@@ -98,6 +106,8 @@ export interface LifiSolInstructions {
 	createdAccounts: LifiSolCreatedAccount[];
 	// Whether the transaction closes the user's wrapped SOL account, which unwraps whatever it holds.
 	closesWrappedSolAccount: boolean;
+	// How many legs the route runs: the steps of its route plan.
+	routePlanLength: number;
 }
 
 export interface JupiterRouteArguments {
@@ -106,6 +116,7 @@ export interface JupiterRouteArguments {
 	slippageBps: number;
 	platformFeeBps: number;
 	positiveSlippageBps: number;
+	routePlanLength: number;
 }
 
 const jupiterRouteArgumentsDecoder = getStructDecoder([
@@ -113,11 +124,84 @@ const jupiterRouteArgumentsDecoder = getStructDecoder([
 	['quotedOutAmount', getU64Decoder()],
 	['slippageBps', getU16Decoder()],
 	['platformFeeBps', getU16Decoder()],
-	['positiveSlippageBps', getU16Decoder()]
+	['positiveSlippageBps', getU16Decoder()],
+	// The route plan's length prefix: its steps themselves are not decoded.
+	['routePlanLength', getU32Decoder()]
 ]);
 
-// The arguments above, then the route plan's length prefix.
+// The arguments above, the route plan's length prefix last.
 const JUPITER_ROUTE_ARGUMENTS_MIN_LENGTH = 26;
+
+/**
+ * One leg of a Jupiter route as the program records it after running it: the mint it sold and how
+ * much, the mint it bought and how much, and the venue's program.
+ */
+export interface JupiterRouteLeg {
+	inputMint: SolAddress;
+	inputAmount: bigint;
+	outputMint: SolAddress;
+	outputAmount: bigint;
+	amm: SolAddress;
+}
+
+// `SwapsEvent { swap_events: Vec<SwapEventV2> }`, from the program's on-chain IDL (2026-12-01).
+const jupiterSwapsEventDecoder = getArrayDecoder(
+	getStructDecoder([
+		['inputMint', getAddressDecoder()],
+		['inputAmount', getU64Decoder()],
+		['outputMint', getAddressDecoder()],
+		['outputAmount', getU64Decoder()],
+		['amm', getAddressDecoder()]
+	])
+);
+
+const JUPITER_SWAPS_EVENT_PREFIX = `${ANCHOR_EVENT_IX_TAG}${JUPITER_SWAPS_EVENT_DISCRIMINATOR}`;
+
+// The event tag and the event's discriminator, eight bytes each.
+const JUPITER_SWAPS_EVENT_PREFIX_LENGTH = 16;
+
+/**
+ * The legs of the Jupiter route a simulated run made, as Jupiter records them itself in its
+ * `SwapsEvent`, which it emits by an instruction to itself; `undefined` unless the run holds exactly
+ * one such event and it reads whole.
+ *
+ * Unlike what the legs move, which legs a route runs and which mint each sells do not depend on the
+ * state the run meets: the run lists the same legs when the transaction lands.
+ */
+export const jupiterRouteLegs = (
+	innerInstructions: SolanaSimulatedInnerInstructions
+): JupiterRouteLeg[] | undefined => {
+	const events = [...innerInstructions]
+		.flatMap(({ instructions }) => [...instructions])
+		// The RPC hands an instruction it cannot parse over with its raw data, which is how an
+		// instruction of Jupiter's own comes.
+		.flatMap((instruction) =>
+			'programId' in instruction &&
+			'data' in instruction &&
+			instruction.programId === JUPITER_V6_PROGRAM
+				? [getBase58Encoder().encode(instruction.data)]
+				: []
+		)
+		.filter(
+			(data) =>
+				getBase16Decoder().decode(data.slice(0, JUPITER_SWAPS_EVENT_PREFIX_LENGTH)) ===
+				JUPITER_SWAPS_EVENT_PREFIX
+		);
+
+	const [event, ...otherEvents] = events;
+
+	if (isNullish(event) || otherEvents.length > 0) {
+		return;
+	}
+
+	try {
+		const [legs, end] = jupiterSwapsEventDecoder.read(event, JUPITER_SWAPS_EVENT_PREFIX_LENGTH);
+
+		return end === event.length ? legs : undefined;
+	} catch (_: unknown) {
+		return undefined;
+	}
+};
 
 // Where a route entrypoint's arguments start, and the position of each account the binding reads,
 // from the program's on-chain IDL (2026-10-23, the destination's 2026-10-28).
@@ -167,8 +251,8 @@ const jupiterEntrypointOf = (data: ReadonlyUint8Array): JupiterEntrypoint | unde
 /**
  * The leading arguments of a Jupiter v6 `route_v2` or `shared_accounts_route_v2` instruction, as
  * the program's on-chain IDL lays them out; `undefined` for any other instruction of the program, or
- * data too short to hold them. The route plan that follows is not decoded: what it does is bound by
- * the minimum the program enforces on its output.
+ * data too short to hold them. The route plan that follows is not decoded: which of the user's
+ * accounts its legs can spend from is bound instead (`assertLifiSolUserAccounts`).
  */
 export const decodeJupiterRoute = (data: ReadonlyUint8Array): JupiterRouteArguments | undefined => {
 	const entrypoint = jupiterEntrypointOf(data);
@@ -199,7 +283,8 @@ type LifiSolStep =
 	| { kind: 'computeUnitPrice'; microLamports: bigint }
 	| { kind: 'feeProgram' }
 	| { kind: 'fee'; amount: bigint }
-	| { kind: 'wrap' }
+	| { kind: 'wrap'; amount: bigint }
+	| { kind: 'sync' }
 	| ({ kind: 'create' } & LifiSolCreatedAccount)
 	| { kind: 'close'; account: SolAddress }
 	| { kind: 'route'; route: JupiterRouteArguments };
@@ -288,8 +373,10 @@ const systemStep = ({
 
 	const { destination } = parsed.accounts;
 
-	if (destination.address === wrappedSolAccount) {
-		return { kind: 'wrap' };
+	// Only a native source is spent from the user's wrapped SOL account. For any other source, SOL
+	// wrapped there would be one more balance of the user's for the route's legs to spend.
+	if (destination.address === wrappedSolAccount && fromToken === SYSTEM_PROGRAM_ADDRESS) {
+		return { kind: 'wrap', amount: parsed.data.amount };
 	}
 
 	// LI.FI takes its fee from a native source in SOL, and from an SPL source in that token.
@@ -378,12 +465,14 @@ const tokenStep = ({
 }): LifiSolStep | undefined => {
 	const parsed = parse({ parser: parseSolTokenInstruction, instruction });
 
+	// A sync counts the lamports an account holds beyond its reserve as wrapped SOL, as a wrap does.
 	if (
 		parsed?.instructionType === TokenInstruction.SyncNative &&
 		hasShape({ instruction, accountsLength: 1, dataLength: 1 }) &&
-		parsed.accounts.account.address === accounts.wrappedSolAccount
+		parsed.accounts.account.address === accounts.wrappedSolAccount &&
+		binding.fromToken === SYSTEM_PROGRAM_ADDRESS
 	) {
-		return { kind: 'wrap' };
+		return { kind: 'sync' };
 	}
 
 	// Which account it may close depends on the rest of the transaction; who it pays and who signs
@@ -419,18 +508,19 @@ const routeMint = (token: SolAddress): SolAddress =>
 	token === SYSTEM_PROGRAM_ADDRESS ? WSOL_TOKEN.address : token;
 
 /**
- * A Jupiter route spending from the user's own account for the source mint and paying the
+ * A Jupiter route naming the user's own account for the source mint as its source and paying the
  * destination mint into the user's own account for it, signed for by the user.
  *
- * The simulation alone does not bind its source: lamports sent to the user's wrapped SOL account
- * and never synced are not part of its token amount, so a route that syncs and spends them leaves
- * that amount as it was, and the run shows no decrease. Bound to the source account, the route's
- * input is also in the source token's units, which the bound on the amount assumes.
+ * The source it names does not bind what its legs spend: Jupiter takes each leg's input from the
+ * token account the leg names itself, whichever account of the user's that is, and a simulation
+ * shows only what they spend at the moment it runs. Which of the user's accounts the legs can spend
+ * from is bound instead: SOL is wrapped for a native source only, and the transaction names no other
+ * account of the user's holding a balance (`assertLifiSolUserAccounts`).
  *
- * Nor does it bind the destination: it counts every token account the user owns, and anyone can
- * open one for the user without their signature. Paid into such an account, the output would still
- * be the user's, but OISY reads and spends only the associated one, so it would be lost to the
- * wallet.
+ * Nor does the simulation bind the destination: it counts every token account the user owns, and
+ * anyone can open one for the user without their signature. Paid into such an account, the output
+ * would still be the user's, but OISY reads and spends only the associated one, so it would be lost
+ * to the wallet.
  */
 const routeStep = ({
 	instruction,
@@ -529,8 +619,9 @@ const classify = (params: {
  * - exactly one compute unit limit, which the fee is priced from, and at most one price;
  * - LI.FI's fee instructions: its program with only its pinned accounts, and at most one fee
  *   transfer, to its pinned wallet, of at most `LIFI_FEE_BPS` of the amount;
- * - associated token accounts created for the user and paid by the user; the user's own wrapped SOL
- *   account funded by the user and synced;
+ * - associated token accounts created for the user and paid by the user; for a native source, the
+ *   user's own wrapped SOL account funded by the user, with no more than the amount less the fee,
+ *   and synced;
  * - closes paying the user, of accounts the transaction creates or of the user's wrapped SOL
  *   account (whether that one held wrapped SOL only the simulation says);
  * - exactly one Jupiter route, from the user's own account for the source mint to the destination
@@ -581,6 +672,13 @@ export const assertLifiSolInstructions = ({
 		throw rejected("the transaction's fee exceeds LI.FI's");
 	}
 
+	const wrapped = ofKind('wrap').reduce((acc, { amount }) => acc + amount, ZERO);
+
+	// What a native source's route wraps is SOL of the user's its legs can spend.
+	if (wrapped + feeAmount > binding.amount) {
+		throw rejected('the transaction wraps more than the amount');
+	}
+
 	const createdAccounts = ofKind('create').map(({ account, mint, tokenProgram }) => ({
 		account,
 		mint,
@@ -619,8 +717,65 @@ export const assertLifiSolInstructions = ({
 		computeUnitLimit: limit.units,
 		...(nonNullish(price) && { computeUnitPrice: price.microLamports }),
 		createdAccounts,
-		closesWrappedSolAccount: closes.some(({ account }) => account === accounts.wrappedSolAccount)
+		closesWrappedSolAccount: closes.some(({ account }) => account === accounts.wrappedSolAccount),
+		routePlanLength: route.route.routePlanLength
 	};
+};
+
+/**
+ * Refuses a LI.FI Solana transaction naming, as writable, a token account the user owns that holds
+ * a balance, other than `boundAccounts`: those of the source and the destination the binding
+ * derives. `accounts` are the transaction's writable accounts, as read from the chain.
+ *
+ * Jupiter takes each leg's input from the token account the leg names, signed for by the user, so a
+ * leg can spend from any token account of the user's the transaction names, and a simulation shows
+ * only what it spends at the moment it runs. An account holding nothing has nothing to spend; the
+ * accounts a route passes its tokens through between legs are such accounts. A wrapped SOL account
+ * holds every lamport beyond its rent-exempt reserve, synced or not: anyone may sync it.
+ *
+ * A token program's account the RPC could not parse is refused too, as neither its owner nor its
+ * balance can be read. A mint or a multisig holds no balance.
+ */
+export const assertLifiSolUserAccounts = ({
+	accounts,
+	userAddress,
+	boundAccounts
+}: {
+	accounts: { address: SolAddress; info: SolanaParsedAccountInfo }[];
+	userAddress: SolAddress;
+	boundAccounts: SolAddress[];
+}) => {
+	const holdsBalance = ({ address, info }: (typeof accounts)[number]): boolean => {
+		if (isNullish(info) || boundAccounts.includes(address)) {
+			return false;
+		}
+
+		const state = parseTokenAccountState(info);
+
+		if (isNullish(state)) {
+			if (
+				[TOKEN_PROGRAM_ADDRESS, TOKEN_2022_PROGRAM_ADDRESS].includes(info.owner) &&
+				(!('parsed' in info.data) ||
+					(info.data.parsed.type !== 'mint' && info.data.parsed.type !== 'multisig'))
+			) {
+				throw rejected('the transaction names a token-program account whose state cannot be read');
+			}
+
+			return false;
+		}
+
+		if (state.owner !== userAddress) {
+			return false;
+		}
+
+		const { amount, nativeReserve } = state;
+
+		return amount > ZERO || (nonNullish(nativeReserve) && info.lamports > nativeReserve);
+	};
+
+	if (accounts.some(holdsBalance)) {
+		throw rejected("the transaction names a token account of the user's holding a balance");
+	}
 };
 
 /**
@@ -725,10 +880,17 @@ export const callsUnpinnedProgram = (unreadPrograms: SolAddress[]): boolean =>
  *   wrapped SOL: the lamports it held are then the user's own coming back, and are not counted as
  *   received;
  * - no program called but known ones and the pinned LI.FI ones;
+ * - Jupiter's own record of the route (`jupiterRouteLegs`) listing one leg per step of its route
+ *   plan, `routePlanLength`, and no leg selling the destination token;
  * - no more than the amount of the source token spent, no other token account of the user's
  *   decreasing, and no more SOL spent than the amount of a native source plus `ceiling`;
  * - at least the reviewed minimum of the destination token received, or for native SOL, at least
  *   that minimum less `ceiling`, since the wallet's lamport change is net of the fee and the rent.
+ *
+ * Jupiter holds a route to its minimum by what its last legs pay into the destination, not by what
+ * the destination keeps: a leg selling the destination token from that account takes back what the
+ * route paid in, or what the account held, and how much it takes may differ once the transaction
+ * lands. Which legs run, and what each sells, does not differ, so those are what is held here.
  *
  * A simulation that failed, timed out or could not be read at one slot refuses the transaction.
  */
@@ -736,21 +898,34 @@ export const assertLifiSolSimulation = ({
 	result,
 	binding: { userAddress, fromToken, toToken, amount, displayedToAmountMin },
 	wrappedSolAccount,
-	ceiling
+	ceiling,
+	routePlanLength
 }: {
 	result: SolSimulationResult | undefined;
 	binding: LifiSolBinding;
 	wrappedSolAccount: SolAddress;
 	ceiling: bigint;
+	routePlanLength: number;
 }) => {
 	if (isNullish(result)) {
 		throw rejected('the simulation failed');
 	}
 
-	const { preview, unreadPrograms } = result;
+	const { preview, unreadPrograms, innerInstructions = [] } = result;
 
 	if (callsUnpinnedProgram(unreadPrograms)) {
 		throw rejected('the route calls a program outside the pinned ones');
+	}
+
+	const legs = jupiterRouteLegs(innerInstructions);
+
+	// A leg missing from the record is one whose sale could not be read.
+	if (isNullish(legs) || legs.length !== routePlanLength) {
+		throw rejected('the run does not record each leg of the route');
+	}
+
+	if (legs.some(({ inputMint }) => inputMint === routeMint(toToken))) {
+		throw rejected('a leg of the route sells the destination token');
 	}
 
 	if (isNullish(preview)) {

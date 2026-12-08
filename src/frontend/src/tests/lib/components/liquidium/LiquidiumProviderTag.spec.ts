@@ -4,11 +4,11 @@ import { LendBorrowProvider } from '$lib/types/lend-borrow';
 import { render } from '@testing-library/svelte';
 
 describe('LiquidiumProviderTag', () => {
-	it('renders the Liquidium provider name', () => {
-		const { container } = render(LiquidiumProviderTag);
+	it("shows Liquidium's logo, named Liquidium for screen readers", () => {
+		const { getByRole } = render(LiquidiumProviderTag);
 
-		expect(container).toHaveTextContent(
-			lendBorrowProvidersConfig[LendBorrowProvider.LIQUIDIUM].name
-		);
+		expect(
+			getByRole('img', { name: lendBorrowProvidersConfig[LendBorrowProvider.LIQUIDIUM].name })
+		).toBeInTheDocument();
 	});
 });

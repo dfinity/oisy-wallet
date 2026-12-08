@@ -16,13 +16,20 @@ import { LIFI_EXTERNAL_REF_KEYS } from '$lib/types/lifi';
 import { SwapProvider, type SwapLifiSolParams } from '$lib/types/swap';
 import { consoleError } from '$lib/utils/console.utils';
 import { toLifiExternalRefsMap } from '$lib/utils/lifi-active-tx.utils';
+import * as solanaApi from '$sol/api/solana.api';
+import { TOKEN_2022_PROGRAM_ADDRESS } from '$sol/constants/sol.constants';
 import { sendSignedTransaction } from '$sol/services/sol-send.services';
+import { splScaledUiAmountStore } from '$sol/stores/spl-scaled-ui-amount.store';
+import { SolanaNetworks } from '$sol/types/network';
+import type { SolanaParsedAccountInfo } from '$sol/types/sol-rpc';
 import { signTransaction } from '$sol/utils/sol-sign.utils';
 import { decodeTransactionMessage } from '$sol/utils/sol-transactions.utils';
+import { mockActiveUserTransaction } from '$tests/mocks/active-user-transactions.mock';
 import { mockIdentity } from '$tests/mocks/identity.mock';
 import { mockLifiSolSolToUsdc, mockLifiSolUser } from '$tests/mocks/lifi-sol-transaction.mock';
 import { mockLifiQuote } from '$tests/mocks/lifi.mock';
 import { mockPreflightContext } from '$tests/mocks/sol-error.mock';
+import { mockParsedMintAccount } from '$tests/mocks/sol-rpc.mock';
 import { mockValidSplToken } from '$tests/mocks/spl-tokens.mock';
 import { assertNonNullish } from '@dfinity/utils';
 import { HTTPError, SDKError, type LiFiStep } from '@lifi/sdk';
@@ -39,6 +46,7 @@ import {
 	type SignatureBytes,
 	type SignatureDictionary
 } from '@solana/kit';
+import type { MockInstance } from 'vitest';
 
 vi.mock('$lib/rest/lifi.rest', () => ({
 	fetchLifiQuote: vi.fn()
@@ -164,7 +172,7 @@ describe('lifi-sol-swap.services', () => {
 			[mockLifiSolUser]: userSignature
 		} as SignatureDictionary);
 		vi.mocked(sendSignedTransaction).mockResolvedValue(undefined);
-		vi.mocked(createActiveUserTransaction).mockResolvedValue(undefined);
+		vi.mocked(createActiveUserTransaction).mockResolvedValue(mockActiveUserTransaction);
 		vi.mocked(deleteActiveUserTransaction).mockResolvedValue(undefined);
 	});
 
@@ -254,6 +262,46 @@ describe('lifi-sol-swap.services', () => {
 				expect(sendSignedTransaction).not.toHaveBeenCalled();
 			};
 
+			// What the chain answers for a mint now, which the swap reads right before signing.
+			const mintAccount = ({
+				multiplier,
+				decimals
+			}: {
+				multiplier: number;
+				decimals: number;
+			}): NonNullable<SolanaParsedAccountInfo> =>
+				mockParsedMintAccount({
+					decimals,
+					scaledUiAmountConfig: {
+						multiplier: `${multiplier}`,
+						newMultiplier: `${multiplier}`,
+						newMultiplierEffectiveTimestamp: 0
+					}
+				});
+
+			let mints: Map<string, NonNullable<SolanaParsedAccountInfo>>;
+			let spyGetMultipleAccountsInfoWithContext: MockInstance<
+				typeof solanaApi.getMultipleAccountsInfoWithContext
+			>;
+
+			beforeEach(() => {
+				mints = new Map();
+
+				spyGetMultipleAccountsInfoWithContext = vi
+					.spyOn(solanaApi, 'getMultipleAccountsInfoWithContext')
+					.mockImplementation(({ addresses }) =>
+						// A read after the one the quote was made with.
+						Promise.resolve({
+							slot: 2n,
+							value: addresses.map((address) => mints.get(address) ?? null)
+						})
+					);
+			});
+
+			afterEach(() => {
+				spyGetMultipleAccountsInfoWithContext.mockRestore();
+			});
+
 			it.each([
 				{ case: 'another amount', change: { swapAmount: '0.2' } },
 				{ case: 'another user', change: { userAddress: usdc.address } }
@@ -265,6 +313,95 @@ describe('lifi-sol-swap.services', () => {
 				expect(fetchLifiQuote).not.toHaveBeenCalled();
 
 				expectNothingSigned();
+			});
+
+			describe('a source with a scaled UI amount', () => {
+				// Ten times the raw units the request asks for, typed in the scaled terms.
+				const scaledSource = {
+					...mockValidSplToken,
+					address: request.fromToken,
+					owner: TOKEN_2022_PROGRAM_ADDRESS,
+					decimals: SOLANA_TOKEN.decimals,
+					network: SOLANA_MAINNET_NETWORK
+				};
+
+				beforeEach(() => {
+					// The multiplier the quote was made with, still the mint's.
+					splScaledUiAmountStore.set({
+						network: SolanaNetworks.mainnet,
+						reads: {
+							[request.fromToken]: {
+								config: {
+									multiplier: 10,
+									newMultiplier: 10,
+									newMultiplierEffectiveTimestamp: 0,
+									decimals: 8
+								},
+								slot: 1n
+							}
+						}
+					});
+
+					mints.set(request.fromToken, mintAccount({ multiplier: 10, decimals: 8 }));
+				});
+
+				it('should go on for the raw amount the request carries', async () => {
+					await fetchLifiSolSwap({ ...params, sourceToken: scaledSource, swapAmount: '1' });
+
+					expect(fetchLifiQuote).toHaveBeenCalledOnce();
+				});
+
+				it('should refuse a swap whose multiplier changed since the quote', async () => {
+					mints.set(request.fromToken, mintAccount({ multiplier: 20, decimals: 8 }));
+
+					await expect(
+						fetchLifiSolSwap({ ...params, sourceToken: scaledSource, swapAmount: '1' })
+					).rejects.toThrow(en.swap.error.unexpected);
+
+					expect(fetchLifiQuote).not.toHaveBeenCalled();
+
+					expectNothingSigned();
+				});
+
+				it('should refuse an offer whose request carries the scaled amount as raw', async () => {
+					await expect(
+						fetchLifiSolSwap({ ...params, sourceToken: scaledSource, swapAmount: '0.1' })
+					).rejects.toThrow(en.swap.error.unexpected);
+
+					expect(fetchLifiQuote).not.toHaveBeenCalled();
+
+					expectNothingSigned();
+				});
+			});
+
+			describe('a destination with a scaled UI amount', () => {
+				const scaledDestination = { ...usdc, owner: TOKEN_2022_PROGRAM_ADDRESS };
+
+				// The minimum shown at a multiplier of ten, when the quote came.
+				const swap = () =>
+					fetchLifiSolSwap({
+						...params,
+						destinationToken: scaledDestination,
+						offer: { ...params.offer, receiveOutMinimum: toAmountMin * 10n }
+					});
+
+				it('should go on while the minimum it guarantees still states the one shown', async () => {
+					mints.set(request.toToken, mintAccount({ multiplier: 10, decimals: usdc.decimals }));
+
+					await swap();
+
+					expect(fetchLifiQuote).toHaveBeenCalledOnce();
+				});
+
+				it('should refuse a swap whose multiplier dropped since the quote', async () => {
+					mints.set(request.toToken, mintAccount({ multiplier: 5, decimals: usdc.decimals }));
+
+					await expect(swap()).rejects.toThrow(en.swap.error.unexpected);
+
+					expect(fetchLifiQuote).not.toHaveBeenCalled();
+
+					expectNothingSigned();
+				});
 			});
 
 			it('should abort as slippage when LI.FI now guarantees less than displayed', async () => {

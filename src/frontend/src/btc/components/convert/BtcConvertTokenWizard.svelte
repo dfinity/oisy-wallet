@@ -13,6 +13,7 @@
 	} from '$btc/stores/utxos-fee.store';
 	import {
 		isUnclearBtcBroadcastOutcome,
+		isBtcSendLimitError,
 		mapBtcBroadcastErrorToMessage
 	} from '$btc/utils/btc-send.utils';
 	import { BTC_EXTENSION_FEATURE_FLAG_ENABLED } from '$env/btc.env';
@@ -103,13 +104,17 @@
 			return;
 		}
 
+		// Taken once, as for a send: the check and the conversion use the selection and fee the user
+		// confirmed, even if the loader prices again during the check.
+		const utxosFee = $utxosFeeStore?.utxosFee;
+
 		// The data has been already validated in the previous conversion flow steps.
 		if (
 			isNullish(network) ||
 			isNullishOrEmpty(destinationAddress) ||
 			invalidAmount(sendAmount) ||
 			isNullish(sendAmount) ||
-			isNullish($utxosFeeStore?.utxosFee)
+			isNullish(utxosFee)
 		) {
 			toastsError({
 				msg: { text: $i18n.convert.error.unexpected_missing_data }
@@ -125,7 +130,7 @@
 			try {
 				// No recipient: the fee is priced for the largest output, like a swap's (see the loader below).
 				await validateBtcSend({
-					utxosFee: $utxosFeeStore.utxosFee,
+					utxosFee,
 					source: sourceAddress,
 					amount: sendAmount,
 					network,
@@ -142,7 +147,7 @@
 			await sendBtc({
 				destination: destinationAddress,
 				amount: sendAmount,
-				utxosFee: $utxosFeeStore.utxosFee,
+				utxosFee,
 				network,
 				source: sourceAddress,
 				identity: $authIdentity,
@@ -168,7 +173,7 @@
 					text:
 						mapBtcBroadcastErrorToMessage({ err, i18n: $i18n }) ?? $i18n.convert.error.unexpected
 				},
-				err
+				...(isBtcSendLimitError(err) ? {} : { err })
 			});
 
 			trackEvent({

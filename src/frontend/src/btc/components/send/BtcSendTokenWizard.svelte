@@ -12,6 +12,7 @@
 	} from '$btc/stores/utxos-fee.store';
 	import {
 		isUnclearBtcBroadcastOutcome,
+		isBtcSendLimitError,
 		mapBtcBroadcastErrorToMessage
 	} from '$btc/utils/btc-send.utils';
 	import { BTC_EXTENSION_FEATURE_FLAG_ENABLED } from '$env/btc.env';
@@ -116,7 +117,12 @@
 			return;
 		}
 
-		if (isNullish($utxosFeeStore?.utxosFee)) {
+		// Taken once, so the check and the send use the selection and fee the user confirmed: the
+		// loader prices again once an input of its selection leaves the list, which a read of the
+		// list ending during the check can do.
+		const utxosFee = $utxosFeeStore?.utxosFee;
+
+		if (isNullish(utxosFee)) {
 			toastsError({
 				msg: { text: $i18n.send.assertion.utxos_fee_missing }
 			});
@@ -139,14 +145,14 @@
 		const sendTrackingEventMetadata = {
 			token: $sendToken.symbol,
 			network: `${networkId.description}`,
-			feeSatoshis: $utxosFeeStore.utxosFee.feeSatoshis.toString()
+			feeSatoshis: utxosFee.feeSatoshis.toString()
 		};
 
 		if (BTC_EXTENSION_FEATURE_FLAG_ENABLED) {
 			// Validate UTXOs before proceeding
 			try {
 				await validateBtcSend({
-					utxosFee: $utxosFeeStore.utxosFee,
+					utxosFee,
 					source,
 					destination,
 					amount,
@@ -171,7 +177,7 @@
 			await sendBtc({
 				destination,
 				amount,
-				utxosFee: $utxosFeeStore.utxosFee,
+				utxosFee,
 				network,
 				source,
 				identity: $authIdentity
@@ -195,7 +201,7 @@
 				msg: {
 					text: mapBtcBroadcastErrorToMessage({ err, i18n: $i18n }) ?? $i18n.send.error.unexpected
 				},
-				err
+				...(isBtcSendLimitError(err) ? {} : { err })
 			});
 
 			// The transaction may have gone out, and its inputs stay reserved, so sending again would

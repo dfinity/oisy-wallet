@@ -496,9 +496,7 @@ fn erc20_custom_token(address: String) -> CustomToken {
 fn fill_token_activity(pic_setup: &PicBackend) -> Vec<Principal> {
     // `init` starts a first refresh on a timer. Running it while the refresh is still off keeps it
     // from holding the lock with a lookup nobody answers.
-    for _ in 0..5 {
-        pic_setup.pic.tick();
-    }
+    pic_setup.wait_for_startup_work();
     enable_exchange_rate_refresh(pic_setup);
     // A refresh of 2,000 tokens sends about 40 lookups at once, each reserving about 110B cycles
     // in PocketIC, more than the default balance leaves liquid.

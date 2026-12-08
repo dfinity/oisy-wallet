@@ -3,6 +3,8 @@ import type * as lifiEnv from '$env/rest/lifi.env';
 import { BASE_ETH_TOKEN } from '$env/tokens/tokens-evm/tokens-base/tokens.eth.env';
 import { NVDA_TOKEN } from '$env/tokens/tokens-evm/tokens-robinhood/tokens-erc20/tokens.nvda.env';
 import { USDG_TOKEN } from '$env/tokens/tokens-evm/tokens-robinhood/tokens-erc20/tokens.usdg.env';
+import { BTC_MAINNET_TOKEN } from '$env/tokens/tokens.btc.env';
+import { ETHEREUM_TOKEN } from '$env/tokens/tokens.eth.env';
 import { SOLANA_TOKEN } from '$env/tokens/tokens.sol.env';
 import {
 	LIFI_QUOTE_REFRESH_INTERVAL_MS,
@@ -30,6 +32,13 @@ import type { LifiTokenRef } from '$lib/types/lifi';
 import { SwapProvider } from '$lib/types/swap';
 import type { Token } from '$lib/types/token';
 import { parseTokenId } from '$lib/validation/token.validation';
+import * as solanaApi from '$sol/api/solana.api';
+import { TOKEN_2022_PROGRAM_ADDRESS } from '$sol/constants/sol.constants';
+import { splScaledUiAmountStore } from '$sol/stores/spl-scaled-ui-amount.store';
+import { SolanaNetworks } from '$sol/types/network';
+import type { SplToken } from '$sol/types/spl';
+import { mockBtcAddress } from '$tests/mocks/btc.mock';
+import { mockLifiBtcLayerswapQuote } from '$tests/mocks/lifi-btc.mock';
 import { mockLifiSolSolToUsdc, mockLifiSolUser } from '$tests/mocks/lifi-sol-transaction.mock';
 import {
 	mockLifiBaseUsdcAddress,
@@ -38,8 +47,9 @@ import {
 	mockLifiQuote,
 	mockLifiUserAddress
 } from '$tests/mocks/lifi.mock';
-import { mockSolAddress } from '$tests/mocks/sol.mock';
+import { mockSolAddress, mockSolAddress3 } from '$tests/mocks/sol.mock';
 import { mockValidSplToken } from '$tests/mocks/spl-tokens.mock';
+import { btcSendViaBackend } from '$tests/utils/btc-env.test-utils';
 import { nonNullish } from '@dfinity/utils';
 import {
 	ChainId,
@@ -53,11 +63,22 @@ import {
 	type SwapStep
 } from '@lifi/sdk';
 import type { Writable } from 'svelte/store';
+import type { MockInstance } from 'vitest';
 
-vi.mock('$env/rest/lifi.env', async (importOriginal) => ({
-	...(await importOriginal<typeof lifiEnv>()),
-	LIFI_INTEGRATOR: 'oisy-test'
-}));
+vi.mock('$env/rest/lifi.env', async (importOriginal) => {
+	const original = await importOriginal<typeof lifiEnv>();
+	const { BTC_MAINNET_NETWORK_ID } = await import('$env/networks/networks.btc.env');
+
+	return {
+		...original,
+		LIFI_INTEGRATOR: 'oisy-test',
+		// None is admitted from Bitcoin yet, and without one a BTC source is not quoted.
+		LIFI_ALLOWED_BRIDGES: {
+			...original.LIFI_ALLOWED_BRIDGES,
+			[BTC_MAINNET_NETWORK_ID]: ['layerswap']
+		}
+	};
+});
 
 vi.mock('$lib/derived/tokens.derived', async (importOriginal) => {
 	const { writable } = await import('svelte/store');
@@ -91,6 +112,17 @@ describe('lifi-swap.services', () => {
 
 	const httpFailure = (status: number) =>
 		new SDKError(new HTTPError(new Response('{}', { status }), 'https://li.quest/v1/quote', {}));
+
+	// As the SDK throws it: with LI.FI's own error code read from the body.
+	const lifiFailure = ({ status, code }: { status: number; code: number }) =>
+		new SDKError(
+			Object.assign(
+				new HTTPError(new Response('{}', { status }), 'https://li.quest/v1/quote', {}),
+				{
+					responseBody: { code, message: '' }
+				}
+			)
+		);
 
 	const now = new Date('2026-10-14T10:00:00Z').getTime();
 
@@ -228,6 +260,274 @@ describe('lifi-swap.services', () => {
 				});
 			});
 
+			describe('with a scaled UI amount', () => {
+				const tenfold = {
+					multiplier: 1,
+					newMultiplier: 10,
+					newMultiplierEffectiveTimestamp: 0,
+					decimals: 8
+				};
+
+				beforeEach(() => {
+					splScaledUiAmountStore.set({
+						network: SolanaNetworks.mainnet,
+						reads: {
+							[mockSolAddress3]: { config: tenfold, slot: 1n },
+							[fixtureRequest.toToken]: { config: tenfold, slot: 1n }
+						}
+					});
+				});
+
+				it('should ask LI.FI for the raw amount of a source typed in its scaled terms', async () => {
+					const sourceToken: SplToken = {
+						...mockValidSplToken,
+						address: mockSolAddress3,
+						owner: TOKEN_2022_PROGRAM_ADDRESS
+					};
+
+					await fetchLifiSwapQuote({ ...solParams, sourceToken, amount: 10_000_000n });
+
+					expect(vi.mocked(fetchLifiQuote).mock.calls[0]?.[0]).toMatchObject({
+						fromToken: mockSolAddress3,
+						fromAmount: '1000000'
+					});
+				});
+
+				it('should state the offer of a destination in its scaled terms, and keep the quote', async () => {
+					const destinationToken: SplToken = {
+						...solParams.destinationToken,
+						owner: TOKEN_2022_PROGRAM_ADDRESS
+					};
+
+					await expect(
+						fetchLifiSwapQuote({ ...solParams, destinationToken })
+					).resolves.toStrictEqual({
+						provider: SwapProvider.LIFI,
+						receiveAmount: BigInt(fixtureQuote.estimate.toAmount) * 10n,
+						receiveOutMinimum: mockLifiSolSolToUsdc.toAmountMin * 10n,
+						swapDetails: solQuote,
+						request: expect.objectContaining({ fromAmount: fixtureRequest.fromAmount }),
+						solFeeCeiling: 380_000n
+					});
+				});
+
+				describe('a cached offer of a destination whose multiplier changes', () => {
+					const destinationToken: SplToken = {
+						...solParams.destinationToken,
+						owner: TOKEN_2022_PROGRAM_ADDRESS
+					};
+
+					const statedAt = (multiplier: bigint) => ({
+						receiveAmount: BigInt(fixtureQuote.estimate.toAmount) * multiplier,
+						receiveOutMinimum: mockLifiSolSolToUsdc.toAmountMin * multiplier
+					});
+
+					const setDestination = (config: {
+						multiplier: number;
+						newMultiplier: number;
+						newMultiplierEffectiveTimestamp: number;
+					}) =>
+						splScaledUiAmountStore.set({
+							network: SolanaNetworks.mainnet,
+							reads: {
+								[destinationToken.address]: { config: { ...config, decimals: 8 }, slot: 1n }
+							}
+						});
+
+					it('should state it with the multiplier switched to at its scheduled time', async () => {
+						setDestination({
+							multiplier: 10,
+							newMultiplier: 20,
+							newMultiplierEffectiveTimestamp: now / 1000 + 10
+						});
+
+						await expect(
+							fetchLifiSwapQuote({ ...solParams, destinationToken })
+						).resolves.toMatchObject(statedAt(10n));
+
+						vi.setSystemTime(now + 10_000);
+
+						await expect(
+							fetchLifiSwapQuote({ ...solParams, destinationToken })
+						).resolves.toMatchObject(statedAt(20n));
+
+						expect(fetchLifiQuote).toHaveBeenCalledOnce();
+					});
+
+					it('should state it with a multiplier read since', async () => {
+						await expect(
+							fetchLifiSwapQuote({ ...solParams, destinationToken })
+						).resolves.toMatchObject(statedAt(10n));
+
+						setDestination({
+							multiplier: 20,
+							newMultiplier: 20,
+							newMultiplierEffectiveTimestamp: 0
+						});
+
+						await expect(
+							fetchLifiSwapQuote({ ...solParams, destinationToken })
+						).resolves.toMatchObject(statedAt(20n));
+
+						expect(fetchLifiQuote).toHaveBeenCalledOnce();
+					});
+				});
+
+				describe('a destination whose mint read outlasts the deadline', () => {
+					const destinationToken: SplToken = {
+						...solParams.destinationToken,
+						owner: TOKEN_2022_PROGRAM_ADDRESS
+					};
+
+					let deadline: AbortController;
+					let readStarted: Promise<void>;
+					let spyGetMultipleAccountsInfoWithContext: MockInstance<
+						typeof solanaApi.getMultipleAccountsInfoWithContext
+					>;
+
+					// The deadline passes once the quote and its ceiling are in, while the mint is read.
+					const timedOutWhileReading = async () => {
+						await readStarted;
+
+						deadline.abort(new DOMException('The operation timed out.', 'TimeoutError'));
+					};
+
+					beforeEach(() => {
+						splScaledUiAmountStore.reset();
+
+						deadline = new AbortController();
+						vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(deadline.signal);
+
+						readStarted = new Promise((resolve) => {
+							spyGetMultipleAccountsInfoWithContext = vi
+								.spyOn(solanaApi, 'getMultipleAccountsInfoWithContext')
+								.mockImplementation(() => {
+									resolve();
+
+									return new Promise(() => undefined);
+								});
+						});
+					});
+
+					afterEach(() => {
+						vi.mocked(AbortSignal.timeout).mockRestore();
+						spyGetMultipleAccountsInfoWithContext.mockRestore();
+					});
+
+					it('should settle without an offer at the deadline, tracked as a timeout', async () => {
+						const quote = fetchLifiSwapQuote({ ...solParams, destinationToken });
+
+						await timedOutWhileReading();
+
+						await expect(quote).resolves.toBeUndefined();
+
+						expect(trackEvent).toHaveBeenCalledWith(
+							expect.objectContaining({
+								metadata: expect.objectContaining({
+									result_error_type: PLAUSIBLE_EVENT_SWAP_OFFER_ERROR_TYPES.TIMEOUT
+								})
+							})
+						);
+					});
+
+					it('should not hold a later request for the same inputs', async () => {
+						const first = fetchLifiSwapQuote({ ...solParams, destinationToken });
+
+						await timedOutWhileReading();
+						await first;
+
+						vi.setSystemTime(now + LIFI_QUOTE_REFRESH_INTERVAL_MS);
+
+						splScaledUiAmountStore.set({
+							network: SolanaNetworks.mainnet,
+							reads: { [destinationToken.address]: { config: tenfold, slot: 1n } }
+						});
+
+						await expect(
+							fetchLifiSwapQuote({ ...solParams, destinationToken })
+						).resolves.toMatchObject({
+							receiveAmount: BigInt(fixtureQuote.estimate.toAmount) * 10n
+						});
+					});
+				});
+
+				describe('a source whose mint read does not succeed', () => {
+					const sourceToken: SplToken = {
+						...mockValidSplToken,
+						address: mockSolAddress3,
+						owner: TOKEN_2022_PROGRAM_ADDRESS
+					};
+
+					let spyGetMultipleAccountsInfoWithContext: MockInstance<
+						typeof solanaApi.getMultipleAccountsInfoWithContext
+					>;
+					let spyTimeout: MockInstance<typeof AbortSignal.timeout> | undefined;
+
+					beforeEach(() => {
+						splScaledUiAmountStore.reset();
+					});
+
+					afterEach(() => {
+						spyGetMultipleAccountsInfoWithContext.mockRestore();
+						spyTimeout?.mockRestore();
+						spyTimeout = undefined;
+					});
+
+					it('should settle without an offer at the deadline when the read does not answer, tracked as a timeout', async () => {
+						const deadline = new AbortController();
+						spyTimeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(deadline.signal);
+
+						const readStarted = new Promise<void>((resolve) => {
+							spyGetMultipleAccountsInfoWithContext = vi
+								.spyOn(solanaApi, 'getMultipleAccountsInfoWithContext')
+								.mockImplementation(() => {
+									resolve();
+
+									return new Promise(() => undefined);
+								});
+						});
+
+						const quote = fetchLifiSwapQuote({ ...solParams, sourceToken, amount: 10_000_000n });
+
+						await readStarted;
+
+						deadline.abort(new DOMException('The operation timed out.', 'TimeoutError'));
+
+						await expect(quote).resolves.toBeUndefined();
+
+						expect(trackEvent).toHaveBeenCalledWith(
+							expect.objectContaining({
+								metadata: expect.objectContaining({
+									result_error_type: PLAUSIBLE_EVENT_SWAP_OFFER_ERROR_TYPES.TIMEOUT,
+									event_severity: PLAUSIBLE_EVENT_SEVERITIES.WARN
+								})
+							})
+						);
+						expect(fetchLifiQuote).not.toHaveBeenCalled();
+					});
+
+					it('should not offer it when the read fails, tracked as a failed request', async () => {
+						spyGetMultipleAccountsInfoWithContext = vi
+							.spyOn(solanaApi, 'getMultipleAccountsInfoWithContext')
+							.mockRejectedValue(new Error('rpc down'));
+
+						await expect(
+							fetchLifiSwapQuote({ ...solParams, sourceToken, amount: 10_000_000n })
+						).resolves.toBeUndefined();
+
+						expect(trackEvent).toHaveBeenCalledWith(
+							expect.objectContaining({
+								metadata: expect.objectContaining({
+									result_error_type: PLAUSIBLE_EVENT_SWAP_OFFER_ERROR_TYPES.REQUEST_FAILED,
+									event_severity: PLAUSIBLE_EVENT_SEVERITIES.WARN
+								})
+							})
+						);
+						expect(fetchLifiQuote).not.toHaveBeenCalled();
+					});
+				});
+			});
+
 			it('should not read the ceiling of a quote that fails the trust checks', async () => {
 				vi.mocked(fetchLifiQuote).mockResolvedValue({
 					...solQuote,
@@ -273,14 +573,26 @@ describe('lifi-swap.services', () => {
 
 			describe('a ceiling read that outlasts the deadline', () => {
 				let deadline: AbortController;
+				let ceilingReadStarted: Promise<void>;
 
-				const timedOut = () =>
+				// The deadline passes while the ceiling is read: the source's own read comes before it.
+				const timedOut = async () => {
+					await ceilingReadStarted;
+
 					deadline.abort(new DOMException('The operation timed out.', 'TimeoutError'));
+				};
 
 				beforeEach(() => {
 					deadline = new AbortController();
 					vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(deadline.signal);
-					vi.mocked(loadLifiSolQuoteCeiling).mockReturnValueOnce(new Promise(() => undefined));
+
+					ceilingReadStarted = new Promise((resolve) => {
+						vi.mocked(loadLifiSolQuoteCeiling).mockImplementationOnce(() => {
+							resolve();
+
+							return new Promise(() => undefined);
+						});
+					});
 				});
 
 				afterEach(() => {
@@ -290,7 +602,7 @@ describe('lifi-swap.services', () => {
 				it('should settle without an offer at the deadline, tracked as a timeout', async () => {
 					const quote = fetchLifiSwapQuote(solParams);
 
-					timedOut();
+					await timedOut();
 
 					await expect(quote).resolves.toBeUndefined();
 
@@ -307,7 +619,7 @@ describe('lifi-swap.services', () => {
 				it('should not hold a later request for the same inputs', async () => {
 					const first = fetchLifiSwapQuote(solParams);
 
-					timedOut();
+					await timedOut();
 					await first;
 
 					vi.setSystemTime(now + LIFI_QUOTE_REFRESH_INTERVAL_MS);
@@ -667,6 +979,103 @@ describe('lifi-swap.services', () => {
 			});
 		});
 
+		describe('a BTC source', () => {
+			const btcParams = {
+				...params,
+				sourceToken: BTC_MAINNET_TOKEN,
+				destinationToken: ETHEREUM_TOKEN,
+				amount: 1_000_000n,
+				userAddress: mockBtcAddress,
+				recipientAddress: mockLifiUserAddress
+			};
+
+			beforeEach(() => {
+				btcSendViaBackend.enabled = true;
+			});
+
+			it('should request a quote from the BTC address through the admitted bridges', async () => {
+				vi.mocked(fetchLifiQuote).mockRejectedValue(lifiFailure({ status: 404, code: 1002 }));
+
+				await fetchLifiSwapQuote(btcParams);
+
+				expect(fetchLifiQuote).toHaveBeenCalledExactlyOnceWith(
+					expect.objectContaining({
+						fromChain: ChainId.BTC,
+						toChain: 1,
+						fromToken: 'bitcoin',
+						fromAddress: mockBtcAddress,
+						toAddress: mockLifiUserAddress,
+						fromAmount: '1000000',
+						allowBridges: ['layerswap']
+					})
+				);
+			});
+
+			it('should offer a live LayerSwap quote that passes the trust checks', async () => {
+				const { action, estimate } = mockLifiBtcLayerswapQuote;
+
+				vi.mocked(fetchLifiQuote).mockResolvedValue(mockLifiBtcLayerswapQuote);
+
+				await expect(
+					fetchLifiSwapQuote({
+						...btcParams,
+						userAddress: action.fromAddress,
+						recipientAddress: action.toAddress,
+						slippage: 0.5
+					})
+				).resolves.toMatchObject({
+					provider: SwapProvider.LIFI,
+					receiveAmount: BigInt(estimate.toAmount),
+					receiveOutMinimum: BigInt(estimate.toAmountMin),
+					swapDetails: mockLifiBtcLayerswapQuote
+				});
+			});
+
+			it('should not request a quote without sending through the backend', async () => {
+				btcSendViaBackend.enabled = false;
+
+				await expect(fetchLifiSwapQuote(btcParams)).resolves.toBeUndefined();
+
+				expect(fetchLifiQuote).not.toHaveBeenCalled();
+			});
+
+			it.each([
+				{
+					status: 404,
+					code: 1003,
+					type: PLAUSIBLE_EVENT_SWAP_OFFER_ERROR_TYPES.INSUFFICIENT_FUNDS
+				},
+				// UTXOs too small for the amount and fees: a 422, which an EVM source reports as no route.
+				{
+					status: 422,
+					code: 1004,
+					type: PLAUSIBLE_EVENT_SWAP_OFFER_ERROR_TYPES.INSUFFICIENT_FUNDS
+				},
+				{ status: 404, code: 1002, type: PLAUSIBLE_EVENT_SWAP_OFFER_ERROR_TYPES.NO_ROUTE },
+				{ status: 424, code: 1008, type: PLAUSIBLE_EVENT_SWAP_OFFER_ERROR_TYPES.NO_ROUTE }
+			])(
+				'should report LI.FI error $code as $type, with no severity and no second request',
+				async ({ status, code, type }) => {
+					vi.mocked(fetchLifiQuote).mockRejectedValue(lifiFailure({ status, code }));
+
+					await expect(fetchLifiSwapQuote(btcParams)).resolves.toBeUndefined();
+
+					expect(fetchLifiQuote).toHaveBeenCalledOnce();
+
+					const [[{ metadata }]] = vi.mocked(trackEvent).mock.calls;
+
+					expect(metadata).toEqual(
+						expect.objectContaining({
+							result_status: PLAUSIBLE_EVENT_RESULT_STATUSES.ERROR,
+							result_error_type: type,
+							result_error_code: String(status)
+						})
+					);
+					expect(metadata).not.toHaveProperty('event_severity');
+				}
+			);
+		});
+
 		describe('cadence', () => {
 			it('should answer unchanged inputs from the cache', async () => {
 				const first = await fetchLifiSwapQuote(params);
@@ -875,6 +1284,23 @@ describe('lifi-swap.services', () => {
 						...baseMetadata,
 						result_status: PLAUSIBLE_EVENT_RESULT_STATUSES.ERROR,
 						result_error_type: PLAUSIBLE_EVENT_SWAP_OFFER_ERROR_TYPES.TIMEOUT,
+						event_severity: PLAUSIBLE_EVENT_SEVERITIES.WARN
+					}
+				});
+			});
+
+			it('should keep reporting a third-party failure from an EVM source as a failed request', async () => {
+				vi.mocked(fetchLifiQuote).mockRejectedValue(lifiFailure({ status: 424, code: 1008 }));
+
+				await expect(fetchLifiSwapQuote(params)).resolves.toBeUndefined();
+
+				expect(trackEvent).toHaveBeenCalledExactlyOnceWith({
+					name: PLAUSIBLE_EVENTS.SWAP_OFFER,
+					metadata: {
+						...baseMetadata,
+						result_status: PLAUSIBLE_EVENT_RESULT_STATUSES.ERROR,
+						result_error_type: PLAUSIBLE_EVENT_SWAP_OFFER_ERROR_TYPES.REQUEST_FAILED,
+						result_error_code: '424',
 						event_severity: PLAUSIBLE_EVENT_SEVERITIES.WARN
 					}
 				});

@@ -1,5 +1,6 @@
 import type { TradingPairInfo } from '$declarations/oisy_trade/oisy_trade.did';
 import { IC_CKETH_LEDGER_CANISTER_ID } from '$env/tokens/tokens-icrc/tokens.icrc.ck.eth.env';
+import { BTC_MAINNET_TOKEN } from '$env/tokens/tokens.btc.env';
 import SwapIcpForm from '$icp/components/swap/SwapIcpForm.svelte';
 import { IC_TOKEN_FEE_CONTEXT_KEY, icTokenFeeStore } from '$icp/stores/ic-token-fee.store';
 import type { IcTokenToggleable } from '$icp/types/ic-token-toggleable';
@@ -8,6 +9,7 @@ import {
 	CONVERT_AMOUNT_DISPLAY_SKELETON,
 	CONVERT_AMOUNT_EXCHANGE_SKELETON,
 	MAX_BUTTON,
+	SWAP_CLEAR_DESTINATION_TOKEN,
 	SWAP_FEE_ROW,
 	SWAP_PROVIDER_STATUS,
 	SWAP_SWITCH_TOKENS_BUTTON,
@@ -17,13 +19,18 @@ import { balancesStore } from '$lib/stores/balances.store';
 import { oisyTradeStore } from '$lib/stores/oisy-trade.store';
 import { SWAP_AMOUNTS_CONTEXT_KEY, initSwapAmountsStore } from '$lib/stores/swap-amounts.store';
 import { initSwapQuoteActivityStore } from '$lib/stores/swap-quote-activity.store';
+import { SWAP_RECEIVE_SHORTCUTS_CONTEXT_KEY } from '$lib/stores/swap-receive-shortcuts.store';
 import { SWAP_CONTEXT_KEY, initSwapContext } from '$lib/stores/swap.store';
-import type { ChainFusionSwapDetails, SwapMappedResult } from '$lib/types/swap';
+import type { ChainFusionSwapDetails, SwapMappedResult, SwapQuoteError } from '$lib/types/swap';
 import { formatToken } from '$lib/utils/format.utils';
 import { replacePlaceholders } from '$lib/utils/i18n.utils';
 import { parseTokenId } from '$lib/validation/token.validation';
 import en from '$tests/mocks/i18n.mock';
-import { mockValidIcCkToken, mockValidIcToken } from '$tests/mocks/ic-tokens.mock';
+import {
+	mockValidIcCkToken,
+	mockValidIcToken,
+	mockValidIcrcToken
+} from '$tests/mocks/ic-tokens.mock';
 import { mockChainFusionProvider, mockOneSecProvider } from '$tests/mocks/swap.mocks';
 import { assertNonNullish } from '@dfinity/utils';
 import { Principal } from '@icp-sdk/core/principal';
@@ -228,6 +235,49 @@ describe('SwapIcpForm', () => {
 		});
 
 		expect(container).toBeInTheDocument();
+	});
+
+	it.each([0, 500])('keeps a Chain Fusion Max amount when clearing after %i ms', async (delay) => {
+		const sourceToken = mockValidIcrcToken;
+		const context = new Map(mockContext);
+		context.set(SWAP_CONTEXT_KEY, {
+			...initSwapContext({ sourceToken, destinationToken: BTC_MAINNET_TOKEN }),
+			isSourceTokenIcrc2: readable(true)
+		});
+		context.set(SWAP_RECEIVE_SHORTCUTS_CONTEXT_KEY, {
+			showReceiveList: vi.fn(),
+			showMoveStep: vi.fn()
+		});
+
+		const provider = mockChainFusionProvider();
+		const store = initSwapAmountsStore();
+		store.setSwaps({ swaps: [provider], amountForSwap: 0.99, selectedProvider: provider });
+		context.set(SWAP_AMOUNTS_CONTEXT_KEY, { store });
+		balancesStore.set({ id: sourceToken.id, data: { data: 100_000_000n, certified: true } });
+
+		vi.useFakeTimers();
+
+		try {
+			const { container, getByTestId } = render(SwapIcpForm, {
+				props: { ...props, swapAmount: undefined, sourceTokenFee: 1_000_000n },
+				context
+			});
+
+			await fireEvent.click(getByTestId(MAX_BUTTON));
+			await vi.advanceTimersByTimeAsync(delay);
+			const payAmount = container.querySelector(amountSelector);
+
+			expect(payAmount).toHaveValue('0.99');
+
+			await fireEvent.click(getByTestId(SWAP_CLEAR_DESTINATION_TOKEN));
+			await vi.advanceTimersByTimeAsync(500);
+
+			expect(getByTestId(MAX_BUTTON)).toHaveTextContent('0.98');
+			expect(payAmount).toHaveValue('0.99');
+		} finally {
+			vi.useRealTimers();
+			balancesStore.reset(sourceToken.id);
+		}
 	});
 
 	it('should render exchange value displays', () => {
@@ -679,7 +729,8 @@ describe('SwapIcpForm', () => {
 			// Reversed for the Buy-side cases: spending the *quote* token is what makes
 			// `min_notional` answerable without an order book.
 			sourceToken = icpToken,
-			destinationToken = usdcToken
+			destinationToken = usdcToken,
+			quoteError
 		}: {
 			swaps?: SwapMappedResult[];
 			amountForSwap: number;
@@ -688,6 +739,7 @@ describe('SwapIcpForm', () => {
 			isSourceTokenIcrc2?: boolean;
 			sourceToken?: typeof icpToken;
 			destinationToken?: typeof usdcToken;
+			quoteError?: SwapQuoteError;
 		}) => {
 			oisyTradeStore.setPairs(pairs);
 
@@ -709,7 +761,7 @@ describe('SwapIcpForm', () => {
 			icTokenFeeStore.setIcTokenFee({ tokenSymbol: sourceToken.symbol, fee: 1000n });
 
 			const amountsStore = initSwapAmountsStore();
-			amountsStore.setSwaps({ swaps, amountForSwap, selectedProvider: swaps[0] });
+			amountsStore.setSwaps({ swaps, amountForSwap, selectedProvider: swaps[0], quoteError });
 			mockContext.set(SWAP_AMOUNTS_CONTEXT_KEY, { store: amountsStore });
 
 			return render(SwapIcpForm, {
@@ -720,6 +772,23 @@ describe('SwapIcpForm', () => {
 
 		afterEach(() => {
 			oisyTradeStore.reset();
+		});
+
+		// Both reasons are true at once, so neither may hide the other: the amount error and
+		// the paused ICPSwap pool each get a box.
+		it('names a paused ICPSwap pool next to the lot grid', async () => {
+			const { container, getByText } = renderWithOisyTradePair({
+				amountForSwap: 0.005,
+				quoteError: { type: 'icp-swap-pool-paused' }
+			});
+
+			await enterAmount({ container, value: '0.005' });
+
+			await waitFor(() => {
+				expect(getByText(lotMessage)).toBeInTheDocument();
+			});
+
+			expect(getByText(en.swap.text.icp_swap_pool_paused_info)).toBeInTheDocument();
 		});
 
 		it('names the lot grid when the amount is below one lot', async () => {
@@ -858,6 +927,58 @@ describe('SwapIcpForm', () => {
 					displayDecimals: icpToken.decimals
 				})
 			);
+		});
+	});
+
+	describe('paused ICPSwap pool', () => {
+		// `amountForSwap` has to match what the user types, or `SwapForm` reads the quote as
+		// still loading and no message is reached.
+		const renderWithQuote = ({
+			swaps = [],
+			quoteError
+		}: {
+			swaps?: SwapMappedResult[];
+			quoteError?: SwapQuoteError;
+		}) => {
+			const amountsStore = initSwapAmountsStore();
+			amountsStore.setSwaps({
+				swaps,
+				amountForSwap: 1.5,
+				selectedProvider: swaps[0],
+				quoteError
+			});
+			mockContext.set(SWAP_AMOUNTS_CONTEXT_KEY, { store: amountsStore });
+
+			return render(SwapIcpForm, {
+				props: { ...props, swapAmount: undefined },
+				context: mockContext
+			});
+		};
+
+		it('says the pool is paused instead of the generic not-offered message', async () => {
+			const { container, getByText, queryByText } = renderWithQuote({
+				quoteError: { type: 'icp-swap-pool-paused' }
+			});
+
+			await enterAmount({ container, value: '1.5' });
+
+			await waitFor(() => {
+				expect(getByText(en.swap.text.icp_swap_pool_paused_info)).toBeInTheDocument();
+			});
+
+			expect(queryByText(en.swap.text.swap_is_not_offered)).not.toBeInTheDocument();
+		});
+
+		it('says nothing about the pause when no quote error names it', async () => {
+			const { container, getByText, queryByText } = renderWithQuote({});
+
+			await enterAmount({ container, value: '1.5' });
+
+			await waitFor(() => {
+				expect(getByText(en.swap.text.swap_is_not_offered)).toBeInTheDocument();
+			});
+
+			expect(queryByText(en.swap.text.icp_swap_pool_paused_info)).not.toBeInTheDocument();
 		});
 	});
 });

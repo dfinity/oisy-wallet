@@ -46,6 +46,17 @@ export class ICPSwapPoolCanister extends Canister<SwapPoolService> {
 	};
 
 	/**
+	 * Tells whether the pool accepts calls. ICPSwap pauses a pool by setting `available` to false:
+	 * its queries, `quote` included, keep answering, but it refuses deposits and swaps.
+	 *
+	 * @returns Whether the pool is available, and the principals it still serves while paused.
+	 */
+	getAvailabilityState = async (): Promise<{ available: boolean; whiteList: Principal[] }> => {
+		const { getAvailabilityState } = this.caller({ certified: false });
+		return await getAvailabilityState();
+	};
+
+	/**
 	 * Executes a swap transaction between two tokens.
 	 *
 	 * @param args - Swap parameters: amountIn, zeroForOne, amountOutMinimum.
