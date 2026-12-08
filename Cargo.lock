@@ -153,7 +153,7 @@ dependencies = [
  "ic-cdk-bitcoin-canister",
  "ic-cdk-management-canister",
  "ic-cdk-timers",
- "ic-certification",
+ "ic-certification 4.0.1",
  "ic-cycles-ledger-client",
  "ic-ed25519",
  "ic-ledger-types",
@@ -1528,7 +1528,7 @@ checksum = "d8b2a507d1bebb111fc8c76098468e4de9c745e9b9ef160a079568ae1d6f7fef"
 dependencies = [
  "candid",
  "hex",
- "ic-certification",
+ "ic-certification 3.2.0",
  "ic-representation-independent-hash",
  "ic0",
  "lazy_static",
@@ -1652,6 +1652,18 @@ name = "ic-certification"
 version = "3.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "754e3037360152de7e5f2bd0ccf51db8864b6a03c5a2b4ffc6a65286c0e2ffa7"
+dependencies = [
+ "hex",
+ "serde",
+ "serde_bytes",
+ "sha2 0.10.9",
+]
+
+[[package]]
+name = "ic-certification"
+version = "4.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d41cabeea5bd5004599c306e77cca0c64c44d8a74416fdae54ea6262da804b19"
 dependencies = [
  "hex",
  "serde",
@@ -1809,7 +1821,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f0e8f6b8a33244df75bddeef3ef1255552de517785f462a090ba218cf2abd93c"
 dependencies = [
  "ic-canister-sig-creation",
- "ic-certification",
+ "ic-certification 3.2.0",
  "ic-verify-bls-signature",
  "ic_principal",
  "serde",
@@ -1835,7 +1847,7 @@ checksum = "e2d13d859ea481e8d5766a54a3b4dfcf4c11ff6f21d5e2aeaf9a44dd710a76ff"
 dependencies = [
  "candid",
  "hex",
- "ic-certification",
+ "ic-certification 3.2.0",
  "leb128",
  "serde",
  "serde_bytes",
@@ -2694,7 +2706,7 @@ dependencies = [
  "candid",
  "flate2",
  "hex",
- "ic-certification",
+ "ic-certification 3.2.0",
  "ic-management-canister-types 0.8.0",
  "ic-transport-types",
  "reqwest",
