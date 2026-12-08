@@ -1,38 +1,52 @@
 <script lang="ts">
-	import { isIOS, Spinner, SystemThemeListener, Toasts } from '@dfinity/gix-components';
 	import { nonNullish } from '@dfinity/utils';
 	import { onDestroy, onMount, type Snippet } from 'svelte';
-	import { fade } from 'svelte/transition';
 	import { browser } from '$app/environment';
+	import { page } from '$app/state';
 	import Banner from '$lib/components/core/Banner.svelte';
 	import Busy from '$lib/components/ui/Busy.svelte';
 	import ModalExitHandler from '$lib/components/ui/ModalExitHandler.svelte';
 	import ResponsiveListener from '$lib/components/ui/ResponsiveListener.svelte';
+	import Spinner from '$lib/components/ui/Spinner.svelte';
+	import SystemThemeListener from '$lib/components/ui/SystemThemeListener.svelte';
+	import Toasts from '$lib/components/ui/Toasts.svelte';
 	import {
 		TRACK_SYNC_AUTH_AUTHENTICATED_COUNT,
 		TRACK_SYNC_AUTH_ERROR_COUNT,
 		TRACK_SYNC_AUTH_NOT_AUTHENTICATED_COUNT
 	} from '$lib/constants/analytics.constants';
+	import { ROUTE_ID_GROUP_APP } from '$lib/constants/routes.constants';
 	import { authNotSignedIn } from '$lib/derived/auth.derived';
 	import { isLocked } from '$lib/derived/locked.derived';
+	import { routeToken } from '$lib/derived/nav.derived';
 	import { networkId } from '$lib/derived/network.derived';
 	import { AuthBroadcastChannel } from '$lib/providers/auth-broadcast.providers';
 	import { initPlausibleAnalytics, trackEvent } from '$lib/services/analytics.services';
 	import { displayAndCleanLogoutMsg } from '$lib/services/auth.services';
+	import { resetPersonalNotesSession } from '$lib/services/personal-notes.services';
+	import { purgeLegacyPersonalNotesVetkeyCache } from '$lib/services/personal-notes.vetkeys';
 	import { AuthWorker } from '$lib/services/worker.auth.services';
 	import { authLoggedInAnotherTabStore, authStore } from '$lib/stores/auth.store';
 	import '$lib/styles/global.scss';
 	import { i18n } from '$lib/stores/i18n.store';
 	import { modalStore } from '$lib/stores/modal.store';
+	import { personalNotesStore } from '$lib/stores/personal-notes.store';
 	import { toastsError } from '$lib/stores/toasts.store';
 	import { userSelectedNetworkStore } from '$lib/stores/user-selected-network.store';
 	import { consoleWarn } from '$lib/utils/console.utils';
+	import { isIOS } from '$lib/utils/device.utils';
+	import { initWorkerCleanupOnPageUnload } from '$lib/utils/page-unload.utils';
+	import { fade } from '$lib/utils/transitions.utils';
 
 	interface Props {
 		children: Snippet;
 	}
 
 	let { children }: Props = $props();
+
+	const bannerInFlow = $derived(
+		$authNotSignedIn && !$isLocked && (page.route.id?.startsWith(ROUTE_ID_GROUP_APP) ?? false)
+	);
 
 	/**
 	 * Init dApp
@@ -47,7 +61,12 @@
 		 * Each service handles its own error handling,
 		 * and we avoid surfacing errors to the user here to keep the UX clean.
 		 */
-		await Promise.allSettled([syncAuthStore(), initPlausibleAnalytics(), i18n.init()]);
+		await Promise.allSettled([
+			syncAuthStore(),
+			initPlausibleAnalytics(),
+			i18n.init(),
+			purgeLegacyPersonalNotesVetkeyCache()
+		]);
 	};
 
 	const syncAuthStore = async () => {
@@ -85,11 +104,26 @@
 	let worker = $state<AuthWorker | undefined>();
 
 	onMount(async () => (worker = await AuthWorker.init()));
+
+	onMount(initWorkerCleanupOnPageUnload);
 	onDestroy(() => worker?.destroy());
 
 	$effect(() => {
 		[worker, $authStore, $isLocked];
 		worker?.syncAuthIdle({ auth: $authStore, locked: $isLocked });
+	});
+
+	$effect(() => {
+		const currentPrincipal = $authStore.identity?.getPrincipal().toText();
+		const notesOwnerPrincipal = $personalNotesStore.ownerPrincipal;
+
+		if (nonNullish(notesOwnerPrincipal) && notesOwnerPrincipal !== currentPrincipal) {
+			resetPersonalNotesSession();
+
+			if ($modalStore?.type === 'notes') {
+				modalStore.close();
+			}
+		}
 	});
 
 	/**
@@ -113,6 +147,7 @@
 		// Due to an issue in mobile safari we cleanly detach all running animations and request an animation frame to be sure all animations are halted to safely remove the dom element
 		if (nonNullish(spinner) && spinner instanceof HTMLElement) {
 			// stop animation first
+			spinner.style.setProperty('--spinner-play-state', 'paused');
 			spinner.style.animation = 'none';
 			spinner.style.transition = 'none';
 
@@ -185,22 +220,44 @@
 	// which is only updated through explicit user actions.
 	// We initialise the store from the URL on first load to preserve navigation
 	// context without promoting the route to the source of truth.
+	// The token view carries a network purely to identify the token, not as a
+	// filter choice, so we skip it there to avoid leaking that network into the
+	// asset list filter after a reload.
 	onMount(() => {
+		if (nonNullish($routeToken)) {
+			return;
+		}
+
 		userSelectedNetworkStore.set($networkId);
 	});
 </script>
 
+<Banner inFlow={bannerInFlow} />
+
 {#await init()}
-	<div class="text-brand-primary" in:fade>
-		<Spinner />
+	<div
+		class="app-initializing pointer-events-none fixed inset-0 flex items-center justify-center text-brand-primary dark:text-primary"
+		in:fade
+	>
+		<Spinner inline size="48px" />
 	</div>
 {:then _}
 	{@render children()}
 {/await}
 
-<Banner />
-<Toasts maxVisible={3} />
+<!-- iOS Safari applies `:active` to a tapped element only when the page has a touch listener,
+     so without one the press on buttons never shows on iPhones. Svelte registers it passive. -->
+<svelte:document ontouchstart={() => undefined} />
+
+<Toasts elevated={nonNullish($modalStore?.type)} maxVisible={3} />
 <Busy />
 <ModalExitHandler />
 <SystemThemeListener />
 <ResponsiveListener />
+
+<style lang="scss">
+	/* The pre-hydration loader owns the same position until it is removed. */
+	:global(body:has(> #app-spinner)) .app-initializing {
+		visibility: hidden;
+	}
+</style>

@@ -1,5 +1,4 @@
 <script lang="ts">
-	import type { WizardStep } from '@dfinity/gix-components';
 	import { isNullish, nonNullish } from '@dfinity/utils';
 	import { getContext, onMount } from 'svelte';
 	import BtcConvertForm from '$btc/components/convert/BtcConvertForm.svelte';
@@ -7,11 +6,17 @@
 	import BtcConvertReview from '$btc/components/convert/BtcConvertReview.svelte';
 	import UtxosFeeLoader from '$btc/components/fee/UtxosFeeLoader.svelte';
 	import { loadBtcPendingSentTransactions } from '$btc/services/btc-pending-sent-transactions.services';
-	import { sendBtc } from '$btc/services/btc-send.services';
+	import { sendBtc, validateBtcSend } from '$btc/services/btc-send.services';
 	import {
 		UTXOS_FEE_CONTEXT_KEY,
 		type UtxosFeeContext as UtxosFeeContextType
 	} from '$btc/stores/utxos-fee.store';
+	import {
+		isUnclearBtcBroadcastOutcome,
+		isBtcSendLimitError,
+		mapBtcBroadcastErrorToMessage
+	} from '$btc/utils/btc-send.utils';
+	import { BTC_EXTENSION_FEATURE_FLAG_ENABLED } from '$env/btc.env';
 	import { btcAddressStore } from '$icp/stores/btc.store';
 	import ButtonBack from '$lib/components/ui/ButtonBack.svelte';
 	import ButtonCancel from '$lib/components/ui/ButtonCancel.svelte';
@@ -32,6 +37,7 @@
 	import { i18n } from '$lib/stores/i18n.store';
 	import { toastsError } from '$lib/stores/toasts.store';
 	import type { OptionAmount } from '$lib/types/send';
+	import type { WizardStep } from '$lib/types/wizard';
 	import { invalidAmount, isNullishOrEmpty } from '$lib/utils/input.utils';
 	import {
 		isNetworkIdBTCRegtest,
@@ -98,13 +104,17 @@
 			return;
 		}
 
+		// Taken once, as for a send: the check and the conversion use the selection and fee the user
+		// confirmed, even if the loader prices again during the check.
+		const utxosFee = $utxosFeeStore?.utxosFee;
+
 		// The data has been already validated in the previous conversion flow steps.
 		if (
 			isNullish(network) ||
 			isNullishOrEmpty(destinationAddress) ||
 			invalidAmount(sendAmount) ||
 			isNullish(sendAmount) ||
-			isNullish($utxosFeeStore?.utxosFee)
+			isNullish(utxosFee)
 		) {
 			toastsError({
 				msg: { text: $i18n.convert.error.unexpected_missing_data }
@@ -114,11 +124,30 @@
 
 		onNext();
 
+		if (BTC_EXTENSION_FEATURE_FLAG_ENABLED) {
+			// Last-line guard against a race: between fee preview and broadcast
+			// another tab may have reserved one of the UTXOs we selected.
+			try {
+				// No recipient: the fee is priced for the largest output, like a swap's (see the loader below).
+				await validateBtcSend({
+					utxosFee,
+					source: sourceAddress,
+					amount: sendAmount,
+					network,
+					identity: $authIdentity
+				});
+			} catch (_: unknown) {
+				// Go back so the user can refresh the fee preview and retry.
+				back();
+				return;
+			}
+		}
+
 		try {
 			await sendBtc({
 				destination: destinationAddress,
 				amount: sendAmount,
-				utxosFee: $utxosFeeStore.utxosFee,
+				utxosFee,
 				network,
 				source: sourceAddress,
 				identity: $authIdentity,
@@ -140,13 +169,22 @@
 			setTimeout(() => close(), 750);
 		} catch (err: unknown) {
 			toastsError({
-				msg: { text: $i18n.convert.error.unexpected },
-				err
+				msg: {
+					text:
+						mapBtcBroadcastErrorToMessage({ err, i18n: $i18n }) ?? $i18n.convert.error.unexpected
+				},
+				...(isBtcSendLimitError(err) ? {} : { err })
 			});
 
 			trackEvent({
 				name: TRACK_COUNT_CONVERT_BTC_TO_CKBTC_ERROR
 			});
+
+			// As for a send: the conversion may have gone out, so the form is not offered again.
+			if (isUnclearBtcBroadcastOutcome(err)) {
+				close();
+				return;
+			}
 
 			back();
 		}
@@ -156,6 +194,10 @@
 	const back = () => onBack();
 </script>
 
+<!-- No recipient, although the deposit address is the minter's P2WPKH one: priced for the largest
+     output, as the Chain Fusion swap prices the same deposit. Pricing the address would make the
+     fee wait for it, and an amount refused for the fee before it arrives would keep that fee, since
+     the loader skips while `amountError` is set and Convert only re-checks the amount on input. -->
 <UtxosFeeLoader amount={sendAmount} {amountError} {networkId} source={sourceAddress}>
 	{#key currentStep?.name}
 		{#if currentStep?.name === WizardStepsConvert.CONVERT}

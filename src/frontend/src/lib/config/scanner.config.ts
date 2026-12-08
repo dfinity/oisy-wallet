@@ -1,6 +1,6 @@
 import { WizardStepsScanner } from '$lib/enums/wizard-steps';
 import type { WizardStepsParams } from '$lib/types/steps';
-import type { WizardSteps } from '@dfinity/gix-components';
+import type { WizardSteps } from '$lib/types/wizard';
 
 export const scannerWizardSteps = ({
 	i18n
@@ -32,6 +32,10 @@ export const scannerWizardSteps = ({
 	{
 		name: WizardStepsScanner.PAYMENT_FAILED,
 		title: i18n.scanner.text.payment_failed
+	},
+	{
+		name: WizardStepsScanner.PAYMENT_NOT_CONFIRMED,
+		title: i18n.scanner.text.payment_not_confirmed
 	},
 	{
 		name: WizardStepsScanner.WALLET_CONNECT_CONNECT,

@@ -1,14 +1,17 @@
 <script lang="ts">
-	import { IconExpandMore } from '@dfinity/gix-components';
 	import { nonNullish } from '@dfinity/utils';
-	import type { Snippet } from 'svelte';
+	import { untrack, type Snippet } from 'svelte';
+	import IconExpandMore from '$lib/components/icons/IconExpandMore.svelte';
 	import Badge from '$lib/components/ui/Badge.svelte';
 	import InputSearch from '$lib/components/ui/InputSearch.svelte';
 	import ResponsivePopover from '$lib/components/ui/ResponsivePopover.svelte';
+	import { MULTI_SELECT_DROPDOWN_PANEL_SHELL } from '$lib/constants/test-ids.constants';
 
 	interface Props {
+		// Names the trigger. Extra context goes in ariaDescription, not a label that would replace the
+		// visible text voice-control users say to reach it (WCAG 2.5.3).
 		triggerLabel: string;
-		ariaLabel: string;
+		ariaDescription: string;
 		count?: number;
 		searchable?: boolean;
 		searchPlaceholder?: string;
@@ -16,19 +19,25 @@
 		testId?: string;
 		triggerIcon?: Snippet;
 		panel: Snippet;
+		panelWidthClass?: string;
+		onToggle?: (visible: boolean) => void;
 	}
 
 	let {
 		triggerLabel,
-		ariaLabel,
+		ariaDescription,
 		count = 0,
 		searchable = false,
 		searchPlaceholder = '',
 		searchValue = $bindable(''),
 		testId,
 		triggerIcon,
-		panel
+		panel,
+		panelWidthClass,
+		onToggle
 	}: Props = $props();
+
+	const descriptionId = $props.id();
 
 	let visible = $state(false);
 	let button = $state<HTMLButtonElement | undefined>();
@@ -36,13 +45,28 @@
 	const onTriggerClick = () => {
 		visible = !visible;
 	};
+
+	let initialised = false;
+
+	$effect(() => {
+		const next = visible;
+
+		if (!initialised) {
+			initialised = true;
+
+			return;
+		}
+
+		untrack(() => onToggle?.(next));
+	});
 </script>
 
 <button
 	bind:this={button}
-	class="dropdown-button h-[2.2rem] rounded-lg border border-solid border-primary hover:border-brand-primary"
+	class="dropdown-button border"
 	class:opened={visible}
-	aria-label={ariaLabel}
+	aria-describedby={descriptionId}
+	aria-expanded={visible}
 	data-tid={testId}
 	onclick={onTriggerClick}
 	type="button"
@@ -53,18 +77,26 @@
 		</span>
 	{/if}
 
-	<span class="min-w-0 flex-1 truncate font-medium">{triggerLabel}</span>
+	<span class="min-w-0 flex-1 truncate">{triggerLabel}</span>
 
 	{#if count > 0}
 		<Badge variant="info" width="w-fit">{count}</Badge>
 	{/if}
 
-	<IconExpandMore size="20" />
+	<span class="dropdown-chevron" aria-hidden="true">
+		<IconExpandMore />
+	</span>
+
+	<!-- hidden keeps it out of the button's name; aria-describedby still reads it. -->
+	<span id={descriptionId} hidden>{ariaDescription}</span>
 </button>
 
-<ResponsivePopover {button} bind:visible>
+<ResponsivePopover ariaLabel={ariaDescription} {button} direction="ltr" dropdown bind:visible>
 	{#snippet content()}
-		<div class="flex w-full min-w-60 flex-col gap-2 p-1">
+		<div
+			class="flex flex-col gap-2 {panelWidthClass ?? 'w-full min-w-60'}"
+			data-tid={MULTI_SELECT_DROPDOWN_PANEL_SHELL}
+		>
 			{#if searchable}
 				<InputSearch
 					autofocus
@@ -74,9 +106,7 @@
 				/>
 			{/if}
 
-			<div class="flex max-h-80 flex-col overflow-y-auto">
-				{@render panel()}
-			</div>
+			{@render panel()}
 		</div>
 	{/snippet}
 </ResponsivePopover>

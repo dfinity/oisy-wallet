@@ -1,9 +1,9 @@
 <script lang="ts">
-	import { fade } from 'svelte/transition';
 	import { BtcPendingSentTransactionsStatus } from '$btc/derived/btc-pending-sent-transactions-status.derived';
 	import { BtcPrepareSendError, BtcSendValidationError, type UtxosFee } from '$btc/types/btc-send';
 	import MessageBox from '$lib/components/ui/MessageBox.svelte';
 	import { i18n } from '$lib/stores/i18n.store';
+	import { fade } from '$lib/utils/transitions.utils';
 
 	interface Props {
 		pendingTransactionsStatus: BtcPendingSentTransactionsStatus;
@@ -13,7 +13,6 @@
 	let { pendingTransactionsStatus, utxosFee }: Props = $props();
 </script>
 
-<!-- TODO remove this as soon as parallel BTC transactions are also enabled for BTC convert -->
 {#if pendingTransactionsStatus === BtcPendingSentTransactionsStatus.SOME}
 	<div class="w-full" in:fade>
 		<MessageBox level="warning">

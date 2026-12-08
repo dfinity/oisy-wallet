@@ -23,10 +23,13 @@
 		dappsCarouselSlide: CarouselSlideOisyDappDescription;
 		airdrop?: RewardCampaignDescription;
 		pagePath?: AppPath;
+		// What the card opens, for a card that is not a dApp. Its call to action then says what it
+		// does, so the button is named by that text.
+		onOpen?: () => Promise<void>;
 		onCloseCarouselSlide: (dappId: CarouselSlideOisyDappDescription['id']) => void;
 	}
 
-	let { dappsCarouselSlide, airdrop, pagePath, onCloseCarouselSlide }: Props = $props();
+	let { dappsCarouselSlide, airdrop, pagePath, onOpen, onCloseCarouselSlide }: Props = $props();
 
 	let fromRoute = $state<NavigationTarget | null>(null);
 
@@ -44,7 +47,7 @@
 	const rewardModalId = Symbol();
 	const dappModalId = Symbol();
 
-	const open = () => {
+	const open = async () => {
 		trackEvent({
 			name: TRACK_COUNT_CAROUSEL_OPEN,
 			metadata: {
@@ -54,6 +57,8 @@
 
 		if (nonNullish(airdrop)) {
 			modalStore.openRewardDetails({ id: rewardModalId, data: airdrop });
+		} else if (nonNullish(onOpen)) {
+			await onOpen();
 		} else if (nonNullish(pagePath)) {
 			goto(
 				networkUrl({
@@ -96,12 +101,14 @@
 		<div class="mb-1">{resolveText({ i18n: $i18n, path: text })}</div>
 		<button
 			class="text-sm font-semibold text-brand-primary-alt"
-			aria-label={replacePlaceholders($i18n.dapps.alt.learn_more, {
-				$dAppName: resolveText({ i18n: $i18n, path: dAppName })
-			})}
+			aria-label={nonNullish(onOpen)
+				? undefined
+				: replacePlaceholders($i18n.dapps.alt.learn_more, {
+						$dAppName: resolveText({ i18n: $i18n, path: dAppName })
+					})}
 			onclick={open}
 		>
-			{resolveText({ i18n: $i18n, path: callToAction })} →
+			{resolveText({ i18n: $i18n, path: callToAction })} <span aria-hidden="true">→</span>
 		</button>
 	</div>
 	<div class="flex h-full items-start">

@@ -1,6 +1,7 @@
 import type { Erc20Token } from '$eth/types/erc20';
+import { isDefaultEthereumToken } from '$eth/utils/eth.utils';
 import { OISY_URL_HOSTNAME } from '$lib/constants/oisy.constants';
-import { SWAP_MODE, SWAP_SIDE } from '$lib/constants/swap.constants';
+import { SWAP_MODE, SWAP_MODE_MARKET, SWAP_SIDE } from '$lib/constants/swap.constants';
 import { exchanges } from '$lib/derived/exchange.derived';
 import { PLAUSIBLE_EVENTS, PLAUSIBLE_EVENT_CONTEXTS } from '$lib/enums/plausible';
 import { trackEvent } from '$lib/services/analytics.services';
@@ -25,7 +26,8 @@ export const fetchVeloraSwapAmount = async ({
 	sourceToken,
 	destinationToken,
 	amount,
-	userAddress
+	userAddress,
+	onProviderParticipating
 }: EvmQuoteParams): Promise<SwapMappedResult | undefined> => {
 	if (isNullish(userAddress) || !isNetworkEthereum(destinationToken.network)) {
 		return;
@@ -46,13 +48,21 @@ export const fetchVeloraSwapAmount = async ({
 		fetch: window.fetch
 	});
 
+	// Velora Delta settles by pulling the source token via allowance/permit, which is
+	// impossible for a native coin (no ERC-20 contract). Velora still returns Delta pricing
+	// for native sources, but executing it would require the on-chain DepositNativeAndPreSign
+	// flow we don't implement — the Delta path would crash trying to approve a native coin.
+	// Force native sources onto the Market route, which signs a standard swap transaction
+	// carrying the native value.
+	const mode = isDefaultEthereumToken(sourceToken) ? SWAP_MODE_MARKET : SWAP_MODE;
+
 	const baseParams: GetQuoteParams = {
 		amount: `${amount}`,
 		srcToken: geSwapEthTokenAddress(sourceToken),
 		destToken: geSwapEthTokenAddress(erc20DestinationToken),
 		srcDecimals: sourceToken.decimals,
 		destDecimals: destinationToken.decimals,
-		mode: SWAP_MODE,
+		mode,
 		side: SWAP_SIDE,
 		userAddress,
 		partner: OISY_URL_HOSTNAME
@@ -85,6 +95,7 @@ export const fetchVeloraSwapAmount = async ({
 	};
 
 	try {
+		onProviderParticipating?.(SwapProvider.VELORA);
 		const data = await sdk.quote.getQuote(
 			srcChainId !== destChainId ? { ...baseParams, destChainId: Number(destChainId) } : baseParams
 		);
@@ -93,7 +104,7 @@ export const fetchVeloraSwapAmount = async ({
 
 		if ('delta' in data) {
 			const destinationTokenToDecimals = formatToken({
-				value: BigInt(data.delta.destAmount),
+				value: BigInt(data.delta.route.destination.output.amount),
 				unitName: destinationToken.decimals
 			});
 

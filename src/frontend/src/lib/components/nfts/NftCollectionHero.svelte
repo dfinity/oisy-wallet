@@ -1,8 +1,7 @@
 <script lang="ts">
-	import { IconBack } from '@dfinity/gix-components';
 	import { nonNullish } from '@dfinity/utils';
-	import { slide } from 'svelte/transition';
 	import { goto } from '$app/navigation';
+	import IconBack from '$lib/components/icons/IconBack.svelte';
 	import IconClose from '$lib/components/icons/IconClose.svelte';
 	import NftBadge from '$lib/components/nfts/NftBadge.svelte';
 	import NftCollectionActionButtons from '$lib/components/nfts/NftCollectionActionButtons.svelte';
@@ -18,6 +17,7 @@
 	import type { Nft, NonFungibleToken } from '$lib/types/nft';
 	import { nftsUrl } from '$lib/utils/nav.utils';
 	import { getNftDisplayImageUrl } from '$lib/utils/nft.utils';
+	import { slide } from '$lib/utils/transitions.utils';
 
 	interface Props {
 		token?: NonFungibleToken;
@@ -34,7 +34,7 @@
 
 	const breadcrumbItems = $derived([
 		{
-			label: $i18n.navigation.text.tokens,
+			label: $i18n.navigation.text.nfts,
 			url: nftsUrl({
 				originSelectedNetwork: $userSelectedNetworkStore
 			})
@@ -71,14 +71,16 @@
 			nft={firstNft}
 			type="hero-banner"
 		>
-			<BgImg imageUrl={displayImageUrl} size="cover" />
+			<div class="h-full w-full contain-paint">
+				<BgImg imageUrl={displayImageUrl} size="cover" />
+			</div>
 		</NftDisplayGuard>
 	</div>
 
 	<div class="bg-primary p-4">
 		<div class="flex items-center gap-2">
 			<button
-				class="pointer-events-auto flex text-brand-primary"
+				class="pointer-events-auto flex text-brand-primary transition-[color,scale] duration-150 ease-out press-icon hover:text-brand-hover active:text-brand-hover"
 				aria-label={$i18n.core.alt.up_one_level}
 				onclick={() => goto(parentUrl)}
 			>

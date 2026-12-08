@@ -1,11 +1,32 @@
 import type {
+	ActiveUserTransaction,
 	_SERVICE as BackendService,
+	BtcBroadcastTransactionResponse,
 	BtcGetFeePercentilesResponse,
+	BtcGetSpendableUtxosResponse,
 	Contact,
+	ContactImageEntry,
+	ContactsPage,
+	CreatePersonalNoteShareRequest,
+	CreateTipRequest,
 	CustomToken,
+	DeletePersonalNoteRequest,
 	ExchangeRate,
+	FrontendApiKeys,
+	GetActiveUserTransactionsResponse,
 	GetAllowedCyclesResponse,
-	TokenId
+	MyTip,
+	PersonalNoteEntry,
+	PersonalNoteShareContent,
+	PublicTip,
+	SetTipSecretRequest,
+	SignOnramperWidgetUrlRequest,
+	SignOnramperWidgetUrlResponse,
+	TipClaim,
+	TipClaimRequest,
+	TipDetails,
+	TokenId,
+	UserProfile
 } from '$declarations/backend/backend.did';
 import { idlFactory as idlCertifiedFactoryBackend } from '$declarations/backend/backend.factory.certified.did';
 import { idlFactory as idlFactoryBackend } from '$declarations/backend/backend.factory.did';
@@ -13,11 +34,23 @@ import { getAgent } from '$lib/actors/agents.ic';
 import {
 	mapAllowSigningError,
 	mapBtcAddPendingTransactionError,
+	mapBtcBroadcastTransactionError,
+	mapBtcGetBalanceError,
+	mapBtcGetFeePercentilesError,
 	mapBtcGetPendingTransactionsError,
-	mapBtcSelectUserUtxosFeeError,
-	mapGetAllowedCyclesError
+	mapBtcGetSpendableUtxosError,
+	mapGetAllowedCyclesError,
+	mapGetFrontendApiKeysError,
+	mapPersonalNotesVetkeyError,
+	mapSignOnramperWidgetUrlError
 } from '$lib/canisters/backend.errors';
+import {
+	networkSettingsForNames,
+	tolerantIdlCertifiedFactoryBackend,
+	tolerantIdlFactoryBackend
+} from '$lib/canisters/backend.tolerant.factory';
 import { ZERO } from '$lib/constants/app.constants';
+import { trackUnmappedNetworkSettingsKey } from '$lib/services/error-analytics.services';
 import type {
 	AddPendingTransactionOutcome,
 	AddUserDismissedNotificationParams,
@@ -25,10 +58,14 @@ import type {
 	AllowSigningOutcome,
 	AllowSigningParams,
 	BtcAddPendingTransactionParams,
+	BtcBroadcastTransactionParams,
+	BtcGetBalanceParams,
 	BtcGetFeePercentilesParams,
 	BtcGetPendingTransactionParams,
-	BtcSelectUserUtxosFeeParams,
+	BtcGetSpendableUtxosParams,
+	CreateActiveUserTransactionParams,
 	CreateUserProfileResponse,
+	GetFrontendApiKeysParams,
 	GetPendingTransactionsOutcome,
 	GetUserProfileResponse,
 	GetUserTransactionsParams,
@@ -37,8 +74,9 @@ import type {
 	SaveUserAgreements,
 	SaveUserNetworksSettings,
 	SaveUserTransactionsParams,
-	SelectedUtxosFeeOutcome,
 	SetUserShowTestnetsParams,
+	SignOnramperWidgetUrlParams,
+	UpdateActiveUserTransactionParams,
 	UpdateUserExperimentalFeatureSettings,
 	UpdateUserTransactionFilterSettings
 } from '$lib/types/api';
@@ -47,17 +85,52 @@ import { SignupsClosedError } from '$lib/types/errors';
 import type { BackendExchangeRate } from '$lib/types/exchange';
 import { mapBackendUserAgreements } from '$lib/utils/agreements.utils';
 import { mapBackendProviderAgreements } from '$lib/utils/provider-agreements.utils';
-import { tokenIdKey } from '$lib/utils/token-id.utils';
 import { mapUserExperimentalFeatures } from '$lib/utils/user-experimental-features.utils';
-import { mapUserNetworks } from '$lib/utils/user-networks.utils';
+import { mapUserNetworks, resolveNetworkSettingsKeys } from '$lib/utils/user-networks.utils';
 import {
 	Canister,
 	createServices,
 	fromNullable,
-	nonNullish,
+	isNullish,
 	toNullable,
 	type QueryParams
 } from '@dfinity/utils';
+import type { Principal } from '@icp-sdk/core/principal';
+
+/**
+ * Resolves the network settings keys of a tolerantly decoded profile back to names, and reports
+ * the ones no known name hashes to — a network the backend has and these bindings do not.
+ *
+ * Only the unresolved entries are dropped. The generated decoder would have dropped the whole
+ * `settings` record instead, silently resetting every preference the user ever saved.
+ */
+const mapTolerantUserProfile = <T extends { Ok: UserProfile } | object>(response: T): T => {
+	if (!('Ok' in response)) {
+		return response;
+	}
+
+	// Defensive: this runs on freshly decoded wire data, where the opt may be absent entirely.
+	const [settings] = response.Ok.settings ?? [];
+
+	if (isNullish(settings)) {
+		return response;
+	}
+
+	const { networks, unresolved } = resolveNetworkSettingsKeys({
+		networks: settings.networks.networks,
+		names: networkSettingsForNames()
+	});
+
+	unresolved.forEach((key) => trackUnmappedNetworkSettingsKey({ key }));
+
+	return {
+		...response,
+		Ok: {
+			...response.Ok,
+			settings: [{ ...settings, networks: { ...settings.networks, networks } }]
+		}
+	};
+};
 
 export class BackendCanister extends Canister<BackendService> {
 	static async create({
@@ -75,7 +148,47 @@ export class BackendCanister extends Canister<BackendService> {
 			certifiedIdlFactory: idlCertifiedFactoryBackend
 		});
 
-		return new BackendCanister(canisterId, service, certifiedService);
+		// Tolerant companions for methods that return a user profile. `IDL.Unknown` cannot be serialized,
+		// so only `get_user_profile` and argument-free `create_user_profile` may use them.
+		const { service: tolerantService, certifiedService: tolerantCertifiedService } =
+			createServices<BackendService>({
+				options: {
+					...options,
+					agent
+				},
+				idlFactory: tolerantIdlFactoryBackend,
+				certifiedIdlFactory: tolerantIdlCertifiedFactoryBackend
+			});
+
+		return new BackendCanister({
+			canisterId,
+			service,
+			certifiedService,
+			tolerantService,
+			tolerantCertifiedService
+		});
+	}
+
+	readonly #tolerantService: BackendService;
+	readonly #tolerantCertifiedService: BackendService;
+
+	private constructor({
+		canisterId,
+		service,
+		certifiedService,
+		tolerantService,
+		tolerantCertifiedService
+	}: {
+		canisterId: Principal;
+		service: BackendService;
+		certifiedService: BackendService;
+		tolerantService: BackendService;
+		tolerantCertifiedService: BackendService;
+	}) {
+		super(canisterId, service, certifiedService);
+
+		this.#tolerantService = tolerantService;
+		this.#tolerantCertifiedService = tolerantCertifiedService;
 	}
 
 	listCustomTokens = (): Promise<CustomToken[]> => {
@@ -103,7 +216,9 @@ export class BackendCanister extends Canister<BackendService> {
 	};
 
 	createUserProfile = async (): Promise<CreateUserProfileResponse> => {
-		const { create_user_profile } = this.caller({ certified: true });
+		// Tolerant like `getUserProfile`: this call is idempotent, so an existing user gets their
+		// stored profile back and it lands in the store the same way a read would.
+		const { create_user_profile } = this.#tolerantCertifiedService;
 
 		const response = await create_user_profile();
 
@@ -111,19 +226,43 @@ export class BackendCanister extends Canister<BackendService> {
 			throw new SignupsClosedError();
 		}
 
-		return response;
+		return mapTolerantUserProfile(response);
 	};
 
-	getUserProfile = ({ certified }: QueryParams): Promise<GetUserProfileResponse> => {
-		const { get_user_profile } = this.caller({ certified });
+	getUserProfile = async ({ certified }: QueryParams): Promise<GetUserProfileResponse> => {
+		const { get_user_profile } = certified ? this.#tolerantCertifiedService : this.#tolerantService;
 
-		return get_user_profile();
+		// Typed as `GetUserProfileResponse`, but the network settings keys are candid hashes until
+		// `mapTolerantUserProfile` resolves them back to names.
+		const response = await get_user_profile();
+
+		return mapTolerantUserProfile(response);
 	};
 
 	newUserSignupsAllowed = ({ certified }: QueryParams): Promise<boolean> => {
 		const { new_user_signups_allowed } = this.caller({ certified });
 
 		return new_user_signups_allowed();
+	};
+
+	exchangeRateEnabled = ({ certified }: QueryParams): Promise<boolean> => {
+		const { exchange_rate_enabled } = this.caller({ certified });
+
+		return exchange_rate_enabled();
+	};
+
+	getFrontendApiKeys = async ({
+		iiDelegationChain
+	}: GetFrontendApiKeysParams): Promise<FrontendApiKeys> => {
+		const { get_frontend_api_keys } = this.caller({ certified: true });
+
+		const response = await get_frontend_api_keys({ ii_delegation_chain: iiDelegationChain });
+
+		if ('Ok' in response) {
+			return response.Ok;
+		}
+
+		throw mapGetFrontendApiKeysError(response.Err);
 	};
 
 	btcAddPendingTransaction = async ({
@@ -158,16 +297,32 @@ export class BackendCanister extends Canister<BackendService> {
 		throw mapBtcAddPendingTransactionError(response.Err);
 	};
 
+	btcBroadcastTransaction = async ({
+		iiDelegationChain,
+		...rest
+	}: BtcBroadcastTransactionParams): Promise<BtcBroadcastTransactionResponse> => {
+		const { btc_broadcast_transaction } = this.caller({ certified: true });
+
+		const response = await btc_broadcast_transaction({
+			ii_delegation_chain: iiDelegationChain,
+			...rest
+		});
+
+		if ('Ok' in response) {
+			return response.Ok;
+		}
+
+		throw mapBtcBroadcastTransactionError(response.Err);
+	};
+
 	btcGetPendingTransactions = async ({
 		network,
-		address,
 		iiDelegationChain
 	}: BtcGetPendingTransactionParams): Promise<GetPendingTransactionsOutcome> => {
 		const { btc_get_pending_transactions } = this.caller({ certified: true });
 
 		const response = await btc_get_pending_transactions({
 			network,
-			address,
 			ii_delegation_chain: iiDelegationChain
 		});
 
@@ -178,7 +333,8 @@ export class BackendCanister extends Canister<BackendService> {
 			return { response: transactions };
 		}
 
-		// In case of rate limit reached, we ignore the error and let the user continue (for now).
+		// In case of rate limit reached, we return no transactions with `rateLimitInfo` set. The send
+		// flows take that as no answer (`loadBtcPendingSentTransactions`); the balance polling goes on.
 		// TODO: improve placeholder with significant data, for now we do not use them
 		if ('RateLimited' in response.Err) {
 			return {
@@ -193,41 +349,45 @@ export class BackendCanister extends Canister<BackendService> {
 		throw mapBtcGetPendingTransactionsError(response.Err);
 	};
 
-	btcSelectUserUtxosFee = async ({
+	btcGetSpendableUtxos = async ({
 		network,
-		minConfirmations,
-		amountSatoshis,
 		iiDelegationChain
-	}: BtcSelectUserUtxosFeeParams): Promise<SelectedUtxosFeeOutcome> => {
-		const { btc_select_user_utxos_fee } = this.caller({ certified: true });
+	}: BtcGetSpendableUtxosParams): Promise<BtcGetSpendableUtxosResponse> => {
+		const { btc_get_spendable_utxos } = this.caller({ certified: true });
 
-		const response = await btc_select_user_utxos_fee({
+		const response = await btc_get_spendable_utxos({
 			network,
-			min_confirmations: minConfirmations,
-			amount_satoshis: amountSatoshis,
 			ii_delegation_chain: iiDelegationChain
 		});
 
 		if ('Ok' in response) {
-			return { response: response.Ok };
+			return response.Ok;
 		}
 
-		// In case of rate limit reached, we ignore the error and let the user continue (for now).
-		// TODO: improve placeholder with significant data, for now we do not use them
-		if ('RateLimited' in response.Err) {
-			return {
-				response: {
-					fee_satoshis: ZERO,
-					utxos: []
-				},
-				rateLimitInfo: {
-					endpoint: 'btc_select_user_utxos_fee',
-					limiter: 'BTC_SELECT_UTXOS_FEE_RATE_LIMITER'
-				}
-			};
+		// Unlike `btcGetPendingTransactions`, a rate limit throws too: an empty list would read as a
+		// wallet with nothing to spend.
+		throw mapBtcGetSpendableUtxosError(response.Err);
+	};
+
+	btcGetBalance = async ({
+		network,
+		minConfirmations,
+		iiDelegationChain
+	}: BtcGetBalanceParams): Promise<bigint> => {
+		const { btc_get_balance } = this.caller({ certified: true });
+
+		const response = await btc_get_balance({
+			network,
+			min_confirmations: toNullable(minConfirmations),
+			ii_delegation_chain: iiDelegationChain
+		});
+
+		if ('Ok' in response) {
+			return response.Ok.balance;
 		}
 
-		throw mapBtcSelectUserUtxosFeeError(response.Err);
+		// A rate limit throws too: a balance that could not be read is not a balance of zero.
+		throw mapBtcGetBalanceError(response.Err);
 	};
 
 	btcGetCurrentFeePercentiles = async ({
@@ -244,8 +404,7 @@ export class BackendCanister extends Canister<BackendService> {
 			return Ok;
 		}
 
-		// Reuse the same error mapping as other BTC methods since they share the same error type
-		throw mapBtcSelectUserUtxosFeeError(response.Err);
+		throw mapBtcGetFeePercentilesError(response.Err);
 	};
 
 	getAllowedCycles = async (): Promise<GetAllowedCyclesResponse> => {
@@ -259,6 +418,34 @@ export class BackendCanister extends Canister<BackendService> {
 		}
 
 		throw mapGetAllowedCyclesError(response.Err);
+	};
+
+	signOnramperWidgetUrl = async ({
+		wallets,
+		networkWallets,
+		walletAddressTags
+	}: SignOnramperWidgetUrlParams): Promise<SignOnramperWidgetUrlResponse> => {
+		const { sign_onramper_widget_url } = this.caller({ certified: true });
+
+		const request: SignOnramperWidgetUrlRequest = {
+			wallets: wallets.map(({ cryptoId, wallet }) => ({ key: cryptoId, value: wallet })),
+			network_wallets: networkWallets.map(({ networkId, wallet }) => ({
+				key: networkId,
+				value: wallet
+			})),
+			wallet_address_tags: (walletAddressTags ?? []).map(({ cryptoId, tag }) => ({
+				key: cryptoId,
+				value: tag
+			}))
+		};
+
+		const response = await sign_onramper_widget_url(request);
+
+		if ('Ok' in response) {
+			return response.Ok;
+		}
+
+		throw mapSignOnramperWidgetUrlError(response.Err);
 	};
 
 	allowSigning = async ({
@@ -349,10 +536,15 @@ export class BackendCanister extends Canister<BackendService> {
 	}: SaveUserAgreements): Promise<void> => {
 		const { update_user_agreements } = this.caller({ certified: true });
 
-		await update_user_agreements({
+		const response = await update_user_agreements({
 			agreements: mapBackendUserAgreements(agreements),
 			current_user_version: toNullable(currentUserVersion)
 		});
+
+		if ('Ok' in response) {
+			return;
+		}
+		throw response.Err;
 	};
 
 	updateProviderAgreements = async ({
@@ -361,14 +553,20 @@ export class BackendCanister extends Canister<BackendService> {
 	}: SaveProviderAgreements): Promise<void> => {
 		const { update_provider_agreements } = this.caller({ certified: true });
 
-		await update_provider_agreements({
+		const response = await update_provider_agreements({
 			provider_agreements: mapBackendProviderAgreements(providerAgreements),
 			current_user_version: toNullable(currentUserVersion)
 		});
+
+		if ('Ok' in response) {
+			return;
+		}
+		throw response.Err;
 	};
 
+	// Contact addresses can become send destinations, so contacts are always read certified.
 	getContact = async (id: bigint): Promise<Contact> => {
-		const { get_contact } = this.caller({ certified: false });
+		const { get_contact } = this.caller({ certified: true });
 		const response = await get_contact(id);
 
 		if ('Ok' in response) {
@@ -377,9 +575,19 @@ export class BackendCanister extends Canister<BackendService> {
 		throw response.Err;
 	};
 
-	getContacts = async (): Promise<Contact[]> => {
-		const { get_contacts } = this.caller({ certified: false });
-		const response = await get_contacts();
+	getContactsPage = async (after?: bigint): Promise<ContactsPage> => {
+		const { get_contacts_page } = this.caller({ certified: true });
+		const response = await get_contacts_page(toNullable(after));
+
+		if ('Ok' in response) {
+			return response.Ok;
+		}
+		throw response.Err;
+	};
+
+	getContactImages = async (contactIds: bigint[]): Promise<ContactImageEntry[]> => {
+		const { get_contact_images } = this.caller({ certified: true });
+		const response = await get_contact_images({ contact_ids: BigUint64Array.from(contactIds) });
 
 		if ('Ok' in response) {
 			return response.Ok;
@@ -442,7 +650,7 @@ export class BackendCanister extends Canister<BackendService> {
 	};
 
 	private mapExchangeRate = (rate: ExchangeRate | undefined): BackendExchangeRate | undefined => {
-		if (!nonNullish(rate)) {
+		if (isNullish(rate)) {
 			return;
 		}
 
@@ -467,25 +675,14 @@ export class BackendCanister extends Canister<BackendService> {
 		return this.mapExchangeRate(fromNullable(response));
 	};
 
-	getExchangeRates = async ({
-		token_ids,
-		certified
-	}: { token_ids: TokenId[] } & QueryParams): Promise<Map<string, BackendExchangeRate>> => {
-		const { get_exchange_rates } = this.caller({ certified });
+	getExchangeRates = async (): Promise<Array<[TokenId, BackendExchangeRate | undefined]>> => {
+		// `get_exchange_rates` is an update on the backend (mutates token_activity, may issue
+		// HTTP outcalls), so it always goes through the certified service.
+		const { get_exchange_rates } = this.caller({ certified: true });
 
-		const results = await get_exchange_rates(token_ids);
+		const results = await get_exchange_rates();
 
-		return results.reduce<Map<string, BackendExchangeRate>>((acc, [id, rate]) => {
-			const unwrapped = this.mapExchangeRate(fromNullable(rate));
-
-			const key = tokenIdKey(id);
-
-			if (nonNullish(unwrapped) && nonNullish(key)) {
-				acc.set(key, unwrapped);
-			}
-
-			return acc;
-		}, new Map());
+		return results.map(([id, rate]) => [id, this.mapExchangeRate(fromNullable(rate))]);
 	};
 
 	getUserTransactions = async ({
@@ -493,7 +690,9 @@ export class BackendCanister extends Canister<BackendService> {
 		start,
 		maxResults
 	}: GetUserTransactionsParams): Promise<GetUserTransactionsResponse> => {
-		const { get_user_transactions } = this.caller({ certified: false });
+		// The stored history decides which addresses count as used before on the send review, so it is
+		// always read certified.
+		const { get_user_transactions } = this.caller({ certified: true });
 
 		const response = await get_user_transactions({
 			token_id: tokenId,
@@ -532,6 +731,306 @@ export class BackendCanister extends Canister<BackendService> {
 			return;
 		}
 
+		throw response.Err;
+	};
+
+	createActiveUserTransaction = async ({
+		id,
+		data,
+		progressStep,
+		externalRefs
+	}: CreateActiveUserTransactionParams): Promise<ActiveUserTransaction> => {
+		const { create_active_user_transaction } = this.caller({ certified: true });
+
+		const response = await create_active_user_transaction({
+			id,
+			data,
+			progress_step: toNullable(progressStep),
+			external_refs: externalRefs
+		});
+
+		if ('Ok' in response) {
+			return response.Ok;
+		}
+
+		throw response.Err;
+	};
+
+	updateActiveUserTransaction = async ({
+		id,
+		status,
+		progressStep,
+		externalRefs,
+		error
+	}: UpdateActiveUserTransactionParams): Promise<ActiveUserTransaction> => {
+		const { update_active_user_transaction } = this.caller({ certified: true });
+
+		const response = await update_active_user_transaction({
+			id,
+			status: toNullable(status),
+			progress_step: toNullable(progressStep),
+			external_refs: toNullable(externalRefs),
+			error: toNullable(error)
+		});
+
+		if ('Ok' in response) {
+			return response.Ok;
+		}
+
+		throw response.Err;
+	};
+
+	deleteActiveUserTransaction = async (id: string): Promise<void> => {
+		const { delete_active_user_transaction } = this.caller({ certified: true });
+
+		const response = await delete_active_user_transaction(id);
+
+		if ('Ok' in response) {
+			return;
+		}
+
+		throw response.Err;
+	};
+
+	getActiveUserTransactions = async ({
+		certified = false
+	}: QueryParams = {}): Promise<GetActiveUserTransactionsResponse> => {
+		const { get_active_user_transactions } = this.caller({ certified });
+
+		const response = await get_active_user_transactions();
+
+		if ('Ok' in response) {
+			return response.Ok;
+		}
+
+		throw response.Err;
+	};
+
+	markActiveUserTransactionsSeen = async (upToNs: bigint): Promise<bigint> => {
+		const { mark_active_user_transactions_seen } = this.caller({ certified: true });
+
+		const response = await mark_active_user_transactions_seen(upToNs);
+
+		if ('Ok' in response) {
+			return response.Ok;
+		}
+
+		throw response.Err;
+	};
+
+	setPersonalNote = async (request: PersonalNoteEntry): Promise<void> => {
+		const { set_personal_note } = this.caller({ certified: true });
+		const response = await set_personal_note(request);
+
+		if ('Ok' in response) {
+			return;
+		}
+		throw response.Err;
+	};
+
+	deletePersonalNote = async (request: DeletePersonalNoteRequest): Promise<void> => {
+		const { delete_personal_note } = this.caller({ certified: true });
+		const response = await delete_personal_note(request);
+
+		if ('Ok' in response) {
+			return;
+		}
+		throw response.Err;
+	};
+
+	getPersonalNotes = async (): Promise<PersonalNoteEntry[]> => {
+		const { get_personal_notes } = this.caller({ certified: false });
+		const response = await get_personal_notes();
+
+		if ('Ok' in response) {
+			return response.Ok;
+		}
+		throw response.Err;
+	};
+
+	getPersonalNotesCount = async (): Promise<bigint> => {
+		const { get_personal_notes_count } = this.caller({ certified: false });
+		const response = await get_personal_notes_count();
+
+		if ('Ok' in response) {
+			return response.Ok;
+		}
+		throw response.Err;
+	};
+
+	getPersonalNotesEncryptedVetkey = async (
+		transportPublicKey: Uint8Array
+	): Promise<Uint8Array | number[]> => {
+		const { get_personal_notes_encrypted_vetkey } = this.caller({ certified: true });
+		const response = await get_personal_notes_encrypted_vetkey(transportPublicKey);
+
+		if ('Ok' in response) {
+			return response.Ok;
+		}
+		throw mapPersonalNotesVetkeyError(response.Err);
+	};
+
+	getPersonalNotesVetkeyPublicKey = async (): Promise<Uint8Array | number[]> => {
+		const { get_personal_notes_vetkey_public_key } = this.caller({ certified: true });
+		const response = await get_personal_notes_vetkey_public_key();
+
+		if ('Ok' in response) {
+			return response.Ok;
+		}
+		throw mapPersonalNotesVetkeyError(response.Err);
+	};
+
+	// Tips. The canister holds no tokens for these: `createTip` only records a
+	// reservation the caller has already made on the ledger, and `claimTip` spends
+	// it. See `src/backend/src/tips`.
+
+	createTip = async (request: CreateTipRequest): Promise<void> => {
+		const { create_tip } = this.caller({ certified: true });
+		const response = await create_tip(request);
+
+		if ('Ok' in response) {
+			return;
+		}
+		throw response.Err;
+	};
+
+	// Anonymous-callable, like `getPersonalNoteShare`: the recipient of a tip link
+	// has no OISY identity yet, which is the entire point of the feature.
+	getTip = async (tipId: string): Promise<PublicTip> => {
+		const { get_tip } = this.caller({ certified: false });
+		const response = await get_tip(tipId);
+
+		if ('Ok' in response) {
+			return response.Ok;
+		}
+		throw response.Err;
+	};
+
+	// Needs the claim code, so the sender's message is visible only to someone
+	// holding the full link — never in the anonymous preview.
+	getTipDetails = async (request: TipClaimRequest): Promise<TipDetails> => {
+		const { get_tip_details } = this.caller({ certified: false });
+		const response = await get_tip_details(request);
+
+		if ('Ok' in response) {
+			return response.Ok;
+		}
+		throw response.Err;
+	};
+
+	claimTip = async (request: TipClaimRequest): Promise<TipClaim> => {
+		const { claim_tip } = this.caller({ certified: true });
+		const response = await claim_tip(request);
+
+		if ('Ok' in response) {
+			return response.Ok;
+		}
+		throw response.Err;
+	};
+
+	cancelTip = async (tipId: string): Promise<void> => {
+		const { cancel_tip } = this.caller({ certified: true });
+		const response = await cancel_tip(tipId);
+
+		if ('Ok' in response) {
+			return;
+		}
+		throw response.Err;
+	};
+
+	getMyTips = async (): Promise<MyTip[]> => {
+		const { get_my_tips } = this.caller({ certified: false });
+		const response = await get_my_tips();
+
+		if ('Ok' in response) {
+			return response.Ok;
+		}
+		throw response.Err;
+	};
+
+	setTipSecret = async (request: SetTipSecretRequest): Promise<void> => {
+		const { set_tip_secret } = this.caller({ certified: true });
+		const response = await set_tip_secret(request);
+
+		if ('Ok' in response) {
+			return;
+		}
+		throw response.Err;
+	};
+
+	// Certified: this is the sender's own ciphertext and the whole point of
+	// storing it is that they can trust what comes back.
+	getTipSecret = async (tipId: string): Promise<Uint8Array | number[] | undefined> => {
+		const { get_tip_secret } = this.caller({ certified: true });
+		const response = await get_tip_secret(tipId);
+
+		if ('Ok' in response) {
+			return fromNullable(response.Ok);
+		}
+		throw response.Err;
+	};
+
+	getTipEncryptedVetkey = async (
+		transportPublicKey: Uint8Array
+	): Promise<Uint8Array | number[]> => {
+		const { get_tip_encrypted_vetkey } = this.caller({ certified: true });
+		const response = await get_tip_encrypted_vetkey(transportPublicKey);
+
+		if ('Ok' in response) {
+			return response.Ok;
+		}
+		throw response.Err;
+	};
+
+	getTipVetkeyPublicKey = async (): Promise<Uint8Array | number[]> => {
+		const { get_tip_vetkey_public_key } = this.caller({ certified: true });
+		const response = await get_tip_vetkey_public_key();
+
+		if ('Ok' in response) {
+			return response.Ok;
+		}
+		throw response.Err;
+	};
+
+	createPersonalNoteShare = async (request: CreatePersonalNoteShareRequest): Promise<void> => {
+		const { create_personal_note_share } = this.caller({ certified: true });
+		const response = await create_personal_note_share(request);
+
+		if ('Ok' in response) {
+			return;
+		}
+		throw response.Err;
+	};
+
+	// Anonymous-callable read endpoint (the share recipient has no identity), so
+	// it runs as a non-certified query like the other note reads.
+	getPersonalNoteShare = async (token: string): Promise<PersonalNoteShareContent> => {
+		const { get_personal_note_share } = this.caller({ certified: false });
+		const response = await get_personal_note_share(token);
+
+		if ('Ok' in response) {
+			return response.Ok;
+		}
+		throw response.Err;
+	};
+
+	consumePersonalNoteShare = async (token: string): Promise<PersonalNoteShareContent> => {
+		const { consume_personal_note_share } = this.caller({ certified: true });
+		const response = await consume_personal_note_share(token);
+
+		if ('Ok' in response) {
+			return response.Ok;
+		}
+		throw response.Err;
+	};
+
+	getPersonalNoteSharesCount = async (): Promise<bigint> => {
+		const { get_personal_note_shares_count } = this.caller({ certified: false });
+		const response = await get_personal_note_shares_count();
+
+		if ('Ok' in response) {
+			return response.Ok;
+		}
 		throw response.Err;
 	};
 }

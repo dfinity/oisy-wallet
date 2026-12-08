@@ -101,6 +101,41 @@ describe('custom-tokens.services', () => {
 			await expect(loadNetworkCustomTokens(mockParams)).rejects.toThrow('IDB error');
 		});
 
+		it('should publish the fresh rows only once the IDB write has settled', async () => {
+			backendCustomTokens.set([]);
+
+			let write: () => void = () => {};
+
+			mockSetIdbTokens.mockReturnValue(
+				new Promise<void>((resolve) => {
+					write = resolve;
+				})
+			);
+
+			const loading = loadNetworkCustomTokens(mockParams);
+
+			await vi.waitFor(() => expect(mockSetIdbTokens).toHaveBeenCalledOnce());
+
+			// Until the request settles, `queryAndUpdate` still accepts a cached answer, which
+			// would replace rows published this early.
+			expect(get(backendCustomTokens)).toStrictEqual([]);
+
+			write();
+
+			await loading;
+
+			expect(get(backendCustomTokens)).toStrictEqual(mockCustomTokens);
+		});
+
+		it('should still publish the fresh rows when the IDB write fails', async () => {
+			backendCustomTokens.set([]);
+			mockSetIdbTokens.mockRejectedValue(new Error('IDB error'));
+
+			await expect(loadNetworkCustomTokens(mockParams)).rejects.toThrow('IDB error');
+
+			expect(get(backendCustomTokens)).toStrictEqual(mockCustomTokens);
+		});
+
 		it('should fetch the cached tokens if useCache is true and certified is false', async () => {
 			mockGetIdbTokens.mockResolvedValue(mockCustomTokens.slice(0, 2));
 
@@ -148,7 +183,8 @@ describe('custom-tokens.services', () => {
 					version: toNullable(2n),
 					enabled: true,
 					section: toNullable(),
-					allow_external_content_source: toNullable()
+					allow_external_content_source: toNullable(),
+					allowed_external_content_source_urls: toNullable()
 				}
 			]);
 
@@ -176,7 +212,8 @@ describe('custom-tokens.services', () => {
 					version: toNullable(10n),
 					enabled: false,
 					section: toNullable(),
-					allow_external_content_source: toNullable()
+					allow_external_content_source: toNullable(),
+					allowed_external_content_source_urls: toNullable()
 				}
 			]);
 
@@ -204,7 +241,8 @@ describe('custom-tokens.services', () => {
 					version: toNullable(123n),
 					enabled: false,
 					section: toNullable(),
-					allow_external_content_source: toNullable()
+					allow_external_content_source: toNullable(),
+					allowed_external_content_source_urls: toNullable()
 				}
 			]);
 
@@ -232,7 +270,8 @@ describe('custom-tokens.services', () => {
 					version: toNullable(999n),
 					enabled: false,
 					section: toNullable(),
-					allow_external_content_source: toNullable()
+					allow_external_content_source: toNullable(),
+					allowed_external_content_source_urls: toNullable()
 				}
 			]);
 

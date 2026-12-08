@@ -1,0 +1,16 @@
+[package]
+name = "bitcoin-canister-stub"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+candid = { workspace = true }
+ic-cdk = { workspace = true }
+ic-cdk-bitcoin-canister = { workspace = true }
+
+[lints]
+workspace = true

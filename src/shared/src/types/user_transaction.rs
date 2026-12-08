@@ -1,15 +1,58 @@
+pub mod impls;
+
 use candid::{CandidType, Deserialize, Nat};
 
-use super::{custom_token::ChainId, token_id::TokenId};
+use super::{signer::RateLimitError, token_id::TokenId};
 
 /// Maximum number of transactions that can be stored per (user, token) pair.
 pub const MAX_USER_TRANSACTIONS_PER_TOKEN: usize = 10_000;
+
+/// Maximum number of tokens a user can store transactions for.
+pub const MAX_USER_TRANSACTION_TOKENS_PER_USER: usize = 500;
+
+/// The number of transactions the backend keeps over all users. A save always stores what is
+/// new; past this number, hourly housekeeping drops whole histories, least recently saved first,
+/// so that the newest transactions are the ones kept.
+pub const MAX_STORED_USER_TRANSACTIONS: u64 = 50_000_000;
 
 /// Maximum number of transactions that can be saved in a single request.
 pub const MAX_SAVE_USER_TRANSACTIONS_BATCH: usize = 500;
 
 /// Maximum number of transactions that can be returned in a single response.
 pub const MAX_GET_USER_TRANSACTIONS_RESULTS: u64 = 100;
+
+/// Maximum length, in bytes, of an EVM transaction `id`: the transaction hash,
+/// `0x` and 32 bytes in hex.
+pub const MAX_EVM_USER_TRANSACTION_ID_LEN: usize = 2 + 2 * 32;
+
+/// Maximum length, in bytes, of a Solana transaction `id`: a signature
+/// (88 bytes) plus a disambiguating suffix.
+pub const MAX_SOL_USER_TRANSACTION_ID_LEN: usize = 128;
+
+/// Maximum length, in bytes, of an EVM address: `0x` and 20 bytes in hex.
+pub const MAX_EVM_USER_TRANSACTION_ADDRESS_LEN: usize = 2 + 2 * 20;
+
+/// Maximum length, in bytes, of a Solana address: 32 bytes in base58. Both
+/// address formats are ASCII, so bytes and characters coincide here.
+pub const MAX_SOL_USER_TRANSACTION_ADDRESS_LEN: usize = 44;
+
+/// Maximum length, in bytes, of the hex-encoded EVM input data. Ordinary token
+/// transfers use 138 bytes and even large contract calls stay well below this,
+/// so the cap only excludes payloads that are not transaction calldata.
+pub const MAX_USER_TRANSACTION_DATA_LEN: usize = 16 * 1024;
+
+/// Length, in bytes, the hex-encoded EVM input data is cut to when stored: `0x`, the
+/// 4-byte function selector and the first two 32-byte arguments. That is all the
+/// wallet reads from it to tell an approve, transfer or deposit and to name its
+/// spender, recipient or amount.
+pub const MAX_STORED_USER_TRANSACTION_DATA_LEN: usize = 2 + 2 * (4 + 2 * 32);
+
+/// Maximum width, in bits, of any amount stored on a transaction (value, fee,
+/// gas, NFT token id). Every chain OISY supports expresses these in at most
+/// 256 bits, so a wider value is never real chain data. `Nat` is
+/// variable-length on the wire, so without this bound a single transaction
+/// could carry megabytes of digits.
+pub const MAX_USER_TRANSACTION_AMOUNT_BITS: u64 = 256;
 
 /// A finalized transaction stored in the backend.
 ///
@@ -45,15 +88,12 @@ pub enum NetworkTransactionData {
     Sol(SolTransactionData),
 }
 
-/// EVM / Ethereum-family transaction data.
+/// EVM / Ethereum-family transaction data: what the wallet shows for a transaction.
 #[derive(CandidType, Deserialize, Clone, Debug, Eq, PartialEq)]
 pub struct EvmTransactionData {
-    pub chain_id: Option<ChainId>,
-    pub nonce: Option<u64>,
-    pub gas_limit: Option<Nat>,
     pub gas_price: Option<Nat>,
     pub gas_used: Option<Nat>,
-    /// Hex-encoded input data.
+    /// Hex-encoded input data, stored cut to `MAX_STORED_USER_TRANSACTION_DATA_LEN`.
     pub data: Option<String>,
     /// NFT token ID (ERC-721 / ERC-1155).
     pub nft_token_id: Option<Nat>,
@@ -127,6 +167,7 @@ pub struct GetUserTransactionsResponse {
 
 /// Request to save finalized transactions.
 #[derive(CandidType, Deserialize, Clone, Eq, PartialEq, Debug)]
+#[serde(remote = "Self")]
 pub struct SaveUserTransactionsRequest {
     /// Which token these transactions belong to
     pub token_id: TokenId,
@@ -146,4 +187,7 @@ pub enum UserTransactionError {
     InternalError {
         msg: String,
     },
+    /// The user already stores transactions for `MAX_USER_TRANSACTION_TOKENS_PER_USER` tokens.
+    TooManyTokens,
+    RateLimited(RateLimitError),
 }

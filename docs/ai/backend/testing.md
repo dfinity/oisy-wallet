@@ -57,6 +57,7 @@ src/backend/tests/it/
 ├── main.rs              mod declarations only
 ├── agreements.rs
 ├── bitcoin.rs
+├── bitcoin_utxo_reads.rs  UTXO reads over several pages, against the Bitcoin canister stub
 ├── config.rs
 ├── contacts.rs
 ├── custom_token.rs
@@ -68,6 +69,15 @@ src/backend/tests/it/
 ├── user_profile.rs
 └── utils/               Test helpers (canister loader, identities, …)
 ```
+
+The Bitcoin canister the setup installs holds no UTXOs. A test that needs
+an address with UTXOs deploys with
+`BackendBuilder::default().with_bitcoin_canister_stub()`, which installs
+the stub from [`src/backend/tests/bitcoin_canister_stub/`](../../../src/backend/tests/bitcoin_canister_stub/)
+at the Bitcoin canister's id, and drives it through
+`utils::bitcoin_canister_stub::BitcoinCanisterStub`: add UTXOs, move the
+tip, refuse page tokens, and read which pages the backend asked for. Its
+pages hold 10 UTXOs, so a read of many pages needs few UTXOs.
 
 When adding a new endpoint, add (or extend) an `*.rs` file matching the
 domain and exercise the endpoint via `pocket-ic` calls. Mirror the shape
@@ -87,7 +97,8 @@ The script:
 1. Reads the `pocket-ic` server version from `Cargo.lock`.
 2. Downloads `pocket-ic`, the Bitcoin canister, the cycles ledger, and
    the Internet Identity wasm.
-3. Builds the backend WASM (or uses `./backend.wasm.gz` if present).
+3. Builds the backend WASM (or uses `./backend.wasm.gz` if present), and
+   the Bitcoin canister stub's WASM.
 4. Sets the env vars the tests expect (`POCKET_IC_BIN`,
    `BITCOIN_CANISTER_WASM_FILE`, `CYCLES_LEDGER_CANISTER_WASM_FILE`,
    `II_CANISTER_WASM_FILE`, `BACKEND_WASM_PATH`).

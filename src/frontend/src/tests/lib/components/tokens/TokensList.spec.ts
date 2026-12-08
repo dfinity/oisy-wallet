@@ -1,13 +1,24 @@
+import { goto } from '$app/navigation';
 import TokensList from '$lib/components/tokens/TokensList.svelte';
+import { ZERO } from '$lib/constants/app.constants';
+import { AppPath } from '$lib/constants/routes.constants';
+import { TOKEN_CARD } from '$lib/constants/test-ids.constants';
+import * as earningDerived from '$lib/derived/earning.derived';
 import { TokenCategoryTagValue, TokenTagType } from '$lib/enums/token-tag';
 import { hideTokenCategoryFilterStore, tokenCategoryFilterStore } from '$lib/stores/settings.store';
 import { tokenListStore } from '$lib/stores/token-list.store';
 import type { Token } from '$lib/types/token';
 import type { TokenToggleable } from '$lib/types/token-toggleable';
+import { formatStakeApyNumber } from '$lib/utils/format.utils';
+import { replacePlaceholders } from '$lib/utils/i18n.utils';
+import { transactionsUrl } from '$lib/utils/nav.utils';
 import type { filterTokenGroups } from '$lib/utils/token-group.utils';
+import { parseTokenId } from '$lib/validation/token.validation';
 import en from '$tests/mocks/i18n.mock';
+import { mockValidIcrcToken } from '$tests/mocks/ic-tokens.mock';
 import { mockValidToken } from '$tests/mocks/tokens.mock';
-import { render, waitFor } from '@testing-library/svelte';
+import { fireEvent, render, waitFor } from '@testing-library/svelte';
+import { readable } from 'svelte/store';
 
 const mockStores = vi.hoisted(() => ({
 	setAllFungibleNetworkTokens: (_v: Token[]) => {},
@@ -66,6 +77,23 @@ describe('TokensList', () => {
 		mockStores.setAllFungibleNetworkTokens([]);
 	});
 
+	describe('two tokens with the same symbol on one network', () => {
+		it('should show both', async () => {
+			const listed = { ...mockValidIcrcToken, id: parseTokenId('ckBTC'), symbol: 'ckBTC' };
+			const other = {
+				...listed,
+				id: parseTokenId('ckBTC'),
+				ledgerCanisterId: 'rrkah-fqaaa-aaaaa-aaaaq-cai'
+			};
+
+			mockStores.setSortedTokens([{ token: listed }, { token: other }]);
+
+			const { getAllByText } = render(TokensList);
+
+			await waitFor(() => expect(getAllByText('ckBTC').length).toBeGreaterThanOrEqual(2));
+		});
+	});
+
 	describe('category filter placeholder', () => {
 		it('should show lowercased category name in the placeholder title', async () => {
 			tokenCategoryFilterStore.set({
@@ -99,6 +127,27 @@ describe('TokensList', () => {
 				expect(title).not.toBeNull();
 				expect(title?.textContent).toContain(en.token_tag.category.crypto.toLocaleLowerCase('en'));
 				expect(title?.textContent).toContain('in the selected network');
+			});
+		});
+
+		it('should use the in-sentence form of Compute in the placeholder title', async () => {
+			tokenCategoryFilterStore.set({
+				key: 'token-category-filter',
+				value: { value: TokenCategoryTagValue.COMPUTE }
+			});
+
+			const { container } = render(TokensList);
+
+			await waitFor(() => {
+				const title = container.querySelector('p.font-bold');
+
+				expect(title).not.toBeNull();
+				expect(title?.textContent).toBe(
+					en.tokens.text.no_tokens_for_asset_type_zero_tokens.replace(
+						'$asset_type',
+						en.token_tag.category_in_sentence.compute
+					)
+				);
 			});
 		});
 
@@ -166,6 +215,58 @@ describe('TokensList', () => {
 			const paragraphs = container.querySelectorAll('p');
 
 			expect(paragraphs).toHaveLength(1);
+		});
+	});
+
+	describe('top-rate tag on a token', () => {
+		const token = mockValidIcrcToken;
+		const rowTestId = `${TOKEN_CARD}-${token.symbol}-${token.network.id.description}`;
+
+		const label = `${formatStakeApyNumber(6.47)}% ${en.earning.card_fields.apy}`;
+		const tagName = replacePlaceholders(en.earning.text.top_rate_tag, { $apy: label });
+
+		beforeEach(() => {
+			vi.spyOn(earningDerived, 'earningTopRateApyByTokenId', 'get').mockReturnValue(
+				readable(new Map([[token.id, 6.47]]))
+			);
+		});
+
+		afterEach(() => {
+			vi.restoreAllMocks();
+		});
+
+		it('shows the top rate on a token the user holds', async () => {
+			mockStores.setSortedTokens([{ token: { ...token, balance: 1n } }]);
+
+			const { findByRole } = render(TokensList);
+
+			await expect(findByRole('button', { name: tagName })).resolves.toHaveTextContent(label);
+		});
+
+		it('shows no top rate on a token the user does not hold', async () => {
+			mockStores.setSortedTokens([{ token: { ...token, balance: ZERO } }]);
+
+			const { findByTestId, queryByRole } = render(TokensList);
+
+			await findByTestId(rowTestId);
+
+			expect(queryByRole('button', { name: tagName })).not.toBeInTheDocument();
+		});
+
+		it('opens the Earn page from the tag and the token from the rest of the row', async () => {
+			mockStores.setSortedTokens([{ token: { ...token, balance: 1n } }]);
+
+			const { findByRole, getByTestId } = render(TokensList);
+
+			await fireEvent.click(await findByRole('button', { name: tagName }));
+
+			expect(goto).toHaveBeenCalledExactlyOnceWith(AppPath.Earn);
+
+			vi.mocked(goto).mockClear();
+
+			await fireEvent.click(getByTestId(rowTestId));
+
+			expect(goto).toHaveBeenCalledExactlyOnceWith(transactionsUrl({ token }));
 		});
 	});
 });

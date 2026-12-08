@@ -13,6 +13,10 @@ members:
 | `ic-cycles-ledger-pic`    | `src/cycles_ledger/pic/`    | Pocket-IC helpers for cycles-ledger.                                   |
 | `ic-cycles-ledger-types`  | `src/cycles_ledger/types/`  | Types for the cycles-ledger.                                           |
 
+One more member is test-only: `bitcoin-canister-stub`
+(`src/backend/tests/bitcoin_canister_stub/`), the stand-in for the Bitcoin
+canister in the `pocket-ic` tests.
+
 **Don't add a new crate without explicit user approval.**
 
 The `backend` crate's public API surface is the **Candid file**
@@ -39,8 +43,7 @@ src/backend/src/
 │
 ├── state/              Stable state container + memory IDs
 │   ├── mod.rs          STATE thread_local + read_state / mutate_state / read_config
-│   ├── memory.rs       MemoryManager + per-collection MemoryId constants
-│   └── stored_token_migration.rs  Example of a one-shot migration helper
+│   └── memory.rs       MemoryManager + per-collection MemoryId constants
 │
 ├── types/              Canister-internal types + Storable wrappers
 │   ├── mod.rs
@@ -52,7 +55,14 @@ src/backend/src/
 │   ├── canister_ids.rs CYCLES_LEDGER + SIGNER canister principals
 │   └── service.rs      allow_signing, get_allowed_cycles, top-up flow
 │
-├── bitcoin/            BTC domain logic (fee cache, pending transactions, UTXO selection)
+├── bitcoin/            BTC domain logic: fee-percentiles cache, pending-tx
+│                       reservations, UTXO reads a caller continues over
+│                       several calls (`utxo_read_model.rs`), and the pure
+│                       validator of signed transactions (`tx_validator.rs`)
+│                       the backend checks before it pays for a broadcast. UTXO selection lives on the frontend
+│                       (`prepareBtcSend` in `$btc/services/btc-utxos.service.ts`
+│                       orchestrates the flow; `calculateUtxoSelection` in
+│                       `$btc/utils/btc-utxos.utils.ts` picks the UTXOs).
 ├── contacts/           Contact-book domain
 ├── exchange/           Exchange-rate domain (timer + provider plumbing)
 ├── transactions/       User-transaction storage / queries

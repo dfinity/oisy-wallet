@@ -34,6 +34,11 @@ src/frontend/src/btc/services/btc-send.services.ts
 
 - Reusable mocks → `src/frontend/src/tests/mocks/<thing>.mock.ts`.
 - Reusable test utilities → `src/frontend/src/tests/utils/<thing>.test-utils.ts`.
+- Reusable Svelte-context factories →
+  `src/frontend/src/tests/utils/<area>.context.test-utils.ts`. Each exports a
+  `mock<Area>ContextEntry(...)` returning a `[key, value]` tuple; assemble them
+  with `mockContextMap([...])` from `$tests/utils/context.test-utils` instead of
+  hand-rolling a `new Map()` per spec.
 - Reusable fixtures → `src/frontend/src/tests/fixtures/<area>/`.
 - Test-only types → `src/frontend/src/tests/types/`.
 
@@ -75,10 +80,11 @@ What this means for an agent:
 > **When the suite is restored:** this section will flip. The
 > expectation will become "every user-facing flow has e2e coverage,
 > bug fixes include a regression spec, no `test.skip` on `main`". When
-> that happens, this page is updated in the same PR per the
-> [meta-update rule](../governance.md#meta-update-rule), and the
-> Cursor rule [`40-testing.mdc`](../../../.cursor/rules/40-testing.mdc)
-> is mirrored.
+> that happens, update this page in the same PR per the
+> [meta-update rule](../governance.md#meta-update-rule). The Cursor
+> rule [`40-testing.mdc`](../../../.cursor/rules/40-testing.mdc) is a
+> thin routing pointer to this page, so no separate update is needed
+> there.
 
 ## Running
 
@@ -187,9 +193,7 @@ import MaxBalanceButton from '$lib/components/common/MaxBalanceButton.svelte';
 describe('MaxBalanceButton', () => {
 	it('renders the max action label', () => {
 		render(MaxBalanceButton, {
-			props: {
-				/* … */
-			}
+			props: {/* … */}
 		});
 		expect(screen.getByRole('button', { name: get(i18n).core.text.max })).toBeInTheDocument();
 	});
@@ -198,6 +202,21 @@ describe('MaxBalanceButton', () => {
 
 Prefer `getByRole`, `getByLabelText`, `getByText` — they exercise the same
 semantics as a screen reader.
+
+Interaction-feedback gotchas:
+
+- **jsdom applies no `:hover` / `:active` and no stylesheet.** Assert the
+  utility that produces the feedback (`press`, `press-icon`,
+  `row-feedback`, `hit-area`) and check the look itself in the running app.
+- **Svelte 5 delegates `onclick`** to one listener at the mount root and
+  replays propagation itself. To prove a nested control stops its click
+  from reaching the row, render the real parent row and assert the row's
+  callback was not called; a plain `addEventListener` on the test
+  container sees the click either way.
+- **`transition:slide` on an inline element** (a `<span>`) logs a Svelte
+  warning in jsdom, which fails the test (logging is not allowed) and can
+  leave its DOM behind for the next test. Exercise the toggle on a
+  component whose collapsible part is a block element, or don't open it.
 
 ## Type-check tests
 

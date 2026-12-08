@@ -1,0 +1,657 @@
+//! ICRC-1/2 calls for arbitrary token ledgers.
+//!
+//! The **types** come from `icrc-ledger-types`, the canonical ICRC crate. It is
+//! types only — no client, no transport — so it carries no opinion about how the
+//! calls below are made. Its `Subaccount` is `[u8; 32]` rather than a `ByteBuf`,
+//! which is the same `blob` on the wire and makes a wrong-length subaccount
+//! unrepresentable.
+//!
+//! The **calls** stay local, for two reasons that survive that:
+//!
+//! - `CyclesLedgerService` uses `Call::bounded_wait` throughout, and so does every call here. The
+//!   two reads at creation are the plain case: a read that times out only fails that one create.
+//!   The payout once used `unbounded_wait`, on the grounds that a payout must not come back
+//!   "maybe": a wait that times out leaves the canister unable to say whether money moved. The
+//!   premise holds; the conclusion did not follow. The ledger is whichever canister the sender
+//!   named, and a call that waits unboundedly keeps its response reservation held until that
+//!   canister answers — so one that never answers holds a slice of the backend's cycles
+//!   indefinitely, and enough slices held at once leave it unable to make any outgoing call at all,
+//!   this feature's and every other's. `claim_tip` has to survive a "maybe" either way:
+//!   `TIP_CLAIM_IN_FLIGHT_TIMEOUT_NS` lets the `Claiming` guard lapse while a first
+//!   `icrc2_transfer_from` may still be in flight, so a second attempt can overlap the first
+//!   whatever shape the wait has, and what keeps that safe is the allowance covering exactly one
+//!   payout, as `service::claim_tip` says at length. What turns a "maybe" back into an answer is
+//!   the payout's `created_at_time`: a retry by the same claimer inside the ledger's transaction
+//!   window is the same transaction, which the ledger either executes once or answers with the
+//!   block where it already did (see [`transfer_from`]). Every call here waits
+//!   [`LEDGER_CALL_TIMEOUT_SECONDS`] rather than the `bounded_wait` default of 300 s, which is far
+//!   longer than a ledger's answer stays worth having.
+//! - That client is a struct bound to one canister and bundles cycles-only methods — `deposit`,
+//!   `withdraw`, `create_canister`. Tips points at whatever ledger the sender chose, and needs
+//!   three methods.
+//!
+//! Every reply is held to [`MAX_LEDGER_REPLY_BYTES`] before it is decoded, and a
+//! ledger that sends a larger one is not called again: see [`check_reply_size`].
+//!
+//! An earlier version of this comment claimed the existing client "speaks the
+//! cycles ledger's dialect — `icrc_2_approve`, with underscores". That was
+//! wrong: the underscore is in the Rust method name only, and the wire strings
+//! there are the standard `icrc2_*`. Recorded because it is the obvious thing to
+//! assume, and it is not a reason to write a second client.
+
+use std::{
+    cell::{Cell, RefCell},
+    collections::{BTreeMap, BTreeSet, VecDeque},
+};
+
+use candid::{Nat, Principal};
+use ic_cdk::call::{Call, CallFailed, RejectCode};
+// Re-exported so callers keep importing the ledger shapes from the module that
+// speaks to the ledger.
+pub use icrc_ledger_types::{
+    icrc1::account::Account,
+    icrc2::{
+        allowance::{Allowance, AllowanceArgs},
+        transfer_from::{TransferFromArgs, TransferFromError},
+    },
+};
+use shared::types::{
+    signer::RateLimitError,
+    tip::{MAX_OPEN_CALLS_PER_TIP_LEDGER, MAX_OPEN_TIP_LEDGER_CALLS},
+};
+
+/// Why a payout did not happen.
+///
+/// The split matters. `InsufficientAllowance` is the sender having reduced or
+/// revoked the reservation; `InsufficientFunds` is the reservation still standing
+/// with the money gone, which topping up fixes. `Unresolved` is no answer at
+/// all, and `TooOld` a stamp the ledger can no longer match. Everything else is
+/// `Failed`. All of them leave the tip claimable.
+#[derive(Debug)]
+pub enum TransferFromCallError {
+    InsufficientAllowance,
+    /// The sender's balance dropped below the amount. Kept apart from `Failed`
+    /// because it is the one failure the sender can fix, and the claimer can be
+    /// told to come back rather than just "try again".
+    InsufficientFunds,
+    /// The deadline passed with no answer. Kept apart from `Failed` because it
+    /// is not one: the message may have run, and may still pay. Recording it as
+    /// a failure would claim to know something the system does not, and
+    /// `service::claim_tip` leans on the difference.
+    Unresolved(String),
+    /// The payout's `created_at_time` has aged out of the ledger's transaction
+    /// window. Kept apart from `Failed` because the caller has to act on it:
+    /// the stamp is dead, every retry carrying it is refused the same way, and
+    /// the next attempt has to pin a fresh one.
+    TooOld,
+    Failed(String),
+}
+
+/// Whether a call error is the deadline passing rather than an answer.
+///
+/// `SysUnknown` is the system stating it cannot say whether the callee ran the
+/// message — the one outcome that must not be written down as a failure.
+fn is_unresolved(err: &CallFailed) -> bool {
+    matches!(err, CallFailed::CallRejected(rejected)
+        if matches!(rejected.reject_code(), Ok(RejectCode::SysUnknown)))
+}
+
+/// Reads the ledger's own answer as the outcome a claim acts on.
+///
+/// Split out from [`transfer_from`] because every line of it is a decision
+/// rather than a call, and a decision is worth testing without a ledger.
+///
+/// `Duplicate` is a **success**, and the reason the payout carries a
+/// `created_at_time` at all. A retry of an attempt whose answer never arrived is
+/// the same transaction to the ledger: it is not executed again, and the reply
+/// names the block of the one that did land. That block is this tip's payout and
+/// nothing else — the transaction's identity covers the per-tip spender
+/// subaccount, the sender, the claimer and the amount, so no other transfer can
+/// collide with it.
+///
+/// `TooOld` is the one answer that leaves the outcome genuinely unknown. The
+/// stamp has fallen outside the ledger's transaction window, so the ledger can
+/// no longer say whether the previous attempt landed, and will refuse every
+/// further retry that carries it. `TIP_PAYOUT_DEDUP_WINDOW_NS` is meant to
+/// retire a stamp before this happens; reaching it anyway means the ledger's own
+/// window is shorter than that, and the caller renews the stamp so the tip stays
+/// claimable.
+///
+/// `CreatedInFuture` is a plain failure and deliberately not special: nothing
+/// was written, and the very same stamp is accepted once the ledger's clock
+/// passes it, so retrying unchanged is right. `BadFee`, `BadBurn`,
+/// `TemporarilyUnavailable` and `GenericError` are failures in the same sense —
+/// the ledger refused and nothing moved.
+fn classify(response: Result<Nat, TransferFromError>) -> Result<Nat, TransferFromCallError> {
+    match response {
+        Ok(block_index) => Ok(block_index),
+        Err(TransferFromError::Duplicate { duplicate_of }) => Ok(duplicate_of),
+        Err(TransferFromError::InsufficientAllowance { .. }) => {
+            Err(TransferFromCallError::InsufficientAllowance)
+        }
+        Err(TransferFromError::InsufficientFunds { .. }) => {
+            Err(TransferFromCallError::InsufficientFunds)
+        }
+        Err(TransferFromError::TooOld) => Err(TransferFromCallError::TooOld),
+        Err(err) => Err(TransferFromCallError::Failed(format!("{err:?}"))),
+    }
+}
+
+thread_local! {
+    /// Places in use among the [`MAX_OPEN_TIP_LEDGER_CALLS`]. On the heap, so an
+    /// upgrade starts again at zero. The count can then only be low, never high:
+    /// a call still open across an upgrade loses its callback and goes
+    /// uncounted until it reaches its deadline, so no place is ever lost. In
+    /// production there is none, as Orbit stops the canister before installing
+    /// and a canister stops only once every call it made has returned.
+    static OPEN_LEDGER_CALLS: Cell<u32> = const { Cell::new(0) };
+
+    /// Places in use per ledger, among the [`MAX_OPEN_CALLS_PER_TIP_LEDGER`]
+    /// each one has; a ledger with none in use has no entry. On the heap for the
+    /// same reason as [`OPEN_LEDGER_CALLS`].
+    static OPEN_CALLS_PER_LEDGER: RefCell<BTreeMap<Principal, u32>> =
+        const { RefCell::new(BTreeMap::new()) };
+}
+
+/// One of the [`MAX_OPEN_TIP_LEDGER_CALLS`] places for calls to a sender's
+/// ledger, and one of the [`MAX_OPEN_CALLS_PER_TIP_LEDGER`] places for that
+/// ledger, held for as long as the value lives.
+///
+/// The deadline bounds how long one call holds its reply reservation; this
+/// bounds how many calls hold one at the same time, which no deadline can,
+/// because the requests that open them may keep coming. The cap per ledger also
+/// bounds how many calls are open to a ledger whose reply turns out oversized:
+/// each of them is paid for before [`check_reply_size`] can refuse the ledger.
+/// A create or a claim takes a place before its first ledger call and keeps it
+/// until its last one has answered, and it makes one call at a time. Dropping
+/// the value gives the place back, and ic-cdk drops it too when a trap cancels
+/// the task holding it, so a place is never lost.
+#[must_use = "the place is given back as soon as this value is dropped"]
+pub struct LedgerCallSlot {
+    ledger: Principal,
+}
+
+impl LedgerCallSlot {
+    /// Takes a place for `caller`'s request to `ledger`.
+    ///
+    /// # Errors
+    /// A [`RateLimitError`] when every place is taken, or every place for
+    /// `ledger`, naming that cap and, as the window, the longest a place can
+    /// stay taken: two call deadlines, because a create keeps its place across
+    /// its fee and allowance reads.
+    pub fn acquire(caller: Principal, ledger: Principal) -> Result<Self, RateLimitError> {
+        let turned_away = |max_calls| RateLimitError {
+            max_calls,
+            window_ns: 2 * u64::from(LEDGER_CALL_TIMEOUT_SECONDS) * 1_000_000_000,
+            caller,
+        };
+        OPEN_LEDGER_CALLS.with(|open| {
+            OPEN_CALLS_PER_LEDGER.with(|per_ledger| {
+                let mut per_ledger = per_ledger.borrow_mut();
+                let taken = open.get();
+                if taken >= MAX_OPEN_TIP_LEDGER_CALLS {
+                    return Err(turned_away(MAX_OPEN_TIP_LEDGER_CALLS));
+                }
+                let taken_for_ledger = per_ledger.get(&ledger).copied().unwrap_or(0);
+                if taken_for_ledger >= MAX_OPEN_CALLS_PER_TIP_LEDGER {
+                    return Err(turned_away(MAX_OPEN_CALLS_PER_TIP_LEDGER));
+                }
+                open.set(taken + 1);
+                per_ledger.insert(ledger, taken_for_ledger + 1);
+                Ok(Self { ledger })
+            })
+        })
+    }
+}
+
+impl Drop for LedgerCallSlot {
+    fn drop(&mut self) {
+        OPEN_LEDGER_CALLS.with(|open| open.set(open.get().saturating_sub(1)));
+        OPEN_CALLS_PER_LEDGER.with(|per_ledger| {
+            let mut per_ledger = per_ledger.borrow_mut();
+            if let Some(taken) = per_ledger.get_mut(&self.ledger) {
+                *taken = taken.saturating_sub(1);
+                if *taken == 0 {
+                    per_ledger.remove(&self.ledger);
+                }
+            }
+        });
+    }
+}
+
+/// The largest reply a call to a sender's ledger may bring back.
+///
+/// The system charges the backend for every byte of a reply as it arrives,
+/// before any of it can be read, and a reply may be as large as 2 MiB: over 5B
+/// cycles on a 34-node subnet, several hundred times what the same call costs
+/// with an ordinary answer. A ledger's answer to any of the three calls here is
+/// a few dozen bytes, and an error with a long message stays far below this.
+const MAX_LEDGER_REPLY_BYTES: usize = 4 * 1024;
+
+/// How many ledgers [`RefusedLedgers`] keeps before it drops the oldest.
+///
+/// Every entry is a canister of its own, and creating a canister costs at
+/// least 500B cycles, so whoever fills the list has spent over 25,000T cycles
+/// on it, while it takes a few MiB of heap here.
+const MAX_REFUSED_LEDGERS: usize = 50_000;
+
+thread_local! {
+    /// On the heap like the open-call count, so an upgrade empties it and each
+    /// ledger in it is called once more after one.
+    static REFUSED_LEDGERS: RefCell<RefusedLedgers> = const { RefCell::new(RefusedLedgers::new()) };
+}
+
+/// Ledgers that sent a reply over [`MAX_LEDGER_REPLY_BYTES`]. None of them is
+/// called again.
+///
+/// Held twice: as a set for the lookup every call makes, and in the order they
+/// were added, so the oldest can go once there are [`MAX_REFUSED_LEDGERS`].
+struct RefusedLedgers {
+    members: BTreeSet<Principal>,
+    oldest_first: VecDeque<Principal>,
+}
+
+impl RefusedLedgers {
+    const fn new() -> Self {
+        Self {
+            members: BTreeSet::new(),
+            oldest_first: VecDeque::new(),
+        }
+    }
+
+    fn contains(&self, ledger: &Principal) -> bool {
+        self.members.contains(ledger)
+    }
+
+    fn add(&mut self, ledger: Principal) {
+        if !self.members.insert(ledger) {
+            return;
+        }
+        self.oldest_first.push_back(ledger);
+        if self.oldest_first.len() > MAX_REFUSED_LEDGERS {
+            if let Some(oldest) = self.oldest_first.pop_front() {
+                self.members.remove(&oldest);
+            }
+        }
+    }
+}
+
+/// Turns a call away before it leaves the canister when its ledger has sent an
+/// oversized reply before, so nothing is paid for it.
+fn ensure_not_refused(ledger: Principal, method: &str) -> Result<(), String> {
+    if REFUSED_LEDGERS.with(|refused| refused.borrow().contains(&ledger)) {
+        return Err(format!(
+            "{method} not called: this ledger sent a reply over {MAX_LEDGER_REPLY_BYTES} bytes before"
+        ));
+    }
+    Ok(())
+}
+
+/// Lets a reply of up to [`MAX_LEDGER_REPLY_BYTES`] through to be decoded.
+///
+/// A larger one has already been paid for by the time it is here, so declining
+/// to decode it saves nothing. What does is not calling that ledger again,
+/// which is what this records.
+fn check_reply_size(ledger: Principal, method: &str, reply_bytes: usize) -> Result<(), String> {
+    if reply_bytes <= MAX_LEDGER_REPLY_BYTES {
+        return Ok(());
+    }
+    REFUSED_LEDGERS.with(|refused| refused.borrow_mut().add(ledger));
+    Err(format!(
+        "{method} reply of {reply_bytes} bytes is over the {MAX_LEDGER_REPLY_BYTES}-byte limit"
+    ))
+}
+
+/// The ledger's current transfer fee, needed to size the minimum tip and to
+/// check that an allowance covers a payout plus its fee.
+///
+/// # Errors
+/// Returns the ledger's own message when the call fails or cannot be decoded,
+/// and a message of its own when the ledger is refused or its reply is over
+/// [`MAX_LEDGER_REPLY_BYTES`].
+pub async fn fee(ledger: Principal) -> Result<Nat, String> {
+    ensure_not_refused(ledger, "icrc1_fee")?;
+    let response = Call::bounded_wait(ledger, "icrc1_fee")
+        .change_timeout(LEDGER_CALL_TIMEOUT_SECONDS)
+        .with_args(&())
+        .await
+        .map_err(|err| format!("icrc1_fee call failed: {err:?}"))?;
+    check_reply_size(ledger, "icrc1_fee", response.len())?;
+    response
+        .candid::<Nat>()
+        .map_err(|err| format!("icrc1_fee decode failed: {err:?}"))
+}
+
+/// The allowance an account has granted to a spender account.
+///
+/// # Errors
+/// Returns the ledger's own message when the call fails or cannot be decoded,
+/// and a message of its own when the ledger is refused or its reply is over
+/// [`MAX_LEDGER_REPLY_BYTES`].
+pub async fn allowance(ledger: Principal, args: AllowanceArgs) -> Result<Allowance, String> {
+    ensure_not_refused(ledger, "icrc2_allowance")?;
+    let response = Call::bounded_wait(ledger, "icrc2_allowance")
+        .change_timeout(LEDGER_CALL_TIMEOUT_SECONDS)
+        .with_args(&(args,))
+        .await
+        .map_err(|err| format!("icrc2_allowance call failed: {err:?}"))?;
+    check_reply_size(ledger, "icrc2_allowance", response.len())?;
+    response
+        .candid::<Allowance>()
+        .map_err(|err| format!("icrc2_allowance decode failed: {err:?}"))
+}
+
+/// How long a call to the sender's ledger waits for an answer: the two reads at
+/// creation and the payout alike. For the payout, this is when its outcome
+/// counts as unknown.
+///
+/// A cross-subnet ledger call takes seconds, so thirty is roughly ten times what
+/// a healthy answer needs and the point past which the answer has stopped being
+/// worth waiting for. It also bounds what one open call can hold: the cycles
+/// the system sets aside for a reply come back at the deadline whether or not
+/// the ledger answers, and the `bounded_wait` default of 300 s would hold ten
+/// times as many at once for an answer that went stale long before.
+const LEDGER_CALL_TIMEOUT_SECONDS: u32 = 30;
+
+/// Moves tokens from the sender's account to the claimer's, drawing on the
+/// per-tip allowance. The ledger charges its fee to the allowance, not to the
+/// transferred amount, so the claimer receives `args.amount` in full.
+///
+/// `args.created_at_time` carries the weight here. Set, it makes this call
+/// idempotent at the ledger for the length of the ledger's transaction window:
+/// a call that times out, traps on the way back, or fails to decode can be sent
+/// again unchanged, and the ledger either executes it once or names the block
+/// where it already did. Unset, every one of those answers would be
+/// indistinguishable from "nothing happened", which is a payout written off as
+/// a failure. Callers pin it per tip rather than per attempt — see
+/// [`crate::tips::model::TipRecord::start_claim`].
+///
+/// # Errors
+/// [`TransferFromCallError::InsufficientAllowance`] when the reservation no
+/// longer covers the payout; [`TransferFromCallError::InsufficientFunds`] when
+/// the sender's balance dropped below it; [`TransferFromCallError::Unresolved`]
+/// when [`LEDGER_CALL_TIMEOUT_SECONDS`] passes with no answer, leaving the outcome
+/// unknown — see the module comment for why the claim state machine can take
+/// that answer; [`TransferFromCallError::TooOld`] when the stamp has aged out
+/// of the ledger's window; [`TransferFromCallError::Failed`] for any other
+/// ledger rejection or transport failure, and for a ledger that is refused or
+/// whose reply is over [`MAX_LEDGER_REPLY_BYTES`].
+pub async fn transfer_from(
+    ledger: Principal,
+    args: TransferFromArgs,
+) -> Result<Nat, TransferFromCallError> {
+    ensure_not_refused(ledger, "icrc2_transfer_from").map_err(TransferFromCallError::Failed)?;
+    let response = Call::bounded_wait(ledger, "icrc2_transfer_from")
+        .change_timeout(LEDGER_CALL_TIMEOUT_SECONDS)
+        .with_args(&(args,))
+        .await
+        .map_err(|err| {
+            let msg = format!("icrc2_transfer_from call failed: {err:?}");
+            if is_unresolved(&err) {
+                TransferFromCallError::Unresolved(msg)
+            } else {
+                TransferFromCallError::Failed(msg)
+            }
+        })?;
+    // No ledger answers a payout with this much. `Failed` releases the claim, and
+    // no retry reaches this ledger while it is refused.
+    check_reply_size(ledger, "icrc2_transfer_from", response.len())
+        .map_err(TransferFromCallError::Failed)?;
+
+    // `Result` is what candid's `variant { Ok; Err }` decodes into, so the named
+    // wrapper enum this used to carry was a third copy of the same shape.
+    classify(
+        response
+            .candid::<Result<Nat, TransferFromError>>()
+            .map_err(|err| {
+                TransferFromCallError::Failed(format!("icrc2_transfer_from decode failed: {err:?}"))
+            })?,
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use ic_cdk::call::{CallPerformFailed, CallRejected, InsufficientLiquidCycleBalance};
+    use pretty_assertions::assert_eq;
+
+    use super::*;
+
+    fn nat(value: u64) -> Nat {
+        Nat::from(value)
+    }
+
+    fn rejected(raw_reject_code: u32) -> CallFailed {
+        CallFailed::CallRejected(CallRejected::with_rejection(
+            raw_reject_code,
+            "rejected".to_string(),
+        ))
+    }
+
+    /// The case this module exists to get right. A payout whose answer never
+    /// came back is retried with the same `created_at_time`; the ledger
+    /// recognises it, declines to pay twice, and hands back the block of the
+    /// payout that already happened. Reading that as a failure would tell the
+    /// claimer the tip was never paid while the money sat in their account.
+    #[test]
+    fn a_duplicate_is_the_payout_that_already_landed() {
+        assert_eq!(
+            classify(Err(TransferFromError::Duplicate {
+                duplicate_of: nat(42),
+            }))
+            .expect("a duplicate is a success, not a rejection"),
+            nat(42),
+            "and it carries the original block, so the claimer gets a real receipt"
+        );
+
+        assert_eq!(
+            classify(Ok(nat(7))).expect("a plain success stays one"),
+            nat(7)
+        );
+    }
+
+    #[test]
+    fn a_stale_stamp_is_kept_apart_from_an_ordinary_refusal() {
+        assert!(
+            matches!(
+                classify(Err(TransferFromError::TooOld)),
+                Err(TransferFromCallError::TooOld)
+            ),
+            "the caller has to renew the stamp, which a `Failed` would not tell it"
+        );
+
+        // Not the same thing at all: nothing was written, and the identical
+        // transaction is accepted once the ledger's clock catches up.
+        assert!(matches!(
+            classify(Err(TransferFromError::CreatedInFuture { ledger_time: 1 })),
+            Err(TransferFromCallError::Failed(_))
+        ));
+    }
+
+    #[test]
+    fn the_two_refusals_the_sender_can_act_on_keep_their_own_shape() {
+        assert!(matches!(
+            classify(Err(TransferFromError::InsufficientAllowance {
+                allowance: nat(0)
+            })),
+            Err(TransferFromCallError::InsufficientAllowance)
+        ));
+        assert!(matches!(
+            classify(Err(TransferFromError::InsufficientFunds {
+                balance: nat(0)
+            })),
+            Err(TransferFromCallError::InsufficientFunds)
+        ));
+
+        // Everything else collapses into one bucket, carrying the ledger's own
+        // words for the canister log.
+        assert!(matches!(
+            classify(Err(TransferFromError::TemporarilyUnavailable)),
+            Err(TransferFromCallError::Failed(_))
+        ));
+        assert!(matches!(
+            classify(Err(TransferFromError::BadFee {
+                expected_fee: nat(10_000)
+            })),
+            Err(TransferFromCallError::Failed(_))
+        ));
+        assert!(matches!(
+            classify(Err(TransferFromError::GenericError {
+                error_code: nat(1),
+                message: "nope".to_string(),
+            })),
+            Err(TransferFromCallError::Failed(_))
+        ));
+    }
+
+    #[test]
+    fn a_deadline_with_no_answer_is_unresolved() {
+        assert!(is_unresolved(&rejected(RejectCode::SysUnknown as u32)));
+    }
+
+    #[test]
+    fn an_answer_from_the_ledger_is_never_unresolved() {
+        for code in [
+            RejectCode::SysFatal,
+            RejectCode::SysTransient,
+            RejectCode::DestinationInvalid,
+            RejectCode::CanisterReject,
+            RejectCode::CanisterError,
+        ] {
+            assert!(!is_unresolved(&rejected(code as u32)), "{code:?}");
+        }
+    }
+
+    /// A code the CDK cannot name is not a statement that the outcome is
+    /// unknown, so it stays a definite failure rather than defaulting into the
+    /// one case that keeps a claim held.
+    #[test]
+    fn a_reject_code_outside_the_known_set_is_not_unresolved() {
+        assert!(!is_unresolved(&rejected(99)));
+    }
+
+    /// Both of these say the message never reached the ledger, so the payout
+    /// certainly did not happen — `InsufficientLiquidCycleBalance` is what an
+    /// outgoing call raises once the canister's own liquid balance runs short.
+    #[test]
+    fn a_call_that_never_left_is_not_unresolved() {
+        assert!(!is_unresolved(&CallFailed::CallPerformFailed(
+            CallPerformFailed
+        )));
+        assert!(!is_unresolved(&CallFailed::InsufficientLiquidCycleBalance(
+            InsufficientLiquidCycleBalance {
+                available: 1,
+                required: 2,
+            }
+        )));
+    }
+
+    /// Every place up to the cap is given out, the next request is turned away
+    /// with the numbers the app shows, and a place handed back is there for
+    /// the request after.
+    #[test]
+    fn open_ledger_calls_stop_at_the_cap_until_a_place_is_given_back() {
+        let caller = Principal::from_slice(&[7]);
+        // A ledger of its own for every place, so the cap per ledger stays out of the way.
+        let ledger = |i: u32| Principal::from_slice(&(1_000 + i).to_be_bytes());
+        let mut held: Vec<LedgerCallSlot> = (0..MAX_OPEN_TIP_LEDGER_CALLS)
+            .map(|i| LedgerCallSlot::acquire(caller, ledger(i)).expect("a place below the cap"))
+            .collect();
+
+        assert_eq!(
+            LedgerCallSlot::acquire(caller, ledger(MAX_OPEN_TIP_LEDGER_CALLS)).err(),
+            Some(RateLimitError {
+                max_calls: MAX_OPEN_TIP_LEDGER_CALLS,
+                window_ns: 60_000_000_000,
+                caller,
+            })
+        );
+
+        held.pop();
+
+        assert!(
+            LedgerCallSlot::acquire(caller, ledger(MAX_OPEN_TIP_LEDGER_CALLS)).is_ok(),
+            "a place handed back is free for the next request"
+        );
+    }
+
+    /// One ledger gets no more than its own places, whatever is left overall,
+    /// other ledgers keep theirs, and a place handed back for it is there again.
+    #[test]
+    fn open_calls_to_one_ledger_stop_at_its_own_cap() {
+        let caller = Principal::from_slice(&[8]);
+        let ledger = Principal::from_slice(&[9]);
+        let other = Principal::from_slice(&[10]);
+        let mut held: Vec<LedgerCallSlot> = (0..MAX_OPEN_CALLS_PER_TIP_LEDGER)
+            .map(|_| LedgerCallSlot::acquire(caller, ledger).expect("a place below its cap"))
+            .collect();
+
+        assert_eq!(
+            LedgerCallSlot::acquire(caller, ledger).err(),
+            Some(RateLimitError {
+                max_calls: MAX_OPEN_CALLS_PER_TIP_LEDGER,
+                window_ns: 60_000_000_000,
+                caller,
+            })
+        );
+        assert!(
+            LedgerCallSlot::acquire(caller, other).is_ok(),
+            "another ledger is not held back"
+        );
+
+        held.pop();
+        let again = LedgerCallSlot::acquire(caller, ledger);
+        assert!(again.is_ok(), "a place handed back is free again");
+
+        drop(again);
+        held.clear();
+        assert!(
+            OPEN_CALLS_PER_LEDGER.with(|per_ledger| per_ledger.borrow().is_empty()),
+            "a ledger with no place in use keeps no entry"
+        );
+    }
+
+    /// A reply up to the limit goes on to be decoded. One byte more is turned
+    /// down, and from then on that ledger is not called for any of the three
+    /// methods, while other ledgers are not affected.
+    #[test]
+    fn an_oversized_reply_refuses_its_ledger_from_then_on() {
+        let ledger = Principal::from_slice(&[1]);
+        let other = Principal::from_slice(&[2]);
+
+        assert_eq!(
+            check_reply_size(ledger, "icrc1_fee", MAX_LEDGER_REPLY_BYTES),
+            Ok(())
+        );
+        assert_eq!(ensure_not_refused(ledger, "icrc1_fee"), Ok(()));
+
+        assert!(check_reply_size(ledger, "icrc1_fee", MAX_LEDGER_REPLY_BYTES + 1).is_err());
+
+        for method in ["icrc1_fee", "icrc2_allowance", "icrc2_transfer_from"] {
+            assert!(ensure_not_refused(ledger, method).is_err(), "{method}");
+        }
+        assert_eq!(ensure_not_refused(other, "icrc1_fee"), Ok(()));
+    }
+
+    /// Past the cap the oldest ledger goes, and a ledger added twice takes one
+    /// place.
+    #[test]
+    fn refused_ledgers_keep_the_latest_up_to_the_cap() {
+        let ledger = |i: usize| Principal::from_slice(&u32::try_from(i).unwrap().to_be_bytes());
+        let mut refused = RefusedLedgers::new();
+
+        refused.add(ledger(0));
+        refused.add(ledger(0));
+        for i in 1..=MAX_REFUSED_LEDGERS {
+            refused.add(ledger(i));
+        }
+
+        assert!(
+            !refused.contains(&ledger(0)),
+            "the oldest went once the list passed the cap"
+        );
+        assert!(refused.contains(&ledger(1)));
+        assert!(refused.contains(&ledger(MAX_REFUSED_LEDGERS)));
+        assert_eq!(refused.members.len(), MAX_REFUSED_LEDGERS);
+        assert_eq!(refused.oldest_first.len(), MAX_REFUSED_LEDGERS);
+    }
+}

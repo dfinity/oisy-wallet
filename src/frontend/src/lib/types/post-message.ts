@@ -12,7 +12,9 @@ import type {
 	PostMessageDataRequestIcrcStrictSchema,
 	PostMessageDataRequestSchema,
 	PostMessageDataRequestSolSchema,
+	PostMessageDataRequestXrpSchema,
 	PostMessageDataResponseAuthSchema,
+	PostMessageDataResponseAuthSignOutSchema,
 	PostMessageDataResponseBTCAddressSchema,
 	PostMessageDataResponseErrorSchema,
 	PostMessageDataResponseExchangeErrorSchema,
@@ -57,11 +59,17 @@ export type PostMessageDataRequestBtc = z.infer<typeof PostMessageDataRequestBtc
 
 export type PostMessageDataRequestSol = z.infer<typeof PostMessageDataRequestSolSchema>;
 
+export type PostMessageDataRequestXrp = z.infer<typeof PostMessageDataRequestXrpSchema>;
+
 export type PostMessageResponseStatus = z.infer<typeof PostMessageResponseStatusSchema>;
 
 export type PostMessageResponse = z.infer<typeof PostMessageResponseSchema>;
 
 export type PostMessageDataResponseAuth = z.infer<typeof PostMessageDataResponseAuthSchema>;
+
+export type PostMessageDataResponseAuthSignOut = z.infer<
+	typeof PostMessageDataResponseAuthSignOutSchema
+>;
 
 export type PostMessageDataResponseExchange = z.infer<typeof PostMessageDataResponseExchangeSchema>;
 

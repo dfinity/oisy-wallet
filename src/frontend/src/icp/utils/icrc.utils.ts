@@ -3,7 +3,8 @@ import {
 	BITCAT_LEDGER_CANISTER_ID,
 	FORSETISCN_LEDGER_CANISTER_ID,
 	GHOSTNODE_LEDGER_CANISTER_ID,
-	ICONFUCIUS_LEDGER_CANISTER_ID
+	ICONFUCIUS_LEDGER_CANISTER_ID,
+	TCYCLES_LEDGER_CANISTER_ID
 } from '$env/tokens/tokens-icrc/tokens.icrc.additional.env';
 import type { LedgerCanisterIdText } from '$icp/types/canister';
 import type {
@@ -21,13 +22,13 @@ import { DEFAULT_TOKEN_TAGS } from '$lib/constants/token-tag.constants';
 import type { TokenCategory, TokenMetadata } from '$lib/types/token';
 import { isTokenToggleable } from '$lib/utils/token-toggleable.utils';
 import { parseTokenId } from '$lib/validation/token.validation';
-import { UrlSchema } from '$lib/validation/url.validation';
 import { isNullish, nonNullish, notEmptyString } from '@dfinity/utils';
 import { mapTokenMetadata, type IcrcTokenMetadataResponse } from '@icp-sdk/canisters/ledger/icrc';
 import { Principal } from '@icp-sdk/core/principal';
 
 export type IcrcLoadData = Omit<IcInterface, 'explorerUrl'> &
 	Partial<IcCkMetadata> & {
+		id?: IcToken['id'];
 		metadata: IcrcTokenMetadataResponse;
 		category: TokenCategory;
 		icrcCustomTokens?: Record<LedgerCanisterIdText, IcTokenWithoutId>;
@@ -38,6 +39,13 @@ export const CUSTOM_SYMBOLS_BY_LEDGER_CANISTER_ID: Record<LedgerCanisterIdText, 
 	[FORSETISCN_LEDGER_CANISTER_ID]: 'FORSETISCN',
 	[GHOSTNODE_LEDGER_CANISTER_ID]: 'GHOSTNODE',
 	[ICONFUCIUS_LEDGER_CANISTER_ID]: 'ICONFUCIUS'
+};
+
+// Names shown instead of a ledger's own, as the symbols above are. Set here rather than in
+// `tokens.icrc.json`: the name OISY displays comes from the ledger's metadata, which
+// `build.tokens.icrc.ts` also writes over the JSON's.
+export const CUSTOM_NAMES_BY_LEDGER_CANISTER_ID: Record<LedgerCanisterIdText, string> = {
+	[TCYCLES_LEDGER_CANISTER_ID]: 'ICP Cycles (Trillion)'
 };
 
 /**
@@ -66,7 +74,93 @@ export const CUSTOM_SYMBOLS_BY_LEDGER_CANISTER_ID: Record<LedgerCanisterIdText, 
 const mapIcNetwork = (ledgerCanisterId: LedgerCanisterIdText) =>
 	isTokenIcTestnet({ ledgerCanisterId }) ? ICP_PSEUDO_TESTNET_NETWORK : ICP_NETWORK;
 
+// Any two origins work here: a relative logo resolves to whichever one it is given, while a URL
+// that names a host resolves to that host under both, so it never matches both. One alone is not
+// enough, as a URL can name it.
+const LOGO_BASE_ORIGINS = ['https://oisy.invalid', 'https://relative-logo.invalid'];
+
+const parseUrl = ({ url, base }: { url: string; base?: string }): URL | undefined => {
+	try {
+		return new URL(url, base);
+	} catch (_: unknown) {
+		return undefined;
+	}
+};
+
+/**
+ * Whether an `<img>` with this logo loads nothing: the image is embedded in the string, as a
+ * `data:image` URL (base64 or not).
+ */
+export const isEmbeddedImage = (logo: string): boolean => {
+	const url = parseUrl({ url: logo });
+
+	return (
+		nonNullish(url) && url.protocol === 'data:' && url.pathname.toLowerCase().startsWith('image/')
+	);
+};
+
+/**
+ * Whether a token logo can be shown as it is: an `<img>` with it loads from OISY itself (a relative
+ * path, such as the shipped icons) or from the string (a `data:image` URL), and never from another
+ * host.
+ *
+ * The logo is parsed with the URL rules the browser applies to `src`, so spellings that only look
+ * relative (`//host/logo.png`, `/\host/logo.png`, a leading space or tab) resolve to their host
+ * here too.
+ */
+export const isLocalOrInlineLogo = (logo: string): boolean =>
+	isEmbeddedImage(logo) ||
+	(isNullish(parseUrl({ url: logo })) &&
+		LOGO_BASE_ORIGINS.every((base) => parseUrl({ url: logo, base })?.origin === base));
+
+// OISY's static token data names its own icon for a ledger it lists after the ledger, in these
+// folders.
+const OWN_ICON_FOLDERS = ['/icons/icrc/', '/icons/sns/'];
+
+const isOwnIconFile = ({
+	logo,
+	ledgerCanisterId
+}: {
+	logo: string;
+	ledgerCanisterId: LedgerCanisterIdText;
+}): boolean =>
+	OWN_ICON_FOLDERS.some((folder) => {
+		const prefix = `${folder}${ledgerCanisterId}.`;
+		return logo.startsWith(prefix) && /^[a-z0-9]+$/i.test(logo.slice(prefix.length));
+	});
+
+const mapIcon = ({
+	listedIcon,
+	metadataIcon,
+	staticIcon,
+	ledgerCanisterId
+}: {
+	listedIcon: string | undefined;
+	metadataIcon: string | undefined;
+	staticIcon: string;
+	ledgerCanisterId: LedgerCanisterIdText;
+}): string | undefined => {
+	// OISY's own icon for a ledger it lists.
+	if (nonNullish(listedIcon)) {
+		return isLocalOrInlineLogo(listedIcon) ? listedIcon : staticIcon;
+	}
+
+	// A logo from the token's metadata shows only when the image is embedded in it, or when it is
+	// OISY's own icon file for this ledger, so showing a token never loads an image the ledger chose.
+	if (
+		isNullish(metadataIcon) ||
+		isEmbeddedImage(metadataIcon) ||
+		isOwnIconFile({ logo: metadataIcon, ledgerCanisterId })
+	) {
+		return metadataIcon;
+	}
+
+	// The static icon stands in for it, even if it does not exist.
+	return staticIcon;
+};
+
 export const mapIcrcToken = ({
+	id,
 	metadata,
 	icrcCustomTokens,
 	ledgerCanisterId,
@@ -82,12 +176,12 @@ export const mapIcrcToken = ({
 
 	const staticIcon = `/icons/icrc/${ledgerCanisterId}.png`;
 
-	const dynamicIcon = icrcCustomTokens?.[ledgerCanisterId]?.icon ?? tokenIcon;
-
-	const { success: dynamicIconIsUrl } = UrlSchema.safeParse(dynamicIcon);
-
-	// We do not allow external URLs anyway, so it is safe to use the static icon, even if it does not exist
-	const icon = dynamicIconIsUrl ? staticIcon : dynamicIcon;
+	const icon = mapIcon({
+		listedIcon: icrcCustomTokens?.[ledgerCanisterId]?.icon,
+		metadataIcon: tokenIcon,
+		staticIcon,
+		ledgerCanisterId
+	});
 
 	const customTokenSymbol = icrcCustomTokens?.[ledgerCanisterId];
 
@@ -99,8 +193,12 @@ export const mapIcrcToken = ({
 			? getIcrcAccount(Principal.fromText(rest.minterCanisterId))
 			: undefined);
 
+	// Backfill the index canister id from the curated environment token when the
+	// import didn't provide one (a user-supplied index id still wins).
+	const indexCanisterId = rest.indexCanisterId ?? customTokenSymbol?.indexCanisterId;
+
 	return {
-		id: parseTokenId(symbol),
+		id: id ?? parseTokenId(symbol),
 		network: mapIcNetwork(ledgerCanisterId),
 		standard: customTokenSymbol?.standard ?? { code: 'icrc' },
 		symbol,
@@ -119,6 +217,7 @@ export const mapIcrcToken = ({
 		ledgerCanisterId,
 		...metadataToken,
 		...rest,
+		...(nonNullish(indexCanisterId) && { indexCanisterId }),
 		...(nonNullish(mintingAccount) && { mintingAccount })
 	};
 };
@@ -164,7 +263,13 @@ export const mapTokenOisyName = (token: IcInterface): IcInterface => ({
 					oisyName: token.twinToken.name
 				}
 			}
-		: {})
+		: nonNullish(CUSTOM_NAMES_BY_LEDGER_CANISTER_ID[token.ledgerCanisterId])
+			? {
+					oisyName: {
+						oisyName: CUSTOM_NAMES_BY_LEDGER_CANISTER_ID[token.ledgerCanisterId]
+					}
+				}
+			: {})
 });
 
 export const mapTokenOisySymbol = (token: IcInterface): IcInterface => ({

@@ -1,11 +1,11 @@
 <script lang="ts">
-	import { Html } from '@dfinity/gix-components';
 	import { nonNullish } from '@dfinity/utils';
 	import { getContext } from 'svelte';
 	import type { RewardCampaignDescription } from '$env/types/env-reward';
 	import EligibilityBadge from '$lib/components/rewards/EligibilityBadge.svelte';
 	import NetworkBonusImage from '$lib/components/rewards/NetworkBonusImage.svelte';
 	import RewardDateBadge from '$lib/components/rewards/RewardDateBadge.svelte';
+	import Html from '$lib/components/ui/Html.svelte';
 	import Img from '$lib/components/ui/Img.svelte';
 	import { NETWORK_BONUS_MULTIPLIER_DEFAULT } from '$lib/constants/app.constants';
 	import { REWARDS_BANNER, REWARDS_STATUS_BUTTON } from '$lib/constants/test-ids.constants';
@@ -40,7 +40,11 @@
 	const hasEnded = $derived(isEndedCampaign(reward.endDate));
 </script>
 
-<button class="flex flex-col" data-tid={testId} {onclick}>
+<button
+	class="flex flex-col transition-[scale] duration-150 ease-out press"
+	data-tid={testId}
+	{onclick}
+>
 	<div class="-mb-7">
 		<div class="relative max-h-66 overflow-hidden rounded-2xl">
 			<Img

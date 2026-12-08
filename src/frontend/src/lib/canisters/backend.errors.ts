@@ -1,12 +1,25 @@
 import type {
 	AllowSigningError,
 	BtcAddPendingTransactionError,
+	BtcBroadcastTransactionError,
+	BtcGetBalanceError,
+	BtcGetFeePercentilesError,
 	BtcGetPendingTransactionsError,
+	BtcGetSpendableUtxosError,
 	GetAllowedCyclesError,
+	GetFrontendApiKeysError,
+	PersonalNoteError,
 	RateLimitError,
-	SelectedUtxosFeeError
+	SignOnramperWidgetUrlError
 } from '$declarations/backend/backend.did';
-import { CanisterInternalError } from '$lib/canisters/errors';
+import {
+	BtcBroadcastTransactionCanisterError,
+	BtcSpendableUtxosRateLimitedError,
+	CanisterInternalError,
+	OnramperRateLimitedError,
+	OnramperSecretNotConfiguredError,
+	PersonalNotesRateLimitedError
+} from '$lib/canisters/errors';
 import { NANO_SECONDS_IN_SECOND } from '$lib/constants/app.constants';
 import { assertNever } from '@dfinity/utils';
 import { mapIcrc2ApproveError, type ApproveError } from '@icp-sdk/canisters/ledger/icp';
@@ -30,6 +43,35 @@ const mapRateLimitError = (err: RateLimitError): CanisterInternalError => {
 
 	return new CanisterInternalError(
 		`Rate limit exceeded. Maximum of ${maxCalls} calls allowed every ${windowSeconds} seconds.`
+	);
+};
+
+// Unlike `btc_add_pending_transaction`'s, a rate limit is an error here too: nothing was broadcast,
+// so the send failed.
+export const mapBtcBroadcastTransactionError = (
+	err: BtcBroadcastTransactionError
+): BtcBroadcastTransactionCanisterError => {
+	if ('RateLimited' in err) {
+		return new BtcBroadcastTransactionCanisterError(
+			err,
+			mapRateLimitError(err.RateLimited).message
+		);
+	}
+
+	// The other variants are named in the message, with their detail, for the logs.
+	const [[variant, detail]] = Object.entries(err) as [[string, unknown]];
+	const suffix =
+		typeof detail !== 'object' || detail === null
+			? ''
+			: 'msg' in detail
+				? `: ${String(detail.msg)}`
+				: 'index' in detail
+					? ` (index ${String(detail.index)})`
+					: '';
+
+	return new BtcBroadcastTransactionCanisterError(
+		err,
+		`btc_broadcast_transaction: ${variant}${suffix}`
 	);
 };
 
@@ -89,17 +131,47 @@ export const mapBtcGetPendingTransactionsError = (
 	return assertNeverOr(err, new CanisterInternalError('Unknown BtcGetPendingTransactionsError'));
 };
 
-export const mapBtcSelectUserUtxosFeeError = (
-	err: SelectedUtxosFeeError
+export const mapGetFrontendApiKeysError = (err: GetFrontendApiKeysError): CanisterInternalError => {
+	if ('RateLimited' in err) {
+		return mapRateLimitError(err.RateLimited);
+	}
+
+	if ('InvalidDelegationChain' in err) {
+		return new CanisterInternalError(
+			`II delegation chain verification failed: ${err.InvalidDelegationChain.msg}`
+		);
+	}
+
+	return assertNeverOr(err, new CanisterInternalError('Unknown GetFrontendApiKeysError'));
+};
+
+export const mapBtcGetSpendableUtxosError = (
+	err: BtcGetSpendableUtxosError
 ): CanisterInternalError => {
 	if ('InternalError' in err) {
 		return new CanisterInternalError(err.InternalError.msg);
 	}
 
-	if ('PendingTransactions' in err) {
+	if ('RateLimited' in err) {
+		return new BtcSpendableUtxosRateLimitedError(mapRateLimitError(err.RateLimited).message);
+	}
+
+	if ('InvalidDelegationChain' in err) {
 		return new CanisterInternalError(
-			'Selecting utxos fee is not possible - pending transactions found.'
+			`II delegation chain verification failed: ${err.InvalidDelegationChain.msg}`
 		);
+	}
+
+	return assertNeverOr(err, new CanisterInternalError('Unknown BtcGetSpendableUtxosError'));
+};
+
+export const mapBtcGetBalanceError = (err: BtcGetBalanceError): CanisterInternalError => {
+	if ('InternalError' in err) {
+		return new CanisterInternalError(err.InternalError.msg);
+	}
+
+	if ('BalanceUnavailable' in err) {
+		return new CanisterInternalError(`Bitcoin balance unavailable: ${err.BalanceUnavailable.msg}`);
 	}
 
 	if ('RateLimited' in err) {
@@ -112,7 +184,17 @@ export const mapBtcSelectUserUtxosFeeError = (
 		);
 	}
 
-	return assertNeverOr(err, new CanisterInternalError('Unknown BtcSelectUserUtxosFeeError'));
+	return assertNeverOr(err, new CanisterInternalError('Unknown BtcGetBalanceError'));
+};
+
+export const mapBtcGetFeePercentilesError = (
+	err: BtcGetFeePercentilesError
+): CanisterInternalError => {
+	if ('InternalError' in err) {
+		return new CanisterInternalError(err.InternalError.msg);
+	}
+
+	return assertNeverOr(err, new CanisterInternalError('Unknown BtcGetFeePercentilesError'));
 };
 
 export const mapGetAllowedCyclesError = (err: GetAllowedCyclesError): CanisterInternalError => {
@@ -167,4 +249,56 @@ export const mapAllowSigningError = (
 	}
 
 	return assertNeverOr(err, new CanisterInternalError('Unknown AllowSigningError'));
+};
+
+export const mapSignOnramperWidgetUrlError = (
+	err: SignOnramperWidgetUrlError
+): CanisterInternalError => {
+	if ('SecretNotConfigured' in err) {
+		return new OnramperSecretNotConfiguredError(
+			'OnRamper signing secret is not configured on the backend canister.'
+		);
+	}
+
+	if ('RateLimited' in err) {
+		const { max_calls: maxCalls, window_ns: windowNs } = err.RateLimited;
+		const windowSeconds = windowNs / NANO_SECONDS_IN_SECOND;
+
+		return new OnramperRateLimitedError(
+			`Rate limit exceeded. Maximum of ${maxCalls} calls allowed every ${windowSeconds} seconds.`
+		);
+	}
+
+	if ('AddressMismatch' in err) {
+		return new CanisterInternalError(
+			'A wallet address did not match the one derived for the caller on the backend.'
+		);
+	}
+
+	if ('AddressDerivationFailed' in err) {
+		return new CanisterInternalError(
+			'Could not derive the wallet addresses to verify the OnRamper widget URL.'
+		);
+	}
+
+	return assertNeverOr(err, new CanisterInternalError('Unknown SignOnramperWidgetUrlError'));
+};
+
+export const mapPersonalNotesVetkeyError = (err: PersonalNoteError): CanisterInternalError => {
+	if ('RateLimited' in err) {
+		const { max_calls: maxCalls, window_ns: windowNs } = err.RateLimited;
+		const windowSeconds = windowNs / NANO_SECONDS_IN_SECOND;
+
+		return new PersonalNotesRateLimitedError(
+			`Rate limit exceeded. Maximum of ${maxCalls} calls allowed every ${windowSeconds} seconds.`
+		);
+	}
+
+	if ('InternalError' in err) {
+		return new CanisterInternalError(err.InternalError.msg);
+	}
+
+	// The remaining PersonalNoteError variants (note size / count / id) are not
+	// reachable from the vetKey endpoints; surface them as a generic failure.
+	return new CanisterInternalError('The personal-notes vetKey could not be retrieved.');
 };

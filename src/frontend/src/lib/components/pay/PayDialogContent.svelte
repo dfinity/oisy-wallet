@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { Html } from '@dfinity/gix-components';
 	import ExternalLink from '$lib/components/ui/ExternalLink.svelte';
+	import Html from '$lib/components/ui/Html.svelte';
 	import { OPEN_CRYPTO_PAY_ECOSYSTEM_URL } from '$lib/constants/open-crypto-pay.constants';
 	import { i18n } from '$lib/stores/i18n.store';
 	import { replaceOisyPlaceholders } from '$lib/utils/i18n.utils';
@@ -14,7 +14,6 @@
 	<div class="inline-flex items-center text-left font-medium">
 		<ExternalLink
 			ariaLabel={$i18n.pay.alt.where_you_can_pay}
-			color="blue"
 			href={OPEN_CRYPTO_PAY_ECOSYSTEM_URL}
 			iconAsLast
 			iconSize="18"

@@ -1,9 +1,9 @@
 <script lang="ts">
-	import { Html } from '@dfinity/gix-components';
 	import { nonNullish } from '@dfinity/utils';
 	import IconAlertOctagon from '$lib/components/icons/lucide/IconAlertOctagon.svelte';
 	import NftActionButton from '$lib/components/nfts/NftActionButton.svelte';
 	import ConfirmButtonWithModal from '$lib/components/ui/ConfirmButtonWithModal.svelte';
+	import Html from '$lib/components/ui/Html.svelte';
 	import {
 		CONFIRMATION_MODAL,
 		NFT_COLLECTION_ACTION_NOT_SPAM,
@@ -21,6 +21,7 @@
 	import { nftStore } from '$lib/stores/nft.store';
 	import { toastsError } from '$lib/stores/toasts.store';
 	import type { NonFungibleToken } from '$lib/types/nft';
+	import { escapeHtml } from '$lib/utils/html.utils';
 	import { replacePlaceholders } from '$lib/utils/i18n.utils';
 	import { getNftIdentifier } from '$lib/utils/nft.utils';
 	import { findNftsByToken, mapTokenToCollection } from '$lib/utils/nfts.utils';
@@ -123,7 +124,9 @@
 			</h4>
 			<p class="text-sm">
 				<Html
-					text={replacePlaceholders($i18n.nfts.text.spam_warning_text, { $collection: token.name })}
+					text={replacePlaceholders($i18n.nfts.text.spam_warning_text, {
+						$collection: escapeHtml(token.name)
+					})}
 				/>
 			</p>
 		</div>

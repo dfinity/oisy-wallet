@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
-use ic_cdk::{api::time, management_canister::HttpHeader};
+use ic_cdk::api::time;
+use ic_cdk_management_canister::HttpHeader;
 use serde::Deserialize;
 use shared::types::exchange::ExchangeData;
 
@@ -9,11 +10,30 @@ use crate::utils::http_outcall::get;
 const DEFAULT_BASE_URL: &str = "https://pro-api.coingecko.com/api/v3";
 const SIMPLE_PRICE_PATH: &str = "/simple/price";
 const TOKEN_PRICE_PATH: &str = "/simple/token_price";
-// Upper bound for expected CoinGecko responses (simple price / token price).
-// Typical payloads are well under this (a few KB); 50 KB provides headroom
-// while keeping http_outcall cycle costs reasonable. Avoid increasing
-// without re-evaluating observed response sizes.
+
+// `http_request` cycle cost is charged on the *reserved* `max_response_bytes`,
+// not the bytes actually returned, so a uniform cap over-charges small calls.
+// We size the reservation from the number of requested items instead.
+//
+// Each price entry (coin id / contract address plus usd, 24h change, market
+// cap and last-updated) is comfortably under ~200 bytes in observed payloads;
+// 1 KiB per item keeps a generous safety margin (an under-estimate would fail
+// the outcall, so we err high). Tune downward once real sizes are confirmed.
+const PER_ITEM_RESPONSE_BYTES: u64 = 1_024;
+// Floor so a single-item request still tolerates JSON envelope / whitespace.
+const MIN_RESPONSE_BYTES: u64 = 2_048;
+// Ceiling, unchanged from the previous fixed cap: a full `CHUNK_SIZE` (50)
+// token request reserves exactly this, so large batches keep today's headroom
+// while the always-on native batch and partial chunks reserve far less.
 const MAX_RESPONSE_BYTES: u64 = 51_200;
+
+/// Reservation for an outcall fetching `item_count` prices, clamped to
+/// `[MIN_RESPONSE_BYTES, MAX_RESPONSE_BYTES]`.
+fn response_bytes_for(item_count: usize) -> u64 {
+    (item_count as u64)
+        .saturating_mul(PER_ITEM_RESPONSE_BYTES)
+        .clamp(MIN_RESPONSE_BYTES, MAX_RESPONSE_BYTES)
+}
 
 #[derive(Deserialize)]
 struct CoinGeckoPrice {
@@ -26,9 +46,7 @@ struct CoinGeckoPrice {
 impl From<CoinGeckoPrice> for ExchangeData {
     fn from(p: CoinGeckoPrice) -> Self {
         Self {
-            timestamp_ns: p
-                .last_updated_at
-                .map_or_else(time, |secs| secs * 1_000_000_000),
+            timestamp_ns: timestamp_ns(p.last_updated_at, time()),
             price: p.usd,
             price_24h_change_pct: p.usd_24h_change,
             market_cap: p.usd_market_cap,
@@ -36,16 +54,28 @@ impl From<CoinGeckoPrice> for ExchangeData {
     }
 }
 
+/// `last_updated_at` in nanoseconds, capped at `now_ns`, or `now_ns` when it is missing.
+///
+/// A price's freshness window starts at its timestamp, so the cap keeps a timestamp ahead of the
+/// canister clock from making a price look fresh for longer than one received now.
+fn timestamp_ns(last_updated_at: Option<u64>, now_ns: u64) -> u64 {
+    last_updated_at.map_or(now_ns, |secs| {
+        secs.saturating_mul(1_000_000_000).min(now_ns)
+    })
+}
+
 pub struct CoinGeckoClient {
     base_url: String,
     api_key: String,
+    replicated: bool,
 }
 
 impl CoinGeckoClient {
-    pub fn new(api_key: String) -> Self {
+    pub fn new(api_key: String, replicated: bool) -> Self {
         Self {
             base_url: DEFAULT_BASE_URL.to_string(),
             api_key,
+            replicated,
         }
     }
 
@@ -61,8 +91,18 @@ impl CoinGeckoClient {
         }
     }
 
-    async fn fetch_prices(&self, url: &str) -> Result<HashMap<String, ExchangeData>, String> {
-        let response = get(url, vec![self.auth_header()], MAX_RESPONSE_BYTES).await?;
+    async fn fetch_prices(
+        &self,
+        url: &str,
+        max_response_bytes: u64,
+    ) -> Result<HashMap<String, ExchangeData>, String> {
+        let response = get(
+            url,
+            vec![self.auth_header()],
+            max_response_bytes,
+            self.replicated,
+        )
+        .await?;
 
         let prices: HashMap<String, CoinGeckoPrice> = serde_json::from_slice(&response.body)
             .map_err(|e| format!("Failed to parse CoinGecko response: {e}"))?;
@@ -89,7 +129,8 @@ impl CoinGeckoClient {
             self.base_url
         );
 
-        self.fetch_prices(&url).await
+        self.fetch_prices(&url, response_bytes_for(coin_ids.len()))
+            .await
     }
 
     /// Fetches token prices from the `CoinGecko`
@@ -106,6 +147,65 @@ impl CoinGeckoClient {
             self.base_url
         );
 
-        self.fetch_prices(&url).await
+        self.fetch_prices(&url, response_bytes_for(addresses.len()))
+            .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        response_bytes_for, timestamp_ns, MAX_RESPONSE_BYTES, MIN_RESPONSE_BYTES,
+        PER_ITEM_RESPONSE_BYTES,
+    };
+
+    const NOW_NS: u64 = 1_700_000_000 * 1_000_000_000;
+
+    #[test]
+    fn timestamp_ns_converts_past_seconds() {
+        assert_eq!(
+            timestamp_ns(Some(1_600_000_000), NOW_NS),
+            1_600_000_000 * 1_000_000_000
+        );
+    }
+
+    #[test]
+    fn timestamp_ns_defaults_to_now() {
+        assert_eq!(timestamp_ns(None, NOW_NS), NOW_NS);
+    }
+
+    #[test]
+    fn timestamp_ns_caps_times_ahead_of_now() {
+        assert_eq!(timestamp_ns(Some(1_700_000_001), NOW_NS), NOW_NS);
+        // 2100-01-01T00:00:00Z.
+        assert_eq!(timestamp_ns(Some(4_102_444_800), NOW_NS), NOW_NS);
+        assert_eq!(timestamp_ns(Some(u64::MAX), NOW_NS), NOW_NS);
+    }
+
+    #[test]
+    fn response_bytes_zero_and_one_item_hit_floor() {
+        assert_eq!(response_bytes_for(0), MIN_RESPONSE_BYTES);
+        assert_eq!(response_bytes_for(1), MIN_RESPONSE_BYTES);
+    }
+
+    #[test]
+    fn response_bytes_scale_with_item_count() {
+        // 6 native coins: well above the floor, far below the cap.
+        assert_eq!(response_bytes_for(6), 6 * PER_ITEM_RESPONSE_BYTES);
+        assert!(response_bytes_for(6) > MIN_RESPONSE_BYTES);
+        assert!(response_bytes_for(6) < MAX_RESPONSE_BYTES);
+    }
+
+    #[test]
+    fn response_bytes_full_chunk_equals_previous_cap() {
+        // A full CHUNK_SIZE (50) token request reserves exactly the old cap,
+        // so large batches are unchanged.
+        assert_eq!(response_bytes_for(50), MAX_RESPONSE_BYTES);
+    }
+
+    #[test]
+    fn response_bytes_never_exceed_cap() {
+        assert_eq!(response_bytes_for(1_000), MAX_RESPONSE_BYTES);
+        assert_eq!(response_bytes_for(usize::MAX), MAX_RESPONSE_BYTES);
     }
 }

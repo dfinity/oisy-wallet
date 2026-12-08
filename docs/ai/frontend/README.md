@@ -17,6 +17,11 @@ starting point. Read it once per session.
       with no `any`).
 - [ ] No hard-coded user-visible strings; a11y attributes set —
       [`i18n-and-a11y.md`](./i18n-and-a11y.md).
+- [ ] Anything pressable shows a press, rows a pressed fill, and small
+      controls have a 40 px tap area, through the shared utilities —
+      [`stack-and-patterns.md#press-feedback`](./stack-and-patterns.md#press-feedback).
+- [ ] User-visible copy, colours, and icons follow brand rules —
+      [`brand-and-copy.md`](./brand-and-copy.md).
 - [ ] I have or extended tests where the [`testing.md`](./testing.md) policy
       requires.
 - [ ] No `console.error` / `console.warn` / `0n` / relative imports in
@@ -29,27 +34,32 @@ starting point. Read it once per session.
 
 ## Stack at a glance
 
-- **SvelteKit 2 + Svelte 5**, TypeScript everywhere. The codebase is
-  mid-migration: new code uses runes, but Svelte stores
-  (`writable` / `readable` / `derived` from `svelte/store`) remain the
-  primary cross-route reactive primitive. Both are first-class.
-- **Tailwind v4** (`@tailwindcss/postcss`).
-- **`@dfinity/gix-components`** for many UI primitives.
-- **`@icp-sdk/{auth,canisters,core}`**, **`@dfinity/utils`**,
-  **`@dfinity/zod-schemas`**, **`@dfinity/oisy-wallet-signer`** for IC plumbing.
-- **EVM:** `ethers`, `viem`. **Solana:** `@solana/kit`,
-  `@solana-program/*`. **Bitcoin:** `bitcoinjs-lib`. **WalletConnect:**
-  `@reown/walletkit`.
-- **i18n:** typed keys generated from `src/frontend/src/lib/i18n/en.json`
-  via `npm run i18n`. Other locales auto-translated by the
-  `auto-update-i18n` workflow — never hand-edit them.
-- **Testing:** Vitest 4 + `@testing-library/svelte` + `jsdom` (sharded 20×
-  in CI). Playwright for e2e under `e2e/`.
+Framework, UI lib, chain SDKs, and dev tooling are discoverable from
+[`package.json`](../../../package.json). The non-obvious bits:
+
+- **Svelte 5 mid-migration.** New code uses runes; existing Svelte stores
+  stay in place — do not migrate them in unrelated PRs. See
+  [`stack-and-patterns.md`](./stack-and-patterns.md).
+- **i18n** keys are generated from `src/frontend/src/lib/i18n/en.json` via
+  `npm run i18n`. The `auto-update-i18n` workflow only structurally syncs
+  non-`en` locales (missing keys → empty string, extra keys dropped,
+  existing values preserved) — it does **not** translate. Don't author
+  non-`en` translations unless the developer explicitly asks. See
+  [`i18n-and-a11y.md`](./i18n-and-a11y.md#i18n).
+- **Testing.** Vitest 4 + `@testing-library/svelte` + `jsdom`, sharded 20×
+  in CI. Specs live under `src/frontend/src/tests/` mirroring source
+  (never co-located). Playwright (`e2e/`) is maintenance-only.
+- **Analytics.** Product events go through a single `trackEvent` entry point
+  and a small shared metadata vocabulary; it is non-critical, anonymous, and
+  never throws into a user flow. Read [`analytics.md`](./analytics.md) before
+  wiring any tracking — it and the `PLAUSIBLE_*` enums are the canonical
+  reference for events and their property schema.
 - **Path aliases** (declared in
   [`svelte.config.js`](../../../svelte.config.js) and
   [`vitest.config.ts`](../../../vitest.config.ts)): `$lib`, `$routes`,
-  `$btc`, `$eth`, `$evm`, `$icp`, `$sol`, `$icp-eth`, `$env`,
-  `$declarations`, `$tests`.
+  `$btc`, `$eth`, `$evm`, `$icp`, `$sol`, `$xrp`, `$icp-eth`, `$env`,
+  `$declarations`, `$tests`. Relative imports under `src/frontend/src/`
+  are an ESLint error.
 
 ## Where things go (one-liner)
 
@@ -58,7 +68,7 @@ src/frontend/src/
 ├── routes/         SvelteKit pages — (app) (public) (sign) groups
 ├── lib/            Cross-cutting components / services / stores / derived /
 │                   utils / constants / i18n / schema / validation / workers
-├── btc/  eth/  evm/  icp/  sol/  icp-eth/   Per-chain mirrors of lib/
+├── btc/  eth/  evm/  icp/  sol/  xrp/  icp-eth/   Per-chain mirrors of lib/
 ├── env/            Networks, tokens and feature-flag definitions
 ├── tests/          Mirrors src/ — every *.spec.ts lives here
 └── hooks.ts, app.html, app.d.ts

@@ -1,16 +1,16 @@
 <script lang="ts">
-	import { Backdrop } from '@dfinity/gix-components';
 	import type { Nullish } from '@dfinity/zod-schemas';
 	import { onMount, untrack } from 'svelte';
-	import { fade } from 'svelte/transition';
 	import IconClose from '$lib/components/icons/IconClose.svelte';
 	import UnsupportedMediaType from '$lib/components/icons/nfts/UnsupportedMediaType.svelte';
+	import Backdrop from '$lib/components/ui/Backdrop.svelte';
 	import Img from '$lib/components/ui/Img.svelte';
 	import Spinner from '$lib/components/ui/Spinner.svelte';
 	import Video from '$lib/components/ui/Video.svelte';
 	import { MediaType } from '$lib/enums/media-type';
 	import { extractMediaTypeAndSize } from '$lib/services/url.services';
 	import { modalStore } from '$lib/stores/modal.store';
+	import { fade } from '$lib/utils/transitions.utils';
 
 	interface Props {
 		mediaSrc: string;
@@ -57,5 +57,5 @@
 			<Spinner />
 		{/if}
 	</div>
-	<Backdrop on:nnsClose={() => modalStore.close()} />
+	<Backdrop onClose={() => modalStore.close()} />
 </div>

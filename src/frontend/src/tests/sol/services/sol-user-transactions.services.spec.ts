@@ -1,128 +1,28 @@
 import type { UserTransaction } from '$declarations/backend/backend.did';
-import { WALLET_PAGINATION, ZERO } from '$lib/constants/app.constants';
+import * as backendApi from '$lib/api/backend.api';
 import * as userTransactionsServices from '$lib/services/user-transactions.services';
-import {
-	loadSolUserTransactions,
-	saveSolFinalizedTransactions
-} from '$sol/services/sol-user-transactions.services';
+import { saveSolFinalizedTransactions } from '$sol/services/sol-user-transactions.services';
 import type { SolTransactionUi } from '$sol/types/sol-transaction';
-import { mockIdentity } from '$tests/mocks/identity.mock';
+import { mockIdentity, mockPrincipal } from '$tests/mocks/identity.mock';
 import { createMockSolTransactionUi, mockSignature } from '$tests/mocks/sol-transactions.mock';
 import {
-	mockSolBackendUserTransaction,
 	mockSolNativeMainnetTokenId,
 	mockSolUserTransactionUi
 } from '$tests/mocks/sol-user-transactions.mock';
-import { mockSolAddress, mockSolAddress2 } from '$tests/mocks/sol.mock';
 import { assertNonNullish } from '@dfinity/utils';
 import { signature } from '@solana/kit';
 
 vi.mock('$lib/services/user-transactions.services', () => ({
-	loadUserTransactions: vi.fn(),
 	saveFinalizedTransactions: vi.fn()
+}));
+
+vi.mock('$lib/api/backend.api', () => ({
+	saveUserTransactions: vi.fn()
 }));
 
 describe('sol-user-transactions.services', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
-	});
-
-	describe('loadSolUserTransactions', () => {
-		it('should call loadUserTransactions with correct params and defaults', async () => {
-			vi.spyOn(userTransactionsServices, 'loadUserTransactions').mockResolvedValue(undefined);
-
-			await loadSolUserTransactions({
-				identity: mockIdentity,
-				tokenId: mockSolNativeMainnetTokenId,
-				address: mockSolAddress
-			});
-
-			expect(userTransactionsServices.loadUserTransactions).toHaveBeenCalledExactlyOnceWith({
-				identity: mockIdentity,
-				tokenId: mockSolNativeMainnetTokenId,
-				start: undefined,
-				maxResults: WALLET_PAGINATION,
-				mapFromBackend: expect.any(Function)
-			});
-		});
-
-		it('should pass custom start and maxResults', async () => {
-			vi.spyOn(userTransactionsServices, 'loadUserTransactions').mockResolvedValue(undefined);
-
-			await loadSolUserTransactions({
-				identity: mockIdentity,
-				tokenId: mockSolNativeMainnetTokenId,
-				address: mockSolAddress,
-				start: 5n,
-				maxResults: 20n
-			});
-
-			expect(userTransactionsServices.loadUserTransactions).toHaveBeenCalledWith(
-				expect.objectContaining({
-					start: 5n,
-					maxResults: 20n
-				})
-			);
-		});
-
-		it('should provide a mapFromBackend that correctly maps UserTransaction to SolTransactionUi', async () => {
-			let capturedMapper: ((tx: UserTransaction) => SolTransactionUi) | undefined;
-
-			vi.spyOn(userTransactionsServices, 'loadUserTransactions').mockImplementation(
-				({ mapFromBackend }) => {
-					capturedMapper = mapFromBackend as (tx: UserTransaction) => SolTransactionUi;
-					return Promise.resolve(undefined);
-				}
-			);
-
-			await loadSolUserTransactions({
-				identity: mockIdentity,
-				tokenId: mockSolNativeMainnetTokenId,
-				address: mockSolAddress
-			});
-
-			assertNonNullish(capturedMapper);
-
-			const result = capturedMapper(mockSolBackendUserTransaction);
-
-			expect(result.id).toBe(mockSolBackendUserTransaction.id);
-			expect(result.from).toBe(mockSolAddress);
-			expect(result.to).toBe(mockSolAddress2);
-			expect(result.type).toBe('send');
-			expect(result.status).toBe('finalized');
-		});
-
-		it('should return the result from loadUserTransactions', async () => {
-			const mockResult = {
-				transactions: [],
-				newestBlockIndex: 10n,
-				oldestBlockIndex: 1n,
-				totalStored: ZERO,
-				nextStart: undefined
-			};
-
-			vi.spyOn(userTransactionsServices, 'loadUserTransactions').mockResolvedValue(mockResult);
-
-			const result = await loadSolUserTransactions({
-				identity: mockIdentity,
-				tokenId: mockSolNativeMainnetTokenId,
-				address: mockSolAddress
-			});
-
-			expect(result).toBe(mockResult);
-		});
-
-		it('should return undefined when loadUserTransactions returns undefined', async () => {
-			vi.spyOn(userTransactionsServices, 'loadUserTransactions').mockResolvedValue(undefined);
-
-			const result = await loadSolUserTransactions({
-				identity: mockIdentity,
-				tokenId: mockSolNativeMainnetTokenId,
-				address: mockSolAddress
-			});
-
-			expect(result).toBeUndefined();
-		});
 	});
 
 	describe('saveSolFinalizedTransactions', () => {
@@ -242,6 +142,43 @@ describe('sol-user-transactions.services', () => {
 			});
 
 			expect(result).toEqual({ success: true });
+		});
+
+		describe('when the canister refuses the save for its rate limit', () => {
+			beforeEach(() => {
+				vi.useFakeTimers();
+			});
+
+			afterEach(() => {
+				vi.useRealTimers();
+			});
+
+			it('should send it again once the window has passed', async () => {
+				const { saveFinalizedTransactions } = await vi.importActual<
+					typeof userTransactionsServices
+				>('$lib/services/user-transactions.services');
+
+				vi.spyOn(userTransactionsServices, 'saveFinalizedTransactions').mockImplementation(
+					saveFinalizedTransactions
+				);
+
+				vi.mocked(backendApi.saveUserTransactions)
+					.mockRejectedValueOnce({
+						RateLimited: { max_calls: 30, window_ns: 60_000_000_000n, caller: mockPrincipal }
+					})
+					.mockResolvedValue(undefined);
+
+				const result = saveSolFinalizedTransactions({
+					identity: mockIdentity,
+					tokenId: mockSolNativeMainnetTokenId,
+					transactions: [mockFinalizedTx]
+				});
+
+				await vi.advanceTimersByTimeAsync(60_000);
+
+				await expect(result).resolves.toEqual({ success: true });
+				expect(backendApi.saveUserTransactions).toHaveBeenCalledTimes(2);
+			});
 		});
 	});
 });

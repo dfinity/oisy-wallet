@@ -1,9 +1,9 @@
 <script lang="ts">
-	import { Html } from '@dfinity/gix-components';
 	import { nonNullish } from '@dfinity/utils';
 	import ButtonsSignIn from '$lib/components/auth/ButtonsSignIn.svelte';
 	import SigningInHelpLink from '$lib/components/auth/SigningInHelpLink.svelte';
 	import TermsOfUseLink from '$lib/components/terms-of-use/TermsOfUseLink.svelte';
+	import Html from '$lib/components/ui/Html.svelte';
 	import { AUTH_SIGNING_IN_HELP_LINK } from '$lib/constants/test-ids.constants';
 	import { signIn } from '$lib/services/auth.services';
 	import { i18n } from '$lib/stores/i18n.store';
@@ -20,13 +20,17 @@
 		helpAlignment?: 'inherit' | 'center';
 		needHelpLink?: boolean;
 		asPopup?: boolean;
+		testIdSuffix?: string;
+		onSignInSuccess?: () => Promise<void>;
 	}
 
 	let {
 		fullWidth = false,
 		helpAlignment = 'inherit',
 		needHelpLink = true,
-		asPopup = false
+		asPopup = false,
+		testIdSuffix = '',
+		onSignInSuccess
 	}: Props = $props();
 
 	const modalId = Symbol();
@@ -46,6 +50,8 @@
 			tokenCategoryFilterStore.reset({ key: 'token-category-filter' });
 
 			transactionsFilterStore.clear();
+
+			await onSignInSuccess?.();
 		} else if (success === 'cancelled' || success === 'error') {
 			modalStore.openAuthHelp({ id: modalId, data: false });
 		}
@@ -60,10 +66,11 @@
 		{fullWidth}
 		justify={helpAlignment === 'center' ? 'center' : 'start'}
 		{onAuthenticate}
+		{testIdSuffix}
 	/>
 
 	<span
-		class="flex flex-col text-sm text-tertiary"
+		class="flex flex-col text-sm leading-normal text-pretty text-tertiary"
 		class:sm:w-85={!fullWidth}
 		class:text-center={helpAlignment === 'center'}
 		class:w-full={fullWidth}

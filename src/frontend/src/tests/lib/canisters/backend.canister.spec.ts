@@ -3,18 +3,34 @@ import type {
 	AllowSigningResult,
 	_SERVICE as BackendService,
 	BtcAddPendingTransactionResult,
+	BtcBroadcastTransactionResult,
 	BtcGetPendingTransactionsResult,
-	BtcSelectUserUtxosFeeResult,
+	BtcGetSpendableUtxosResult,
 	CustomToken,
 	IcrcToken,
+	SignOnramperWidgetUrlResult,
 	UserProfile
 } from '$declarations/backend/backend.did';
 import { BackendCanister } from '$lib/canisters/backend.canister';
-import { CanisterInternalError } from '$lib/canisters/errors';
+import {
+	BtcBroadcastTransactionCanisterError,
+	BtcSpendableUtxosRateLimitedError,
+	CanisterInternalError,
+	OnramperRateLimitedError,
+	OnramperSecretNotConfiguredError
+} from '$lib/canisters/errors';
 import { ZERO } from '$lib/constants/app.constants';
-import type { BtcAddPendingTransactionParams, BtcSelectUserUtxosFeeParams } from '$lib/types/api';
+import type { BtcAddPendingTransactionParams } from '$lib/types/api';
 import type { CreateCanisterOptions } from '$lib/types/canister';
-import { mockBtcAddress } from '$tests/mocks/btc.mock';
+import {
+	mockActiveUserTransaction,
+	mockActiveUserTransactionData,
+	mockActiveUserTransactionErrorNotFound,
+	mockActiveUserTransactionId,
+	mockActiveUserTransactionRef,
+	mockCreateActiveUserTransactionParams,
+	mockUpdateActiveUserTransactionParams
+} from '$tests/mocks/active-user-transactions.mock';
 import { getMockContacts } from '$tests/mocks/contacts.mock';
 import { mockIdentity, mockPrincipal } from '$tests/mocks/identity.mock';
 import { mockIIDelegationChain } from '$tests/mocks/ii-delegation.mock';
@@ -52,12 +68,16 @@ vi.mock(import('$lib/constants/app.constants'), async (importOriginal) => {
 
 describe('backend.canister', () => {
 	const createBackendCanister = ({
-		serviceOverride
-	}: Pick<CreateCanisterOptions<BackendService>, 'serviceOverride'>): Promise<BackendCanister> =>
+		serviceOverride,
+		certifiedServiceOverride = serviceOverride
+	}: Pick<
+		CreateCanisterOptions<BackendService>,
+		'serviceOverride' | 'certifiedServiceOverride'
+	>): Promise<BackendCanister> =>
 		BackendCanister.create({
 			canisterId: Principal.fromText('d3nvo-aaaaa-aaaar-qagzq-cai'),
 			identity: mockIdentity,
-			certifiedServiceOverride: serviceOverride,
+			certifiedServiceOverride,
 			serviceOverride
 		});
 	const service = mock<ActorSubclass<BackendService>>();
@@ -69,7 +89,6 @@ describe('backend.canister', () => {
 	const btcAddPendingTransactionParams: BtcAddPendingTransactionParams = {
 		txId: Uint8Array.from([1, 2, 3]),
 		network: { testnet: null },
-		address: mockBtcAddress,
 		utxos: [
 			{
 				height: 1000,
@@ -85,34 +104,18 @@ describe('backend.canister', () => {
 	const btcAddPendingTransactionEndpointParams = {
 		txid: btcAddPendingTransactionParams.txId,
 		network: btcAddPendingTransactionParams.network,
-		address: btcAddPendingTransactionParams.address,
 		utxos: btcAddPendingTransactionParams.utxos,
 		ii_delegation_chain: btcAddPendingTransactionParams.iiDelegationChain
 	};
 
 	const btcGetPendingTransactionParams = {
 		network: btcAddPendingTransactionParams.network,
-		address: btcAddPendingTransactionParams.address,
 		iiDelegationChain: mockIIDelegationChain
 	};
 
 	const btcGetPendingTransactionEndpointParams = {
 		network: btcGetPendingTransactionParams.network,
-		address: btcGetPendingTransactionParams.address,
 		ii_delegation_chain: btcGetPendingTransactionParams.iiDelegationChain
-	};
-
-	const btcSelectUserUtxosFeeParams = {
-		network: btcAddPendingTransactionParams.network,
-		minConfirmations: [100],
-		amountSatoshis: 100n,
-		iiDelegationChain: mockIIDelegationChain
-	} as BtcSelectUserUtxosFeeParams;
-	const btcSelectUserUtxosFeeEndpointParams = {
-		network: btcSelectUserUtxosFeeParams.network,
-		min_confirmations: btcSelectUserUtxosFeeParams.minConfirmations,
-		amount_satoshis: btcSelectUserUtxosFeeParams.amountSatoshis,
-		ii_delegation_chain: btcSelectUserUtxosFeeParams.iiDelegationChain
 	};
 
 	const mockedUserProfile = {
@@ -229,6 +232,43 @@ describe('backend.canister', () => {
 		const res = await createUserProfile();
 
 		expect(res).toEqual(response);
+	});
+
+	// `create_user_profile` is idempotent: an existing user gets their stored profile back, and it
+	// goes into the store exactly as a read would. So it needs the same key normalisation — a
+	// hashed key reaching the store unresolved is the settings loss this decode exists to prevent.
+	it('resolves hashed network settings keys returned by create user profile', async () => {
+		service.create_user_profile.mockResolvedValue({
+			Ok: {
+				...mockedUserProfile,
+				settings: [
+					{
+						networks: {
+							// @ts-expect-error A key the generated bindings cannot name — exactly what the
+							// tolerant decode yields before it is resolved
+							networks: [[{ _2986158464_: null }, { enabled: true, is_testnet: false }]],
+							testnets: { show_testnets: false }
+						},
+						notifications: [],
+						dapp: { dapp_carousel: { hidden_dapp_ids: [] } },
+						experimental_features: { experimental_features: [] },
+						transactions: []
+					}
+				]
+			}
+		});
+
+		const { createUserProfile } = await createBackendCanister({
+			serviceOverride: service
+		});
+
+		const res = await createUserProfile();
+
+		const [settings] = 'Ok' in res ? res.Ok.settings : [];
+
+		expect(settings?.networks.networks).toEqual([
+			[{ SolanaMainnet: null }, { enabled: true, is_testnet: false }]
+		]);
 	});
 
 	it('should throw SignupsClosedError when backend returns SignupsClosed', async () => {
@@ -420,6 +460,73 @@ describe('backend.canister', () => {
 		});
 	});
 
+	describe('btc_get_balance', () => {
+		const params = { ...btcGetPendingTransactionParams, minConfirmations: 1 };
+
+		it('should return the balance, asked with the confirmation floor and delegation chain', async () => {
+			service.btc_get_balance.mockResolvedValue({ Ok: { balance: 12_345n } });
+
+			const { btcGetBalance } = await createBackendCanister({ serviceOverride: service });
+
+			await expect(btcGetBalance(params)).resolves.toBe(12_345n);
+
+			expect(service.btc_get_balance).toHaveBeenCalledExactlyOnceWith({
+				...btcGetPendingTransactionEndpointParams,
+				min_confirmations: [1]
+			});
+		});
+
+		it('should leave the confirmation floor to the Bitcoin canister when none is given', async () => {
+			service.btc_get_balance.mockResolvedValue({ Ok: { balance: ZERO } });
+
+			const { btcGetBalance } = await createBackendCanister({ serviceOverride: service });
+
+			await btcGetBalance(btcGetPendingTransactionParams);
+
+			expect(service.btc_get_balance).toHaveBeenCalledExactlyOnceWith({
+				...btcGetPendingTransactionEndpointParams,
+				min_confirmations: []
+			});
+		});
+
+		// A balance that could not be read is not a balance of zero.
+		it('should throw on a rate limit', async () => {
+			service.btc_get_balance.mockResolvedValue({
+				Err: {
+					RateLimited: { max_calls: 20, window_ns: 60_000_000_000n, caller: mockPrincipal }
+				}
+			});
+
+			const { btcGetBalance } = await createBackendCanister({ serviceOverride: service });
+
+			await expect(btcGetBalance(params)).rejects.toThrow(
+				new CanisterInternalError(
+					'Rate limit exceeded. Maximum of 20 calls allowed every 60 seconds.'
+				)
+			);
+		});
+
+		it('should throw when the Bitcoin canister does not answer', async () => {
+			service.btc_get_balance.mockResolvedValue({
+				Err: { BalanceUnavailable: { msg: 'canister rejected' } }
+			});
+
+			const { btcGetBalance } = await createBackendCanister({ serviceOverride: service });
+
+			await expect(btcGetBalance(params)).rejects.toThrow(
+				new CanisterInternalError('Bitcoin balance unavailable: canister rejected')
+			);
+		});
+
+		it('should throw if btc_get_balance throws', async () => {
+			service.btc_get_balance.mockRejectedValue(mockResponseError);
+
+			const { btcGetBalance } = await createBackendCanister({ serviceOverride: service });
+
+			await expect(btcGetBalance(params)).rejects.toThrow(mockResponseError);
+		});
+	});
+
 	describe('btc_get_pending_transactions', () => {
 		it('should return pending btc transactions with success response', async () => {
 			const response = {
@@ -535,147 +642,126 @@ describe('backend.canister', () => {
 		});
 	});
 
-	describe('btc_select_user_utxos_fee', () => {
-		it('should return user utxos fee with success response', async () => {
-			const response = {
-				Ok: {
-					fee_satoshis: 1n,
-					utxos: btcAddPendingTransactionParams.utxos
+	describe('btc_broadcast_transaction', () => {
+		const params = {
+			network: btcAddPendingTransactionParams.network,
+			transaction: Uint8Array.from([0, 1, 2]),
+			iiDelegationChain: mockIIDelegationChain
+		};
+
+		it('should broadcast and return the txid', async () => {
+			const response = { Ok: { txid: Uint8Array.from([9, 8, 7]) } };
+			service.btc_broadcast_transaction.mockResolvedValue(response);
+
+			const { btcBroadcastTransaction } = await createBackendCanister({
+				serviceOverride: service
+			});
+
+			const res = await btcBroadcastTransaction(params);
+
+			expect(service.btc_broadcast_transaction).toHaveBeenCalledExactlyOnceWith({
+				network: params.network,
+				transaction: params.transaction,
+				ii_delegation_chain: params.iiDelegationChain
+			});
+			expect(res).toEqual(response.Ok);
+		});
+
+		// Unlike `btc_add_pending_transaction`'s, a rate limit is not swallowed: nothing was sent.
+		it.each([
+			{ RateLimited: { max_calls: 5, window_ns: 60_000_000_000n, caller: mockPrincipal } },
+			{ BroadcastOutcomeUnknown: { msg: 'trap' } },
+			{ UtxosAlreadyReserved: null }
+		])('should throw the typed answer %o', async (variant) => {
+			service.btc_broadcast_transaction.mockResolvedValue({
+				Err: variant
+			} as BtcBroadcastTransactionResult);
+
+			const { btcBroadcastTransaction } = await createBackendCanister({
+				serviceOverride: service
+			});
+
+			const res = btcBroadcastTransaction(params);
+
+			await expect(res).rejects.toBeInstanceOf(BtcBroadcastTransactionCanisterError);
+			await expect(res).rejects.toHaveProperty('variant', variant);
+		});
+
+		it('should rethrow a failed call as it is', async () => {
+			service.btc_broadcast_transaction.mockRejectedValue(mockResponseError);
+
+			const { btcBroadcastTransaction } = await createBackendCanister({
+				serviceOverride: service
+			});
+
+			await expect(btcBroadcastTransaction(params)).rejects.toBe(mockResponseError);
+		});
+	});
+
+	describe('btc_get_spendable_utxos', () => {
+		const spendableUtxos = {
+			utxos: btcAddPendingTransactionParams.utxos,
+			pending_transactions: [
+				{
+					utxos: btcAddPendingTransactionParams.utxos,
+					txid: btcAddPendingTransactionParams.txId
 				}
-			};
+			]
+		};
 
-			service.btc_select_user_utxos_fee.mockResolvedValue(response);
+		it('should return the spendable UTXOs and the pending transactions', async () => {
+			service.btc_get_spendable_utxos.mockResolvedValue({ Ok: spendableUtxos });
 
-			const { btcSelectUserUtxosFee } = await createBackendCanister({
+			const { btcGetSpendableUtxos } = await createBackendCanister({
 				serviceOverride: service
 			});
 
-			const res = await btcSelectUserUtxosFee(btcSelectUserUtxosFeeParams);
+			const res = await btcGetSpendableUtxos(btcGetPendingTransactionParams);
 
-			expect(service.btc_select_user_utxos_fee).toHaveBeenCalledWith(
-				btcSelectUserUtxosFeeEndpointParams
+			expect(service.btc_get_spendable_utxos).toHaveBeenCalledExactlyOnceWith(
+				btcGetPendingTransactionEndpointParams
 			);
-			expect(res).toEqual({ response: response.Ok });
+			expect(res).toEqual(spendableUtxos);
 		});
 
-		it('should throw an error if btc_select_user_utxos_fee returns an internal error', async () => {
-			service.btc_select_user_utxos_fee.mockResolvedValue(errorResponse);
-
-			const { btcSelectUserUtxosFee } = await createBackendCanister({
-				serviceOverride: service
-			});
-
-			const res = btcSelectUserUtxosFee(btcSelectUserUtxosFeeParams);
-
-			await expect(res).rejects.toThrow(
-				new CanisterInternalError(errorResponse.Err.InternalError.msg)
-			);
-		});
-
-		it('should throw an error if btc_select_user_utxos_fee returns a pending-transactions error', async () => {
-			service.btc_select_user_utxos_fee.mockResolvedValue({ Err: { PendingTransactions: null } });
-
-			const { btcSelectUserUtxosFee } = await createBackendCanister({
-				serviceOverride: service
-			});
-
-			const res = btcSelectUserUtxosFee(btcSelectUserUtxosFeeParams);
-
-			await expect(res).rejects.toThrow(
-				new CanisterInternalError(
-					'Selecting utxos fee is not possible - pending transactions found.'
+		it.each([
+			{
+				Err: { InternalError: { msg: 'reply too large' } },
+				error: new CanisterInternalError('reply too large')
+			},
+			{
+				Err: { InvalidDelegationChain: { msg: 'chain expired' } },
+				error: new CanisterInternalError('II delegation chain verification failed: chain expired')
+			},
+			// Unlike the pending transactions, there is nothing to fall back on.
+			{
+				Err: { RateLimited: { max_calls: 15, window_ns: 60_000_000_000n, caller: mockPrincipal } },
+				error: new BtcSpendableUtxosRateLimitedError(
+					'Rate limit exceeded. Maximum of 15 calls allowed every 60 seconds.'
 				)
-			);
-		});
+			}
+		])('should throw on $Err', async ({ Err, error }) => {
+			service.btc_get_spendable_utxos.mockResolvedValue({ Err } as BtcGetSpendableUtxosResult);
 
-		it('should throw an error if btc_select_user_utxos_fee returns a generic canister error', async () => {
-			// @ts-expect-error we test this in purposes
-			service.btc_select_user_utxos_fee.mockResolvedValue({ Err: { CanisterError: null } });
-
-			const { btcSelectUserUtxosFee } = await createBackendCanister({
+			const { btcGetSpendableUtxos } = await createBackendCanister({
 				serviceOverride: service
 			});
 
-			const res = btcSelectUserUtxosFee(btcSelectUserUtxosFeeParams);
+			const call = btcGetSpendableUtxos(btcGetPendingTransactionParams);
 
-			await expect(res).rejects.toThrow(
-				new CanisterInternalError('Unknown BtcSelectUserUtxosFeeError')
-			);
+			await expect(call).rejects.toThrow(error);
+			await expect(call).rejects.toBeInstanceOf(error.constructor);
 		});
 
-		it('should throw an error if btc_select_user_utxos_fee throws', async () => {
-			service.btc_select_user_utxos_fee.mockImplementation(async () => {
-				await Promise.resolve();
-				throw mockResponseError;
-			});
+		it('should throw if btc_get_spendable_utxos throws', async () => {
+			service.btc_get_spendable_utxos.mockRejectedValue(mockResponseError);
 
-			const { btcSelectUserUtxosFee } = await createBackendCanister({
+			const { btcGetSpendableUtxos } = await createBackendCanister({
 				serviceOverride: service
 			});
 
-			const res = btcSelectUserUtxosFee(btcSelectUserUtxosFeeParams);
-
-			await expect(res).rejects.toThrow(mockResponseError);
-		});
-
-		it('should throw an error if btc_select_user_utxos_fee returns an unexpected response', async () => {
-			// @ts-expect-error we test this in purposes
-			service.btc_select_user_utxos_fee.mockResolvedValue({ test: 'unexpected' });
-
-			const { btcSelectUserUtxosFee } = await createBackendCanister({
-				serviceOverride: service
-			});
-
-			const res = btcSelectUserUtxosFee(btcSelectUserUtxosFeeParams);
-
-			await expect(res).rejects.toThrow();
-		});
-
-		it('should return rateLimitInfo if RateLimited error is returned', async () => {
-			const response = {
-				Err: { RateLimited: { max_calls: 5, window_ns: 60_000_000_000n, caller: mockPrincipal } }
-			};
-
-			service.btc_select_user_utxos_fee.mockResolvedValue(
-				response as unknown as BtcSelectUserUtxosFeeResult
-			);
-
-			const { btcSelectUserUtxosFee } = await createBackendCanister({
-				serviceOverride: service
-			});
-
-			const res = await btcSelectUserUtxosFee(btcSelectUserUtxosFeeParams);
-
-			expect(service.btc_select_user_utxos_fee).toHaveBeenCalledWith(
-				btcSelectUserUtxosFeeEndpointParams
-			);
-			expect(res).toStrictEqual({
-				response: {
-					fee_satoshis: ZERO,
-					utxos: []
-				},
-				rateLimitInfo: {
-					endpoint: 'btc_select_user_utxos_fee',
-					limiter: 'BTC_SELECT_UTXOS_FEE_RATE_LIMITER'
-				}
-			});
-		});
-
-		it('should throw a CanisterInternalError if InvalidDelegationChain error is returned', async () => {
-			const response = {
-				Err: { InvalidDelegationChain: { msg: 'unknown canister' } }
-			};
-
-			service.btc_select_user_utxos_fee.mockResolvedValue(
-				response as unknown as BtcSelectUserUtxosFeeResult
-			);
-
-			const { btcSelectUserUtxosFee } = await createBackendCanister({
-				serviceOverride: service
-			});
-
-			await expect(btcSelectUserUtxosFee(btcSelectUserUtxosFeeParams)).rejects.toThrow(
-				new CanisterInternalError('II delegation chain verification failed: unknown canister')
+			await expect(btcGetSpendableUtxos(btcGetPendingTransactionParams)).rejects.toThrow(
+				mockResponseError
 			);
 		});
 	});
@@ -763,6 +849,70 @@ describe('backend.canister', () => {
 			});
 
 			await expect(getAllowedCycles()).rejects.toThrow(mockResponseError);
+		});
+	});
+
+	describe('signOnramperWidgetUrl', () => {
+		const signOnramperWidgetUrlParams = {
+			wallets: [{ cryptoId: 'btc' as const, wallet: 'bc1q-user' }],
+			networkWallets: [{ networkId: 'bitcoin' as const, wallet: 'bc1q-user' }],
+			walletAddressTags: [{ cryptoId: 'xrp' as const, tag: 'destination-tag' }]
+		};
+
+		it('should sign Onramper widget URL parameters', async () => {
+			const okResponse = {
+				signature: 'a'.repeat(64),
+				signed_query:
+					'networkWallets=bitcoin:bc1q-user&walletAddressTags=xrp:destination-tag&wallets=btc:bc1q-user'
+			};
+			const result: SignOnramperWidgetUrlResult = { Ok: okResponse };
+
+			service.sign_onramper_widget_url.mockResolvedValue(result);
+
+			const { signOnramperWidgetUrl } = await createBackendCanister({
+				serviceOverride: service
+			});
+
+			const res = await signOnramperWidgetUrl(signOnramperWidgetUrlParams);
+
+			expect(service.sign_onramper_widget_url).toHaveBeenCalledExactlyOnceWith({
+				wallets: [{ key: 'btc', value: 'bc1q-user' }],
+				network_wallets: [{ key: 'bitcoin', value: 'bc1q-user' }],
+				wallet_address_tags: [{ key: 'xrp', value: 'destination-tag' }]
+			});
+			expect(res).toStrictEqual(okResponse);
+		});
+
+		it('should throw an OnramperSecretNotConfiguredError if the signing secret is missing', async () => {
+			service.sign_onramper_widget_url.mockResolvedValue({
+				Err: { SecretNotConfigured: null }
+			});
+
+			const { signOnramperWidgetUrl } = await createBackendCanister({
+				serviceOverride: service
+			});
+
+			await expect(signOnramperWidgetUrl(signOnramperWidgetUrlParams)).rejects.toThrow(
+				new OnramperSecretNotConfiguredError(
+					'OnRamper signing secret is not configured on the backend canister.'
+				)
+			);
+		});
+
+		it('should throw an OnramperRateLimitedError if the signing endpoint rate-limits', async () => {
+			service.sign_onramper_widget_url.mockResolvedValue({
+				Err: { RateLimited: { max_calls: 30, window_ns: 60_000_000_000n, caller: mockPrincipal } }
+			});
+
+			const { signOnramperWidgetUrl } = await createBackendCanister({
+				serviceOverride: service
+			});
+
+			await expect(signOnramperWidgetUrl(signOnramperWidgetUrlParams)).rejects.toThrow(
+				new OnramperRateLimitedError(
+					'Rate limit exceeded. Maximum of 30 calls allowed every 60 seconds.'
+				)
+			);
 		});
 	});
 
@@ -1287,6 +1437,22 @@ describe('backend.canister', () => {
 
 			await expect(res).rejects.toThrow(mockResponseError);
 		});
+
+		it.each([
+			{
+				name: 'RateLimited',
+				err: { RateLimited: { max_calls: 10, window_ns: 60_000_000_000n, caller: mockPrincipal } }
+			},
+			{ name: 'VersionMismatch', err: { VersionMismatch: null } }
+		])('should throw the error if update_user_agreements returns $name', async ({ err }) => {
+			service.update_user_agreements.mockResolvedValue({ Err: err });
+
+			const { updateUserAgreements } = await createBackendCanister({
+				serviceOverride: service
+			});
+
+			await expect(updateUserAgreements({ agreements: mockUserAgreements })).rejects.toEqual(err);
+		});
 	});
 
 	describe('updateProviderAgreements', () => {
@@ -1347,6 +1513,24 @@ describe('backend.canister', () => {
 
 			await expect(res).rejects.toThrow(mockResponseError);
 		});
+
+		it.each([
+			{
+				name: 'RateLimited',
+				err: { RateLimited: { max_calls: 10, window_ns: 60_000_000_000n, caller: mockPrincipal } }
+			},
+			{ name: 'VersionMismatch', err: { VersionMismatch: null } }
+		])('should throw the error if update_provider_agreements returns $name', async ({ err }) => {
+			service.update_provider_agreements.mockResolvedValue({ Err: err });
+
+			const { updateProviderAgreements } = await createBackendCanister({
+				serviceOverride: service
+			});
+
+			await expect(
+				updateProviderAgreements({ providerAgreements: mockUserProviderAgreements })
+			).rejects.toEqual(err);
+		});
 	});
 
 	describe('getContact', () => {
@@ -1366,6 +1550,24 @@ describe('backend.canister', () => {
 			expect(res).toEqual(mockContact);
 		});
 
+		it('should read the contact through the certified service', async () => {
+			const [mockContact] = getMockContacts({ n: 1 });
+			const queryService = mock<ActorSubclass<BackendService>>();
+			const certifiedService = mock<ActorSubclass<BackendService>>();
+
+			certifiedService.get_contact.mockResolvedValue({ Ok: mockContact });
+
+			const { getContact } = await createBackendCanister({
+				serviceOverride: queryService,
+				certifiedServiceOverride: certifiedService
+			});
+
+			await expect(getContact(1n)).resolves.toEqual(mockContact);
+
+			expect(certifiedService.get_contact).toHaveBeenCalledExactlyOnceWith(1n);
+			expect(queryService.get_contact).not.toHaveBeenCalled();
+		});
+
 		it('should throw an error if get_contact throws', async () => {
 			service.get_contact.mockImplementation(async () => {
 				await Promise.resolve();
@@ -1382,36 +1584,91 @@ describe('backend.canister', () => {
 		});
 	});
 
-	describe('getContacts', () => {
-		it('should call get_contacts service', async () => {
+	describe('getContactsPage', () => {
+		it('should read the first page through the certified service', async () => {
 			const mockContacts = getMockContacts({ n: 4 });
-			const response = { Ok: mockContacts };
+			const page = { contacts: mockContacts, next: toNullable<bigint>() };
+			const queryService = mock<ActorSubclass<BackendService>>();
+			const certifiedService = mock<ActorSubclass<BackendService>>();
 
-			service.get_contacts.mockResolvedValue(response);
+			certifiedService.get_contacts_page.mockResolvedValue({ Ok: page });
 
-			const { getContacts } = await createBackendCanister({
+			const { getContactsPage } = await createBackendCanister({
+				serviceOverride: queryService,
+				certifiedServiceOverride: certifiedService
+			});
+
+			await expect(getContactsPage()).resolves.toEqual(page);
+
+			expect(certifiedService.get_contacts_page).toHaveBeenCalledExactlyOnceWith([]);
+			expect(queryService.get_contacts_page).not.toHaveBeenCalled();
+		});
+
+		it('should pass the cursor of the previous page', async () => {
+			const page = { contacts: getMockContacts({ n: 1 }), next: toNullable(7n) };
+
+			service.get_contacts_page.mockResolvedValue({ Ok: page });
+
+			const { getContactsPage } = await createBackendCanister({
 				serviceOverride: service
 			});
 
-			const res = await getContacts();
+			await expect(getContactsPage(3n)).resolves.toEqual(page);
 
-			expect(service.get_contacts).toHaveBeenCalledOnce();
-			expect(res).toEqual(mockContacts);
+			expect(service.get_contacts_page).toHaveBeenCalledWith([3n]);
 		});
 
-		it('should throw an error if get_contact throws', async () => {
-			service.get_contacts.mockImplementation(async () => {
+		it('should throw an error if get_contacts_page throws', async () => {
+			service.get_contacts_page.mockImplementation(async () => {
 				await Promise.resolve();
 				throw mockResponseError;
 			});
 
-			const { getContacts } = await createBackendCanister({
+			const { getContactsPage } = await createBackendCanister({
 				serviceOverride: service
 			});
 
-			const res = getContacts();
+			await expect(getContactsPage()).rejects.toThrow(mockResponseError);
+		});
+	});
 
-			await expect(res).rejects.toThrow(mockResponseError);
+	describe('getContactImages', () => {
+		it('should read the images through the certified service', async () => {
+			const entries = [
+				{
+					contact_id: 1n,
+					image: { data: new Uint8Array([1, 2, 3]), mime_type: { 'image/png': null } }
+				}
+			];
+			const queryService = mock<ActorSubclass<BackendService>>();
+			const certifiedService = mock<ActorSubclass<BackendService>>();
+
+			certifiedService.get_contact_images.mockResolvedValue({ Ok: entries });
+
+			const { getContactImages } = await createBackendCanister({
+				serviceOverride: queryService,
+				certifiedServiceOverride: certifiedService
+			});
+
+			await expect(getContactImages([1n, 2n])).resolves.toEqual(entries);
+
+			expect(certifiedService.get_contact_images).toHaveBeenCalledExactlyOnceWith({
+				contact_ids: BigUint64Array.from([1n, 2n])
+			});
+			expect(queryService.get_contact_images).not.toHaveBeenCalled();
+		});
+
+		it('should throw an error if get_contact_images throws', async () => {
+			service.get_contact_images.mockImplementation(async () => {
+				await Promise.resolve();
+				throw mockResponseError;
+			});
+
+			const { getContactImages } = await createBackendCanister({
+				serviceOverride: service
+			});
+
+			await expect(getContactImages([1n])).rejects.toThrow(mockResponseError);
 		});
 	});
 
@@ -1591,24 +1848,6 @@ describe('backend.canister', () => {
 			);
 		});
 
-		it('should throw an error if btc_get_current_fee_percentiles returns a pending-transactions error', async () => {
-			service.btc_get_current_fee_percentiles.mockResolvedValue({
-				Err: { PendingTransactions: null }
-			});
-
-			const { btcGetCurrentFeePercentiles } = await createBackendCanister({
-				serviceOverride: service
-			});
-
-			const res = btcGetCurrentFeePercentiles(btcGetFeePercentilesParams);
-
-			await expect(res).rejects.toThrow(
-				new CanisterInternalError(
-					'Selecting utxos fee is not possible - pending transactions found.'
-				)
-			);
-		});
-
 		it('should throw an error if btc_get_current_fee_percentiles returns a generic canister error', async () => {
 			// @ts-expect-error we test this in purposes
 			service.btc_get_current_fee_percentiles.mockResolvedValue({ Err: { CanisterError: null } });
@@ -1620,7 +1859,7 @@ describe('backend.canister', () => {
 			const res = btcGetCurrentFeePercentiles(btcGetFeePercentilesParams);
 
 			await expect(res).rejects.toThrow(
-				new CanisterInternalError('Unknown BtcSelectUserUtxosFeeError')
+				new CanisterInternalError('Unknown BtcGetFeePercentilesError')
 			);
 		});
 
@@ -1677,6 +1916,31 @@ describe('backend.canister', () => {
 				max_results: 10n
 			});
 			expect(res).toEqual(mockGetUserTransactionsResponse);
+		});
+
+		it('should read the stored transactions through the certified service', async () => {
+			const queryService = mock<ActorSubclass<BackendService>>();
+			const certifiedService = mock<ActorSubclass<BackendService>>();
+
+			certifiedService.get_user_transactions.mockResolvedValue({
+				Ok: mockCandidGetUserTransactionsResponse
+			});
+
+			const { getUserTransactions } = await createBackendCanister({
+				serviceOverride: queryService,
+				certifiedServiceOverride: certifiedService
+			});
+
+			await expect(getUserTransactions(getUserTransactionsParams)).resolves.toEqual(
+				mockGetUserTransactionsResponse
+			);
+
+			expect(certifiedService.get_user_transactions).toHaveBeenCalledExactlyOnceWith({
+				token_id: mockUserTransactionTokenId,
+				start: [5n],
+				max_results: 10n
+			});
+			expect(queryService.get_user_transactions).not.toHaveBeenCalled();
 		});
 
 		it('should pass empty array for start when undefined', async () => {
@@ -1875,7 +2139,7 @@ describe('backend.canister', () => {
 			}
 		};
 
-		it('should return a Map with fully unwrapped exchange rates', async () => {
+		it('should return the response paired with unwrapped rates', async () => {
 			const rawResponse = tokenIds.map(
 				(id) => [id, [mockCandidRate]] as [typeof id, [typeof mockCandidRate]]
 			);
@@ -1883,30 +2147,29 @@ describe('backend.canister', () => {
 
 			const { getExchangeRates } = await createBackendCanister({ serviceOverride: service });
 
-			const result = await getExchangeRates({ token_ids: tokenIds, certified: false });
+			const result = await getExchangeRates();
 
-			expect(result).toBeInstanceOf(Map);
-			expect(result.size).toBe(2);
-
-			for (const rate of result.values()) {
-				expect(rate).toEqual(expectedUnwrapped);
-			}
-
-			expect(service.get_exchange_rates).toHaveBeenCalledExactlyOnceWith(tokenIds);
+			expect(result).toEqual([
+				[tokenIds[0], expectedUnwrapped],
+				[tokenIds[1], expectedUnwrapped]
+			]);
+			expect(service.get_exchange_rates).toHaveBeenCalledExactlyOnceWith();
 		});
 
-		it('should omit entries with no rate from the Map', async () => {
-			const rawResponse = [
+		it('should map empty rates to undefined', async () => {
+			service.get_exchange_rates.mockResolvedValue([
 				[tokenIds[0], [mockCandidRate]],
 				[tokenIds[1], []]
-			] as Array<[(typeof tokenIds)[number], [] | [typeof mockCandidRate]]>;
-			service.get_exchange_rates.mockResolvedValue(rawResponse);
+			]);
 
 			const { getExchangeRates } = await createBackendCanister({ serviceOverride: service });
 
-			const result = await getExchangeRates({ token_ids: tokenIds, certified: false });
+			const result = await getExchangeRates();
 
-			expect(result.size).toBe(1);
+			expect(result).toEqual([
+				[tokenIds[0], expectedUnwrapped],
+				[tokenIds[1], undefined]
+			]);
 		});
 
 		it('should throw an error if the service throws', async () => {
@@ -1917,9 +2180,297 @@ describe('backend.canister', () => {
 
 			const { getExchangeRates } = await createBackendCanister({ serviceOverride: service });
 
-			await expect(getExchangeRates({ token_ids: tokenIds, certified: false })).rejects.toThrow(
-				mockResponseError
+			await expect(getExchangeRates()).rejects.toThrow(mockResponseError);
+		});
+	});
+
+	describe('getFrontendApiKeys', () => {
+		const keys = { etherscan_api_key: ['ETHERSCANKEY'] as [string] };
+		const params = { iiDelegationChain: mockIIDelegationChain };
+
+		it('should send the delegation chain and return the keys the backend holds', async () => {
+			service.get_frontend_api_keys.mockResolvedValue({ Ok: keys });
+
+			const { getFrontendApiKeys } = await createBackendCanister({ serviceOverride: service });
+
+			const result = await getFrontendApiKeys(params);
+
+			expect(result).toEqual(keys);
+			expect(service.get_frontend_api_keys).toHaveBeenCalledExactlyOnceWith({
+				ii_delegation_chain: mockIIDelegationChain
+			});
+		});
+
+		it('should throw when the backend refuses the delegation chain', async () => {
+			service.get_frontend_api_keys.mockResolvedValue({
+				Err: { InvalidDelegationChain: { msg: 'II delegation chain is required' } }
+			});
+
+			const { getFrontendApiKeys } = await createBackendCanister({ serviceOverride: service });
+
+			await expect(getFrontendApiKeys(params)).rejects.toThrow(
+				'II delegation chain verification failed: II delegation chain is required'
 			);
+		});
+
+		it('should throw an error if the service throws', async () => {
+			service.get_frontend_api_keys.mockImplementation(async () => {
+				await Promise.resolve();
+				throw mockResponseError;
+			});
+
+			const { getFrontendApiKeys } = await createBackendCanister({ serviceOverride: service });
+
+			await expect(getFrontendApiKeys(params)).rejects.toThrow(mockResponseError);
+		});
+	});
+
+	describe('createActiveUserTransaction', () => {
+		const errorResponse = { Err: mockActiveUserTransactionErrorNotFound };
+
+		it('should create the record and return the unwrapped value', async () => {
+			service.create_active_user_transaction.mockResolvedValue({
+				Ok: mockActiveUserTransaction
+			});
+
+			const { createActiveUserTransaction } = await createBackendCanister({
+				serviceOverride: service
+			});
+
+			const res = await createActiveUserTransaction(mockCreateActiveUserTransactionParams);
+
+			expect(service.create_active_user_transaction).toHaveBeenCalledExactlyOnceWith({
+				id: mockActiveUserTransactionId,
+				data: mockActiveUserTransactionData,
+				progress_step: ['submitting'],
+				external_refs: []
+			});
+			expect(res).toEqual(mockActiveUserTransaction);
+		});
+
+		it('should pass empty array for progress_step when undefined', async () => {
+			service.create_active_user_transaction.mockResolvedValue({
+				Ok: mockActiveUserTransaction
+			});
+
+			const { createActiveUserTransaction } = await createBackendCanister({
+				serviceOverride: service
+			});
+
+			await createActiveUserTransaction({
+				id: mockActiveUserTransactionId,
+				data: mockActiveUserTransactionData,
+				externalRefs: []
+			});
+
+			expect(service.create_active_user_transaction).toHaveBeenCalledExactlyOnceWith({
+				id: mockActiveUserTransactionId,
+				data: mockActiveUserTransactionData,
+				progress_step: [],
+				external_refs: []
+			});
+		});
+
+		it('should throw if the canister returns Err', async () => {
+			service.create_active_user_transaction.mockResolvedValue(errorResponse);
+
+			const { createActiveUserTransaction } = await createBackendCanister({
+				serviceOverride: service
+			});
+
+			await expect(
+				createActiveUserTransaction(mockCreateActiveUserTransactionParams)
+			).rejects.toEqual(errorResponse.Err);
+		});
+
+		it('should rethrow if the canister call throws', async () => {
+			service.create_active_user_transaction.mockImplementation(async () => {
+				await Promise.resolve();
+				throw mockResponseError;
+			});
+
+			const { createActiveUserTransaction } = await createBackendCanister({
+				serviceOverride: service
+			});
+
+			await expect(
+				createActiveUserTransaction(mockCreateActiveUserTransactionParams)
+			).rejects.toThrow(mockResponseError);
+		});
+	});
+
+	describe('updateActiveUserTransaction', () => {
+		const errorResponse = { Err: mockActiveUserTransactionErrorNotFound };
+
+		it('should pass populated optionals through to the canister', async () => {
+			service.update_active_user_transaction.mockResolvedValue({
+				Ok: mockActiveUserTransaction
+			});
+
+			const { updateActiveUserTransaction } = await createBackendCanister({
+				serviceOverride: service
+			});
+
+			const res = await updateActiveUserTransaction(mockUpdateActiveUserTransactionParams);
+
+			expect(service.update_active_user_transaction).toHaveBeenCalledExactlyOnceWith({
+				id: mockActiveUserTransactionId,
+				status: [{ Executing: null }],
+				progress_step: ['settling'],
+				external_refs: [[mockActiveUserTransactionRef]],
+				error: []
+			});
+			expect(res).toEqual(mockActiveUserTransaction);
+		});
+
+		it('should pass empty arrays for all unset partial fields', async () => {
+			service.update_active_user_transaction.mockResolvedValue({
+				Ok: mockActiveUserTransaction
+			});
+
+			const { updateActiveUserTransaction } = await createBackendCanister({
+				serviceOverride: service
+			});
+
+			await updateActiveUserTransaction({ id: mockActiveUserTransactionId });
+
+			expect(service.update_active_user_transaction).toHaveBeenCalledExactlyOnceWith({
+				id: mockActiveUserTransactionId,
+				status: [],
+				progress_step: [],
+				external_refs: [],
+				error: []
+			});
+		});
+
+		it('should throw if the canister returns Err', async () => {
+			service.update_active_user_transaction.mockResolvedValue(errorResponse);
+
+			const { updateActiveUserTransaction } = await createBackendCanister({
+				serviceOverride: service
+			});
+
+			await expect(
+				updateActiveUserTransaction(mockUpdateActiveUserTransactionParams)
+			).rejects.toEqual(errorResponse.Err);
+		});
+	});
+
+	describe('deleteActiveUserTransaction', () => {
+		const errorResponse = { Err: mockActiveUserTransactionErrorNotFound };
+
+		it('should resolve to void on Ok', async () => {
+			service.delete_active_user_transaction.mockResolvedValue({ Ok: null });
+
+			const { deleteActiveUserTransaction } = await createBackendCanister({
+				serviceOverride: service
+			});
+
+			const res = await deleteActiveUserTransaction(mockActiveUserTransactionId);
+
+			expect(service.delete_active_user_transaction).toHaveBeenCalledExactlyOnceWith(
+				mockActiveUserTransactionId
+			);
+			expect(res).toBeUndefined();
+		});
+
+		it('should throw if the canister returns Err', async () => {
+			service.delete_active_user_transaction.mockResolvedValue(errorResponse);
+
+			const { deleteActiveUserTransaction } = await createBackendCanister({
+				serviceOverride: service
+			});
+
+			await expect(deleteActiveUserTransaction(mockActiveUserTransactionId)).rejects.toEqual(
+				errorResponse.Err
+			);
+		});
+	});
+
+	describe('getActiveUserTransactions', () => {
+		const errorResponse = { Err: mockActiveUserTransactionErrorNotFound };
+
+		it('should return the unwrapped transactions and seen mark', async () => {
+			const response = {
+				transactions: [mockActiveUserTransaction],
+				seen_up_to_ns: mockActiveUserTransaction.updated_at_ns
+			};
+			service.get_active_user_transactions.mockResolvedValue({ Ok: response });
+
+			const { getActiveUserTransactions } = await createBackendCanister({
+				serviceOverride: service
+			});
+
+			const res = await getActiveUserTransactions();
+
+			expect(service.get_active_user_transactions).toHaveBeenCalledExactlyOnceWith();
+			expect(res).toEqual(response);
+		});
+
+		it('should return the unwrapped transactions and seen mark from a certified call', async () => {
+			const response = { transactions: [mockActiveUserTransaction], seen_up_to_ns: ZERO };
+			service.get_active_user_transactions.mockResolvedValue({ Ok: response });
+
+			const { getActiveUserTransactions } = await createBackendCanister({
+				serviceOverride: service
+			});
+
+			const res = await getActiveUserTransactions({ certified: true });
+
+			expect(service.get_active_user_transactions).toHaveBeenCalledExactlyOnceWith();
+			expect(res).toEqual(response);
+		});
+
+		it('should return no transactions when the user has no records', async () => {
+			service.get_active_user_transactions.mockResolvedValue({
+				Ok: { transactions: [], seen_up_to_ns: ZERO }
+			});
+
+			const { getActiveUserTransactions } = await createBackendCanister({
+				serviceOverride: service
+			});
+
+			const res = await getActiveUserTransactions();
+
+			expect(res).toEqual({ transactions: [], seen_up_to_ns: ZERO });
+		});
+
+		it('should throw if the canister returns Err', async () => {
+			service.get_active_user_transactions.mockResolvedValue(errorResponse);
+
+			const { getActiveUserTransactions } = await createBackendCanister({
+				serviceOverride: service
+			});
+
+			await expect(getActiveUserTransactions()).rejects.toEqual(errorResponse.Err);
+		});
+	});
+
+	describe('markActiveUserTransactionsSeen', () => {
+		const upToNs = mockActiveUserTransaction.updated_at_ns;
+
+		it('should return the mark the backend stored', async () => {
+			service.mark_active_user_transactions_seen.mockResolvedValue({ Ok: upToNs });
+
+			const { markActiveUserTransactionsSeen } = await createBackendCanister({
+				serviceOverride: service
+			});
+
+			const res = await markActiveUserTransactionsSeen(upToNs);
+
+			expect(service.mark_active_user_transactions_seen).toHaveBeenCalledExactlyOnceWith(upToNs);
+			expect(res).toBe(upToNs);
+		});
+
+		it('should throw if the canister returns Err', async () => {
+			const errorResponse = { Err: mockActiveUserTransactionErrorNotFound };
+			service.mark_active_user_transactions_seen.mockResolvedValue(errorResponse);
+
+			const { markActiveUserTransactionsSeen } = await createBackendCanister({
+				serviceOverride: service
+			});
+
+			await expect(markActiveUserTransactionsSeen(upToNs)).rejects.toEqual(errorResponse.Err);
 		});
 	});
 });

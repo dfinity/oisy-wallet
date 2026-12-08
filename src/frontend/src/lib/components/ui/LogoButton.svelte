@@ -1,19 +1,24 @@
 <script lang="ts">
-	import { IconCheck } from '@dfinity/gix-components';
 	import { isNullish, nonNullish } from '@dfinity/utils';
 	import type { Snippet } from 'svelte';
 	import type { MouseEventHandler } from 'svelte/elements';
-	import { fade } from 'svelte/transition';
 	import Divider from '$lib/components/common/Divider.svelte';
+	import IconGixCheck from '$lib/components/icons/IconGixCheck.svelte';
+	import { fade } from '$lib/utils/transitions.utils';
 
 	interface Props {
 		selectable?: boolean;
+		expanded?: boolean;
+		// Announced as pressed or not; unset for a row that is not a choice. `selectable` adds a check
+		// column for it.
 		selected?: boolean;
 		dividers?: boolean;
 		hover?: boolean;
 		rounded?: boolean;
 		condensed?: boolean;
 		styleClass?: string;
+		titleStyleClass?: string;
+		subtitleStyleClass?: string;
 		testId?: string;
 		logo?: Snippet;
 		title?: Snippet;
@@ -22,13 +27,19 @@
 		description?: Snippet;
 		descriptionEnd?: Snippet;
 		action?: Snippet;
+		// A control of its own on the right, just before the end values and centred with them, such as a
+		// tag that opens another page. With it, the row's button lies under the content instead of
+		// wrapping it, so the two never nest.
+		endAction?: Snippet;
 		onClick?: MouseEventHandler<HTMLButtonElement>;
 		fullWidth?: boolean;
+		disabled?: boolean;
 	}
 
 	let {
 		selectable = false,
-		selected = false,
+		expanded,
+		selected,
 		dividers = false,
 		hover = true,
 		rounded = true,
@@ -42,87 +53,145 @@
 		description,
 		descriptionEnd,
 		action,
+		endAction,
 		onClick,
-		fullWidth = false
+		fullWidth = false,
+		disabled = false,
+		titleStyleClass = '',
+		subtitleStyleClass = ''
 	}: Props = $props();
+
+	const contentId = $props.id();
+
+	// With an end action, the row button is named by every part of the row but that action, which
+	// has a name of its own.
+	let rowLabelledBy = $derived(
+		[
+			nonNullish(logo) ? `${contentId}-logo` : undefined,
+			nonNullish(title) ? `${contentId}-title` : undefined,
+			nonNullish(subtitle) ? `${contentId}-subtitle` : undefined,
+			nonNullish(description) ? `${contentId}-description` : undefined,
+			`${contentId}-end`,
+			nonNullish(action) ? `${contentId}-action` : undefined
+		]
+			.filter(nonNullish)
+			.join(' ')
+	);
 </script>
 
-<div
-	class={`flex ${styleClass ?? ''}`}
-	class:hover:bg-brand-subtle-10={hover}
-	class:rounded-lg={rounded}
-	class:w-full={dividers || fullWidth}
->
-	<button
-		class="flex w-full border-0 px-2"
-		class:cursor-default={isNullish(onClick)}
-		data-tid={testId}
-		onclick={onClick}
+{#snippet content()}
+	<span
+		class="logo-button-wrapper flex w-full flex-row justify-between rounded-none border-t-0 border-r-0 border-l-0"
+		class:border-b={dividers}
+		class:border-brand-subtle-20={dividers}
+		class:py-1={condensed}
+		class:py-3={!condensed}
 	>
-		<span
-			class="logo-button-wrapper flex w-full flex-row justify-between rounded-none border-t-0 border-r-0 border-l-0"
-			class:border-b={dividers}
-			class:border-brand-subtle-20={dividers}
-			class:py-1={condensed}
-			class:py-3={!condensed}
-		>
-			<span class="flex min-w-0 items-center">
-				{#if selectable}
-					<span class="mr-2 flex min-w-4 text-brand-primary" in:fade>
-						{#if selected}
-							<IconCheck size="16px" />
+		<span class="flex min-w-0 items-center">
+			{#if selectable}
+				<span class="mr-3 flex min-w-5 items-center text-brand-primary" in:fade>
+					{#if selected}
+						<IconGixCheck size="20px" />
+					{/if}
+				</span>
+			{/if}
+			{#if nonNullish(logo)}
+				<span id={`${contentId}-logo`} class="mr-2 flex">{@render logo()}</span>
+			{/if}
+			<span class="flex min-w-0 flex-col text-left">
+				<span class="flex min-w-0 items-center truncate text-nowrap">
+					{#if nonNullish(title)}
+						<span
+							id={`${contentId}-title`}
+							class={`logo-button-title text-lg font-bold text-nowrap text-primary ${titleStyleClass}`}
+							class:min-w-0={isNullish(subtitle)}
+							class:truncate={isNullish(subtitle)}
+						>
+							{@render title()}
+						</span>
+					{/if}
+					{#if nonNullish(subtitle)}
+						{#if dividers}
+							<span class="text-tertiary"><Divider /></span>
 						{/if}
-					</span>
-				{/if}
-				{#if nonNullish(logo)}
-					<span class="mr-2 flex">{@render logo()}</span>
-				{/if}
-				<span class="flex min-w-0 flex-col text-left">
-					<span class="flex min-w-0 items-center truncate text-nowrap">
-						{#if nonNullish(title)}
-							<span
-								class="text-lg font-bold text-nowrap text-primary"
-								class:min-w-0={isNullish(subtitle)}
-								class:truncate={isNullish(subtitle)}
-							>
-								{@render title()}
-							</span>
-						{/if}
-						{#if nonNullish(subtitle)}
-							{#if dividers}
-								<span class="text-tertiary"><Divider /></span>
-							{/if}
-							<span class="truncate text-base text-nowrap text-tertiary">
-								{@render subtitle()}
-							</span>
-						{/if}
-					</span>
-					{#if nonNullish(description)}
-						<span class="truncate text-sm text-tertiary">
-							{@render description()}
+						<span
+							id={`${contentId}-subtitle`}
+							class={`truncate text-base text-nowrap text-tertiary ${subtitleStyleClass}`}
+						>
+							{@render subtitle()}
 						</span>
 					{/if}
 				</span>
-			</span>
-
-			<span class="flex items-center text-nowrap">
-				<span class="flex flex-col text-right text-nowrap">
-					{#if nonNullish(titleEnd)}
-						<span class="text-lg font-bold text-nowrap">
-							{@render titleEnd()}
-						</span>
-					{/if}
-					{#if nonNullish(descriptionEnd)}
-						<span class="text-sm text-nowrap text-tertiary">
-							{@render descriptionEnd()}
-						</span>
-					{/if}
-				</span>
-
-				{#if nonNullish(action)}
-					<span class="ml-2 flex text-brand-primary" in:fade>{@render action()}</span>
+				{#if nonNullish(description)}
+					<span id={`${contentId}-description`} class="truncate text-sm text-tertiary">
+						{@render description()}
+					</span>
 				{/if}
 			</span>
 		</span>
+
+		<span class="flex items-center text-nowrap">
+			{#if nonNullish(endAction)}
+				<span class="pointer-events-auto relative mx-2 flex shrink-0">{@render endAction()}</span>
+			{/if}
+
+			<span id={`${contentId}-end`} class="flex flex-col text-right text-nowrap">
+				{#if nonNullish(titleEnd)}
+					<span class="text-lg font-bold text-nowrap">
+						{@render titleEnd()}
+					</span>
+				{/if}
+				{#if nonNullish(descriptionEnd)}
+					<span class="text-sm text-nowrap text-tertiary">
+						{@render descriptionEnd()}
+					</span>
+				{/if}
+			</span>
+
+			{#if nonNullish(action)}
+				<span id={`${contentId}-action`} class="ml-2 flex text-brand-primary" in:fade
+					>{@render action()}</span
+				>
+			{/if}
+		</span>
+	</span>
+{/snippet}
+
+<div
+	class={`flex transition-[background-color] duration-150 ease-out ${styleClass ?? ''}`}
+	class:child-pressed:bg-brand-subtle-20={nonNullish(onClick) && !disabled}
+	class:child-pressed:duration-0={nonNullish(onClick) && !disabled}
+	class:hover:bg-brand-subtle-10={hover && !disabled}
+	class:opacity-50={disabled}
+	class:relative={nonNullish(endAction)}
+	class:rounded-lg={rounded}
+	class:w-full={dividers || fullWidth}
+>
+	<!-- One row button whether or not there is an end action, so a focused row keeps its focus when the
+	     action comes or goes, e.g. once the rates load. With an end action, the button covers the row
+	     from underneath and takes its name from the rest of the row, which lets presses through to it
+	     everywhere except on the end action. -->
+	<button
+		style="--focus-outline-offset: -3px"
+		class={nonNullish(endAction)
+			? 'absolute inset-0 rounded-lg border-0'
+			: 'flex w-full rounded-lg border-0 px-2'}
+		class:cursor-default={isNullish(onClick)}
+		class:cursor-not-allowed={disabled}
+		aria-expanded={expanded}
+		aria-labelledby={nonNullish(endAction) ? rowLabelledBy : undefined}
+		aria-pressed={selected}
+		data-tid={testId}
+		{disabled}
+		onclick={onClick}
+	>
+		{#if isNullish(endAction)}
+			{@render content()}
+		{/if}
 	</button>
+	{#if nonNullish(endAction)}
+		<span class="pointer-events-none relative flex w-full px-2">
+			{@render content()}
+		</span>
+	{/if}
 </div>

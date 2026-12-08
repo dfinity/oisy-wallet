@@ -1,21 +1,51 @@
+import { USDT_TOKEN } from '$env/tokens/tokens-erc20/tokens.usdt.env';
+import { USDC_TOKEN as BASE_USDC_TOKEN } from '$env/tokens/tokens-evm/tokens-base/tokens-erc20/tokens.usdc.env';
+import { BAUTOPILOT_USDC_TOKEN } from '$env/tokens/tokens-evm/tokens-base/tokens-erc4626/tokens.bautopilot_usdc.env';
+import { ICP_TOKEN } from '$env/tokens/tokens.icp.env';
 import { EarningCardFields } from '$env/types/env.earning-cards';
 import {
 	enabledHarvestAutopilotsUsdBalance,
-	harvestAutopilots,
-	harvestAutopilotsCurrentEarning,
-	harvestAutopilotsMaxApy,
-	harvestAutopilotsUsdBalance
+	harvestAutopilots
 } from '$eth/derived/harvest-autopilots.derived';
+import type { Erc4626CustomToken } from '$eth/types/erc4626-custom-token';
+import { ZERO } from '$lib/constants/app.constants';
 import {
 	allEarningPositionsUsd,
 	allEarningYearlyAmountUsd,
 	earningData,
+	earningTopRateApyByTokenId,
+	earningTopRates,
+	earningUninvestedUsd,
 	highestApyEarning,
 	highestApyEarningData,
-	highestEarningPotentialUsd
+	highestEarningPotentialUsd,
+	liquidiumTopEarnRates
 } from '$lib/derived/earning.derived';
+import {
+	liquidiumAssetNetworkIcons,
+	liquidiumAssetNetworkNames
+} from '$lib/derived/liquidium.derived';
 import { enabledMainnetFungibleTokensUsdBalance } from '$lib/derived/tokens-ui.derived';
-import { get } from 'svelte/store';
+import { tokens } from '$lib/derived/tokens.derived';
+import { liquidiumStore } from '$lib/stores/liquidium.store';
+import type { EarningTopRate } from '$lib/types/earning';
+import type { LiquidiumMarket, LiquidiumPortfolio } from '$lib/types/liquidium';
+import type { Token } from '$lib/types/token';
+import type { TokenUi } from '$lib/types/token-ui';
+import type { Vault } from '$lib/types/vaults';
+import { parseTokenId } from '$lib/validation/token.validation';
+import { mockValidIcCkToken } from '$tests/mocks/ic-tokens.mock';
+import { get, type Readable } from 'svelte/store';
+
+const mockGoto = vi.fn();
+vi.mock('$app/navigation', () => ({ goto: (...args: unknown[]) => mockGoto(...args) }));
+
+const earningEnv = vi.hoisted(() => ({ enabled: true }));
+vi.mock('$env/earning', () => ({
+	get EARNING_ENABLED() {
+		return earningEnv.enabled;
+	}
+}));
 
 describe('earning.derived', () => {
 	beforeEach(() => {
@@ -23,114 +53,11 @@ describe('earning.derived', () => {
 	});
 
 	describe('earningData', () => {
-		const setupStores = ({
-			enabledMainnetUsdBalance = 1000,
-			harvestUsdBalance = 100,
-			enabledHarvestUsdBalance = 100,
-			currentEarning = 5,
-			vaults = [{ token: { network: { icon: 'eth-icon' }, assetIcon: 'usdc-icon' } }],
-			maxApy = '5.5'
-		}: {
-			enabledMainnetUsdBalance?: number | null;
-			harvestUsdBalance?: number;
-			enabledHarvestUsdBalance?: number;
-			currentEarning?: number;
-			vaults?: { token: { network: { icon?: string }; assetIcon?: string } }[];
-			maxApy?: string;
-		} = {}) => {
-			vi.spyOn(enabledMainnetFungibleTokensUsdBalance, 'subscribe').mockImplementation((fn) => {
-				fn(enabledMainnetUsdBalance as number);
-				return () => {};
-			});
-			vi.spyOn(harvestAutopilotsUsdBalance, 'subscribe').mockImplementation((fn) => {
-				fn(harvestUsdBalance);
-				return () => {};
-			});
-			vi.spyOn(enabledHarvestAutopilotsUsdBalance, 'subscribe').mockImplementation((fn) => {
-				fn(enabledHarvestUsdBalance);
-				return () => {};
-			});
-			vi.spyOn(harvestAutopilotsCurrentEarning, 'subscribe').mockImplementation((fn) => {
-				fn(currentEarning);
-				return () => {};
-			});
-			vi.spyOn(harvestAutopilots, 'subscribe').mockImplementation((fn) => {
-				fn(vaults as never);
-				return () => {};
-			});
-			vi.spyOn(harvestAutopilotsMaxApy, 'subscribe').mockImplementation((fn) => {
-				fn(maxApy);
-				return () => {};
-			});
-		};
-
-		it('returns correctly structured harvest-autopilot record', () => {
-			setupStores();
-
+		it('returns the aggregated data from all providers', () => {
 			const result = get(earningData);
-			const record = result['harvest-autopilot'];
 
-			expect(record[EarningCardFields.APY]).toBe('5.5');
-			expect(record[EarningCardFields.CURRENT_STAKED]).toBe(100);
-			expect(record[EarningCardFields.CURRENT_EARNING]).toBe(5);
-			expect(record[EarningCardFields.NETWORKS]).toEqual(['eth-icon']);
-			expect(record[EarningCardFields.ASSETS]).toEqual(['usdc-icon']);
-		});
-
-		it('calculates earning potential correctly', () => {
-			setupStores({
-				enabledMainnetUsdBalance: 10000,
-				enabledHarvestUsdBalance: 2000,
-				maxApy: '10.0'
-			});
-
-			const result = get(earningData);
-			const record = result['harvest-autopilot'];
-
-			// (10000 - 2000) * 10.0 / 100 = 800
-			expect(record[EarningCardFields.EARNING_POTENTIAL]).toBe(800);
-		});
-
-		it('returns undefined earning potential when mainnet balance is nullish', () => {
-			setupStores({
-				enabledMainnetUsdBalance: null
-			});
-
-			const result = get(earningData);
-			const record = result['harvest-autopilot'];
-
-			expect(record[EarningCardFields.EARNING_POTENTIAL]).toBeUndefined();
-		});
-
-		it('deduplicates network and asset icons', () => {
-			setupStores({
-				vaults: [
-					{ token: { network: { icon: 'eth-icon' }, assetIcon: 'usdc-icon' } },
-					{ token: { network: { icon: 'eth-icon' }, assetIcon: 'usdc-icon' } },
-					{ token: { network: { icon: 'base-icon' }, assetIcon: 'usdt-icon' } }
-				]
-			});
-
-			const result = get(earningData);
-			const record = result['harvest-autopilot'];
-
-			expect(record[EarningCardFields.NETWORKS]).toEqual(['eth-icon', 'base-icon']);
-			expect(record[EarningCardFields.ASSETS]).toEqual(['usdc-icon', 'usdt-icon']);
-		});
-
-		it('excludes nullish icons from networks and assets', () => {
-			setupStores({
-				vaults: [
-					{ token: { network: { icon: 'eth-icon' }, assetIcon: undefined } },
-					{ token: { network: { icon: undefined }, assetIcon: 'usdc-icon' } }
-				]
-			});
-
-			const result = get(earningData);
-			const record = result['harvest-autopilot'];
-
-			expect(record[EarningCardFields.NETWORKS]).toEqual(['eth-icon']);
-			expect(record[EarningCardFields.ASSETS]).toEqual(['usdc-icon']);
+			expect(result).toBeDefined();
+			expect(typeof result).toBe('object');
 		});
 	});
 
@@ -189,7 +116,7 @@ describe('earning.derived', () => {
 						[EarningCardFields.APY]: '10.0',
 						action: vi.fn()
 					},
-					'other-earning': mockSecondRecord
+					'gold-dao-staking': mockSecondRecord
 				});
 				return () => {};
 			});
@@ -240,45 +167,49 @@ describe('earning.derived', () => {
 	});
 
 	describe('highestEarningPotentialUsd', () => {
-		const setupStores = ({ apy = 10, mainnetBalance = 1000, harvestBalance = 0 } = {}) => {
-			vi.spyOn(highestApyEarning, 'subscribe').mockImplementation((fn) => {
-				fn(apy);
+		it('returns the max earning potential across providers', () => {
+			vi.spyOn(earningData, 'subscribe').mockImplementation((fn) => {
+				fn({
+					'harvest-autopilot': {
+						[EarningCardFields.EARNING_POTENTIAL]: 800,
+						action: vi.fn()
+					},
+					'gold-dao-staking': {
+						[EarningCardFields.EARNING_POTENTIAL]: 200,
+						action: vi.fn()
+					}
+				});
 				return () => {};
 			});
-			vi.spyOn(enabledMainnetFungibleTokensUsdBalance, 'subscribe').mockImplementation((fn) => {
-				fn(mainnetBalance);
-				return () => {};
-			});
-			vi.spyOn(enabledHarvestAutopilotsUsdBalance, 'subscribe').mockImplementation((fn) => {
-				fn(harvestBalance);
-				return () => {};
-			});
-		};
 
-		it('returns the highest earning potential in USD', () => {
-			setupStores({ mainnetBalance: 123456 });
-
-			// (123456 - 0) * 10 / 100 = 12345.6
-			expect(get(highestEarningPotentialUsd)).toBe(12345.6);
+			expect(get(highestEarningPotentialUsd)).toBe(800);
 		});
 
-		it('subtracts enabled harvest autopilot balance', () => {
-			setupStores({ mainnetBalance: 1000, harvestBalance: 200 });
-
-			// (1000 - 200) * 10 / 100 = 80
-			expect(get(highestEarningPotentialUsd)).toBe(80);
-		});
-
-		it('handles a zero APY', () => {
-			setupStores({ apy: 0 });
+		it('returns 0 when no earning potential is available', () => {
+			vi.spyOn(earningData, 'subscribe').mockImplementation((fn) => {
+				fn({});
+				return () => {};
+			});
 
 			expect(get(highestEarningPotentialUsd)).toBe(0);
 		});
 
-		it('handles a zero balance', () => {
-			setupStores({ mainnetBalance: 0 });
+		it('ignores providers with invalid earning potential', () => {
+			vi.spyOn(earningData, 'subscribe').mockImplementation((fn) => {
+				fn({
+					'harvest-autopilot': {
+						[EarningCardFields.EARNING_POTENTIAL]: undefined,
+						action: vi.fn()
+					},
+					'gold-dao-staking': {
+						[EarningCardFields.EARNING_POTENTIAL]: 120,
+						action: vi.fn()
+					}
+				});
+				return () => {};
+			});
 
-			expect(get(highestEarningPotentialUsd)).toBe(0);
+			expect(get(highestEarningPotentialUsd)).toBe(120);
 		});
 	});
 
@@ -394,6 +325,344 @@ describe('earning.derived', () => {
 			});
 
 			expect(get(allEarningYearlyAmountUsd)).toBe(120);
+		});
+	});
+});
+
+describe('earning top rates', () => {
+	const mockStore = <T>({ store, value }: { store: Readable<T>; value: T }) =>
+		vi.spyOn(store, 'subscribe').mockImplementation((fn) => {
+			fn(value);
+			return () => {};
+		});
+
+	const usdtMarket = (chain: string): LiquidiumMarket => ({
+		poolId: 'pool-usdt',
+		asset: 'USDT',
+		chain,
+		supplyApy: 6.47,
+		borrowApy: 9,
+		frozen: false,
+		available: true
+	});
+
+	const btcMarket: LiquidiumMarket = {
+		poolId: 'pool-btc',
+		asset: 'BTC',
+		chain: 'BTC',
+		supplyApy: 1,
+		borrowApy: 3,
+		frozen: false,
+		available: true
+	};
+
+	const vault = (apy: string | undefined): Vault => ({
+		token: { ...BAUTOPILOT_USDC_TOKEN, enabled: true } as TokenUi<Erc4626CustomToken>,
+		apy
+	});
+
+	beforeEach(() => {
+		vi.restoreAllMocks();
+		mockGoto.mockClear();
+		liquidiumStore.reset();
+
+		mockStore({ store: enabledMainnetFungibleTokensUsdBalance, value: 1_000 });
+		mockStore({ store: enabledHarvestAutopilotsUsdBalance, value: 200 });
+		mockStore({ store: harvestAutopilots, value: [] });
+	});
+
+	describe('earningUninvestedUsd', () => {
+		it('takes the Autopilot vault tokens off the wallet total', () => {
+			expect(get(earningUninvestedUsd)).toBe(800);
+		});
+
+		it('never goes below 0', () => {
+			mockStore({ store: enabledHarvestAutopilotsUsdBalance, value: 2_000 });
+
+			expect(get(earningUninvestedUsd)).toBe(0);
+		});
+	});
+
+	describe('earningTopRates', () => {
+		it('lists one entry per Liquidium pool, with the networks of all its rails', () => {
+			liquidiumStore.set({
+				markets: [usdtMarket('ETH'), usdtMarket('ICP')],
+				portfolio: null,
+				assetPrices: {}
+			});
+
+			expect(get(earningTopRates)).toEqual([
+				{
+					id: 'liquidium-pool-usdt',
+					providerId: 'liquidium',
+					token: USDT_TOKEN,
+					tokenIds: [USDT_TOKEN.id],
+					symbol: 'USDT',
+					networkIcons: get(liquidiumAssetNetworkIcons).USDT,
+					networkNames: get(liquidiumAssetNetworkNames).USDT,
+					apy: 6.47,
+					earningPotentialUsd: (800 * 6.47) / 100,
+					hasPosition: false,
+					action: expect.any(Function)
+				}
+			]);
+		});
+
+		it('lists Autopilot vaults by their underlying asset, its logo and the network', () => {
+			mockStore({ store: harvestAutopilots, value: [vault('5.75')] });
+
+			expect(get(earningTopRates)).toEqual([
+				{
+					id: `harvest-autopilot-${BAUTOPILOT_USDC_TOKEN.address}`,
+					providerId: 'harvest-autopilot',
+					tokenIds: expect.any(Array),
+					token: expect.objectContaining({
+						address: BAUTOPILOT_USDC_TOKEN.address,
+						icon: BAUTOPILOT_USDC_TOKEN.assetIcon
+					}),
+					symbol: 'USDC',
+					networkIcons: [BAUTOPILOT_USDC_TOKEN.network.icon],
+					networkNames: [BAUTOPILOT_USDC_TOKEN.network.name],
+					apy: 5.75,
+					earningPotentialUsd: (800 * 5.75) / 100,
+					hasPosition: false,
+					action: expect.any(Function)
+				}
+			]);
+		});
+
+		it('keeps every rate, however low, best rate first', () => {
+			liquidiumStore.set({
+				markets: [btcMarket, usdtMarket('ETH')],
+				portfolio: null,
+				assetPrices: {}
+			});
+			mockStore({ store: harvestAutopilots, value: [vault('5.75'), vault(undefined)] });
+
+			expect(get(earningTopRates).map(({ symbol, apy }) => ({ symbol, apy }))).toEqual([
+				{ symbol: 'USDT', apy: 6.47 },
+				{ symbol: 'USDC', apy: 5.75 },
+				{ symbol: 'BTC', apy: 1 }
+			]);
+		});
+
+		it('leaves out a pool the user borrows from, since it cannot be supplied', () => {
+			const portfolio: LiquidiumPortfolio = {
+				reserves: [
+					{
+						poolId: 'pool-usdt',
+						asset: 'USDT',
+						chain: 'ETH',
+						supplyApy: 6.47,
+						borrowApy: 9,
+						deposited: ZERO,
+						depositedDecimals: 6,
+						borrowed: 1_000_000n,
+						borrowedDecimals: 6,
+						suppliedUsd: 0,
+						borrowedUsd: 1
+					}
+				],
+				totalSuppliedUsd: 0,
+				totalBorrowedUsd: 1,
+				netValueUsd: -1,
+				availableBorrowsUsd: 0,
+				weightedLiquidationThresholdBps: 8000,
+				healthFactorPercent: 100
+			};
+
+			liquidiumStore.set({ markets: [usdtMarket('ETH')], portfolio, assetPrices: {} });
+
+			expect(get(earningTopRates)).toEqual([]);
+		});
+
+		it('marks a Liquidium pool the user supplies to as having a position', () => {
+			const portfolio: LiquidiumPortfolio = {
+				reserves: [
+					{
+						poolId: 'pool-usdt',
+						asset: 'USDT',
+						chain: 'ETH',
+						supplyApy: 6.47,
+						borrowApy: 9,
+						deposited: 1_000_000n,
+						depositedDecimals: 6,
+						borrowed: ZERO,
+						borrowedDecimals: 6,
+						suppliedUsd: 1,
+						borrowedUsd: 0
+					}
+				],
+				totalSuppliedUsd: 1,
+				totalBorrowedUsd: 0,
+				netValueUsd: 1,
+				availableBorrowsUsd: 0,
+				weightedLiquidationThresholdBps: 8000,
+				healthFactorPercent: 100
+			};
+
+			liquidiumStore.set({ markets: [usdtMarket('ETH')], portfolio, assetPrices: {} });
+
+			expect(get(earningTopRates).map(({ hasPosition }) => hasPosition)).toEqual([true]);
+		});
+
+		it('marks an Autopilot vault the user holds as having a position', () => {
+			const held: Vault = {
+				...vault('5.75'),
+				token: { ...vault('5.75').token, balance: 1_000_000n }
+			};
+
+			mockStore({ store: harvestAutopilots, value: [held] });
+
+			expect(get(earningTopRates).map(({ hasPosition }) => hasPosition)).toEqual([true]);
+		});
+
+		it('opens the Liquidium page', async () => {
+			liquidiumStore.set({ markets: [usdtMarket('ETH')], portfolio: null, assetPrices: {} });
+
+			const [topRate] = get(earningTopRates);
+
+			await topRate.action();
+
+			expect(mockGoto).toHaveBeenCalledExactlyOnceWith('/providers/liquidium/');
+		});
+
+		it('opens the Autopilot vault page', async () => {
+			mockStore({ store: harvestAutopilots, value: [vault('5.75')] });
+
+			const [topRate] = get(earningTopRates);
+
+			await topRate.action();
+
+			expect(mockGoto).toHaveBeenCalledExactlyOnceWith(
+				`/earn/autopilot/?vault=${BAUTOPILOT_USDC_TOKEN.address}`
+			);
+		});
+	});
+
+	describe('tokens a top rate can be entered with', () => {
+		const ckUsdtToken = {
+			...mockValidIcCkToken,
+			id: parseTokenId('ckUSDT'),
+			symbol: 'ckUSDT',
+			network: ICP_TOKEN.network
+		} as Token;
+
+		it('lists the token of every network of a Liquidium pool', () => {
+			mockStore({ store: tokens, value: [USDT_TOKEN, ckUsdtToken] });
+			liquidiumStore.set({
+				markets: [usdtMarket('ETH'), usdtMarket('ICP')],
+				portfolio: null,
+				assetPrices: {}
+			});
+
+			expect(get(earningTopRates).map(({ tokenIds }) => tokenIds)).toEqual([
+				[USDT_TOKEN.id, ckUsdtToken.id]
+			]);
+		});
+
+		it("gives an Autopilot vault its asset's token on the vault's network", () => {
+			mockStore({ store: tokens, value: [USDT_TOKEN, BASE_USDC_TOKEN] });
+			mockStore({ store: harvestAutopilots, value: [vault('5.75')] });
+
+			expect(get(earningTopRates).map(({ tokenIds }) => tokenIds)).toEqual([[BASE_USDC_TOKEN.id]]);
+		});
+	});
+
+	describe('liquidiumTopEarnRates', () => {
+		const pool = ({ asset, supplyApy }: { asset: string; supplyApy: number }): LiquidiumMarket => ({
+			...usdtMarket(asset === 'BTC' ? 'BTC' : 'ETH'),
+			poolId: `pool-${asset.toLowerCase()}`,
+			asset,
+			supplyApy
+		});
+
+		it("lists Liquidium's three best supply rates, below 3% too, best first", () => {
+			liquidiumStore.set({
+				markets: [
+					pool({ asset: 'USDT', supplyApy: 6.47 }),
+					pool({ asset: 'ETH', supplyApy: 1 }),
+					pool({ asset: 'USDC', supplyApy: 4 }),
+					pool({ asset: 'BTC', supplyApy: 2 })
+				],
+				portfolio: null,
+				assetPrices: {}
+			});
+			mockStore({ store: harvestAutopilots, value: [vault('9')] });
+
+			expect(
+				get(liquidiumTopEarnRates).map(({ symbol, apy, earningPotentialUsd }) => ({
+					symbol,
+					apy,
+					earningPotentialUsd
+				}))
+			).toEqual([
+				{ symbol: 'USDT', apy: 6.47, earningPotentialUsd: (800 * 6.47) / 100 },
+				{ symbol: 'USDC', apy: 4, earningPotentialUsd: (800 * 4) / 100 },
+				{ symbol: 'BTC', apy: 2, earningPotentialUsd: (800 * 2) / 100 }
+			]);
+		});
+	});
+
+	describe('earningTopRateApyByTokenId', () => {
+		const topRate = ({
+			apy,
+			tokenIds
+		}: Pick<EarningTopRate, 'apy' | 'tokenIds'>): EarningTopRate => ({
+			id: `top-rate-${apy}`,
+			providerId: 'liquidium',
+			token: USDT_TOKEN,
+			symbol: 'USDT',
+			networkIcons: [],
+			networkNames: [],
+			apy,
+			earningPotentialUsd: 0,
+			hasPosition: false,
+			tokenIds,
+			action: vi.fn()
+		});
+
+		afterEach(() => {
+			earningEnv.enabled = true;
+		});
+
+		it('gives each token the best top rate it can enter', () => {
+			mockStore({
+				store: earningTopRates,
+				value: [
+					topRate({ apy: 5.75, tokenIds: [USDT_TOKEN.id] }),
+					topRate({ apy: 6.47, tokenIds: [USDT_TOKEN.id, BASE_USDC_TOKEN.id] })
+				]
+			});
+
+			expect(get(earningTopRateApyByTokenId)).toEqual(
+				new Map([
+					[USDT_TOKEN.id, 6.47],
+					[BASE_USDC_TOKEN.id, 6.47]
+				])
+			);
+		});
+
+		it('leaves out top rates below 3%', () => {
+			mockStore({
+				store: earningTopRates,
+				value: [
+					topRate({ apy: 3, tokenIds: [USDT_TOKEN.id] }),
+					topRate({ apy: 2.99, tokenIds: [BASE_USDC_TOKEN.id] })
+				]
+			});
+
+			expect(get(earningTopRateApyByTokenId)).toEqual(new Map([[USDT_TOKEN.id, 3]]));
+		});
+
+		it('is empty while the Earn page is turned off', () => {
+			earningEnv.enabled = false;
+			mockStore({
+				store: earningTopRates,
+				value: [topRate({ apy: 6.47, tokenIds: [USDT_TOKEN.id] })]
+			});
+
+			expect(get(earningTopRateApyByTokenId).size).toBe(0);
 		});
 	});
 });

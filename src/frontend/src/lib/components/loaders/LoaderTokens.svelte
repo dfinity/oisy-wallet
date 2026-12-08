@@ -24,6 +24,10 @@
 		loadDefaultIcrcTokens,
 		processCustomTokens as processIcrcCustomTokens
 	} from '$icp/services/icrc.services';
+	import {
+		loadDefaultIcrc7Tokens,
+		processCustomTokens as processIcrc7CustomTokens
+	} from '$icp/services/icrc7.services';
 	import LoaderCollections from '$lib/components/loaders/LoaderCollections.svelte';
 	import LoaderNfts from '$lib/components/loaders/LoaderNfts.svelte';
 	import { TRACK_COUNT_IC_LOADING_ICRC_CANISTER_ERROR } from '$lib/constants/analytics.constants';
@@ -47,6 +51,7 @@
 	import { testnetsEnabled } from '$lib/derived/testnets.derived';
 	import { trackEvent } from '$lib/services/analytics.services';
 	import { loadNetworkCustomTokens } from '$lib/services/custom-tokens.services';
+	import { backendCustomTokens } from '$lib/stores/backend-custom-tokens.store';
 	import { i18n } from '$lib/stores/i18n.store';
 	import { toastsError } from '$lib/stores/toasts.store';
 	import type { LoadCustomTokenParams } from '$lib/types/custom-token';
@@ -61,6 +66,7 @@
 		loadDefaultIcrcTokens();
 		loadDefaultExtTokens();
 		loadDefaultIcPunksTokens();
+		loadDefaultIcrc7Tokens();
 	});
 
 	let loadErc = $derived(
@@ -120,6 +126,12 @@
 					return;
 				}
 
+				// A cached answer sets the rows too, so they stand until the backend answers. Set
+				// here rather than where the cache is read: `queryAndUpdate` skips a cached answer
+				// once the fresh request has settled, and the service publishes the fresh rows only
+				// as it settles, so a cached answer cannot replace them.
+				backendCustomTokens.set(tokens);
+
 				loadParams = { tokens, certified, identity };
 			},
 			onUpdateError: ({ error: err }) => {
@@ -148,7 +160,8 @@
 		await Promise.allSettled([
 			processIcrcCustomTokens(loadParams),
 			processExtCustomTokens(loadParams),
-			processIcPunksCustomTokens(loadParams)
+			processIcPunksCustomTokens(loadParams),
+			processIcrc7CustomTokens(loadParams)
 		]);
 	};
 

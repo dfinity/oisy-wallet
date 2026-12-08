@@ -3,18 +3,27 @@ import {
 	addPendingBtcTransaction,
 	addUserDismissedNotification,
 	allowSigning,
+	broadcastBtcTransaction,
+	createActiveUserTransaction,
 	createUserProfile,
+	deleteActiveUserTransaction,
+	getActiveUserTransactions,
+	getBtcBalance,
 	getExchangeRate,
 	getExchangeRates,
+	getFrontendApiKeys,
 	getPendingBtcTransactions,
+	getSpendableBtcUtxos,
 	getUserProfile,
 	getUserTransactions,
 	listCustomTokens,
+	markActiveUserTransactionsSeen,
 	newUserSignupsAllowed,
 	removeCustomToken,
 	saveUserTransactions,
 	setCustomToken,
 	setManyCustomTokens,
+	updateActiveUserTransaction,
 	updateUserExperimentalFeatureSettings,
 	updateUserTransactionFilterSettings
 } from '$lib/api/backend.api';
@@ -25,16 +34,26 @@ import type {
 	AllowSigningOutcome,
 	AllowSigningParams,
 	BtcAddPendingTransactionParams,
+	BtcGetBalanceParams,
 	BtcGetPendingTransactionParams,
+	CreateActiveUserTransactionParams,
 	CreateUserProfileResponse,
+	GetFrontendApiKeysParams,
 	GetUserProfileResponse,
 	GetUserTransactionsParams,
 	SaveUserTransactionsParams,
+	UpdateActiveUserTransactionParams,
 	UpdateUserExperimentalFeatureSettings,
 	UpdateUserTransactionFilterSettings
 } from '$lib/types/api';
 import type { CanisterApiFunctionParams } from '$lib/types/canister';
 import type { BackendExchangeRate } from '$lib/types/exchange';
+import {
+	mockActiveUserTransaction,
+	mockActiveUserTransactionId,
+	mockCreateActiveUserTransactionParams,
+	mockUpdateActiveUserTransactionParams
+} from '$tests/mocks/active-user-transactions.mock';
 import { mockUtxo } from '$tests/mocks/btc.mock';
 import { mockCustomTokens } from '$tests/mocks/custom-tokens.mock';
 import { mockIdentity } from '$tests/mocks/identity.mock';
@@ -310,13 +329,37 @@ describe('backend.api', () => {
 		});
 	});
 
+	describe('getFrontendApiKeys', () => {
+		const mockParams: CanisterApiFunctionParams<GetFrontendApiKeysParams> = {
+			...baseParams,
+			iiDelegationChain: mockIIDelegationChain
+		};
+		const keys = { etherscan_api_key: ['ETHERSCANKEY'] as [string] };
+
+		beforeEach(() => {
+			backendCanisterMock.getFrontendApiKeys.mockResolvedValue(keys);
+		});
+
+		it('should successfully call getFrontendApiKeys endpoint', async () => {
+			const result = await getFrontendApiKeys(mockParams);
+
+			expect(result).toEqual(keys);
+			expect(backendCanisterMock.getFrontendApiKeys).toHaveBeenCalledExactlyOnceWith({
+				iiDelegationChain: mockIIDelegationChain
+			});
+		});
+
+		it('should throw an error if identity is undefined', async () => {
+			await expect(getFrontendApiKeys({ ...mockParams, identity: undefined })).rejects.toThrow();
+		});
+	});
+
 	describe('addPendingBtcTransaction', () => {
 		const mockParams: CanisterApiFunctionParams<BtcAddPendingTransactionParams> = {
 			...baseParams,
 			txId: new Uint8Array([1, 2, 3]),
 			utxos: [mockUtxo],
 			network: { mainnet: null },
-			address: 'address',
 			iiDelegationChain: mockIIDelegationChain
 		};
 
@@ -334,7 +377,6 @@ describe('backend.api', () => {
 				txId: new Uint8Array([1, 2, 3]),
 				utxos: [mockUtxo],
 				network: { mainnet: null },
-				address: 'address',
 				iiDelegationChain: mockIIDelegationChain
 			});
 		});
@@ -358,7 +400,6 @@ describe('backend.api', () => {
 		const mockParams: CanisterApiFunctionParams<BtcGetPendingTransactionParams> = {
 			...baseParams,
 			network: { mainnet: null },
-			address: 'address',
 			iiDelegationChain: mockIIDelegationChain
 		};
 
@@ -379,7 +420,6 @@ describe('backend.api', () => {
 			expect(result).toEqual({ response: mockResponse });
 			expect(backendCanisterMock.btcGetPendingTransactions).toHaveBeenCalledExactlyOnceWith({
 				network: { mainnet: null },
-				address: 'address',
 				iiDelegationChain: mockIIDelegationChain
 			});
 		});
@@ -396,6 +436,108 @@ describe('backend.api', () => {
 			});
 
 			await expect(getPendingBtcTransactions(mockParams)).rejects.toThrow();
+		});
+	});
+
+	describe('broadcastBtcTransaction', () => {
+		const mockParams = {
+			...baseParams,
+			network: { mainnet: null },
+			transaction: Uint8Array.from([0, 1]),
+			iiDelegationChain: mockIIDelegationChain
+		};
+
+		beforeEach(() => {
+			backendCanisterMock.btcBroadcastTransaction.mockResolvedValue({
+				txid: Uint8Array.from([1])
+			});
+		});
+
+		it('should call the btcBroadcastTransaction endpoint', async () => {
+			const result = await broadcastBtcTransaction(mockParams);
+
+			expect(result).toEqual({ txid: Uint8Array.from([1]) });
+			expect(backendCanisterMock.btcBroadcastTransaction).toHaveBeenCalledExactlyOnceWith({
+				network: { mainnet: null },
+				transaction: Uint8Array.from([0, 1]),
+				iiDelegationChain: mockIIDelegationChain
+			});
+		});
+
+		it('should throw an error if identity is undefined', async () => {
+			await expect(
+				broadcastBtcTransaction({ ...mockParams, identity: undefined })
+			).rejects.toThrow();
+		});
+	});
+
+	describe('getBtcBalance', () => {
+		const mockParams: CanisterApiFunctionParams<BtcGetBalanceParams> = {
+			...baseParams,
+			network: { mainnet: null },
+			minConfirmations: 1,
+			iiDelegationChain: mockIIDelegationChain
+		};
+
+		beforeEach(() => {
+			backendCanisterMock.btcGetBalance.mockResolvedValue(12_345n);
+		});
+
+		it('should call the btcGetBalance endpoint', async () => {
+			await expect(getBtcBalance(mockParams)).resolves.toBe(12_345n);
+
+			expect(backendCanisterMock.btcGetBalance).toHaveBeenCalledExactlyOnceWith({
+				network: { mainnet: null },
+				minConfirmations: 1,
+				iiDelegationChain: mockIIDelegationChain
+			});
+		});
+
+		it('should throw an error if identity is undefined', async () => {
+			await expect(getBtcBalance({ ...mockParams, identity: undefined })).rejects.toThrow();
+		});
+
+		it('should throw an error if btcGetBalance throws', async () => {
+			backendCanisterMock.btcGetBalance.mockRejectedValue(new Error('mock-error'));
+
+			await expect(getBtcBalance(mockParams)).rejects.toThrow('mock-error');
+		});
+	});
+
+	describe('getSpendableBtcUtxos', () => {
+		const mockParams: CanisterApiFunctionParams<BtcGetPendingTransactionParams> = {
+			...baseParams,
+			network: { mainnet: null },
+			iiDelegationChain: mockIIDelegationChain
+		};
+
+		const mockResponse = {
+			utxos: [mockUtxo],
+			pending_transactions: [{ txid: new Uint8Array([1, 2, 3]), utxos: [mockUtxo] }]
+		};
+
+		beforeEach(() => {
+			backendCanisterMock.btcGetSpendableUtxos.mockResolvedValue(mockResponse);
+		});
+
+		it('should call the btcGetSpendableUtxos endpoint', async () => {
+			const result = await getSpendableBtcUtxos(mockParams);
+
+			expect(result).toEqual(mockResponse);
+			expect(backendCanisterMock.btcGetSpendableUtxos).toHaveBeenCalledExactlyOnceWith({
+				network: { mainnet: null },
+				iiDelegationChain: mockIIDelegationChain
+			});
+		});
+
+		it('should throw an error if identity is undefined', async () => {
+			await expect(getSpendableBtcUtxos({ ...mockParams, identity: undefined })).rejects.toThrow();
+		});
+
+		it('should throw an error if btcGetSpendableUtxos throws', async () => {
+			backendCanisterMock.btcGetSpendableUtxos.mockRejectedValue(new Error('mock-error'));
+
+			await expect(getSpendableBtcUtxos(mockParams)).rejects.toThrow('mock-error');
 		});
 	});
 
@@ -670,10 +812,7 @@ describe('backend.api', () => {
 	});
 
 	describe('getExchangeRates', () => {
-		const tokenIds: TokenId[] = [
-			{ Icrc: Principal.fromText('ryjl3-tyaaa-aaaaa-aaaba-cai') },
-			{ Erc20: ['0xabc', 1n] }
-		];
+		const tokenId: TokenId = { Icrc: Principal.fromText('ryjl3-tyaaa-aaaaa-aaaba-cai') };
 		const mockRate: BackendExchangeRate = {
 			usd: {
 				price: 42000,
@@ -682,35 +821,21 @@ describe('backend.api', () => {
 				timestampNs: 1_000_000_000n
 			}
 		};
-
-		const mockMap = new Map([
-			['Icrc:ryjl3-tyaaa-aaaaa-aaaba-cai', mockRate],
-			['Erc20:0xabc:1', mockRate]
-		]);
+		const mockResponse: Array<[TokenId, BackendExchangeRate | undefined]> = [[tokenId, mockRate]];
 
 		beforeEach(() => {
-			backendCanisterMock.getExchangeRates.mockResolvedValue(mockMap);
+			backendCanisterMock.getExchangeRates.mockResolvedValue(mockResponse);
 		});
 
 		it('should successfully call getExchangeRates endpoint', async () => {
-			const result = await getExchangeRates({
-				...baseParams,
-				token_ids: tokenIds,
-				certified: false
-			});
+			const result = await getExchangeRates({ ...baseParams });
 
-			expect(result).toBeInstanceOf(Map);
-			expect(result.size).toBe(2);
-			expect(backendCanisterMock.getExchangeRates).toHaveBeenCalledExactlyOnceWith({
-				token_ids: tokenIds,
-				certified: false
-			});
+			expect(result).toEqual(mockResponse);
+			expect(backendCanisterMock.getExchangeRates).toHaveBeenCalledExactlyOnceWith();
 		});
 
 		it('should throw an error if identity is undefined', async () => {
-			await expect(
-				getExchangeRates({ identity: undefined, token_ids: tokenIds, certified: false })
-			).rejects.toThrow();
+			await expect(getExchangeRates({ identity: undefined })).rejects.toThrow();
 		});
 
 		it('should throw an error if getExchangeRates throws', async () => {
@@ -718,9 +843,187 @@ describe('backend.api', () => {
 				throw new Error('mock-error');
 			});
 
+			await expect(getExchangeRates({ ...baseParams })).rejects.toThrow();
+		});
+	});
+
+	describe('createActiveUserTransaction', () => {
+		const mockParams: CanisterApiFunctionParams<CreateActiveUserTransactionParams> = {
+			...baseParams,
+			...mockCreateActiveUserTransactionParams
+		};
+
+		beforeEach(() => {
+			backendCanisterMock.createActiveUserTransaction.mockResolvedValue(mockActiveUserTransaction);
+		});
+
+		it('should successfully call createActiveUserTransaction endpoint', async () => {
+			const result = await createActiveUserTransaction(mockParams);
+
+			expect(result).toEqual(mockActiveUserTransaction);
+			expect(backendCanisterMock.createActiveUserTransaction).toHaveBeenCalledExactlyOnceWith(
+				mockCreateActiveUserTransactionParams
+			);
+		});
+
+		it('should throw an error if identity is undefined', async () => {
 			await expect(
-				getExchangeRates({ ...baseParams, token_ids: tokenIds, certified: false })
+				createActiveUserTransaction({ ...mockParams, identity: undefined })
 			).rejects.toThrow();
+		});
+
+		it('should throw an error if createActiveUserTransaction throws', async () => {
+			backendCanisterMock.createActiveUserTransaction.mockImplementation(() => {
+				throw new Error('mock-error');
+			});
+
+			await expect(createActiveUserTransaction(mockParams)).rejects.toThrow();
+		});
+	});
+
+	describe('updateActiveUserTransaction', () => {
+		const mockParams: CanisterApiFunctionParams<UpdateActiveUserTransactionParams> = {
+			...baseParams,
+			...mockUpdateActiveUserTransactionParams
+		};
+
+		beforeEach(() => {
+			backendCanisterMock.updateActiveUserTransaction.mockResolvedValue(mockActiveUserTransaction);
+		});
+
+		it('should successfully call updateActiveUserTransaction endpoint', async () => {
+			const result = await updateActiveUserTransaction(mockParams);
+
+			expect(result).toEqual(mockActiveUserTransaction);
+			expect(backendCanisterMock.updateActiveUserTransaction).toHaveBeenCalledExactlyOnceWith(
+				mockUpdateActiveUserTransactionParams
+			);
+		});
+
+		it('should throw an error if identity is undefined', async () => {
+			await expect(
+				updateActiveUserTransaction({ ...mockParams, identity: undefined })
+			).rejects.toThrow();
+		});
+
+		it('should throw an error if updateActiveUserTransaction throws', async () => {
+			backendCanisterMock.updateActiveUserTransaction.mockImplementation(() => {
+				throw new Error('mock-error');
+			});
+
+			await expect(updateActiveUserTransaction(mockParams)).rejects.toThrow();
+		});
+	});
+
+	describe('deleteActiveUserTransaction', () => {
+		const mockParams: CanisterApiFunctionParams<{ id: string }> = {
+			...baseParams,
+			id: mockActiveUserTransactionId
+		};
+
+		beforeEach(() => {
+			backendCanisterMock.deleteActiveUserTransaction.mockResolvedValue();
+		});
+
+		it('should successfully call deleteActiveUserTransaction endpoint', async () => {
+			const result = await deleteActiveUserTransaction(mockParams);
+
+			expect(result).toBeUndefined();
+			expect(backendCanisterMock.deleteActiveUserTransaction).toHaveBeenCalledExactlyOnceWith(
+				mockActiveUserTransactionId
+			);
+		});
+
+		it('should throw an error if identity is undefined', async () => {
+			await expect(
+				deleteActiveUserTransaction({ ...mockParams, identity: undefined })
+			).rejects.toThrow();
+		});
+
+		it('should throw an error if deleteActiveUserTransaction throws', async () => {
+			backendCanisterMock.deleteActiveUserTransaction.mockImplementation(() => {
+				throw new Error('mock-error');
+			});
+
+			await expect(deleteActiveUserTransaction(mockParams)).rejects.toThrow();
+		});
+	});
+
+	describe('getActiveUserTransactions', () => {
+		const mockParams: CanisterApiFunctionParams = baseParams;
+
+		const response = {
+			transactions: [mockActiveUserTransaction],
+			seen_up_to_ns: mockActiveUserTransaction.updated_at_ns
+		};
+
+		beforeEach(() => {
+			backendCanisterMock.getActiveUserTransactions.mockResolvedValue(response);
+		});
+
+		it('should successfully call getActiveUserTransactions endpoint', async () => {
+			const result = await getActiveUserTransactions(mockParams);
+
+			expect(result).toEqual(response);
+			expect(backendCanisterMock.getActiveUserTransactions).toHaveBeenCalledExactlyOnceWith({});
+		});
+
+		it('should forward the certified flag', async () => {
+			await getActiveUserTransactions({ ...mockParams, certified: true });
+
+			expect(backendCanisterMock.getActiveUserTransactions).toHaveBeenCalledExactlyOnceWith({
+				certified: true
+			});
+		});
+
+		it('should throw an error if identity is undefined', async () => {
+			await expect(
+				getActiveUserTransactions({ ...mockParams, identity: undefined })
+			).rejects.toThrow();
+		});
+
+		it('should throw an error if getActiveUserTransactions throws', async () => {
+			backendCanisterMock.getActiveUserTransactions.mockImplementation(() => {
+				throw new Error('mock-error');
+			});
+
+			await expect(getActiveUserTransactions(mockParams)).rejects.toThrow();
+		});
+	});
+
+	describe('markActiveUserTransactionsSeen', () => {
+		const upToNs = mockActiveUserTransaction.updated_at_ns;
+
+		const mockParams: CanisterApiFunctionParams<{ upToNs: bigint }> = {
+			...baseParams,
+			upToNs
+		};
+
+		beforeEach(() => {
+			backendCanisterMock.markActiveUserTransactionsSeen.mockResolvedValue(upToNs);
+		});
+
+		it('should successfully call markActiveUserTransactionsSeen endpoint', async () => {
+			const result = await markActiveUserTransactionsSeen(mockParams);
+
+			expect(result).toBe(upToNs);
+			expect(backendCanisterMock.markActiveUserTransactionsSeen).toHaveBeenCalledExactlyOnceWith(
+				upToNs
+			);
+		});
+
+		it('should throw an error if identity is undefined', async () => {
+			await expect(
+				markActiveUserTransactionsSeen({ ...mockParams, identity: undefined })
+			).rejects.toThrow();
+		});
+
+		it('should throw an error if markActiveUserTransactionsSeen throws', async () => {
+			backendCanisterMock.markActiveUserTransactionsSeen.mockImplementation(() => {
+				throw new Error('mock-error');
+			});
+
+			await expect(markActiveUserTransactionsSeen(mockParams)).rejects.toThrow();
 		});
 	});
 });

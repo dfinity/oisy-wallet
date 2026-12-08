@@ -4,6 +4,7 @@
 	import noNftImage from '$lib/assets/nfts/no-nft-image.svg';
 	import NetworkLogo from '$lib/components/networks/NetworkLogo.svelte';
 	import NftDisplayGuard from '$lib/components/nfts/NftDisplayGuard.svelte';
+	import NftThumbnail from '$lib/components/nfts/NftThumbnail.svelte';
 	import Logo from '$lib/components/ui/Logo.svelte';
 	import RoundedIcon from '$lib/components/ui/RoundedIcon.svelte';
 	import { logoSizes } from '$lib/constants/components.constants';
@@ -11,7 +12,7 @@
 	import type { LogoSize } from '$lib/types/components';
 	import type { Nft } from '$lib/types/nft';
 	import { replacePlaceholders } from '$lib/utils/i18n.utils';
-	import { getNftDisplayImageUrl } from '$lib/utils/nft.utils';
+	import { getNftDisplayImageUrl, getNftDisplayName } from '$lib/utils/nft.utils';
 
 	interface Props {
 		nft: Nft;
@@ -33,8 +34,9 @@
 		badgeTestId
 	}: Props = $props();
 
+	const nftDisplayName = $derived(getNftDisplayName(nft));
+
 	const {
-		name,
 		collection: { network }
 	} = $derived(nft);
 </script>
@@ -42,15 +44,19 @@
 <div class="relative rounded-xl bg-primary/80">
 	<div style={`width: ${logoSizes[logoSize]}; height: ${logoSizes[logoSize]};`}>
 		<NftDisplayGuard {nft} type="nft-logo">
-			<Logo
-				alt={replacePlaceholders($i18n.core.alt.logo, { $name: name ?? '' })}
-				circle={false}
-				{color}
-				{ring}
-				size={logoSize}
-				src={getNftDisplayImageUrl(nft) ?? noNftImage}
-				{testId}
-			/>
+			<NftThumbnail imageUrl={getNftDisplayImageUrl(nft)}>
+				{#snippet children({ imageUrl })}
+					<Logo
+						alt={replacePlaceholders($i18n.core.alt.logo, { $name: nftDisplayName })}
+						circle={false}
+						{color}
+						{ring}
+						size={logoSize}
+						src={imageUrl ?? noNftImage}
+						{testId}
+					/>
+				{/snippet}
+			</NftThumbnail>
 		</NftDisplayGuard>
 	</div>
 

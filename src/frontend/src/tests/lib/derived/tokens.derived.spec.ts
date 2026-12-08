@@ -1,6 +1,7 @@
 import * as bscEnv from '$env/networks/networks-evm/networks.evm.bsc.env';
 import * as btcEnv from '$env/networks/networks.btc.env';
 import * as ethEnv from '$env/networks/networks.eth.env';
+import { USDC_TOKEN } from '$env/tokens/tokens-erc20/tokens.usdc.env';
 import {
 	ARBITRUM_ETH_TOKEN,
 	ARBITRUM_SEPOLIA_ETH_TOKEN
@@ -17,6 +18,7 @@ import {
 	POL_AMOY_TOKEN,
 	POL_MAINNET_TOKEN
 } from '$env/tokens/tokens-evm/tokens-polygon/tokens.pol.env';
+import { ROBINHOOD_ETH_TOKEN } from '$env/tokens/tokens-evm/tokens-robinhood/tokens.eth.env';
 import {
 	BTC_MAINNET_TOKEN,
 	BTC_REGTEST_TOKEN,
@@ -25,6 +27,7 @@ import {
 import { ETHEREUM_TOKEN, SEPOLIA_TOKEN } from '$env/tokens/tokens.eth.env';
 import { ICP_TOKEN, TESTICP_TOKEN } from '$env/tokens/tokens.icp.env';
 import { SOLANA_DEVNET_TOKEN, SOLANA_LOCAL_TOKEN, SOLANA_TOKEN } from '$env/tokens/tokens.sol.env';
+import { XRP_TOKEN } from '$env/tokens/tokens.xrp.env';
 import { erc1155CustomTokensStore } from '$eth/stores/erc1155-custom-tokens.store';
 import { erc20CustomTokensStore } from '$eth/stores/erc20-custom-tokens.store';
 import { erc20DefaultTokensStore } from '$eth/stores/erc20-default-tokens.store';
@@ -49,12 +52,14 @@ import {
 	enabledNonFungibleTokensBySectionSpam,
 	enabledNonFungibleTokensWithoutSection,
 	enabledNonFungibleTokensWithoutSpam,
-	enabledUniqueTokensSymbols,
+	enabledTokens,
+	enabledUniqueFungibleTokensSymbols,
 	fungibleTokens,
 	tokens,
 	tokensToPin
 } from '$lib/derived/tokens.derived';
 import { CustomTokenSection } from '$lib/enums/custom-token-section';
+import type { Token } from '$lib/types/token';
 import { parseTokenId } from '$lib/validation/token.validation';
 import { splCustomTokensStore } from '$sol/stores/spl-custom-tokens.store';
 import { splDefaultTokensStore } from '$sol/stores/spl-default-tokens.store';
@@ -147,48 +152,56 @@ describe('tokens.derived', () => {
 
 	const erc721EnabledNoSection = {
 		...mockErc721CustomToken,
+		address: `${mockErc721CustomToken.address}1`,
 		enabled: true,
 		section: undefined
 	};
 
 	const erc721DisabledNoSection = {
 		...mockErc721CustomToken,
+		address: `${mockErc721CustomToken.address}2`,
 		enabled: false,
 		section: undefined
 	};
 
 	const erc1155EnabledNoSection = {
 		...mockErc1155CustomToken,
+		address: `${mockErc1155CustomToken.address}1`,
 		enabled: true,
 		section: undefined
 	};
 
 	const erc1155DisabledNoSection = {
 		...mockErc1155CustomToken,
+		address: `${mockErc1155CustomToken.address}2`,
 		enabled: false,
 		section: undefined
 	};
 
 	const erc721EnabledSpam = {
 		...mockErc721CustomToken,
+		address: `${mockErc721CustomToken.address}3`,
 		enabled: true,
 		section: CustomTokenSection.SPAM
 	};
 
 	const erc721DisabledSpam = {
 		...mockErc721CustomToken,
+		address: `${mockErc721CustomToken.address}4`,
 		enabled: false,
 		section: CustomTokenSection.SPAM
 	};
 
 	const erc1155EnabledHidden = {
 		...mockErc1155CustomToken,
+		address: `${mockErc1155CustomToken.address}3`,
 		enabled: true,
 		section: CustomTokenSection.HIDDEN
 	};
 
 	const erc1155DisabledHidden = {
 		...mockErc1155CustomToken,
+		address: `${mockErc1155CustomToken.address}4`,
 		enabled: false,
 		section: CustomTokenSection.HIDDEN
 	};
@@ -249,21 +262,23 @@ describe('tokens.derived', () => {
 				BTC_MAINNET_TOKEN,
 				ETHEREUM_TOKEN,
 				SOLANA_TOKEN,
+				XRP_TOKEN,
 				BASE_ETH_TOKEN,
 				BNB_MAINNET_TOKEN,
 				POL_MAINNET_TOKEN,
 				ARBITRUM_ETH_TOKEN,
+				ROBINHOOD_ETH_TOKEN,
 				{ ...mockErc20DefaultToken, enabled: false, version: undefined },
 				mockEr20CustomToken,
 				mockErc4626CustomToken,
-				{ ...mockIcrcDefaultToken, enabled: false, version: undefined, id: result[11].id },
-				{ ...mockIcrcCustomToken, id: result[12].id },
+				{ ...mockIcrcDefaultToken, enabled: false, version: undefined, id: result[13].id },
+				{ ...mockIcrcCustomToken, id: result[14].id },
 				{ ...mockSplDefaultToken, enabled: false, version: undefined },
 				mockSplCustomToken,
-				{ ...mockErc721CustomToken, id: result[15].id },
-				{ ...mockErc1155CustomToken, id: result[16].id },
-				{ ...mockExtCustomToken, id: result[17].id },
-				{ ...mockIcPunksCustomToken, id: result[18].id }
+				{ ...mockErc721CustomToken, id: result[17].id },
+				{ ...mockErc1155CustomToken, id: result[18].id },
+				{ ...mockExtCustomToken, id: result[19].id },
+				{ ...mockIcPunksCustomToken, id: result[20].id }
 			]);
 		});
 
@@ -273,10 +288,12 @@ describe('tokens.derived', () => {
 				BTC_MAINNET_TOKEN,
 				ETHEREUM_TOKEN,
 				SOLANA_TOKEN,
+				XRP_TOKEN,
 				BASE_ETH_TOKEN,
 				BNB_MAINNET_TOKEN,
 				POL_MAINNET_TOKEN,
-				ARBITRUM_ETH_TOKEN
+				ARBITRUM_ETH_TOKEN,
+				ROBINHOOD_ETH_TOKEN
 			]);
 		});
 
@@ -288,9 +305,11 @@ describe('tokens.derived', () => {
 			expect(get(tokens)).toEqual([
 				ICP_TOKEN,
 				SOLANA_TOKEN,
+				XRP_TOKEN,
 				BASE_ETH_TOKEN,
 				POL_MAINNET_TOKEN,
-				ARBITRUM_ETH_TOKEN
+				ARBITRUM_ETH_TOKEN,
+				ROBINHOOD_ETH_TOKEN
 			]);
 		});
 
@@ -306,6 +325,7 @@ describe('tokens.derived', () => {
 				SEPOLIA_TOKEN,
 				SOLANA_TOKEN,
 				SOLANA_DEVNET_TOKEN,
+				XRP_TOKEN,
 				BASE_ETH_TOKEN,
 				BASE_SEPOLIA_ETH_TOKEN,
 				BNB_MAINNET_TOKEN,
@@ -313,7 +333,8 @@ describe('tokens.derived', () => {
 				POL_MAINNET_TOKEN,
 				POL_AMOY_TOKEN,
 				ARBITRUM_ETH_TOKEN,
-				ARBITRUM_SEPOLIA_ETH_TOKEN
+				ARBITRUM_SEPOLIA_ETH_TOKEN,
+				ROBINHOOD_ETH_TOKEN
 			]);
 		});
 
@@ -332,6 +353,7 @@ describe('tokens.derived', () => {
 				SOLANA_TOKEN,
 				SOLANA_DEVNET_TOKEN,
 				SOLANA_LOCAL_TOKEN,
+				XRP_TOKEN,
 				BASE_ETH_TOKEN,
 				BASE_SEPOLIA_ETH_TOKEN,
 				BNB_MAINNET_TOKEN,
@@ -339,7 +361,8 @@ describe('tokens.derived', () => {
 				POL_MAINNET_TOKEN,
 				POL_AMOY_TOKEN,
 				ARBITRUM_ETH_TOKEN,
-				ARBITRUM_SEPOLIA_ETH_TOKEN
+				ARBITRUM_SEPOLIA_ETH_TOKEN,
+				ROBINHOOD_ETH_TOKEN
 			]);
 		});
 	});
@@ -365,33 +388,77 @@ describe('tokens.derived', () => {
 				BTC_MAINNET_TOKEN,
 				ETHEREUM_TOKEN,
 				SOLANA_TOKEN,
+				XRP_TOKEN,
 				BASE_ETH_TOKEN,
 				BNB_MAINNET_TOKEN,
 				POL_MAINNET_TOKEN,
 				ARBITRUM_ETH_TOKEN,
+				ROBINHOOD_ETH_TOKEN,
 				{ ...mockErc20DefaultToken, enabled: false, version: undefined },
 				mockEr20CustomToken,
 				mockErc4626CustomToken,
-				{ ...mockIcrcDefaultToken, enabled: false, version: undefined, id: result[11].id },
-				{ ...mockIcrcCustomToken, id: result[12].id },
+				{ ...mockIcrcDefaultToken, enabled: false, version: undefined, id: result[13].id },
+				{ ...mockIcrcCustomToken, id: result[14].id },
 				{ ...mockSplDefaultToken, enabled: false, version: undefined },
 				mockSplCustomToken
 			]);
 		});
 	});
 
-	describe('enabledUniqueTokensSymbols', () => {
-		it('should return all unique enabled tokens symbols', () => {
-			const result = get(enabledUniqueTokensSymbols);
+	describe('enabledTokens', () => {
+		it('should carry the version an enabled suggested token gets when its entry loads', () => {
+			erc20DefaultTokensStore.add(USDC_TOKEN);
 
-			expect(result).toEqual([
-				ICP_TOKEN.symbol,
-				BTC_MAINNET_TOKEN.symbol,
-				ETHEREUM_TOKEN.symbol,
-				SOLANA_TOKEN.symbol,
-				BNB_MAINNET_TOKEN.symbol,
-				POL_MAINNET_TOKEN.symbol
-			]);
+			let latest: Token[] = [];
+			const unsubscribe = enabledTokens.subscribe((value) => {
+				latest = value;
+			});
+
+			try {
+				const before = latest.find(({ id }) => id === USDC_TOKEN.id);
+
+				expect(before).toMatchObject({ enabled: true });
+				expect(before && 'version' in before ? before.version : undefined).toBeUndefined();
+
+				erc20CustomTokensStore.setAll([
+					{ data: { ...USDC_TOKEN, enabled: true, version: 1n }, certified: true }
+				]);
+
+				expect(latest.find(({ id }) => id === USDC_TOKEN.id)).toMatchObject({
+					enabled: true,
+					version: 1n
+				});
+			} finally {
+				unsubscribe();
+			}
+		});
+	});
+
+	describe('enabledUniqueFungibleTokensSymbols', () => {
+		const expected = [
+			ICP_TOKEN.symbol,
+			BTC_MAINNET_TOKEN.symbol,
+			ETHEREUM_TOKEN.symbol,
+			SOLANA_TOKEN.symbol,
+			XRP_TOKEN.symbol,
+			BNB_MAINNET_TOKEN.symbol,
+			POL_MAINNET_TOKEN.symbol
+		];
+
+		it('should return all unique enabled fungible tokens symbols', () => {
+			expect(get(enabledUniqueFungibleTokensSymbols)).toEqual(expected);
+		});
+
+		it('should not include the symbols of enabled non-fungible tokens', () => {
+			erc721CustomTokensStore.setAll([{ data: erc721EnabledNoSection, certified: false }]);
+
+			expect(get(enabledNonFungibleTokensWithoutSpam).map(({ symbol }) => symbol)).toContain(
+				erc721EnabledNoSection.symbol
+			);
+			expect(get(enabledUniqueFungibleTokensSymbols)).toEqual(expected);
+			expect(get(enabledUniqueFungibleTokensSymbols)).not.toContain(erc721EnabledNoSection.symbol);
+
+			erc721CustomTokensStore.resetAll();
 		});
 	});
 
@@ -484,8 +551,10 @@ describe('tokens.derived', () => {
 				BNB_MAINNET_TOKEN,
 				POL_MAINNET_TOKEN,
 				SOLANA_TOKEN,
+				XRP_TOKEN,
 				BASE_ETH_TOKEN,
-				ARBITRUM_ETH_TOKEN
+				ARBITRUM_ETH_TOKEN,
+				ROBINHOOD_ETH_TOKEN
 			]);
 		});
 

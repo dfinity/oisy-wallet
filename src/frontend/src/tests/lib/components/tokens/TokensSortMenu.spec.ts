@@ -25,7 +25,7 @@ describe('TokensSortMenu', () => {
 		const button = container.querySelector('button');
 
 		expect(button).toBeInTheDocument();
-		expect(button).toHaveAttribute('aria-label', get(i18n).navigation.alt.menu);
+		expect(button).toHaveAttribute('aria-label', get(i18n).core.text.sorting);
 	});
 
 	it('should open the popover when button is clicked', async () => {
@@ -160,19 +160,27 @@ describe('TokensSortMenu', () => {
 		});
 	});
 
-	it('should apply active class to button when popover is visible', async () => {
+	it('should mark the button as opened when popover is visible', async () => {
 		const { container } = render(TokensSortMenu);
 
 		const button = container.querySelector('button');
 
-		expect(button).not.toHaveClass('active');
-
 		assertNonNullish(button);
+
+		expect(button).not.toHaveClass('opened');
+		expect(button).toHaveAttribute('aria-expanded', 'false');
 
 		await fireEvent.click(button);
 
 		await waitFor(() => {
-			expect(button).toHaveClass('active');
+			expect(button).toHaveClass('opened');
+			expect(button).toHaveAttribute('aria-expanded', 'true');
 		});
+	});
+
+	it('gives its trigger a touch-sized tap area', () => {
+		const { container } = render(TokensSortMenu);
+
+		expect(container.querySelector('button')).toHaveClass('hit-area', 'hit-area-touch');
 	});
 });

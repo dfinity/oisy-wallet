@@ -2,16 +2,18 @@
 	"OISY_SHORT": "OISY",
 	"OISY_NAME": "OISY Wallet",
 	"OISY_ONELINER": "A multi-chain wallet powered by chainfusion",
-	"OISY_DESCRIPTION": "OISY Wallet offers a seamless on-chain experience for managing Ethereum, BTC, Solana, and ICP assets. Designed for the modern multi-chain wallet user, it leverages native web technologies and advanced cryptography to eliminate the need for browser extensions or mobile apps. Accessing the wallet is simple and secure, with passkeys available on both computers and mobile devices.",
+	"OISY_DESCRIPTION": "Manage Bitcoin, Internet Computer (ICP), Ethereum, XRP, Solana and more in one wallet. Open OISY in your browser and sign in with a passkey on your computer or phone.",
 	"OISY_REPO_URL": "https://github.com/dfinity/oisy-wallet",
 	"OISY_TWITTER_URL": "https://x.com/oisy",
 	"OISY_DOCS_URL": "https://docs.oisy.com",
 	"OISY_AI_ASSISTANT_DOCS_URL": "https://docs.oisy.com/using-oisy-wallet/ai-assistant",
+	"OISY_NOTES_DOCS_URL": "https://docs.oisy.com/using-oisy-wallet/notes",
 	"OISY_SUPPORT_URL": "https://docs.oisy.com/using-oisy-wallet/support",
 	"OISY_REWARDS_URL": "https://docs.oisy.com/rewards",
 	"OISY_REFERRAL_URL": "https://docs.oisy.com/rewards",
 	"OISY_EARN_URL": "https://docs.oisy.com/using-oisy-wallet/earn",
 	"OISY_EARN_HARVEST_AUTOPILOT_URL": "https://docs.oisy.com/using-oisy-wallet/earn/harvest-autopilot",
+	"OISY_BORROW_URL": "https://docs.oisy.com/using-oisy-wallet/borrow",
 	"OISY_WELCOME_TWITTER_URL": "https://x.com/intent/post?text=Just%20set%20up%20my%20%40OISY%20wallet%20and%20am%20now%20eligible%20for%20Sprinkles.%0AUp%20to%20%24200%20is%20on%20the%20table%20from%20the%20most%20rewarding%20wallet%20in%20web3.%0AOISY.com",
 	"OISY_INTERNET_IDENTITY_URL": "https://docs.oisy.com/introduction/internet-identity",
 	"OISY_FIND_INTERNET_IDENTITY_URL": "https://docs.oisy.com/using-oisy-wallet/how-tos/find-your-internet-identity",
@@ -26,5 +28,6 @@
 	"OISY_CREATING_A_WALLET_URL": "https://docs.oisy.com/using-oisy-wallet/how-tos/creating-a-wallet",
 	"OISY_SCAN_URL": "https://docs.oisy.com/using-oisy-wallet/how-tos/universal-scanner",
 	"OISY_PAY_URL": "https://docs.oisy.com/using-oisy-wallet/oisy-pay",
-	"OISY_HIDE_MICRO_TRANSACTIONS_DOCS_URL": "https://docs.oisy.com/introduction/oisy-keeps-you-protected#filter-for-small-transactions"
+	"OISY_HIDE_MICRO_TRANSACTIONS_DOCS_URL": "https://docs.oisy.com/introduction/oisy-keeps-you-protected#filter-for-small-transactions",
+	"OISY_EXPORT_DATA_DOCS_URL": "https://docs.oisy.com/using-oisy-wallet/how-tos/exporting-tokens-and-transactions"
 }

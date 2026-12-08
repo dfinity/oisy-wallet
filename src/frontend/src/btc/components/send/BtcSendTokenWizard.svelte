@@ -1,5 +1,4 @@
 <script lang="ts">
-	import type { WizardStep } from '@dfinity/gix-components';
 	import { isNullish, nonNullish } from '@dfinity/utils';
 	import { getContext } from 'svelte';
 	import UtxosFeeLoader from '$btc/components/fee/UtxosFeeLoader.svelte';
@@ -11,6 +10,11 @@
 		UTXOS_FEE_CONTEXT_KEY,
 		type UtxosFeeContext as UtxosFeeContextType
 	} from '$btc/stores/utxos-fee.store';
+	import {
+		isUnclearBtcBroadcastOutcome,
+		isBtcSendLimitError,
+		mapBtcBroadcastErrorToMessage
+	} from '$btc/utils/btc-send.utils';
 	import { BTC_EXTENSION_FEATURE_FLAG_ENABLED } from '$env/btc.env';
 	import ButtonBack from '$lib/components/ui/ButtonBack.svelte';
 	import {
@@ -32,6 +36,7 @@
 	import { toastsError } from '$lib/stores/toasts.store';
 	import type { ContactUi } from '$lib/types/contact';
 	import type { OptionAmount } from '$lib/types/send';
+	import type { WizardStep } from '$lib/types/wizard';
 	import { invalidAmount, isNullishOrEmpty } from '$lib/utils/input.utils';
 	import {
 		isNetworkIdBTCRegtest,
@@ -112,7 +117,12 @@
 			return;
 		}
 
-		if (isNullish($utxosFeeStore?.utxosFee)) {
+		// Taken once, so the check and the send use the selection and fee the user confirmed: the
+		// loader prices again once an input of its selection leaves the list, which a read of the
+		// list ending during the check can do.
+		const utxosFee = $utxosFeeStore?.utxosFee;
+
+		if (isNullish(utxosFee)) {
 			toastsError({
 				msg: { text: $i18n.send.assertion.utxos_fee_missing }
 			});
@@ -135,15 +145,16 @@
 		const sendTrackingEventMetadata = {
 			token: $sendToken.symbol,
 			network: `${networkId.description}`,
-			feeSatoshis: $utxosFeeStore.utxosFee.feeSatoshis.toString()
+			feeSatoshis: utxosFee.feeSatoshis.toString()
 		};
 
 		if (BTC_EXTENSION_FEATURE_FLAG_ENABLED) {
 			// Validate UTXOs before proceeding
 			try {
 				await validateBtcSend({
-					utxosFee: $utxosFeeStore.utxosFee,
+					utxosFee,
 					source,
+					destination,
 					amount,
 					network,
 					identity: $authIdentity
@@ -166,7 +177,7 @@
 			await sendBtc({
 				destination,
 				amount,
-				utxosFee: $utxosFeeStore.utxosFee,
+				utxosFee,
 				network,
 				source,
 				identity: $authIdentity
@@ -187,16 +198,25 @@
 			});
 
 			toastsError({
-				msg: { text: $i18n.send.error.unexpected },
-				err
+				msg: {
+					text: mapBtcBroadcastErrorToMessage({ err, i18n: $i18n }) ?? $i18n.send.error.unexpected
+				},
+				...(isBtcSendLimitError(err) ? {} : { err })
 			});
+
+			// The transaction may have gone out, and its inputs stay reserved, so sending again would
+			// spend other coins and could pay twice. The flow closes instead of offering the form again.
+			if (isUnclearBtcBroadcastOutcome(err)) {
+				close();
+				return;
+			}
 
 			onBack();
 		}
 	};
 </script>
 
-<UtxosFeeLoader {amount} {amountError} {networkId} {source}>
+<UtxosFeeLoader {amount} {amountError} {destination} {networkId} {source}>
 	{#key currentStep?.name}
 		{#if currentStep?.name === WizardStepsSend.REVIEW}
 			<BtcSendReview {amount} {destination} {onBack} onSend={send} {selectedContact} />

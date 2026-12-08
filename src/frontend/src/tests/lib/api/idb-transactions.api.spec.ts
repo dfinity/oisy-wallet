@@ -230,20 +230,51 @@ describe('idb-transactions.api', () => {
 	});
 
 	describe('getIdbEthTransactions', () => {
+		const getParams = {
+			principal: mockPrincipal,
+			tokenId: mockToken1.id,
+			networkId: mockToken1.network.id
+		};
+
 		it('should get ETH transactions', async () => {
-			vi.mocked(idbKeyval.get).mockResolvedValue(mockTokens);
+			vi.mocked(idbKeyval.get).mockResolvedValue(mockTransactions1);
 
-			const result = await getIdbEthTransactions({
-				principal: mockPrincipal,
-				tokenId: mockToken1.id,
-				networkId: mockToken1.network.id
-			});
+			const result = await getIdbEthTransactions(getParams);
 
-			expect(result).toEqual(mockTokens);
+			expect(result).toEqual(mockTransactions1);
 			expect(idbKeyval.get).toHaveBeenCalledWith(
 				[mockPrincipal.toText(), mockToken1.id.description, mockToken1.network.id.description],
 				expect.any(Object)
 			);
+		});
+
+		// The send flow's rows carry a `pendingTimestamp` and whatever block the provider gave: none,
+		// 0 for a missing one, or the block the transaction was already mined in.
+		it.each([
+			{ blockNumber: 0, pendingTimestamp: 1_000 },
+			{ blockNumber: undefined, pendingTimestamp: 1_000 },
+			{ blockNumber: 456, pendingTimestamp: 1_000 },
+			{ blockNumber: 0, pendingTimestamp: undefined }
+		])(
+			'should not restore a row with block number $blockNumber and pending timestamp $pendingTimestamp',
+			async ({ blockNumber, pendingTimestamp }) => {
+				vi.mocked(idbKeyval.get).mockResolvedValue([
+					...mockTransactions1,
+					{ ...mockTransactions1[0], hash: '0xpending', blockNumber, pendingTimestamp }
+				]);
+
+				const result = await getIdbEthTransactions(getParams);
+
+				expect(result).toEqual(mockTransactions1);
+			}
+		);
+
+		it('should return nothing when nothing is cached', async () => {
+			vi.mocked(idbKeyval.get).mockResolvedValue(undefined);
+
+			const result = await getIdbEthTransactions(getParams);
+
+			expect(result).toBeUndefined();
 		});
 	});
 
@@ -353,6 +384,27 @@ describe('idb-transactions.api', () => {
 				expect.any(Object)
 			);
 		});
+	});
+
+	it('keeps IC transactions in a versioned database, so caches with an older top-up label are not read', async () => {
+		vi.resetModules();
+
+		const { createStore: createStoreOnImport } = await import('idb-keyval');
+
+		await import('$lib/api/idb-transactions.api');
+
+		expect(createStoreOnImport).toHaveBeenCalledWith(
+			'oisy-icp-v3-transactions',
+			'icp-v3-transactions'
+		);
+		expect(createStoreOnImport).not.toHaveBeenCalledWith(
+			'oisy-icp-v2-transactions',
+			'icp-v2-transactions'
+		);
+		expect(createStoreOnImport).not.toHaveBeenCalledWith(
+			'oisy-icp-transactions',
+			'icp-transactions'
+		);
 	});
 
 	describe('setIdbIcTransactions', () => {

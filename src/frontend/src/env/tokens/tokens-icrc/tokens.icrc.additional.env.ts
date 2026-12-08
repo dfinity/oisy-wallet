@@ -31,21 +31,25 @@ export const FORSETISCN_LEDGER_CANISTER_ID: LedgerCanisterIdText =
 export const TICRC1_LEDGER_CANISTER_ID: LedgerCanisterIdText =
 	ADDITIONAL_ICRC_PRODUCTION_DATA?.TICRC1?.ledgerCanisterId ?? '3jkp5-oyaaa-aaaaj-azwqa-cai';
 
-export const IC_USDC_LEDGER_CANISTER_ID: LedgerCanisterIdText =
-	ADDITIONAL_ICRC_PRODUCTION_DATA.USDC?.ledgerCanisterId ?? '53nhb-haaaa-aaaar-qbn5q-cai';
-
-export const IC_USDT_LEDGER_CANISTER_ID: LedgerCanisterIdText =
-	ADDITIONAL_ICRC_PRODUCTION_DATA.USDT?.ledgerCanisterId ?? 'ij33n-oiaaa-aaaar-qbooa-cai';
+export const TCYCLES_LEDGER_CANISTER_ID: LedgerCanisterIdText =
+	ADDITIONAL_ICRC_PRODUCTION_DATA?.TCYCLES?.ledgerCanisterId ?? 'um5iw-rqaaa-aaaaq-qaaba-cai';
 
 // Suggested non-Chain-Fusion ICRC tokens to be enabled by default if the user set no preference
 export const ICRC_SUGGESTED_LEDGER_CANISTER_IDS: LedgerCanisterIdText[] = [
-	IC_USDC_LEDGER_CANISTER_ID,
-	IC_USDT_LEDGER_CANISTER_ID
+	TCYCLES_LEDGER_CANISTER_ID
 ];
 
-export const ADDITIONAL_ICRC_TOKENS: IcTokenWithoutId[] = Object.values(
+const ALL_ADDITIONAL_ICRC_TOKENS: IcTokenWithoutId[] = Object.values(
 	ADDITIONAL_ICRC_PRODUCTION_DATA ?? {}
 ).filter(nonNullish);
 
+// Curated/visible additional ICRC tokens: metadata-only entries are excluded
+// here (not shown, not suggested).
+export const ADDITIONAL_ICRC_TOKENS: IcTokenWithoutId[] = ALL_ADDITIONAL_ICRC_TOKENS.filter(
+	({ metadataOnly }) => !metadataOnly
+);
+
+// Enrichment lookup for manually imported tokens: keeps every entry, including
+// metadata-only ones, so an explicit import still resolves the curated metadata.
 export const ADDITIONAL_ICRC_TOKENS_INDEXED: Record<LedgerCanisterIdText, IcTokenWithoutId> =
-	buildIndexedIcTokens(ADDITIONAL_ICRC_TOKENS);
+	buildIndexedIcTokens(ALL_ADDITIONAL_ICRC_TOKENS);

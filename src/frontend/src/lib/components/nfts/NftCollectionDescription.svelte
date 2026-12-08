@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { nonNullish } from '@dfinity/utils';
-	import { fade } from 'svelte/transition';
 	import { goto } from '$app/navigation';
 	import IconExpand from '$lib/components/icons/IconExpand.svelte';
 	import NftHideButton from '$lib/components/nfts/NftHideButton.svelte';
@@ -15,6 +14,7 @@
 	import type { NftCollection } from '$lib/types/nft';
 	import { nftsUrl } from '$lib/utils/nav.utils';
 	import { findNonFungibleToken } from '$lib/utils/nfts.utils';
+	import { fade } from '$lib/utils/transitions.utils';
 
 	interface Props {
 		collection?: NftCollection;
@@ -63,7 +63,7 @@
 			</div>
 
 			{#if nonNullish(collection.bannerImageUrl) && hasConsent && collection.bannerMediaStatus === MediaStatusEnum.OK}
-				<div class="flex h-32 min-w-32 overflow-hidden rounded-lg">
+				<div class="flex h-32 min-w-32 overflow-hidden rounded-lg contain-paint">
 					<BgImg imageUrl={collection.bannerImageUrl} size="cover" />
 				</div>
 			{/if}

@@ -1,58 +1,91 @@
 <script lang="ts">
-	import { Modal } from '@dfinity/gix-components';
-	import { isNullish, nonNullish } from '@dfinity/utils';
+	import { nonNullish } from '@dfinity/utils';
 	import type { SessionTypes } from '@walletconnect/types';
+	import { onMount } from 'svelte';
+	import { BIP122_CHAINS } from '$env/bip122-chains.env';
 	import { CAIP10_CHAINS } from '$env/caip10-chains.env';
 	import { SUPPORTED_EVM_NETWORKS } from '$env/networks/networks-evm/networks.evm.env';
+	import { SUPPORTED_BITCOIN_NETWORKS } from '$env/networks/networks.btc.env';
 	import { SUPPORTED_ETHEREUM_NETWORKS } from '$env/networks/networks.eth.env';
 	import { SOLANA_DEVNET_NETWORK, SOLANA_MAINNET_NETWORK } from '$env/networks/networks.sol.env';
 	import IconLinkOff from '$lib/components/icons/IconLinkOff.svelte';
 	import IconWalletConnect from '$lib/components/icons/IconWalletConnect.svelte';
+	import NetworkLogo from '$lib/components/networks/NetworkLogo.svelte';
 	import Button from '$lib/components/ui/Button.svelte';
 	import ButtonCloseModal from '$lib/components/ui/ButtonCloseModal.svelte';
 	import ButtonGroup from '$lib/components/ui/ButtonGroup.svelte';
 	import ContentWithToolbar from '$lib/components/ui/ContentWithToolbar.svelte';
 	import ExternalLink from '$lib/components/ui/ExternalLink.svelte';
 	import LogoButton from '$lib/components/ui/LogoButton.svelte';
-	import OverlappedLogos from '$lib/components/ui/OverlappedLogos.svelte';
-	import { disconnectListener } from '$lib/services/wallet-connect.services';
+	import Modal from '$lib/components/ui/Modal.svelte';
+	import { logoSizes } from '$lib/constants/components.constants';
+	import {
+		disconnectListener,
+		disconnectSession,
+		syncSessions
+	} from '$lib/services/wallet-connect.services';
 	import { i18n } from '$lib/stores/i18n.store';
 	import { modalStore } from '$lib/stores/modal.store';
 	import { toastsShow } from '$lib/stores/toasts.store';
-	import { walletConnectListenerStore } from '$lib/stores/wallet-connect.store';
+	import { walletConnectSessionsStore } from '$lib/stores/wallet-connect.store';
+	import type { Network } from '$lib/types/network';
+	import { replacePlaceholders } from '$lib/utils/i18n.utils';
+	import { fade } from '$lib/utils/transitions.utils';
 	import { SolanaNetworks } from '$sol/types/network';
 
-	const chainIconMap: Record<string, string> = {
-		...[...SUPPORTED_ETHEREUM_NETWORKS, ...SUPPORTED_EVM_NETWORKS].reduce<Record<string, string>>(
-			(acc, { chainId, icon }) =>
-				nonNullish(icon) ? { ...acc, [`eip155:${chainId}`]: icon } : acc,
+	// Map each chain to its network rather than its icon, so `NetworkLogo` can apply the dark-theme
+	// rule: mainnet icons are inverted, the lighter testnet icons are shown as they are.
+	const chainNetworkMap: Record<string, Network> = {
+		...[...SUPPORTED_ETHEREUM_NETWORKS, ...SUPPORTED_EVM_NETWORKS].reduce<Record<string, Network>>(
+			(acc, network) =>
+				nonNullish(network.icon) ? { ...acc, [`eip155:${network.chainId}`]: network } : acc,
 			{}
 		),
-		...Object.entries(CAIP10_CHAINS).reduce<Record<string, string>>((acc, [key, { network }]) => {
-			const { icon } =
-				network === SolanaNetworks.mainnet ? SOLANA_MAINNET_NETWORK : SOLANA_DEVNET_NETWORK;
-			return nonNullish(icon) ? { ...acc, [key]: icon } : acc;
-		}, {})
+		...Object.entries(CAIP10_CHAINS).reduce<Record<string, Network>>(
+			(acc, [key, { network: solanaNetwork }]) => {
+				const network =
+					solanaNetwork === SolanaNetworks.mainnet ? SOLANA_MAINNET_NETWORK : SOLANA_DEVNET_NETWORK;
+				return nonNullish(network.icon) ? { ...acc, [key]: network } : acc;
+			},
+			{}
+		),
+		...Object.entries(BIP122_CHAINS).reduce<Record<string, Network>>(
+			(acc, [key, { networkId }]) => {
+				const network = SUPPORTED_BITCOIN_NETWORKS.find(({ id }) => id === networkId);
+				return nonNullish(network?.icon) ? { ...acc, [key]: network } : acc;
+			},
+			{}
+		)
 	};
 
-	let listener = $derived($walletConnectListenerStore);
+	let sessions = $derived($walletConnectSessionsStore);
 
-	let sessions = $derived.by((): SessionTypes.Struct[] => {
-		if (isNullish(listener)) {
-			return [];
-		}
+	// Reflect the live WalletKit sessions whenever the modal is opened, independent of which add /
+	// remove path last ran.
+	onMount(syncSessions);
 
-		return Object.values(listener.getActiveSessions());
-	});
-
-	const disconnect = async () => {
-		await disconnectListener();
-
+	const showDisconnectedToast = () =>
 		toastsShow({
 			text: $i18n.wallet_connect.info.disconnected,
 			level: 'info',
 			duration: 2000
 		});
+
+	// Disconnect a single dApp by topic; the list updates in place and the other dApps stay connected.
+	// The service catches its own errors, so only surface the success toast when it actually succeeded.
+	const disconnectOne = async (topic: string) => {
+		const { success } = await disconnectSession(topic);
+
+		if (success) {
+			showDisconnectedToast();
+		}
+	};
+
+	// Tear down every connection at once, preserving the previous one-tap teardown behaviour.
+	const disconnectAll = async () => {
+		await disconnectListener();
+
+		showDisconnectedToast();
 
 		modalStore.close();
 	};
@@ -60,18 +93,18 @@
 	const getSessionDetails = (session: SessionTypes.Struct) =>
 		Object.values(session.namespaces)
 			.flatMap((ns) => ns.accounts)
-			.reduce<{ networkIcons: string[] }>(
+			.reduce<{ networks: Network[] }>(
 				(acc, account) => {
 					const [namespace, reference] = account.split(':');
 
-					const icon = chainIconMap[`${namespace}:${reference}`];
+					const network = chainNetworkMap[`${namespace}:${reference}`];
 
-					if (nonNullish(icon) && !acc.networkIcons.includes(icon)) {
-						acc.networkIcons.push(icon);
+					if (nonNullish(network) && !acc.networks.some(({ id }) => id === network.id)) {
+						acc.networks.push(network);
 					}
 					return acc;
 				},
-				{ networkIcons: [] }
+				{ networks: [] }
 			);
 </script>
 
@@ -89,7 +122,7 @@
 			<div class="flex flex-col gap-4">
 				{#each sessions as session (session.topic)}
 					{@const { name, url } = session.peer.metadata}
-					{@const { networkIcons } = getSessionDetails(session)}
+					{@const { networks } = getSessionDetails(session)}
 
 					<LogoButton hover={false} styleClass="bg-secondary rounded-xl border border-disabled">
 						{#snippet logo()}
@@ -105,7 +138,19 @@
 						{/snippet}
 
 						{#snippet subtitle()}
-							<OverlappedLogos icons={networkIcons} styleClass="ml-2" />
+							{#if networks.length > 0}
+								<div class="ml-2 flex items-center">
+									{#each networks as network, i (network.id)}
+										<div
+											style={`${i < networks.length - 1 ? `margin-right: calc(-${logoSizes.xxs} / 3);` : ''} z-index: ${i + 1};`}
+											class="relative"
+											in:fade
+										>
+											<NetworkLogo {network} />
+										</div>
+									{/each}
+								</div>
+							{/if}
 						{/snippet}
 
 						{#snippet description()}
@@ -120,7 +165,17 @@
 						{/snippet}
 
 						{#snippet action()}
-							<Button colorStyle="error" onclick={disconnect} paddingSmall transparent>
+							<Button
+								ariaLabel={replacePlaceholders($i18n.wallet_connect.text.disconnect_app, {
+									$name: name
+								})}
+								colorStyle="error"
+								onclick={() => disconnectOne(session.topic)}
+								paddingSmall
+								testId={`wallet-connect-disconnect-session-${session.topic}`}
+								transparent
+								type="button"
+							>
 								<IconLinkOff />
 							</Button>
 						{/snippet}
@@ -131,6 +186,16 @@
 
 		{#snippet toolbar()}
 			<ButtonGroup>
+				{#if sessions.length > 0}
+					<Button
+						colorStyle="error"
+						onclick={disconnectAll}
+						testId="wallet-connect-disconnect-all"
+						type="button"
+					>
+						{$i18n.wallet_connect.text.disconnect_all}
+					</Button>
+				{/if}
 				<ButtonCloseModal />
 			</ButtonGroup>
 		{/snippet}

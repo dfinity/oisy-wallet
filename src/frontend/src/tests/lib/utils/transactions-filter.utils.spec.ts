@@ -1,10 +1,20 @@
+import { USDC_TOKEN } from '$env/tokens/tokens-erc20/tokens.usdc.env';
+import { BASE_ETH_TOKEN } from '$env/tokens/tokens-evm/tokens-base/tokens.eth.env';
+import { BTC_MAINNET_TOKEN } from '$env/tokens/tokens.btc.env';
+import { ETHEREUM_TOKEN } from '$env/tokens/tokens.eth.env';
+import { ICP_TOKEN } from '$env/tokens/tokens.icp.env';
+import { SOLANA_TOKEN } from '$env/tokens/tokens.sol.env';
+import { XRP_TOKEN } from '$env/tokens/tokens.xrp.env';
 import { ZERO } from '$lib/constants/app.constants';
 import type { ContactUi } from '$lib/types/contact';
-import type { Token } from '$lib/types/token';
 import type { AllTransactionUiWithCmp } from '$lib/types/transaction-ui';
 import { EMPTY_TRANSACTIONS_FILTER } from '$lib/types/transactions-filter';
-import { applyTransactionsFilter } from '$lib/utils/transactions-filter.utils';
+import {
+	applyTransactionsFilter,
+	transactionsFilterTokenKey
+} from '$lib/utils/transactions-filter.utils';
 import { mockBtcAddress } from '$tests/mocks/btc.mock';
+import { mockTcyclesToken } from '$tests/mocks/cycles-mint.mock';
 import { mockEthAddress, mockEthAddress2 } from '$tests/mocks/eth.mock';
 import { mockPrincipalText } from '$tests/mocks/identity.mock';
 import {
@@ -13,6 +23,7 @@ import {
 	mockSolAddress,
 	mockSolAddress2
 } from '$tests/mocks/sol.mock';
+import { nonNullish } from '@dfinity/utils';
 import { AccountIdentifier } from '@icp-sdk/canisters/ledger/icp';
 import { Principal } from '@icp-sdk/core/principal';
 
@@ -22,16 +33,9 @@ const mockDerivedAccountIdentifierHex = AccountIdentifier.fromPrincipal({
 	subAccount: undefined
 }).toHex();
 
-const tokenWithSymbol = (symbol: string): Token => ({ id: Symbol(symbol) }) as unknown as Token;
-
-const btcToken = tokenWithSymbol('BTC');
-const ethToken = tokenWithSymbol('ETH');
-const icpToken = tokenWithSymbol('ICP');
-const solToken = tokenWithSymbol('SOL');
-
 const btcSendTx = {
 	component: 'bitcoin',
-	token: btcToken,
+	token: BTC_MAINNET_TOKEN,
 	transaction: {
 		id: 'btc-1',
 		type: 'send',
@@ -45,7 +49,7 @@ const btcSendTx = {
 
 const btcReceiveTx = {
 	component: 'bitcoin',
-	token: btcToken,
+	token: BTC_MAINNET_TOKEN,
 	transaction: {
 		id: 'btc-2',
 		type: 'receive',
@@ -59,7 +63,7 @@ const btcReceiveTx = {
 
 const ethSendTx = {
 	component: 'ethereum',
-	token: ethToken,
+	token: ETHEREUM_TOKEN,
 	transaction: {
 		id: 'eth-1',
 		type: 'send',
@@ -75,7 +79,7 @@ const ethSendTx = {
 
 const icpSendToHexTx = {
 	component: 'ic',
-	token: icpToken,
+	token: ICP_TOKEN,
 	transaction: {
 		id: 'icp-1',
 		type: 'send',
@@ -89,7 +93,7 @@ const icpSendToHexTx = {
 
 const icpApproveTx = {
 	component: 'ic',
-	token: icpToken,
+	token: ICP_TOKEN,
 	transaction: {
 		id: 'icp-2',
 		type: 'approve',
@@ -107,7 +111,7 @@ const icpApproveTx = {
 // via the `toOwner` preference (asserts the documented behavior).
 const solSendTx = {
 	component: 'solana',
-	token: solToken,
+	token: SOLANA_TOKEN,
 	transaction: {
 		id: 'sol-1',
 		type: 'send',
@@ -164,17 +168,159 @@ describe('applyTransactionsFilter', () => {
 
 			expect(result).toEqual([btcReceiveTx, icpApproveTx]);
 		});
+
+		describe('top-ups', () => {
+			const icpTopUpTx = {
+				component: 'ic',
+				token: ICP_TOKEN,
+				transaction: {
+					id: 'icp-3',
+					type: 'send',
+					typeLabel: 'transaction.label.top_up',
+					status: 'executed',
+					from: 'caller-account-id',
+					to: 'cmc-deposit-account-id',
+					value: 100n,
+					timestamp: ZERO
+				}
+			} satisfies AllTransactionUiWithCmp;
+
+			const tcyclesTopUpTx = {
+				component: 'ic',
+				token: mockTcyclesToken,
+				transaction: {
+					id: 'tcycles-1',
+					type: 'burn',
+					typeLabel: 'transaction.label.top_up',
+					status: 'executed',
+					from: 'caller-account',
+					to: 'ywcsb-maaaa-aaaai-q6k7a-cai',
+					value: 100n,
+					timestamp: ZERO
+				}
+			} satisfies AllTransactionUiWithCmp;
+
+			const transactions = [...allTxs, icpTopUpTx, tcyclesTopUpTx];
+
+			it('files ICP and TCYCLES top-ups under top-up', () => {
+				const result = applyTransactionsFilter({
+					transactions,
+					filter: { ...EMPTY_TRANSACTIONS_FILTER, types: ['top_up'] },
+					contacts: []
+				});
+
+				expect(result).toEqual([icpTopUpTx, tcyclesTopUpTx]);
+			});
+
+			it('files top-ups under neither send nor burn', () => {
+				const result = applyTransactionsFilter({
+					transactions,
+					filter: { ...EMPTY_TRANSACTIONS_FILTER, types: ['send', 'burn'] },
+					contacts: []
+				});
+
+				expect(result).toEqual([btcSendTx, ethSendTx, icpSendToHexTx, solSendTx]);
+			});
+
+			describe('with a contact that holds only the canister', () => {
+				const canisterContact: ContactUi = {
+					name: 'My canister',
+					id: 7n,
+					updateTimestampNs: ZERO,
+					addresses: [{ address: 'ywcsb-maaaa-aaaai-q6k7a-cai', addressType: 'Icrcv2' }]
+				};
+
+				// As `cmcDepositAccountCanisterIds` maps the contact's canister.
+				const cmcDepositAccountCanisterIds = {
+					'cmc-deposit-account-id': 'ywcsb-maaaa-aaaai-q6k7a-cai'
+				};
+
+				it('keeps its ICP and TCYCLES top-ups under the Top up and Contacts filters together', () => {
+					const result = applyTransactionsFilter({
+						transactions,
+						filter: { ...EMPTY_TRANSACTIONS_FILTER, types: ['top_up'], contactIds: ['7'] },
+						contacts: [canisterContact],
+						cmcDepositAccountCanisterIds
+					});
+
+					expect(result).toEqual([icpTopUpTx, tcyclesTopUpTx]);
+				});
+
+				it('keeps both under the Contacts filter alone', () => {
+					const result = applyTransactionsFilter({
+						transactions,
+						filter: { ...EMPTY_TRANSACTIONS_FILTER, contactIds: ['7'] },
+						contacts: [canisterContact],
+						cmcDepositAccountCanisterIds
+					});
+
+					expect(result).toEqual([icpTopUpTx, tcyclesTopUpTx]);
+				});
+
+				// The ICP top-up only reaches the canister through the CMC's deposit account for it.
+				it('keeps only the TCYCLES top-up while that deposit account is not known', () => {
+					const result = applyTransactionsFilter({
+						transactions,
+						filter: { ...EMPTY_TRANSACTIONS_FILTER, contactIds: ['7'] },
+						contacts: [canisterContact]
+					});
+
+					expect(result).toEqual([tcyclesTopUpTx]);
+				});
+			});
+		});
 	});
 
 	describe('token filter', () => {
-		it('keeps only transactions whose token id description is selected', () => {
+		it('keeps only transactions matching selected token-and-network keys', () => {
 			const result = applyTransactionsFilter({
 				transactions: allTxs,
-				filter: { ...EMPTY_TRANSACTIONS_FILTER, tokenIds: ['BTC', 'ICP'] },
+				filter: {
+					...EMPTY_TRANSACTIONS_FILTER,
+					tokenIds: [
+						transactionsFilterTokenKey(BTC_MAINNET_TOKEN),
+						transactionsFilterTokenKey(ICP_TOKEN)
+					].filter(nonNullish)
+				},
 				contacts: []
 			});
 
 			expect(result).toEqual([btcSendTx, btcReceiveTx, icpSendToHexTx, icpApproveTx]);
+		});
+
+		it('scopes by network when distinct tokens share the same token id description', () => {
+			const baseEthSendTx = {
+				...ethSendTx,
+				token: BASE_ETH_TOKEN,
+				transaction: {
+					...ethSendTx.transaction,
+					id: 'eth-base-send'
+				}
+			} as unknown as AllTransactionUiWithCmp;
+
+			const txs: AllTransactionUiWithCmp[] = [ethSendTx, baseEthSendTx];
+
+			const baseOnly = applyTransactionsFilter({
+				transactions: txs,
+				filter: {
+					...EMPTY_TRANSACTIONS_FILTER,
+					tokenIds: [transactionsFilterTokenKey(BASE_ETH_TOKEN)].filter(nonNullish)
+				},
+				contacts: []
+			});
+
+			expect(baseOnly).toEqual([baseEthSendTx]);
+
+			const mainnetOnly = applyTransactionsFilter({
+				transactions: txs,
+				filter: {
+					...EMPTY_TRANSACTIONS_FILTER,
+					tokenIds: [transactionsFilterTokenKey(ETHEREUM_TOKEN)].filter(nonNullish)
+				},
+				contacts: []
+			});
+
+			expect(mainnetOnly).toEqual([ethSendTx]);
 		});
 	});
 
@@ -224,6 +370,26 @@ describe('applyTransactionsFilter', () => {
 			expect(result).toEqual([ethSendTx]);
 		});
 
+		it('matches ETH by the recipient of a token transfer, which the transaction `to` is not', () => {
+			// The fee entry of a token transfer is addressed to the token contract.
+			const erc20FeeTx = {
+				...ethSendTx,
+				transaction: {
+					...ethSendTx.transaction,
+					to: USDC_TOKEN.address,
+					transferRecipient: mockEthAddress2
+				}
+			} as unknown as AllTransactionUiWithCmp;
+
+			const result = applyTransactionsFilter({
+				transactions: [erc20FeeTx],
+				filter: { ...EMPTY_TRANSACTIONS_FILTER, contactIds: ['1'] },
+				contacts: allContacts
+			});
+
+			expect(result).toEqual([erc20FeeTx]);
+		});
+
 		it('matches BTC by sender or recipient', () => {
 			const result = applyTransactionsFilter({
 				transactions: allTxs,
@@ -265,6 +431,61 @@ describe('applyTransactionsFilter', () => {
 		});
 	});
 
+	describe('XRP transactions', () => {
+		// The XRP branch collects the plain from/to addresses, and keeps the exhaustive
+		// `assertNever` from throwing on an XRP transaction.
+		const xrpSendTx = {
+			component: 'xrp',
+			token: XRP_TOKEN,
+			transaction: {
+				id: 'xrp-1',
+				type: 'send',
+				status: 'confirmed',
+				from: 'rSenderAddress',
+				to: 'rReceiverAddress',
+				value: 100n,
+				timestamp: ZERO
+			}
+		} satisfies AllTransactionUiWithCmp;
+
+		const xrpContact: ContactUi = {
+			name: 'Xrp Friend',
+			id: 7n,
+			updateTimestampNs: ZERO,
+			addresses: [{ address: 'rReceiverAddress', addressType: 'Xrp' }]
+		};
+
+		it('keeps an XRP transaction when filtering by type', () => {
+			const result = applyTransactionsFilter({
+				transactions: [xrpSendTx],
+				filter: { ...EMPTY_TRANSACTIONS_FILTER, types: ['send'] },
+				contacts: []
+			});
+
+			expect(result).toEqual([xrpSendTx]);
+		});
+
+		it('matches an XRP transaction by its recipient address without throwing', () => {
+			const result = applyTransactionsFilter({
+				transactions: [xrpSendTx],
+				filter: { ...EMPTY_TRANSACTIONS_FILTER, contactIds: ['7'] },
+				contacts: [xrpContact]
+			});
+
+			expect(result).toEqual([xrpSendTx]);
+		});
+
+		it('excludes an XRP transaction whose addresses no contact holds', () => {
+			const result = applyTransactionsFilter({
+				transactions: [xrpSendTx],
+				filter: { ...EMPTY_TRANSACTIONS_FILTER, contactIds: ['7'] },
+				contacts: [{ ...xrpContact, addresses: [{ address: 'rOther', addressType: 'Sol' }] }]
+			});
+
+			expect(result).toEqual([]);
+		});
+	});
+
 	describe('combined filters (AND across categories)', () => {
 		const ethContact: ContactUi = {
 			name: 'Eth Friend',
@@ -276,7 +497,11 @@ describe('applyTransactionsFilter', () => {
 		it('intersects type, token and contact', () => {
 			const result = applyTransactionsFilter({
 				transactions: allTxs,
-				filter: { types: ['send'], tokenIds: ['ETH'], contactIds: ['1'] },
+				filter: {
+					types: ['send'],
+					tokenIds: [transactionsFilterTokenKey(ETHEREUM_TOKEN)].filter(nonNullish),
+					contactIds: ['1']
+				},
 				contacts: [ethContact]
 			});
 
@@ -286,7 +511,11 @@ describe('applyTransactionsFilter', () => {
 		it('returns empty when an intersection is impossible', () => {
 			const result = applyTransactionsFilter({
 				transactions: allTxs,
-				filter: { types: ['receive'], tokenIds: ['ETH'], contactIds: [] },
+				filter: {
+					types: ['receive'],
+					tokenIds: [transactionsFilterTokenKey(ETHEREUM_TOKEN)].filter(nonNullish),
+					contactIds: []
+				},
 				contacts: []
 			});
 

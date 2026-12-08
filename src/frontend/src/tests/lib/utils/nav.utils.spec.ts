@@ -22,19 +22,24 @@ import {
 	isDappExplorerPath,
 	isEarnPath,
 	isEarningPath,
+	isHelpPath,
 	isNftsPath,
 	isRewardsPath,
 	isRouteActivity,
 	isRouteDappExplorer,
 	isRouteEarn,
 	isRouteEarning,
+	isRouteHelp,
 	isRouteNfts,
 	isRouteRewards,
 	isRouteSettings,
 	isRouteTokens,
+	isRouteTools,
+	isRouteTrading,
 	isRouteTransactions,
 	isSettingsPath,
 	isTokensPath,
+	isToolsPath,
 	isTransactionsPath,
 	loadRouteParams,
 	networkParam,
@@ -490,6 +495,25 @@ describe('nav.utils', () => {
 			});
 		});
 
+		describe('isRouteTrading', () => {
+			it('should return true when route id matches Trading path', () => {
+				const mockPath = `${ROUTE_ID_GROUP_APP}${AppPath.Trading}`;
+
+				expect(isRouteTrading(mockPage(mockPath))).toBeTruthy();
+				expect(isRouteTrading(mockPage(mockPath.slice(0, -1)))).toBeTruthy();
+			});
+
+			it('should return false when route id does not match Trading path', () => {
+				expect(isRouteTrading(mockPage(`${ROUTE_ID_GROUP_APP}/wrongPath`))).toBeFalsy();
+
+				expect(isRouteTrading(mockPage(`${ROUTE_ID_GROUP_APP}${AppPath.Settings}`))).toBeFalsy();
+
+				expect(isRouteTrading(mockPage(`${ROUTE_ID_GROUP_APP}`))).toBeFalsy();
+
+				expect(isRouteTrading(mockPage(`/anotherGroup/${AppPath.Trading}`))).toBeFalsy();
+			});
+		});
+
 		describe('isRouteSettings', () => {
 			const mockPath = `${ROUTE_ID_GROUP_APP}${AppPath.Settings}`;
 
@@ -506,6 +530,44 @@ describe('nav.utils', () => {
 				expect(isRouteSettings(mockPage(`${ROUTE_ID_GROUP_APP}`))).toBeFalsy();
 
 				expect(isRouteSettings(mockPage(`/anotherGroup/${AppPath.Settings}`))).toBeFalsy();
+			});
+		});
+
+		describe('isRouteHelp', () => {
+			const mockPath = `${ROUTE_ID_GROUP_APP}${AppPath.Help}`;
+
+			it('should return true when route id matches Help path', () => {
+				expect(isRouteHelp(mockPage(mockPath))).toBeTruthy();
+				expect(isRouteHelp(mockPage(mockPath.slice(0, -1)))).toBeTruthy();
+			});
+
+			it('should return false when route id does not match Help path', () => {
+				expect(isRouteHelp(mockPage(`${ROUTE_ID_GROUP_APP}/wrongPath`))).toBeFalsy();
+
+				expect(isRouteHelp(mockPage(`${ROUTE_ID_GROUP_APP}${AppPath.Settings}`))).toBeFalsy();
+
+				expect(isRouteHelp(mockPage(`${ROUTE_ID_GROUP_APP}`))).toBeFalsy();
+
+				expect(isRouteHelp(mockPage(`/anotherGroup/${AppPath.Help}`))).toBeFalsy();
+			});
+		});
+
+		describe('isRouteTools', () => {
+			const mockPath = `${ROUTE_ID_GROUP_APP}${AppPath.Tools}`;
+
+			it('should return true when route id matches Tools path', () => {
+				expect(isRouteTools(mockPage(mockPath))).toBeTruthy();
+				expect(isRouteTools(mockPage(mockPath.slice(0, -1)))).toBeTruthy();
+			});
+
+			it('should return false when route id does not match Tools path', () => {
+				expect(isRouteTools(mockPage(`${ROUTE_ID_GROUP_APP}/wrongPath`))).toBeFalsy();
+
+				expect(isRouteTools(mockPage(`${ROUTE_ID_GROUP_APP}${AppPath.Settings}`))).toBeFalsy();
+
+				expect(isRouteTools(mockPage(`${ROUTE_ID_GROUP_APP}`))).toBeFalsy();
+
+				expect(isRouteTools(mockPage(`/anotherGroup/${AppPath.Tools}`))).toBeFalsy();
 			});
 		});
 
@@ -599,7 +661,7 @@ describe('nav.utils', () => {
 			});
 
 			it('should return true when route id is any subroute of the Earn path', () => {
-				expect(isRouteEarn(mockPage(`${ROUTE_ID_GROUP_APP}${AppPath.EarnRewards}`))).toBeTruthy();
+				expect(isRouteEarn(mockPage(`${ROUTE_ID_GROUP_APP}${AppPath.EarnAutopilot}`))).toBeTruthy();
 				expect(isRouteEarn(mockPage(`${ROUTE_ID_GROUP_APP}${AppPath.Earn}/subroute`))).toBeTruthy();
 			});
 
@@ -674,6 +736,20 @@ describe('nav.utils', () => {
 			expect(isSettingsPath(null)).toBeFalsy();
 		});
 
+		it('isHelpPath', () => {
+			expect(isHelpPath(withAppPrefix(AppPath.Help))).toBeTruthy();
+			expect(isHelpPath('/(app)/help')).toBeTruthy();
+			expect(isHelpPath('/(app)/help/wrong')).toBeFalsy();
+			expect(isHelpPath(null)).toBeFalsy();
+		});
+
+		it('isToolsPath', () => {
+			expect(isToolsPath(withAppPrefix(AppPath.Tools))).toBeTruthy();
+			expect(isToolsPath('/(app)/tools')).toBeTruthy();
+			expect(isToolsPath('/(app)/tools/wrong')).toBeFalsy();
+			expect(isToolsPath(null)).toBeFalsy();
+		});
+
 		it('isDappExplorerPath', () => {
 			expect(isDappExplorerPath(withAppPrefix(AppPath.Explore))).toBeTruthy();
 			expect(isDappExplorerPath('/(app)/explore')).toBeTruthy();
@@ -719,7 +795,7 @@ describe('nav.utils', () => {
 
 		it('isEarnPath', () => {
 			expect(isEarnPath(withAppPrefix(AppPath.Earn))).toBeTruthy();
-			expect(isEarnPath(withAppPrefix(AppPath.EarnRewards))).toBeTruthy();
+			expect(isEarnPath(withAppPrefix(AppPath.EarnAutopilot))).toBeTruthy();
 			expect(isEarnPath('/(app)/earn/whatever')).toBeTruthy();
 			expect(isEarnPath(null)).toBeFalsy();
 		});

@@ -1,11 +1,22 @@
 import {
 	mapAllowSigningError,
 	mapBtcAddPendingTransactionError,
+	mapBtcBroadcastTransactionError,
+	mapBtcGetBalanceError,
+	mapBtcGetFeePercentilesError,
 	mapBtcGetPendingTransactionsError,
-	mapBtcSelectUserUtxosFeeError,
-	mapGetAllowedCyclesError
+	mapBtcGetSpendableUtxosError,
+	mapGetAllowedCyclesError,
+	mapGetFrontendApiKeysError,
+	mapSignOnramperWidgetUrlError
 } from '$lib/canisters/backend.errors';
-import { CanisterInternalError } from '$lib/canisters/errors';
+import {
+	BtcBroadcastTransactionCanisterError,
+	BtcSpendableUtxosRateLimitedError,
+	CanisterInternalError,
+	OnramperRateLimitedError,
+	OnramperSecretNotConfiguredError
+} from '$lib/canisters/errors';
 import { mockPrincipal } from '$tests/mocks/identity.mock';
 import { ApproveError } from '@icp-sdk/canisters/ledger/icp';
 
@@ -83,6 +94,33 @@ describe('backend.errors', () => {
 		});
 	});
 
+	describe('mapBtcBroadcastTransactionError', () => {
+		it.each([
+			{
+				variant: {
+					RateLimited: { max_calls: 5, window_ns: 60_000_000_000n, caller: mockPrincipal }
+				},
+				message: 'Rate limit exceeded. Maximum of 5 calls allowed every 60 seconds.'
+			},
+			{
+				variant: { BroadcastOutcomeUnknown: { msg: 'trap' } },
+				message: 'btc_broadcast_transaction: BroadcastOutcomeUnknown: trap'
+			},
+			{
+				variant: { InvalidSignature: { index: 2 } },
+				message: 'btc_broadcast_transaction: InvalidSignature (index 2)'
+			},
+			{ variant: { FeeTooLow: null }, message: 'btc_broadcast_transaction: FeeTooLow' }
+		])('should keep the variant $variant and name it', ({ variant, message }) => {
+			const err = mapBtcBroadcastTransactionError(variant);
+
+			expect(err).toBeInstanceOf(BtcBroadcastTransactionCanisterError);
+			expect(err).toBeInstanceOf(CanisterInternalError);
+			expect(err.variant).toBe(variant);
+			expect(err.message).toBe(message);
+		});
+	});
+
 	describe('mapBtcGetPendingTransactionsError', () => {
 		it('should map InternalError', () => {
 			const err = mapBtcGetPendingTransactionsError({
@@ -120,49 +158,133 @@ describe('backend.errors', () => {
 		});
 	});
 
-	describe('mapBtcSelectUserUtxosFeeError', () => {
-		it('should map InternalError', () => {
-			const err = mapBtcSelectUserUtxosFeeError({
-				InternalError: { msg: 'utxos fee error' }
-			});
-
-			expect(err).toBeInstanceOf(CanisterInternalError);
-			expect(err.message).toBe('utxos fee error');
-		});
-
-		it('should map PendingTransactions', () => {
-			const err = mapBtcSelectUserUtxosFeeError({
-				PendingTransactions: null
-			});
-
-			expect(err).toBeInstanceOf(CanisterInternalError);
-			expect(err.message).toBe('Selecting utxos fee is not possible - pending transactions found.');
-		});
-
+	describe('mapGetFrontendApiKeysError', () => {
 		it('should map RateLimited', () => {
-			const err = mapBtcSelectUserUtxosFeeError({
-				RateLimited: { max_calls: 5, window_ns: 60_000_000_000n, caller: mockPrincipal }
+			const err = mapGetFrontendApiKeysError({
+				RateLimited: { max_calls: 10, window_ns: 60_000_000_000n, caller: mockPrincipal }
 			});
 
 			expect(err).toBeInstanceOf(CanisterInternalError);
-			expect(err.message).toBe('Rate limit exceeded. Maximum of 5 calls allowed every 60 seconds.');
+			expect(err.message).toBe(
+				'Rate limit exceeded. Maximum of 10 calls allowed every 60 seconds.'
+			);
 		});
 
 		it('should map InvalidDelegationChain', () => {
-			const err = mapBtcSelectUserUtxosFeeError({
-				InvalidDelegationChain: { msg: 'unknown canister' }
+			const err = mapGetFrontendApiKeysError({
+				InvalidDelegationChain: { msg: 'II delegation chain is required' }
 			});
 
 			expect(err).toBeInstanceOf(CanisterInternalError);
-			expect(err.message).toBe('II delegation chain verification failed: unknown canister');
+			expect(err.message).toBe(
+				'II delegation chain verification failed: II delegation chain is required'
+			);
 		});
 
 		it('should return unknown error for unrecognized variant', () => {
 			// @ts-expect-error testing unknown error variant
-			const err = mapBtcSelectUserUtxosFeeError({ SomeOther: null });
+			const err = mapGetFrontendApiKeysError({ SomeOther: null });
 
 			expect(err).toBeInstanceOf(CanisterInternalError);
-			expect(err.message).toBe('Unknown BtcSelectUserUtxosFeeError');
+			expect(err.message).toBe('Unknown GetFrontendApiKeysError');
+		});
+	});
+
+	describe('mapBtcGetSpendableUtxosError', () => {
+		it('should map InternalError', () => {
+			const err = mapBtcGetSpendableUtxosError({ InternalError: { msg: 'reply too large' } });
+
+			expect(err).toBeInstanceOf(CanisterInternalError);
+			expect(err.message).toBe('reply too large');
+		});
+
+		it('should map RateLimited to its own error, which the send flows take as no answer yet', () => {
+			const err = mapBtcGetSpendableUtxosError({
+				RateLimited: { max_calls: 15, window_ns: 60_000_000_000n, caller: mockPrincipal }
+			});
+
+			expect(err).toBeInstanceOf(BtcSpendableUtxosRateLimitedError);
+			expect(err.message).toBe(
+				'Rate limit exceeded. Maximum of 15 calls allowed every 60 seconds.'
+			);
+		});
+
+		it('should map InvalidDelegationChain', () => {
+			const err = mapBtcGetSpendableUtxosError({
+				InvalidDelegationChain: { msg: 'chain expired' }
+			});
+
+			expect(err).toBeInstanceOf(CanisterInternalError);
+			expect(err.message).toBe('II delegation chain verification failed: chain expired');
+		});
+
+		it('should return unknown error for unrecognized variant', () => {
+			// @ts-expect-error testing unknown error variant
+			const err = mapBtcGetSpendableUtxosError({ SomeOther: null });
+
+			expect(err).toBeInstanceOf(CanisterInternalError);
+			expect(err.message).toBe('Unknown BtcGetSpendableUtxosError');
+		});
+	});
+
+	describe('mapBtcGetBalanceError', () => {
+		it('should map InternalError', () => {
+			const err = mapBtcGetBalanceError({ InternalError: { msg: 'no public key' } });
+
+			expect(err).toBeInstanceOf(CanisterInternalError);
+			expect(err.message).toBe('no public key');
+		});
+
+		it('should map BalanceUnavailable', () => {
+			const err = mapBtcGetBalanceError({ BalanceUnavailable: { msg: 'canister rejected' } });
+
+			expect(err).toBeInstanceOf(CanisterInternalError);
+			expect(err.message).toBe('Bitcoin balance unavailable: canister rejected');
+		});
+
+		it('should map RateLimited', () => {
+			const err = mapBtcGetBalanceError({
+				RateLimited: { max_calls: 20, window_ns: 60_000_000_000n, caller: mockPrincipal }
+			});
+
+			expect(err).toBeInstanceOf(CanisterInternalError);
+			expect(err.message).toBe(
+				'Rate limit exceeded. Maximum of 20 calls allowed every 60 seconds.'
+			);
+		});
+
+		it('should map InvalidDelegationChain', () => {
+			const err = mapBtcGetBalanceError({ InvalidDelegationChain: { msg: 'chain expired' } });
+
+			expect(err).toBeInstanceOf(CanisterInternalError);
+			expect(err.message).toBe('II delegation chain verification failed: chain expired');
+		});
+
+		it('should return unknown error for unrecognized variant', () => {
+			// @ts-expect-error testing unknown error variant
+			const err = mapBtcGetBalanceError({ SomeOther: null });
+
+			expect(err).toBeInstanceOf(CanisterInternalError);
+			expect(err.message).toBe('Unknown BtcGetBalanceError');
+		});
+	});
+
+	describe('mapBtcGetFeePercentilesError', () => {
+		it('should map InternalError', () => {
+			const err = mapBtcGetFeePercentilesError({
+				InternalError: { msg: 'fee percentiles error' }
+			});
+
+			expect(err).toBeInstanceOf(CanisterInternalError);
+			expect(err.message).toBe('fee percentiles error');
+		});
+
+		it('should return unknown error for unrecognized variant', () => {
+			// @ts-expect-error testing unknown error variant
+			const err = mapBtcGetFeePercentilesError({ SomeOther: null });
+
+			expect(err).toBeInstanceOf(CanisterInternalError);
+			expect(err.message).toBe('Unknown BtcGetFeePercentilesError');
 		});
 	});
 
@@ -268,6 +390,38 @@ describe('backend.errors', () => {
 
 			expect(err).toBeInstanceOf(CanisterInternalError);
 			expect(err.message).toBe('Unknown AllowSigningError');
+		});
+	});
+
+	describe('mapSignOnramperWidgetUrlError', () => {
+		it('should map SecretNotConfigured', () => {
+			const err = mapSignOnramperWidgetUrlError({
+				SecretNotConfigured: null
+			});
+
+			expect(err).toBeInstanceOf(OnramperSecretNotConfiguredError);
+			expect(err.message).toBe(
+				'OnRamper signing secret is not configured on the backend canister.'
+			);
+		});
+
+		it('should map RateLimited', () => {
+			const err = mapSignOnramperWidgetUrlError({
+				RateLimited: { max_calls: 3, window_ns: 120_000_000_000n, caller: mockPrincipal }
+			});
+
+			expect(err).toBeInstanceOf(OnramperRateLimitedError);
+			expect(err.message).toBe(
+				'Rate limit exceeded. Maximum of 3 calls allowed every 120 seconds.'
+			);
+		});
+
+		it('should return unknown error for unrecognized variant', () => {
+			// @ts-expect-error testing unknown error variant
+			const err = mapSignOnramperWidgetUrlError({ SomeOther: null });
+
+			expect(err).toBeInstanceOf(CanisterInternalError);
+			expect(err.message).toBe('Unknown SignOnramperWidgetUrlError');
 		});
 	});
 });

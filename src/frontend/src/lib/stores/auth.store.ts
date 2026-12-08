@@ -12,6 +12,7 @@ import { AuthClientNotInitializedError } from '$lib/types/errors';
 import type { NullishIdentity } from '$lib/types/identity';
 import { getOptionalDerivationOrigin } from '$lib/utils/auth.utils';
 import { consoleWarn } from '$lib/utils/console.utils';
+import { isDesktop, isPWAStandalone } from '$lib/utils/device.utils';
 import { popupCenter } from '$lib/utils/window.utils';
 import { isNullish, nonNullish } from '@dfinity/utils';
 import type { Nullish } from '@dfinity/zod-schemas';
@@ -166,14 +167,35 @@ const initAuthStore = (): AuthStore => {
 		return await safeCreateAuthClient();
 	};
 
+	// A client reads the session from storage only once, when it is built. A tab that is signed in
+	// keeps its client, and so its identity, when another tab signs in later. A tab whose client was
+	// built before any session existed holds only the anonymous identity, so it builds a new client,
+	// which reads the session the other tab stored.
+	const forceSyncAuthClient = async (): Promise<AuthClient> => {
+		const { createAuthClient } = AuthClientProvider.getInstance();
+
+		const cached = await createAuthClient();
+
+		const cachedIdentity = await cached.getIdentity();
+
+		return cachedIdentity.getPrincipal().isAnonymous()
+			? await createAuthClient({ forceRecreate: true })
+			: cached;
+	};
+
 	const sync = async ({ forceSync }: { forceSync: boolean }) => {
-		authClient = forceSync
-			? await AuthClientProvider.getInstance().createAuthClient()
-			: await pickAuthClient();
+		authClient = forceSync ? await forceSyncAuthClient() : await pickAuthClient();
 
 		const isAuthenticated: boolean = authClient.isAuthenticated();
 
-		set({ identity: isAuthenticated ? await authClient.getIdentity() : null });
+		const identity = isAuthenticated ? await authClient.getIdentity() : null;
+
+		// `isAuthenticated()` only reads an expiration that every tab shares, while the identity comes
+		// from what this client found in storage. Everyone shares the anonymous identity, so it never
+		// counts as signed in.
+		set({
+			identity: nonNullish(identity) && !identity.getPrincipal().isAnonymous() ? identity : null
+		});
 	};
 
 	return {
@@ -202,19 +224,21 @@ const initAuthStore = (): AuthStore => {
 					? InternetIdentityDomain.VERSION_2_0
 					: domain;
 
-			// `@icp-sdk/auth` v6 relies on ICRC-29 `PostMessageTransport` (heartbeat
-			// + JSON-RPC), which Internet Identity serves from `/authorize`. The
-			// root `/` on `id.ai` returns the marketing landing page and the
-			// heartbeat handshake silently times out there, which is why sign-in
-			// appeared to do nothing after the v4 → v6 migration.
+			// II only mounts the ICRC-29 handler on `/authorize`; the root path
+			// silently times out the heartbeat handshake.
 			const identityProvider =
 				nonNullish(INTERNET_IDENTITY_CANISTER_ID) && isNullish(openIdProvider)
 					? /apple/i.test(navigator?.vendor)
-						? `http://localhost:4943?canisterId=${INTERNET_IDENTITY_CANISTER_ID}`
-						: `http://${INTERNET_IDENTITY_CANISTER_ID}.localhost:4943`
+						? `http://localhost:4943/authorize?canisterId=${INTERNET_IDENTITY_CANISTER_ID}`
+						: `http://${INTERNET_IDENTITY_CANISTER_ID}.localhost:4943/authorize`
 					: `https://${effectiveDomain ?? InternetIdentityDomain.VERSION_1_0}/authorize${effectiveDomain === InternetIdentityDomain.VERSION_2_0 ? '?feature_flag_min_guided_upgrade=true' : ''}`;
 
-			const windowOpenerFeatures = asPopup
+			// In a desktop PWA, a new tab opens in the regular browser window, away
+			// from the app. A popup window stays on top of the PWA instead, and
+			// focus returns to the app once the SDK closes it.
+			const openAsPopup = asPopup === true || (isDesktop() && isPWAStandalone());
+
+			const windowOpenerFeatures = openAsPopup
 				? popupCenter({
 						width: AUTH_POPUP_WIDTH,
 						height: AUTH_POPUP_HEIGHT

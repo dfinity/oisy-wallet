@@ -2,7 +2,8 @@ import inject from '@rollup/plugin-inject';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { basename, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { defineConfig, loadEnv, type UserConfig } from 'vite';
+import type { GetModuleInfo } from 'rollup';
+import { defineConfig, loadEnv, normalizePath, type UserConfig } from 'vite';
 import { reactivityDebugPlugin } from './vite.plugin.reactivity-debug';
 import { defineViteReplacements, readCanisterIds } from './vite.utils';
 
@@ -15,6 +16,50 @@ import { defineViteReplacements, readCanisterIds } from './vite.utils';
 const network = process.env.DFX_NETWORK ?? 'local';
 
 const projectRoot = fileURLToPath(new URL('.', import.meta.url));
+const landingSectionsEntry = normalizePath(
+	resolve(projectRoot, 'src/frontend/src/lib/components/auth/LandingSections.svelte')
+);
+const landingSectionsByGraph = new WeakMap<GetModuleInfo, Set<string>>();
+
+const landingSectionModules = (getModuleInfo: GetModuleInfo): Set<string> => {
+	const cached = landingSectionsByGraph.get(getModuleInfo);
+	if (cached !== undefined) {
+		return cached;
+	}
+
+	const modules = new Set<string>();
+	const collect = (id: string) => {
+		const info = getModuleInfo(id);
+		if (modules.has(id) || !info || info.isExternal) {
+			return;
+		}
+
+		modules.add(id);
+		info.importedIds.forEach(collect);
+	};
+	collect(landingSectionsEntry);
+
+	// A shared import and its dependencies must keep their usual chunk assignments.
+	// LandingSections itself is the dynamic entry, so its caller is expected to be outside this set.
+	const shared = [...modules].filter((id) => {
+		const info = getModuleInfo(id);
+		return (
+			id !== landingSectionsEntry &&
+			info !== null &&
+			(info.isEntry ||
+				[...info.importers, ...info.dynamicImporters].some((importer) => !modules.has(importer)))
+		);
+	});
+	const removeShared = (id: string) => {
+		if (id !== landingSectionsEntry && modules.delete(id)) {
+			getModuleInfo(id)?.importedIds.forEach(removeShared);
+		}
+	};
+	shared.forEach(removeShared);
+
+	landingSectionsByGraph.set(getModuleInfo, modules);
+	return modules;
+};
 
 const config: UserConfig = {
 	plugins: [reactivityDebugPlugin(), sveltekit()],
@@ -32,8 +77,24 @@ const config: UserConfig = {
 		target: 'es2020',
 		rollupOptions: {
 			output: {
-				manualChunks: (id) => {
+				// eslint-disable-next-line local-rules/prefer-object-params -- Rollup defines this callback signature.
+				manualChunks: (id, { getModuleInfo }) => {
 					const folder = dirname(id);
+					const preview = 'LandingWalletPreview.svelte';
+					const inlineSvg = id.endsWith('.svg?inline') ? getModuleInfo(id) : null;
+					const previewOnlySvg =
+						inlineSvg?.importers.length === 1 &&
+						basename(inlineSvg.importers[0]) === preview &&
+						inlineSvg.dynamicImporters.length === 0;
+
+					// Keep the signed-out artwork separate from the shared application bundle.
+					if (basename(id) === preview || previewOnlySvg) {
+						return 'landing-wallet-preview';
+					}
+
+					if (landingSectionModules(getModuleInfo).has(id)) {
+						return 'landing-sections';
+					}
 
 					if (folder.includes('src/frontend/src/lib/i18n') && id.endsWith('.json')) {
 						return `i18n-${basename(id, '.json')}`;
@@ -42,9 +103,7 @@ const config: UserConfig = {
 					const lazy = ['@dfinity/nns', '@dfinity/nns-proto', 'barcode-detector', 'qr-creator'];
 
 					if (
-						['@sveltejs', 'svelte', '@dfinity/gix-components', ...lazy].find((lib) =>
-							folder.includes(lib)
-						) === undefined &&
+						['@sveltejs', 'svelte', ...lazy].find((lib) => folder.includes(lib)) === undefined &&
 						folder.includes('node_modules')
 					) {
 						return 'vendor';

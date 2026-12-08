@@ -14,6 +14,24 @@
 		}
 	},
 	{
+		"match": "**/*.svg",
+		"headers": {
+			"Content-Security-Policy": "default-src 'none'; img-src data:; style-src 'unsafe-inline'; sandbox"
+		}
+	},
+	{
+		"match": ".well-known/ic-architecture",
+		"headers": {
+			"Content-Type": "application/json"
+		}
+	},
+	{
+		"match": ".well-known/ii-derivation-origin",
+		"headers": {
+			"Content-Type": "text/plain"
+		}
+	},
+	{
 		"match": "**/icons/**/*",
 		"headers": {
 			"Cache-Control": "max-age=604800"

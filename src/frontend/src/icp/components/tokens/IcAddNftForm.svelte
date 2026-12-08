@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { assertNever, debounce, isEmptyString, isNullish } from '@dfinity/utils';
 	import { untrack } from 'svelte';
-	import { slide } from 'svelte/transition';
 	import { detectNftCanisterStandard } from '$icp/services/ic-standard.services';
 	import InputText from '$lib/components/ui/InputText.svelte';
 	import MessageBox from '$lib/components/ui/MessageBox.svelte';
@@ -10,17 +9,20 @@
 	import { authIdentity } from '$lib/derived/auth.derived';
 	import { i18n } from '$lib/stores/i18n.store';
 	import type { CanisterIdText } from '$lib/types/canister';
+	import { slide } from '$lib/utils/transitions.utils';
 
 	interface Props {
 		extCanisterId?: string;
 		dip721CanisterId?: string;
 		icPunksCanisterId?: string;
+		icrc7CanisterId?: string;
 	}
 
 	let {
 		extCanisterId = $bindable(),
 		dip721CanisterId = $bindable(),
-		icPunksCanisterId = $bindable()
+		icPunksCanisterId = $bindable(),
+		icrc7CanisterId = $bindable()
 	}: Props = $props();
 
 	let canisterId = $state<CanisterIdText | undefined>();
@@ -31,6 +33,7 @@
 		extCanisterId = undefined;
 		dip721CanisterId = undefined;
 		icPunksCanisterId = undefined;
+		icrc7CanisterId = undefined;
 
 		if (isNullish($authIdentity)) {
 			return;
@@ -71,6 +74,14 @@
 
 		if (standard === 'icpunks') {
 			icPunksCanisterId = canisterId;
+
+			standardNotRecognized = false;
+
+			return;
+		}
+
+		if (standard === 'icrc7') {
+			icrc7CanisterId = canisterId;
 
 			standardNotRecognized = false;
 
