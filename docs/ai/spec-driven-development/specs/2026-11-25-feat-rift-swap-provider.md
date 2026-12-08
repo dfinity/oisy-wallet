@@ -374,7 +374,8 @@ broadcast refusal, as LI.FI's and the XRP sends' rows are.
 caller's rows, in any state, with `AlreadyInFlight`. This is the same kind of guard as the one
 that refuses a second XRP payment or SOL mint in flight. Order ids are compared without case. The
 backend requires `rift_order_id` to be a UUID, the shape Rift's API gives it. An update can neither
-strip it nor change it, since either would loosen the guard.
+strip it nor change it to another order, since either would loosen the guard. A change of case
+alone is the same order, so it is accepted.
 
 - Rift answers a repeated `POST /order` with the same order. Until it sees the first deposit, that
   order still reads `awaiting_deposit` with no `deposit_tx`, so the binding checks pass again.

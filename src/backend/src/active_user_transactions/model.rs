@@ -156,10 +156,14 @@ pub fn update(
         }
         // And for a Rift row, whose order id is also what the one-row-per-order
         // guard is keyed by: swapping it for another order's would let that order
-        // be paid twice, so it can be neither stripped nor changed.
+        // be paid twice, so it can be neither stripped nor changed. Compared
+        // without case, as `has_rift_order` does: a UUID is hex, so a change of
+        // case alone still names the same order.
         if let ActiveUserTransactionData::Rift(_) = &current.data {
             let order_id = require_rift_order_id(refs)?;
-            if rift_order_id(&current.external_refs) != Some(order_id) {
+            if !rift_order_id(&current.external_refs)
+                .is_some_and(|id| id.eq_ignore_ascii_case(order_id))
+            {
                 return Err(ActiveUserTransactionError::InvalidData(format!(
                     "{RIFT_REF_ORDER_ID} cannot change"
                 )));
@@ -4258,5 +4262,37 @@ mod tests {
         )
         .expect("update keeping the order id");
         assert_eq!(tx.external_refs, learned);
+    }
+
+    #[test]
+    fn rift_update_accepts_the_order_id_in_another_case() {
+        let (mut map, _mm) = setup();
+        create(&mut map, principal(), rift_req("rift-1", RIFT_ORDER_ID), 1).expect("create");
+
+        let upper = vec![rift_order_ref(&RIFT_ORDER_ID.to_ascii_uppercase())];
+        let tx = update(
+            &mut map,
+            principal(),
+            rift_update_refs("rift-1", upper.clone()),
+            2,
+        )
+        .expect("update with the same order id in upper case");
+        assert_eq!(tx.external_refs, upper);
+
+        // Ignoring case does not let another order through.
+        let err = update(
+            &mut map,
+            principal(),
+            rift_update_refs(
+                "rift-1",
+                vec![rift_order_ref(&OTHER_RIFT_ORDER_ID.to_ascii_uppercase())],
+            ),
+            3,
+        )
+        .unwrap_err();
+        assert_eq!(
+            err,
+            ActiveUserTransactionError::InvalidData("rift_order_id cannot change".to_string())
+        );
     }
 }
