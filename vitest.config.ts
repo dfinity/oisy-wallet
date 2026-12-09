@@ -104,7 +104,7 @@ export default defineConfig((): UserConfig => ({
 			thresholds: {
 				autoUpdate: true,
 				statements: 89.3,
-				branches: 84.5,
+				branches: 84.6,
 				functions: 87.7,
 				lines: 89.8
 			}
