@@ -1,5 +1,6 @@
 import { ETHEREUM_TOKEN } from '$env/tokens/tokens.eth.env';
 import * as tokensDerived from '$eth/derived/tokens.derived';
+import * as sendServices from '$eth/services/send.services';
 import type { EthFeeStore, FeeStoreData } from '$eth/stores/eth-fee.store';
 import * as feeStoreMod from '$eth/stores/eth-fee.store';
 import { EthSubmissionUnconfirmedError } from '$eth/types/send';
@@ -85,37 +86,99 @@ describe('LiquidiumRepayEthWizard', () => {
 		expect(container).toBeTruthy();
 	});
 
+	// The review needs the native token to mount, and a fee to repay with.
+	const mockReview = () => {
+		vi.spyOn(tokensDerived, 'enabledEthereumTokens', 'get').mockReturnValue(
+			readable([ETHEREUM_TOKEN])
+		);
+		vi.spyOn(addrDerived, 'ethAddress', 'get').mockReturnValue(readable(mockEthAddress));
+		vi.spyOn(idDerived, 'authIdentity', 'get').mockImplementation(() => readable(mockIdentity));
+		vi.spyOn(toasts, 'toastsError').mockImplementation(() => Symbol('toast'));
+		vi.spyOn(toasts, 'toastsErrorNoTrace').mockImplementation(() => Symbol('toast'));
+
+		const feeState = writable<FeeStoreData>({
+			gas: 21_000n,
+			maxFeePerGas: 2_000_000n,
+			maxPriorityFeePerGas: 1_000_000n
+		});
+		const feeStore: EthFeeStore = {
+			subscribe: feeState.subscribe,
+			setFee: vi.fn((partial) => feeState.update((cur) => ({ ...cur, ...partial })))
+		};
+		vi.spyOn(feeStoreMod, 'initEthFeeStore').mockReturnValue(feeStore);
+		vi.spyOn(feeStoreMod, 'initEthFeeContext').mockImplementation((ctx) => ({
+			...ctx,
+			maxGasFee: readable(42_000_000_000n),
+			minGasFee: readable(undefined),
+			estimatedGasFee: readable(undefined),
+			feePrioritiesStore: writable(undefined)
+		}));
+	};
+
+	describe('when the repay broadcasts', () => {
+		beforeEach(() => {
+			vi.clearAllMocks();
+			vi.useFakeTimers();
+
+			mockReview();
+		});
+
+		afterEach(() => {
+			vi.useRealTimers();
+		});
+
+		// So the repay's record can follow a transfer whose broadcast ends without telling whether it
+		// was sent.
+		it("hands the signed transfer's hash and nonce to the repay before broadcasting it", async () => {
+			const hash = `0x${'cd'.repeat(32)}`;
+			const beforeBroadcast = vi.fn().mockResolvedValue(undefined);
+			const broadcastCall = vi.fn();
+
+			vi.spyOn(liquidiumRepayServices, 'holdLiquidiumRepayUntilMined').mockResolvedValue();
+			vi.spyOn(sendServices, 'send').mockImplementation(async ({ beforeBroadcast: hook }) => {
+				await hook?.({ hash, nonce: 7 });
+
+				broadcastCall();
+
+				return { hash, nonce: 7 };
+			});
+			vi.spyOn(liquidiumRepayServices, 'executeLiquidiumRepay').mockImplementation(
+				async ({ broadcast }) => {
+					await broadcast({
+						target: {
+							poolId: reserve.poolId,
+							asset: 'ETH',
+							chain: 'ETH',
+							action: 'repayment',
+							address: '0x2222222222222222222222222222222222222222'
+						},
+						amount: 1n,
+						beforeBroadcast
+					});
+				}
+			);
+
+			const { getByTestId } = render(LiquidiumRepayEthWizard, {
+				props: { ...baseProps, currentStep: step(WizardStepsLiquidiumRepay.REVIEW) },
+				context: context()
+			});
+
+			await fireEvent.click(getByTestId(STAKE_REVIEW_FORM_BUTTON));
+			await vi.runOnlyPendingTimersAsync();
+
+			expect(beforeBroadcast).toHaveBeenCalledExactlyOnceWith({ txid: hash, ethNonce: 7 });
+			expect(beforeBroadcast.mock.invocationCallOrder[0]).toBeLessThan(
+				broadcastCall.mock.invocationCallOrder[0]
+			);
+		});
+	});
+
 	describe('when the repay fails', () => {
 		beforeEach(() => {
 			vi.clearAllMocks();
 			vi.useFakeTimers();
 
-			// The review needs the native token to mount, and a fee to repay with.
-			vi.spyOn(tokensDerived, 'enabledEthereumTokens', 'get').mockReturnValue(
-				readable([ETHEREUM_TOKEN])
-			);
-			vi.spyOn(addrDerived, 'ethAddress', 'get').mockReturnValue(readable(mockEthAddress));
-			vi.spyOn(idDerived, 'authIdentity', 'get').mockImplementation(() => readable(mockIdentity));
-			vi.spyOn(toasts, 'toastsError').mockImplementation(() => Symbol('toast'));
-			vi.spyOn(toasts, 'toastsErrorNoTrace').mockImplementation(() => Symbol('toast'));
-
-			const feeState = writable<FeeStoreData>({
-				gas: 21_000n,
-				maxFeePerGas: 2_000_000n,
-				maxPriorityFeePerGas: 1_000_000n
-			});
-			const feeStore: EthFeeStore = {
-				subscribe: feeState.subscribe,
-				setFee: vi.fn((partial) => feeState.update((cur) => ({ ...cur, ...partial })))
-			};
-			vi.spyOn(feeStoreMod, 'initEthFeeStore').mockReturnValue(feeStore);
-			vi.spyOn(feeStoreMod, 'initEthFeeContext').mockImplementation((ctx) => ({
-				...ctx,
-				maxGasFee: readable(42_000_000_000n),
-				minGasFee: readable(undefined),
-				estimatedGasFee: readable(undefined),
-				feePrioritiesStore: writable(undefined)
-			}));
+			mockReview();
 		});
 
 		afterEach(() => {

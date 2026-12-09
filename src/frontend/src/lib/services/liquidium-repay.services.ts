@@ -2,6 +2,7 @@ import { isDefinitiveBtcBroadcastRefusal } from '$btc/utils/btc-send.utils';
 import { alchemyProviders } from '$eth/providers/alchemy.providers';
 import { reloadEthereumBalance } from '$eth/services/eth-balance.services';
 import type { EthAddress, OptionEthAddress } from '$eth/types/address';
+import { isDefinitiveTransactionRefusal } from '$eth/utils/eth-error.utils';
 import { liquidiumClient } from '$lib/api/liquidium.api';
 import { TRACK_COUNT_LIQUIDIUM_SUBMITTED } from '$lib/constants/analytics.constants';
 import { ZERO } from '$lib/constants/app.constants';
@@ -43,7 +44,7 @@ import {
 } from '$lib/utils/liquidium.utils';
 import { isNullish, nonNullish } from '@dfinity/utils';
 import type { Identity } from '@icp-sdk/core/agent';
-import { SupplyAction, type Chain, type SupplyTarget } from '@liquidium/client';
+import { Chain, SupplyAction, type SupplyTarget } from '@liquidium/client';
 import { get } from 'svelte/store';
 
 export interface LiquidiumRepayPreview {
@@ -272,15 +273,16 @@ export const liquidiumRepaySpendable = ({
 // Broadcasts `amount` base units (gross = repay + provider fee) to the native target and returns
 // the txid the AUT poller correlates on. Implemented by the wizard (per-chain fee/UTXO machinery).
 //
-// A transport that knows its txid before broadcasting (BTC through the backend) calls
-// `beforeBroadcast` with it, and broadcasts nothing if that rejects. Its failures are then
-// `sendBtc`'s, which say whether anything can have gone out.
+// A transport that knows its txid before broadcasting (BTC through the backend, native SOL,
+// Ethereum) calls `beforeBroadcast` with it, and broadcasts nothing if that rejects. Its failures
+// then say whether anything can have gone out.
 export type LiquidiumRepayBroadcast = (params: {
 	target: SupplyTarget;
 	amount: bigint;
 	beforeBroadcast: (params: {
 		txid: string;
 		solBlockhash?: LiquidiumSolBlockhash;
+		ethNonce?: number;
 	}) => Promise<void>;
 }) => Promise<string>;
 
@@ -397,32 +399,38 @@ export const executeLiquidiumRepay = async ({
 	// Set before the write: one that committed but whose answer was lost leaves the txid on the row
 	// all the same.
 	let txidWriteAttempted = false;
-	// A native SOL transfer's blockhash and its valid slot, which the poller needs to tell one that
-	// will never land. Every later write replaces the refs wholesale, so they go along with each.
-	let solRefs: Partial<Record<LiquidiumExternalRefKey, string>> = {};
+	// What the poller needs to tell a transfer that will never land: a native SOL transfer's
+	// blockhash and its valid slot, an Ethereum transfer's nonce. Every later write replaces the refs
+	// wholesale, so they go along with each.
+	let transferRefs: Partial<Record<LiquidiumExternalRefKey, string>> = {};
 
 	const recordTxid = async ({
 		txid: signedTxid,
-		solBlockhash
+		solBlockhash,
+		ethNonce
 	}: {
 		txid: string;
 		solBlockhash?: LiquidiumSolBlockhash;
+		ethNonce?: number;
 	}) => {
 		txidWriteAttempted = true;
 
-		solRefs = nonNullish(solBlockhash)
-			? {
-					[LIQUIDIUM_EXTERNAL_REF_KEYS.SOL_BLOCKHASH]: solBlockhash.blockhash,
-					[LIQUIDIUM_EXTERNAL_REF_KEYS.SOL_BLOCKHASH_SLOT]: `${solBlockhash.slot}`
-				}
-			: {};
+		transferRefs = {
+			...(nonNullish(solBlockhash)
+				? {
+						[LIQUIDIUM_EXTERNAL_REF_KEYS.SOL_BLOCKHASH]: solBlockhash.blockhash,
+						[LIQUIDIUM_EXTERNAL_REF_KEYS.SOL_BLOCKHASH_SLOT]: `${solBlockhash.slot}`
+					}
+				: {}),
+			...(nonNullish(ethNonce) ? { [LIQUIDIUM_EXTERNAL_REF_KEYS.ETH_NONCE]: `${ethNonce}` } : {})
+		};
 
 		await updateActiveUserTransaction({
 			identity,
 			id,
 			externalRefs: toLiquidiumExternalRefs({
 				...refs,
-				...solRefs,
+				...transferRefs,
 				[LIQUIDIUM_EXTERNAL_REF_KEYS.TXID]: signedTxid
 			})
 		});
@@ -449,7 +457,8 @@ export const executeLiquidiumRepay = async ({
 		const sentNothing =
 			!txidRecorded ||
 			isDefinitiveBtcBroadcastRefusal(err) ||
-			err instanceof LiquidiumSolTransferRefusedError;
+			err instanceof LiquidiumSolTransferRefusedError ||
+			(chain === Chain.ETH && isDefinitiveTransactionRefusal(err));
 
 		if (sentNothing && txidWriteAttempted) {
 			// The row may carry the txid, written or committed with its answer lost, and the poller's
@@ -488,7 +497,7 @@ export const executeLiquidiumRepay = async ({
 	// Written again when the transport already wrote it before the broadcast: a poller in another
 	// tab may have read the row without it and deleted it just after, its delete not being
 	// conditional on what it read. A row it deleted answers `NotFound` here and is recreated.
-	const sentRefs = { ...refs, ...solRefs, [LIQUIDIUM_EXTERNAL_REF_KEYS.TXID]: txid };
+	const sentRefs = { ...refs, ...transferRefs, [LIQUIDIUM_EXTERNAL_REF_KEYS.TXID]: txid };
 
 	try {
 		await updateActiveUserTransaction({
