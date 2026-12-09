@@ -5,9 +5,11 @@
 	import SwapRoute from '$lib/components/swap/SwapRoute.svelte';
 	import type { SwapMappedResult, SwapProvider } from '$lib/types/swap';
 
-	const { provider } = $props<{
+	interface Props {
 		provider: Extract<SwapMappedResult, { provider: SwapProvider.KONG_SWAP }>;
-	}>();
+	}
+
+	const { provider }: Props = $props();
 </script>
 
 {#if nonNullish(provider.route) && provider.route?.length > 0}
