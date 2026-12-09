@@ -151,6 +151,28 @@ describe('infura.providers', () => {
 			});
 		});
 
+		describe('getTransaction', () => {
+			const hash = `0x${'ab'.repeat(32)}`;
+			const mockGetTransaction = vi.fn();
+
+			beforeEach(() => {
+				mockGetTransaction.mockReset();
+
+				mockProvider.prototype.getTransaction = mockGetTransaction;
+			});
+
+			// `null` is the node's answer for a transaction it does not know.
+			it.each([null, { hash }])('should return what Infura answers: %o', async (answer) => {
+				mockGetTransaction.mockResolvedValue(answer);
+
+				const provider = new InfuraProvider(ETHEREUM_NETWORK);
+
+				await expect(provider.getTransaction(hash)).resolves.toEqual(answer);
+
+				expect(mockGetTransaction).toHaveBeenCalledExactlyOnceWith(hash);
+			});
+		});
+
 		describe('getTransactionCountPending', () => {
 			const mockCount = 11;
 

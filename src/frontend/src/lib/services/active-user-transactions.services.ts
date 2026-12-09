@@ -207,7 +207,7 @@ export const noteBtcTransactionSeen = (id: string): void => {
  * The grace runs from the row's last write, not its creation: a Liquidium repay renews its row while
  * its broadcast is pending, and that call has no deadline.
  */
-const isTransactionNeverLanded = async ({
+export const isTransactionNeverLanded = async ({
 	id,
 	updatedAtNs,
 	isKnown

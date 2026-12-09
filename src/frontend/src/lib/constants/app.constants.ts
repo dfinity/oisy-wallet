@@ -225,8 +225,8 @@ export const ACTIVE_USER_TRANSACTION_REF_VALUE_MAX_BYTES = 256;
 export const UNBROADCAST_ACTIVE_USER_TRANSACTION_DELETE_ATTEMPTS = 3;
 export const UNBROADCAST_ACTIVE_USER_TRANSACTION_DELETE_RETRY_DELAY_MILLIS = 1_000;
 // A row whose transaction the network still does not know this long after the row's last write
-// (`updated_at_ns`) never reached it (`isBtcTransactionNeverLanded`). A broadcast reaches the
-// mempools in seconds.
+// (`updated_at_ns`) never reached it (`isTransactionNeverLanded`). A broadcast reaches the mempools
+// in seconds.
 export const NEVER_LANDED_GRACE_MILLIS = 60 * SECONDS_IN_MINUTE * 1_000; // 1 hour
 // Each such row asks the network at most this often, and is failed after this many "not found"
 // answers in a row.

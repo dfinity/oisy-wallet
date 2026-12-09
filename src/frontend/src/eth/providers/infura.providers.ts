@@ -270,6 +270,11 @@ export class InfuraProvider {
 	getTransactionReceipt = (hash: string): Promise<TransactionReceipt | null> =>
 		this.provider.getTransactionReceipt(hash);
 
+	// `null` only while the node does not know the transaction at all: one in its mempool is returned
+	// as well as a mined one.
+	getTransaction = (hash: string): Promise<TransactionResponse | null> =>
+		this.provider.getTransaction(hash);
+
 	// The pending count is the nonce a send signs with, so it falls back when Infura fails it. The
 	// latest count is a confirmed-history read — the one that tells whether a Velora swap was replaced
 	// — which no send waits on, and it stays with Infura alone.
