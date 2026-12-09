@@ -32,24 +32,14 @@ thread_local! {
     pub(crate) static BTC_ADD_PENDING_TX_RATE_LIMITER: RateLimiter =
         RateLimiter::new(10, 60 * 1_000_000_000);
 
-    /// Gates `btc_broadcast_transaction` (see [`btc_backend_path_gate`]). A call can pay for a
-    /// `bitcoin_get_utxos` and a `bitcoin_send_transaction` from the backend's own cycles, about
-    /// 12B cycles for a typical send and up to 325B at the size cap.
-    pub(crate) static BTC_BROADCAST_TX_RATE_LIMITER: TieredRateLimiter = btc_backend_path_gate();
-
     /// Rate-limits `btc_get_pending_transactions`: max 15 calls per caller per minute.
     pub(crate) static BTC_GET_PENDING_TX_RATE_LIMITER: RateLimiter =
         RateLimiter::new(15, 60 * 1_000_000_000);
 
-    /// Gates `btc_get_spendable_utxos` (see [`btc_backend_path_gate`]). Separate from
-    /// `btc_get_pending_transactions`'s limiter, which the wallet's balance polling still uses.
-    pub(crate) static BTC_GET_SPENDABLE_UTXOS_RATE_LIMITER: TieredRateLimiter =
-        btc_backend_path_gate();
-
     /// Rate-limits the `bitcoin_get_utxos` pages the backend reads for a caller after the first
-    /// page of a call: max 20 per caller per minute, shared by `btc_add_pending_transaction`,
-    /// `btc_broadcast_transaction`, `btc_get_pending_transactions` and `btc_get_spendable_utxos`.
-    /// Each endpoint's own limiter covers the first page of its calls.
+    /// page of a call: max 20 per caller per minute, shared by `btc_add_pending_transaction` and
+    /// `btc_get_pending_transactions`. Each endpoint's own limiter covers the first page of its
+    /// calls.
     ///
     /// A page holds up to 1,000 UTXOs and the backend pays for each one: this budget keeps the
     /// backend's cost per caller bounded however many UTXOs the address holds. 20 a minute lets
@@ -66,12 +56,6 @@ thread_local! {
     /// never takes the pages the tip read needs to finish within the hour it can be continued.
     pub(crate) static BTC_UTXO_TIP_PAGES_RATE_LIMITER: RateLimiter =
         RateLimiter::new(20, 60 * 1_000_000_000);
-
-    /// Gates `btc_get_balance` (see [`btc_backend_path_gate`]). Each call costs the backend's own
-    /// cycles: about 54M with a delegation chain it has already checked (`bitcoin_get_balance` is
-    /// about 10M of that on mainnet), and about 1.19B with a new one, whose signature check costs
-    /// about 1.15B.
-    pub(crate) static BTC_GET_BALANCE_RATE_LIMITER: TieredRateLimiter = btc_backend_path_gate();
 
     /// Rate-limits `sign_onramper_widget_url`: max 30 calls per caller per minute. The widget
     /// re-signs on reactive input changes, so the limit is generous for legitimate use while still
@@ -226,13 +210,6 @@ thread_local! {
     /// wallet asks for rates once a minute; 3 leaves room for a reload or a token change.
     pub(crate) static TOKEN_ACTIVITY_RATE_LIMITER: RateLimiter =
         RateLimiter::new(3, 60 * 1_000_000_000);
-}
-
-/// The gate on the BTC endpoints that only the frontend's `BTC_SEND_VIA_BACKEND_ENABLED` path
-/// calls: `btc_broadcast_transaction`, `btc_get_spendable_utxos` and `btc_get_balance`. 5 calls per
-/// caller and 20 in all per hour, each endpoint with its own counters.
-fn btc_backend_path_gate() -> TieredRateLimiter {
-    TieredRateLimiter::hourly(5, 20)
 }
 
 /// Per-caller sliding-window rate limiter for IC canister methods.
@@ -419,8 +396,8 @@ impl RateLimiter {
     }
 }
 
-/// Tiered rate limiter: per-caller and shared global tiers, each per hour and,
-/// except with [`Self::hourly`], per minute too.
+/// Tiered rate limiter: per-caller and shared global tiers, each per minute and
+/// per hour.
 ///
 /// The per-caller tiers bound one principal; the global tiers bound aggregate
 /// load, the only thing that stops a flood spread across many principals. Built
@@ -445,11 +422,9 @@ impl RateLimiter {
 /// property of those guards, not of this type. An anonymous endpoint wants
 /// [`RateLimiter`] against something it can actually distinguish callers by.
 pub(crate) struct TieredRateLimiter {
-    /// `None` only with [`Self::hourly`].
-    caller_minute: Option<RateLimiter>,
+    caller_minute: RateLimiter,
     caller_hour: RateLimiter,
-    /// `None` only with [`Self::hourly`].
-    global_minute: Option<RateLimiter>,
+    global_minute: RateLimiter,
     global_hour: RateLimiter,
 }
 
@@ -474,23 +449,9 @@ impl TieredRateLimiter {
         global_hour: u32,
     ) -> Self {
         Self {
-            caller_minute: Some(RateLimiter::new(caller_minute, Self::MINUTE_NS)),
+            caller_minute: RateLimiter::new(caller_minute, Self::MINUTE_NS),
             caller_hour: RateLimiter::new(caller_hour, Self::HOUR_NS),
-            global_minute: Some(RateLimiter::new(global_minute, Self::MINUTE_NS)),
-            global_hour: RateLimiter::new(global_hour, Self::HOUR_NS),
-        }
-    }
-
-    /// Only the hour tiers, per caller and shared. For caps so low that a
-    /// minute tier could never refuse a call the hour tier lets through: checked
-    /// first, it would only tell a caller to wait a minute when the hour tier
-    /// still refuses them.
-    #[must_use]
-    pub fn hourly(caller_hour: u32, global_hour: u32) -> Self {
-        Self {
-            caller_minute: None,
-            caller_hour: RateLimiter::new(caller_hour, Self::HOUR_NS),
-            global_minute: None,
+            global_minute: RateLimiter::new(global_minute, Self::MINUTE_NS),
             global_hour: RateLimiter::new(global_hour, Self::HOUR_NS),
         }
     }
@@ -505,9 +466,9 @@ impl TieredRateLimiter {
     #[must_use]
     pub fn with_caller_burst(caller_minute: u32) -> Self {
         Self {
-            caller_minute: Some(RateLimiter::new(caller_minute, Self::MINUTE_NS)),
+            caller_minute: RateLimiter::new(caller_minute, Self::MINUTE_NS),
             caller_hour: RateLimiter::new(10, Self::HOUR_NS),
-            global_minute: Some(RateLimiter::new(20, Self::MINUTE_NS)),
+            global_minute: RateLimiter::new(20, Self::MINUTE_NS),
             global_hour: RateLimiter::new(100, Self::HOUR_NS),
         }
     }
@@ -549,16 +510,12 @@ impl TieredRateLimiter {
         Ok(())
     }
 
-    fn caller_tiers(&self) -> impl Iterator<Item = &RateLimiter> {
-        [self.caller_minute.as_ref(), Some(&self.caller_hour)]
-            .into_iter()
-            .flatten()
+    fn caller_tiers(&self) -> [&RateLimiter; 2] {
+        [&self.caller_minute, &self.caller_hour]
     }
 
-    fn global_tiers(&self) -> impl Iterator<Item = &RateLimiter> {
-        [self.global_minute.as_ref(), Some(&self.global_hour)]
-            .into_iter()
-            .flatten()
+    fn global_tiers(&self) -> [&RateLimiter; 2] {
+        [&self.global_minute, &self.global_hour]
     }
 }
 
@@ -1170,62 +1127,5 @@ mod tests {
         // callers.
         rl.record(test_principal(6), 111 * ONE_SEC);
         assert_eq!(rl.tracked_callers(), 2);
-    }
-
-    #[test]
-    fn hourly_limits_each_caller_per_hour_with_no_minute_tier() {
-        let rl = TieredRateLimiter::hourly(5, 20);
-        let caller = test_principal(1);
-
-        for call in 0..5 {
-            assert!(rl.check_at(caller, ONE_SEC).is_ok(), "call {call}");
-        }
-        let err = rl.check_at(caller, ONE_SEC).unwrap_err();
-        assert_eq!(
-            (err.max_calls, err.window_ns),
-            (5, TieredRateLimiter::HOUR_NS)
-        );
-        assert!(rl
-            .check_at(caller, TieredRateLimiter::MINUTE_NS + 2 * ONE_SEC)
-            .is_err());
-        assert!(rl
-            .check_at(caller, TieredRateLimiter::HOUR_NS + ONE_SEC)
-            .is_ok());
-    }
-
-    #[test]
-    fn hourly_caps_all_callers_together_per_hour() {
-        let rl = TieredRateLimiter::hourly(5, 20);
-
-        for id in 1..=4u8 {
-            for call in 0..5 {
-                assert!(
-                    rl.check_at(test_principal(id), ONE_SEC).is_ok(),
-                    "caller {id} call {call}"
-                );
-            }
-        }
-        let fifth = test_principal(5);
-        let err = rl.check_at(fifth, ONE_SEC).unwrap_err();
-        assert_eq!(
-            (err.max_calls, err.window_ns, err.caller),
-            (20, TieredRateLimiter::HOUR_NS, fifth)
-        );
-        assert!(rl
-            .check_at(fifth, TieredRateLimiter::HOUR_NS + ONE_SEC)
-            .is_ok());
-    }
-
-    #[test]
-    fn only_hourly_has_no_minute_tiers() {
-        let tiers = |rl: &TieredRateLimiter| (rl.caller_tiers().count(), rl.global_tiers().count());
-
-        assert_eq!(tiers(&TieredRateLimiter::new()), (2, 2));
-        assert_eq!(
-            tiers(&TieredRateLimiter::with_tiers(20, 200, 300, 3000)),
-            (2, 2)
-        );
-        assert_eq!(tiers(&TieredRateLimiter::with_caller_burst(5)), (2, 2));
-        assert_eq!(tiers(&TieredRateLimiter::hourly(5, 20)), (1, 1));
     }
 }

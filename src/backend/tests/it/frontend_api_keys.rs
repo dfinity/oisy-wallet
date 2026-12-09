@@ -571,3 +571,118 @@ fn frontend_api_keys_and_rotators_survive_an_upgrade() {
         "the rotator should still be on the list after the upgrade"
     );
 }
+
+// -------------------------------------------------------------------------------------------------
+// - The cache of checked delegation chains, which every endpoint that requires one shares
+// -------------------------------------------------------------------------------------------------
+
+/// The cycles the backend spends on one read of the keys with `chain`, which must succeed.
+fn cycles_of_a_read(pic_setup: &PicBackend, caller: Principal, chain: &IIDelegationChain) -> u128 {
+    let before = pic_setup.pic.cycle_balance(pic_setup.canister_id);
+    let result = get_keys(pic_setup, caller, Some(chain.clone()));
+    assert!(
+        matches!(result, Ok(GetFrontendApiKeysResult::Ok(_))),
+        "the read should succeed; got {result:?}"
+    );
+    before - pic_setup.pic.cycle_balance(pic_setup.canister_id)
+}
+
+fn assert_refused_as_invalid_chain(result: &Result<GetFrontendApiKeysResult, String>, why: &str) {
+    assert!(
+        matches!(
+            result,
+            Ok(GetFrontendApiKeysResult::Err(
+                GetFrontendApiKeysError::InvalidDelegationChain { .. }
+            ))
+        ),
+        "{why}; got {result:?}"
+    );
+}
+
+/// Verifying Internet Identity's canister signature costs about 1.15B cycles. The backend checks a
+/// session's chain once and remembers it until it expires.
+#[test]
+fn a_sessions_delegation_chain_is_checked_once() {
+    let (pic_setup, ii) = setup_with_ii();
+    // Otherwise the cycles of the start-up work can land in a read measured below.
+    pic_setup.wait_for_startup_work();
+    let (chain, caller) = ii_user(&ii, "checked-once");
+
+    let first = cycles_of_a_read(&pic_setup, caller, &chain);
+    let second = cycles_of_a_read(&pic_setup, caller, &chain);
+
+    assert!(
+        first > 1_000_000_000,
+        "the first read checks the signature: {first}"
+    );
+    assert!(
+        second < 100_000_000,
+        "a later read with the same chain skips it: {second}"
+    );
+}
+
+/// A user signed in on two devices has one principal but a chain per session. Both stay
+/// remembered, so reads that alternate between the sessions skip the check too.
+#[test]
+fn each_of_a_users_sessions_is_checked_once() {
+    let (pic_setup, ii) = setup_with_ii();
+    // Otherwise the cycles of the start-up work can land in a read measured below.
+    pic_setup.wait_for_startup_work();
+
+    let (user_number, device_principal) = ii.register_identity(b"two-sessions-device");
+    let session = |session_pubkey: &[u8]| {
+        ii.get_delegation_chain(
+            user_number,
+            device_principal,
+            session_pubkey,
+            "https://oisy.com",
+            None,
+        )
+    };
+    let laptop = session(b"two-sessions-laptop");
+    let phone = session(b"two-sessions-phone");
+
+    let caller = Principal::self_authenticating(&laptop.public_key);
+    assert_eq!(caller, Principal::self_authenticating(&phone.public_key));
+    assert_ne!(laptop, phone);
+
+    // Each session's first read checks its chain.
+    cycles_of_a_read(&pic_setup, caller, &laptop);
+    cycles_of_a_read(&pic_setup, caller, &phone);
+
+    for (i, chain) in [&laptop, &phone, &laptop].into_iter().enumerate() {
+        let spent = cycles_of_a_read(&pic_setup, caller, chain);
+        assert!(
+            spent < 100_000_000,
+            "read {i} alternating between the sessions skips the check: {spent}"
+        );
+    }
+}
+
+#[test]
+fn a_changed_or_expired_delegation_chain_is_checked_again() {
+    let (pic_setup, ii) = setup_with_ii();
+    // Otherwise the cycles of the start-up work can land in a read measured below.
+    pic_setup.wait_for_startup_work();
+    let (chain, caller) = ii_user(&ii, "checked-again");
+    cycles_of_a_read(&pic_setup, caller, &chain);
+
+    // An earlier expiration keeps the delegation short enough, but II never signed it.
+    let mut changed = chain.clone();
+    changed.delegations[0].delegation.expiration -= 1;
+    assert_refused_as_invalid_chain(
+        &get_keys(&pic_setup, caller, Some(changed)),
+        "a changed chain is checked again",
+    );
+
+    let expiration_ns = chain.delegations[0].delegation.expiration;
+    let now_ns = pic_setup.pic.get_time().as_nanos_since_unix_epoch();
+    pic_setup
+        .pic
+        .advance_time(Duration::from_nanos(expiration_ns - now_ns + 1));
+
+    assert_refused_as_invalid_chain(
+        &get_keys(&pic_setup, caller, Some(chain)),
+        "an expired chain is refused though it passed before",
+    );
+}
