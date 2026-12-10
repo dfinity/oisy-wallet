@@ -47,6 +47,11 @@ updates:
       - dependency-name: '@icp-sdk/*'
       - dependency-name: '@types/*'
       - dependency-name: 'typescript'
+      # Pinned in package.json until the TypeScript 6 migration: 1.6.28+ declares peer
+      # typescript >=6.0.0, which conflicts with our typescript ^5 (also required by
+      # @dfinity/eslint-config-oisy-wallet) and makes every lockfile re-resolution fail with
+      # ERESOLVE. Remove this rule and the pin in the PR that migrates TypeScript.
+      - dependency-name: '@vitest/eslint-plugin'
       # Majors of the vite-group and vitest-group need a dedicated migration, not a grouped
       # bump: Vite 8 was reverted (#13296: Rolldown OOMs in the emulated reproducible Docker
       # build), SvelteKit 3 / adapter-static 4 require Vite 8, and Vitest 5 breaks the
