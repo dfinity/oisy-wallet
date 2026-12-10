@@ -29,42 +29,6 @@ benches:
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
-  bench_btc_validate_signed_transaction_100_inputs:
-    total:
-      instructions: 418292847
-      heap_increase: 0
-      stable_memory_increase: 0
-    scopes:
-      decode:
-        instructions: 463331
-        heap_increase: 0
-        stable_memory_increase: 0
-      policy:
-        instructions: 5874
-        heap_increase: 0
-        stable_memory_increase: 0
-      verify:
-        instructions: 417788407
-        heap_increase: 0
-        stable_memory_increase: 0
-  bench_btc_validate_signed_transaction_1_input:
-    total:
-      instructions: 4216823
-      heap_increase: 0
-      stable_memory_increase: 0
-    scopes:
-      decode:
-        instructions: 8981
-        heap_increase: 0
-        stable_memory_increase: 0
-      policy:
-        instructions: 806
-        heap_increase: 0
-        stable_memory_increase: 0
-      verify:
-        instructions: 4203300
-        heap_increase: 0
-        stable_memory_increase: 0
   bench_config:
     total:
       instructions: 1508
