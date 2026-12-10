@@ -150,7 +150,7 @@
 		"vite": "^7.3.7",
 		"vite-node": "^6.0.0",
 		"vitest": "^4.1.11",
-		"vitest-mock-extended": "^5.1.1"
+		"vitest-mock-extended": "^6.0.0"
 	},
 	"type": "module",
 	"overrides": {
