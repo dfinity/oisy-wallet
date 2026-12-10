@@ -73,7 +73,7 @@
 	},
 	"dependencies": {
 		"@dfinity/ic-pub-key": "^1.0.2",
-		"@dfinity/oisy-wallet-signer": "^6.0.0",
+		"@dfinity/oisy-wallet-signer": "^6.0.1",
 		"@dfinity/utils": "~4.0.3",
 		"@dfinity/verifiable-credentials": "^1.2.0",
 		"@dfinity/vetkeys": "0.4.0",
