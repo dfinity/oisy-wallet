@@ -238,7 +238,7 @@ type BtcAddPendingTransactionError = variant {
 	// Server-side / unexpected
 	InternalError : record { msg : text };
 	// One of the UTXOs, or the txid with other UTXOs or at another address, is already reserved
-	// by the caller, or a broadcast of this transaction is in flight.
+	// by the caller.
 	UtxosAlreadyReserved
 };
 type BtcAddPendingTransactionRequest = record {
