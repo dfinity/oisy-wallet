@@ -154,6 +154,7 @@
 	"type": "module",
 	"overrides": {
 		"cookie": "^0.7.0",
+		"ws@>=8.0.0 <8.23.2": "^8.23.2",
 		"@icp-sdk/core": "^4.2.1",
 		"@icp-sdk/canisters": "~3.1.0",
 		"@dfinity/utils": "~4.0.3",
