@@ -39,6 +39,21 @@ describe('LiquidiumProviderFee', () => {
 		expect(container).toHaveTextContent(BTC_MAINNET_TOKEN.symbol);
 	});
 
+	it('prefixes the amount with "~" when the fee is a quote', () => {
+		const { container } = render(LiquidiumProviderFee, {
+			props: { inflowFee: 1500n, approximate: true },
+			context
+		});
+
+		expect(container).toHaveTextContent(
+			`~${formatToken({
+				value: 1500n,
+				unitName: BTC_MAINNET_TOKEN.decimals,
+				displayDecimals: BTC_MAINNET_TOKEN.decimals
+			})} ${BTC_MAINNET_TOKEN.symbol}`
+		);
+	});
+
 	it('renders nothing when no fee is provided', () => {
 		const { container } = render(LiquidiumProviderFee, { props: {}, context });
 

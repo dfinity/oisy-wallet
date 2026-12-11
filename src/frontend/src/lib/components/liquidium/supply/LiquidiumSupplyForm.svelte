@@ -24,6 +24,8 @@
 		totalFee?: bigint;
 		// Provider fee (base units); shown as a row and reserved from Max.
 		inflowFee?: bigint;
+		// The provider fee is a quote that can differ from what is charged (native SOL): shown with "~".
+		inflowFeeApproximate?: boolean;
 		// The provider-fee estimate failed (e.g. stale oracle price). Unlike repay, supply does not
 		// guess a fee — it surfaces a retry message and stays disabled until prices refresh.
 		inflowFeeUnavailable?: boolean;
@@ -46,6 +48,7 @@
 		amount = $bindable(),
 		totalFee,
 		inflowFee,
+		inflowFeeApproximate = false,
 		inflowFeeUnavailable = false,
 		minimumSendAmount,
 		onCustomErrorValidate,
@@ -146,7 +149,7 @@
 			</ModalValue>
 		{/if}
 
-		<LiquidiumProviderFee {inflowFee} />
+		<LiquidiumProviderFee approximate={inflowFeeApproximate} {inflowFee} />
 
 		{@render feeDisplay()}
 

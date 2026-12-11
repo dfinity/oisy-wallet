@@ -17,6 +17,8 @@
 		exchangeRate?: number;
 		displayExchangeRate?: boolean;
 		zeroAmountLabel?: string;
+		// The amount is an estimate: prefixed with "~", as the exchange value already is.
+		approximate?: boolean;
 		label?: Snippet;
 	}
 
@@ -26,6 +28,7 @@
 		exchangeRate,
 		displayExchangeRate = true,
 		zeroAmountLabel,
+		approximate = false,
 		label
 	}: Props = $props();
 </script>
@@ -36,7 +39,7 @@
 			<div data-tid={CONVERT_AMOUNT_DISPLAY_VALUE} in:fade>
 				{nonNullish(amount) && Number(amount) === 0 && nonNullish(zeroAmountLabel)
 					? zeroAmountLabel
-					: `${amount} ${symbol}`}
+					: `${approximate ? '~' : ''}${amount} ${symbol}`}
 			</div>
 		{:else}
 			<div class="w-14 sm:w-24" data-tid={CONVERT_AMOUNT_DISPLAY_SKELETON}>

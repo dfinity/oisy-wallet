@@ -4,7 +4,11 @@ import * as addressesStore from '$lib/derived/address.derived';
 import * as liquidiumSolServices from '$lib/services/liquidium-sol.services';
 import * as liquidiumWithdrawServices from '$lib/services/liquidium-withdraw.services';
 import { liquidiumStore } from '$lib/stores/liquidium.store';
-import type { LiquidiumPortfolio, LiquidiumReserve } from '$lib/types/liquidium';
+import type {
+	LiquidiumPortfolio,
+	LiquidiumReserve,
+	LiquidiumSolNativeOutflow
+} from '$lib/types/liquidium';
 import { mockAuthStore } from '$tests/mocks/auth.mock';
 import { mockEthAddress } from '$tests/mocks/eth.mock';
 import en from '$tests/mocks/i18n.mock';
@@ -52,10 +56,12 @@ describe('LiquidiumWithdrawModal', () => {
 
 		liquidiumStore.set({ markets: [], portfolio, assetPrices: { SOL: 150 } });
 
-		// Mainnet today: the minter's 0.002 SOL minimum withdrawal and two 500-lamport ledger fees.
-		vi.spyOn(liquidiumSolServices, 'getLiquidiumSolNativeOutflowMinimum').mockResolvedValue(
-			2_001_000n
-		);
+		// Mainnet today: the minter's 0.002 SOL minimum withdrawal and 0.001 SOL withdrawal fee, each
+		// with two 500-lamport ledger fees.
+		vi.spyOn(liquidiumSolServices, 'getLiquidiumSolNativeOutflow').mockResolvedValue({
+			minimum: 2_001_000n,
+			fee: 1_001_000n
+		});
 	});
 
 	it("holds a native SOL withdrawal to the ckSOL minter's minimum", async () => {
@@ -72,14 +78,14 @@ describe('LiquidiumWithdrawModal', () => {
 		// The input validates on a 300ms debounce.
 		const VALIDATION_DEBOUNCE_MS = 300;
 
-		let resolveMinimum: (minimum: bigint) => void;
+		let resolveOutflow: (outflow: LiquidiumSolNativeOutflow) => void;
 
 		beforeEach(() => {
 			vi.useFakeTimers();
 
-			vi.mocked(liquidiumSolServices.getLiquidiumSolNativeOutflowMinimum).mockReturnValue(
+			vi.mocked(liquidiumSolServices.getLiquidiumSolNativeOutflow).mockReturnValue(
 				new Promise((resolve) => {
-					resolveMinimum = resolve;
+					resolveOutflow = resolve;
 				})
 			);
 		});
@@ -100,7 +106,7 @@ describe('LiquidiumWithdrawModal', () => {
 
 			expect(container).not.toHaveTextContent(en.liquidium.text.withdraw_below_minimum);
 
-			resolveMinimum(2_001_000n);
+			resolveOutflow({ minimum: 2_001_000n, fee: 1_001_000n });
 			await vi.advanceTimersByTimeAsync(VALIDATION_DEBOUNCE_MS);
 
 			expect(container).toHaveTextContent(en.liquidium.text.withdraw_below_minimum);
@@ -108,7 +114,7 @@ describe('LiquidiumWithdrawModal', () => {
 	});
 
 	// Only the protocol's 0.001 SOL minimum applies there.
-	it('reads no minter minimum for the ckSOL rail', async () => {
+	it('reads no minter minimum or fee for the ckSOL rail', async () => {
 		const { container } = render(LiquidiumWithdrawModal, {
 			props: { reserve: { ...reserve, chain: 'ICP' } }
 		});
@@ -116,9 +122,36 @@ describe('LiquidiumWithdrawModal', () => {
 		await waitFor(() => expect(container).toHaveTextContent(en.liquidium.text.supplied_label));
 		await runResolvedPromises();
 
-		expect(liquidiumSolServices.getLiquidiumSolNativeOutflowMinimum).not.toHaveBeenCalled();
+		expect(liquidiumSolServices.getLiquidiumSolNativeOutflow).not.toHaveBeenCalled();
+		expect(container).not.toHaveTextContent(en.liquidium.text.payout_fee);
 		expect(container).toHaveTextContent('0.001 SOL');
 		expect(container).not.toHaveTextContent('0.002001 SOL');
+	});
+
+	it("shows the ckSOL minter's fee and what arrives, on the form and the review", async () => {
+		const { container, getByPlaceholderText, getByRole } = render(LiquidiumWithdrawModal, {
+			props: { reserve }
+		});
+
+		await fireEvent.input(getByPlaceholderText('0'), { target: { value: '0.5' } });
+
+		await waitFor(() => expect(container).toHaveTextContent(en.liquidium.text.you_receive));
+
+		expect(container).toHaveTextContent(en.liquidium.text.payout_fee);
+		expect(container).toHaveTextContent('0.001001 SOL');
+		expect(container).toHaveTextContent('0.498999 SOL');
+
+		const review = getByRole('button', { name: en.send.text.review });
+
+		await waitFor(() => expect(review).toBeEnabled());
+		await fireEvent.click(review);
+
+		await waitFor(() =>
+			expect(getByRole('button', { name: en.liquidium.text.action_withdraw })).toBeInTheDocument()
+		);
+
+		expect(container).toHaveTextContent('0.001001 SOL');
+		expect(container).toHaveTextContent('0.498999 SOL');
 	});
 
 	it('withdraws native SOL to the mainnet SOL address', async () => {

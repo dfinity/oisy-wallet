@@ -16,7 +16,7 @@
 	import { tokens } from '$lib/derived/tokens.derived';
 	import { ProgressStepsLiquidiumWithdraw } from '$lib/enums/progress-steps';
 	import { WizardStepsLiquidiumWithdraw } from '$lib/enums/wizard-steps';
-	import { getLiquidiumSolNativeOutflowMinimum } from '$lib/services/liquidium-sol.services';
+	import { getLiquidiumSolNativeOutflow } from '$lib/services/liquidium-sol.services';
 	import {
 		computeLiquidiumWithdrawPreview,
 		executeLiquidiumWithdraw
@@ -28,7 +28,7 @@
 		type ModalTokensListContext
 	} from '$lib/stores/modal-tokens-list.store';
 	import { toastsError } from '$lib/stores/toasts.store';
-	import type { LiquidiumReserve } from '$lib/types/liquidium';
+	import type { LiquidiumReserve, LiquidiumSolNativeOutflow } from '$lib/types/liquidium';
 	import type { OptionAmount } from '$lib/types/send';
 	import type { WizardStep, WizardSteps } from '$lib/types/wizard';
 	import { consoleError } from '$lib/utils/console.utils';
@@ -108,12 +108,13 @@
 						: undefined
 	);
 
-	// Native SOL only: the least the ckSOL minter pays out. Until it loads, or if it fails, the form
-	// enforces none; Liquidium still refuses less at submit, before anything is signed.
-	let nativeOutflowMinimum = $state<bigint | undefined>();
+	// Native SOL only: the least the ckSOL minter pays out, and what it costs. Until they load, or if
+	// they fail, the form enforces no minimum and shows no fee; Liquidium still refuses less at submit,
+	// before anything is signed.
+	let nativeOutflow = $state<LiquidiumSolNativeOutflow | undefined>();
 
 	$effect(() => {
-		nativeOutflowMinimum = undefined;
+		nativeOutflow = undefined;
 
 		if (selectedReserve?.asset !== 'SOL' || selectedReserve.chain !== 'SOL') {
 			return;
@@ -121,10 +122,10 @@
 
 		let cancelled = false;
 
-		getLiquidiumSolNativeOutflowMinimum()
-			.then((minimum) => {
+		getLiquidiumSolNativeOutflow()
+			.then((outflow) => {
 				if (!cancelled) {
-					nativeOutflowMinimum = minimum;
+					nativeOutflow = outflow;
 				}
 			})
 			.catch(consoleError);
@@ -244,6 +245,7 @@
 				{amount}
 				onBack={() => modal?.back()}
 				onConfirm={withdraw}
+				payoutFee={nativeOutflow?.fee}
 				{preview}
 				reserve={selectedReserve}
 				{withdrawPrice}
@@ -255,9 +257,10 @@
 				onClose={close}
 				onNext={() => modal?.next()}
 				onSelectToken={enterTokensList}
+				payoutFee={nativeOutflow?.fee}
 				portfolio={$liquidiumPortfolio}
 				{preview}
-				railMinimum={nativeOutflowMinimum}
+				railMinimum={nativeOutflow?.minimum}
 				reserve={selectedReserve}
 				{withdrawPrice}
 				{withdrawToken}

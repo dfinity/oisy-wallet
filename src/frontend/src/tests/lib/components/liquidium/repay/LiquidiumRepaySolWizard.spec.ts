@@ -129,6 +129,17 @@ describe('LiquidiumRepaySolWizard', () => {
 		balancesStore.reset(SOLANA_TOKEN.id);
 	});
 
+	// Liquidium quotes it ahead of the transfer, and what it charges can differ.
+	it('shows the provider fee as an estimate on the form and the review', async () => {
+		const { container: form } = renderForm();
+
+		expect(form).toHaveTextContent('~0.001884122 SOL');
+
+		const { container: review } = await renderReview();
+
+		expect(review).toHaveTextContent('~0.001884122 SOL');
+	});
+
 	describe('a repay below what Liquidium credits', () => {
 		it('is blocked, pointing to ckSOL', async () => {
 			const { container } = renderForm({ amount: 0.01 });

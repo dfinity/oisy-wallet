@@ -8,9 +8,11 @@
 	interface Props {
 		// Provider fee, base units of the supplied token.
 		inflowFee?: bigint;
+		// The fee is a quote that can differ from what is charged (native SOL).
+		approximate?: boolean;
 	}
 
-	let { inflowFee }: Props = $props();
+	let { inflowFee, approximate = false }: Props = $props();
 
 	const { sendToken, sendTokenSymbol, sendTokenExchangeRate } =
 		getContext<SendContext>(SEND_CONTEXT_KEY);
@@ -18,6 +20,7 @@
 
 {#if nonNullish(inflowFee)}
 	<FeeDisplay
+		{approximate}
 		decimals={$sendToken.decimals}
 		exchangeRate={$sendTokenExchangeRate}
 		feeAmount={inflowFee}

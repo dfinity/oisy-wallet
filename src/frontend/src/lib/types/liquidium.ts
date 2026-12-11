@@ -55,6 +55,12 @@ export interface LiquidiumPortfolio {
 	healthFactorPercent: number;
 }
 
+// Lamports; see `getLiquidiumSolNativeOutflow`.
+export interface LiquidiumSolNativeOutflow {
+	minimum: bigint;
+	fee: bigint;
+}
+
 export interface LiquidiumStoreData {
 	markets: LiquidiumMarket[];
 	// null when the user has no profile / no positions yet.

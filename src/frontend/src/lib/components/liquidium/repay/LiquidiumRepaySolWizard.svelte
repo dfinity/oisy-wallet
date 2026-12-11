@@ -281,6 +281,7 @@
 			{amount}
 			{feeDisplay}
 			{inflowFee}
+			inflowFeeApproximate
 			{maxRepay}
 			{maxRepayUnavailable}
 			{onBack}
@@ -295,6 +296,7 @@
 		<LiquidiumRepayForm
 			{feeDisplay}
 			{inflowFee}
+			inflowFeeApproximate
 			{inflowFeeUnavailable}
 			{maxRepay}
 			{maxRepayUnavailable}
