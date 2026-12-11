@@ -129,10 +129,9 @@ principals, and principals cost nothing to make, so:
   Examples: `create_tip`, `get_personal_notes_encrypted_vetkey`,
   `get_tip_encrypted_vetkey`.
 - Cheap work, or work only on the caller's own records, gets per-caller tiers
-  only (`TieredRateLimiter::without_shared_tiers`, `TieredRateLimiter::per_caller`):
-  a shared tier there bounds no cost and only lets one person with many
-  principals turn every other caller away. Examples: `claim_tip`, `cancel_tip`,
-  `set_tip_secret`, `btc_broadcast_transaction`.
+  only (`TieredRateLimiter::without_shared_tiers`): a shared tier there bounds
+  no cost and only lets one person with many principals turn every other caller
+  away. Examples: `claim_tip`, `cancel_tip`, `set_tip_secret`.
 - A value that is the same for every caller is cached after the first call and
   gets an ordinary per-caller `RateLimiter`: `get_personal_notes_vetkey_public_key`,
   `get_tip_vetkey_public_key`.
