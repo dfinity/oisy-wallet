@@ -2985,6 +2985,8 @@
 			"minimum_borrow": "Minimum borrow",
 			"provider": "Provider",
 			"funds_delivered_to": "Funds delivered to",
+			"payout_fee": "Network fee",
+			"you_receive": "You receive",
 			"your_oisy_address": "Your $oisy_short address",
 			"borrow_risk_info": "Borrowing reduces your health factor. If it falls too far your collateral can be liquidated.",
 			"borrow_activation_fee_info": "Liquidium adds an activation fee of $fee% on top of the borrowed amount.",

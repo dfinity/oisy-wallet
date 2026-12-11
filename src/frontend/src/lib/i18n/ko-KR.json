@@ -2985,6 +2985,8 @@
 			"minimum_borrow": "최소 대출 금액",
 			"provider": "제공업체",
 			"funds_delivered_to": "자금 전송 주소",
+			"payout_fee": "",
+			"you_receive": "",
 			"your_oisy_address": "회원님의 $oisy_short 주소",
 			"borrow_risk_info": "대출을 받으면 건강 지수가 낮아집니다. 너무 낮아지면 담보가 청산될 수 있습니다.",
 			"borrow_activation_fee_info": "Liquidium은 대출 금액에 $fee%의 활성화 수수료를 추가로 부과합니다.",

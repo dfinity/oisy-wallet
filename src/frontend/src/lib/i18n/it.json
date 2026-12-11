@@ -2985,6 +2985,8 @@
 			"minimum_borrow": "Prestito minimo",
 			"provider": "Fornitore",
 			"funds_delivered_to": "Fondi inviati a",
+			"payout_fee": "",
+			"you_receive": "",
 			"your_oisy_address": "Il tuo indirizzo $oisy_short",
 			"borrow_risk_info": "Prendere in prestito riduce il tuo fattore di salute. Se scende troppo, la tua garanzia può essere liquidata.",
 			"borrow_activation_fee_info": "Liquidium applica una commissione di attivazione del $fee% in aggiunta all'importo preso in prestito.",

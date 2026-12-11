@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { nonNullish } from '@dfinity/utils';
+	import LiquidiumPayoutFee from '$lib/components/liquidium/LiquidiumPayoutFee.svelte';
 	import SendTokenReview from '$lib/components/tokens/SendTokenReview.svelte';
 	import Button from '$lib/components/ui/Button.svelte';
 	import ButtonBack from '$lib/components/ui/ButtonBack.svelte';
@@ -22,11 +23,13 @@
 		withdrawPrice: number;
 		preview: LiquidiumWithdrawPreview;
 		amount: OptionAmount;
+		// Taken out of what arrives, where known exactly: native SOL, through the ckSOL minter.
+		payoutFee?: bigint;
 		onBack: () => void;
 		onConfirm: () => void;
 	}
 
-	let { reserve, withdrawPrice, preview, amount, onBack, onConfirm }: Props = $props();
+	let { reserve, withdrawPrice, preview, amount, payoutFee, onBack, onConfirm }: Props = $props();
 
 	const liquidium = lendBorrowProvidersConfig[LendBorrowProvider.LIQUIDIUM];
 
@@ -55,6 +58,8 @@
 			</span>
 		{/snippet}
 	</ModalValue>
+
+	<LiquidiumPayoutFee {amount} {payoutFee} price={withdrawPrice} token={withdrawToken} />
 
 	<ModalValue>
 		{#snippet label()}{$i18n.liquidium.text.funds_delivered_to}{/snippet}

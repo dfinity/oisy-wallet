@@ -21,7 +21,7 @@
 		computeLiquidiumBorrowPreview,
 		executeLiquidiumBorrow
 	} from '$lib/services/liquidium-borrow.services';
-	import { getLiquidiumSolNativeOutflowMinimum } from '$lib/services/liquidium-sol.services';
+	import { getLiquidiumSolNativeOutflow } from '$lib/services/liquidium-sol.services';
 	import { i18n } from '$lib/stores/i18n.store';
 	import {
 		initModalTokensListContext,
@@ -29,7 +29,7 @@
 		type ModalTokensListContext
 	} from '$lib/stores/modal-tokens-list.store';
 	import { toastsError } from '$lib/stores/toasts.store';
-	import type { LiquidiumMarket } from '$lib/types/liquidium';
+	import type { LiquidiumMarket, LiquidiumSolNativeOutflow } from '$lib/types/liquidium';
 	import type { OptionAmount } from '$lib/types/send';
 	import type { WizardStep, WizardSteps } from '$lib/types/wizard';
 	import { consoleError } from '$lib/utils/console.utils';
@@ -112,12 +112,13 @@
 						: undefined
 	);
 
-	// Native SOL only: the least the ckSOL minter pays out. Until it loads, or if it fails, the form
-	// holds the protocol's minimum; Liquidium still refuses less at submit, before anything is signed.
-	let nativeOutflowMinimum = $state<bigint | undefined>();
+	// Native SOL only: the least the ckSOL minter pays out, and what it costs. Until they load, or if
+	// they fail, the form holds the protocol's minimum and shows no fee; Liquidium still refuses less at
+	// submit, before anything is signed.
+	let nativeOutflow = $state<LiquidiumSolNativeOutflow | undefined>();
 
 	$effect(() => {
-		nativeOutflowMinimum = undefined;
+		nativeOutflow = undefined;
 
 		if (selectedMarket?.asset !== 'SOL' || selectedMarket.chain !== 'SOL') {
 			return;
@@ -125,10 +126,10 @@
 
 		let cancelled = false;
 
-		getLiquidiumSolNativeOutflowMinimum()
-			.then((minimum) => {
+		getLiquidiumSolNativeOutflow()
+			.then((outflow) => {
 				if (!cancelled) {
-					nativeOutflowMinimum = minimum;
+					nativeOutflow = outflow;
 				}
 			})
 			.catch(consoleError);
@@ -256,6 +257,7 @@
 				market={selectedMarket}
 				onBack={() => modal?.back()}
 				onConfirm={borrow}
+				payoutFee={nativeOutflow?.fee}
 				{preview}
 			/>
 		{:else if currentStep?.name === WizardStepsLiquidiumBorrow.BORROWING}
@@ -268,9 +270,10 @@
 				onClose={close}
 				onNext={() => modal?.next()}
 				onSelectToken={enterTokensList}
+				payoutFee={nativeOutflow?.fee}
 				portfolio={$liquidiumPortfolio}
 				{preview}
-				railMinimum={nativeOutflowMinimum}
+				railMinimum={nativeOutflow?.minimum}
 				bind:amount
 				bind:confirmChecked
 			/>

@@ -2985,6 +2985,8 @@
 			"minimum_borrow": "Mindestkreditbetrag",
 			"provider": "Anbieter",
 			"funds_delivered_to": "Gelder werden gesendet an",
+			"payout_fee": "",
+			"you_receive": "",
 			"your_oisy_address": "Deine $oisy_short-Adresse",
 			"borrow_risk_info": "Eine Kreditaufnahme senkt deinen Gesundheitsfaktor. Fällt er zu weit, kann deine Sicherheit liquidiert werden.",
 			"borrow_activation_fee_info": "Liquidium berechnet zusätzlich zum geliehenen Betrag eine Aktivierungsgebühr von $fee %.",

@@ -31,6 +31,20 @@ describe('ConvertAmountDisplay', () => {
 		expect(getByTestId(exchangeValue)).toHaveTextContent('$0.20');
 	});
 
+	it('should prefix the amount with "~" if it is approximate', () => {
+		const { getByTestId } = render(ConvertAmountDisplay, {
+			props: { ...props, approximate: true }
+		});
+
+		expect(getByTestId(valueTestId)).toHaveTextContent('~20.25 BTC');
+	});
+
+	it('should not prefix the amount with "~" by default', () => {
+		const { getByTestId } = render(ConvertAmountDisplay, { props });
+
+		expect(getByTestId(valueTestId)).not.toHaveTextContent('~');
+	});
+
 	it('should display zero label if amount is zero and label is provided', () => {
 		const { getByTestId } = render(ConvertAmountDisplay, {
 			props: { ...props, zeroAmountLabel: 'Free', amount: 0 }

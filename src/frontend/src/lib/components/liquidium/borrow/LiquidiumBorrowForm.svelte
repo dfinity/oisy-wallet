@@ -3,6 +3,7 @@
 	import { getMinimumBorrowAmount } from '@liquidium/client';
 	import MaxBalanceButton from '$lib/components/common/MaxBalanceButton.svelte';
 	import LiquidiumHealthFactor from '$lib/components/liquidium/LiquidiumHealthFactor.svelte';
+	import LiquidiumPayoutFee from '$lib/components/liquidium/LiquidiumPayoutFee.svelte';
 	import LiquidiumActivationFeeInfo from '$lib/components/liquidium/borrow/LiquidiumActivationFeeInfo.svelte';
 	import LiquidiumBorrowSummary from '$lib/components/liquidium/borrow/LiquidiumBorrowSummary.svelte';
 	import TokenInput from '$lib/components/tokens/TokenInput.svelte';
@@ -42,6 +43,8 @@
 		// The least the rail pays out, where it asks for more than the protocol: native SOL, through the
 		// ckSOL minter.
 		railMinimum?: bigint;
+		// Taken out of what arrives, where known exactly: native SOL, through the ckSOL minter.
+		payoutFee?: bigint;
 		// Opens the token-selection step; when set, the token logo becomes a selector.
 		onSelectToken?: () => void;
 		onClose: () => void;
@@ -57,6 +60,7 @@
 		amount = $bindable(),
 		confirmChecked = $bindable(),
 		railMinimum,
+		payoutFee,
 		onSelectToken,
 		onClose,
 		onNext
@@ -192,6 +196,8 @@
 		{#snippet label()}{$i18n.liquidium.text.minimum_borrow}{/snippet}
 		{#snippet mainValue()}{minBorrowFormatted}{/snippet}
 	</ModalValue>
+
+	<LiquidiumPayoutFee {amount} {payoutFee} price={borrowPrice} token={borrowToken} />
 
 	<ModalValue>
 		{#snippet label()}{$i18n.liquidium.text.borrow_apy}{/snippet}

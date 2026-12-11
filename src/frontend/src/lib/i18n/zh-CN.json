@@ -2985,6 +2985,8 @@
 			"minimum_borrow": "最低借款额",
 			"provider": "服务商",
 			"funds_delivered_to": "资金发送至",
+			"payout_fee": "",
+			"you_receive": "",
 			"your_oisy_address": "您的 $oisy_short 地址",
 			"borrow_risk_info": "借款会降低您的健康系数。如果降得太低，您的抵押品可能会被清算。",
 			"borrow_activation_fee_info": "Liquidium 会在借款金额之上额外收取 $fee% 的激活费。",
