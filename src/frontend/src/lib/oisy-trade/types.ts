@@ -83,4 +83,15 @@ export interface OisyTradeOffer {
 }
 
 export type OisyTradeOfferResult =
-	{ ok: true; offer: OisyTradeOffer } | { ok: false; reason: OisyTradeOfferRejection };
+	| { ok: true; offer: OisyTradeOffer }
+	| {
+			ok: false;
+			reason: OisyTradeOfferRejection;
+			/**
+			 * On a Buy's `below_min_notional` only: the smallest `sourceAmount`, in quote
+			 * smallest units, whose order clears the floor at the price this walk reached.
+			 * A spend at or above `min_notional` can still miss it, because the quantity is
+			 * floored onto the lot grid and the order's notional drops with it.
+			 */
+			minSourceAmount?: bigint;
+	  };
