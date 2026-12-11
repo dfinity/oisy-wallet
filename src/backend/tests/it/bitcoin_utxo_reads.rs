@@ -1,24 +1,19 @@
 //! The BTC endpoints' UTXO reads over several pages, against the Bitcoin canister stub: a read the
 //! caller's page budget stops goes on in the caller's next calls, a finished read stays kept for a
 //! while, and the pruning reads the chain tip apart from its read at 4 confirmations.
+//!
+//! No endpoint returns the UTXOs a read lists. A reservation of UTXOs succeeds only if they are
+//! listed, so the tests reserve some to tell.
 
 use std::{ops::RangeInclusive, time::Duration};
 
-use ::bitcoin::{
-    absolute::LockTime, consensus, hashes::Hash, transaction::Version, Amount, ScriptBuf, Sequence,
-    TxIn, TxOut, WPubkeyHash, Witness,
-};
 use candid::{decode_one, encode_one};
 use ic_cdk_bitcoin_canister::{Network as BitcoinNetwork, OutPoint, Txid, Utxo};
 use pocket_ic::common::rest::RawMessageId;
 use pretty_assertions::assert_eq;
-use serde_bytes::ByteBuf;
 use shared::types::bitcoin::{
-    BtcAddPendingTransactionError, BtcAddPendingTransactionRequest, BtcBroadcastTransactionError,
-    BtcBroadcastTransactionRequest, BtcBroadcastTransactionResponse,
-    BtcGetPendingTransactionsError, BtcGetPendingTransactionsReponse,
-    BtcGetPendingTransactionsRequest, BtcGetSpendableUtxosError, BtcGetSpendableUtxosRequest,
-    BtcGetSpendableUtxosResponse,
+    BtcAddPendingTransactionError, BtcAddPendingTransactionRequest, BtcGetPendingTransactionsError,
+    BtcGetPendingTransactionsReponse, BtcGetPendingTransactionsRequest,
 };
 
 use crate::utils::{
@@ -36,11 +31,10 @@ const UTXO_COUNT: u32 = 300;
 /// Long enough for the caller's page budget to refill.
 const NEXT_MINUTE: Duration = Duration::from_secs(61);
 
-type SpendableUtxosResult = Result<BtcGetSpendableUtxosResponse, BtcGetSpendableUtxosError>;
 type PendingTransactionsResult =
     Result<BtcGetPendingTransactionsReponse, BtcGetPendingTransactionsError>;
 
-/// The UTXO at `height`, worth more than a send's fee.
+/// The UTXO at `height`.
 fn utxo(height: u32) -> Utxo {
     let mut txid = [0; 32];
     txid[..4].copy_from_slice(&height.to_be_bytes());
@@ -56,11 +50,6 @@ fn utxo(height: u32) -> Utxo {
 
 fn utxos(heights: RangeInclusive<u32>) -> Vec<Utxo> {
     heights.map(utxo).collect()
-}
-
-fn by_height(mut utxos: Vec<Utxo>) -> Vec<Utxo> {
-    utxos.sort_by_key(|utxo| utxo.height);
-    utxos
 }
 
 /// The address's first page, at the floor every read asks for on regtest.
@@ -81,28 +70,6 @@ fn started_read() -> Vec<String> {
 /// which reaches the newest UTXO the read lists.
 fn completed_read() -> Vec<String> {
     [pages(21..=29), vec![first_page()]].concat()
-}
-
-/// A transaction spending `utxo` without a signature, which the backend refuses only after it has
-/// read the caller's UTXOs and found `utxo` among them.
-fn unsigned_spend(utxo: &Utxo) -> Vec<u8> {
-    consensus::serialize(&::bitcoin::Transaction {
-        version: Version::TWO,
-        lock_time: LockTime::ZERO,
-        input: vec![TxIn {
-            previous_output: ::bitcoin::OutPoint {
-                txid: ::bitcoin::Txid::from_byte_array(utxo.outpoint.txid.into()),
-                vout: utxo.outpoint.vout,
-            },
-            script_sig: ScriptBuf::new(),
-            sequence: Sequence::MAX,
-            witness: Witness::new(),
-        }],
-        output: vec![TxOut {
-            value: Amount::from_sat(utxo.value / 2),
-            script_pubkey: ScriptBuf::new_p2wpkh(&WPubkeyHash::from_byte_array([1; 20])),
-        }],
-    })
 }
 
 /// The backend, with the stub at the Bitcoin canister's id serving `UTXO_COUNT` UTXOs at heights
@@ -129,43 +96,33 @@ impl Wallet {
         self.backend.pic.advance_time(duration);
     }
 
-    fn spendable_utxos_request() -> BtcGetSpendableUtxosRequest {
-        BtcGetSpendableUtxosRequest {
+    fn pending_transactions_request() -> BtcGetPendingTransactionsRequest {
+        BtcGetPendingTransactionsRequest {
             network: BitcoinNetwork::Regtest,
             ii_delegation_chain: None,
         }
     }
 
-    fn spendable_utxos(&self) -> SpendableUtxosResult {
-        self.backend
-            .update(
-                controller(),
-                "btc_get_spendable_utxos",
-                Self::spendable_utxos_request(),
-            )
-            .expect("btc_get_spendable_utxos failed")
-    }
-
-    /// Submits a `btc_get_spendable_utxos` call without running it.
-    fn submit_spendable_utxos(&self) -> RawMessageId {
+    /// Submits a `btc_get_pending_transactions` call without running it.
+    fn submit_pending_transactions(&self) -> RawMessageId {
         self.backend
             .pic
             .submit_call(
                 self.backend.canister_id,
                 controller(),
-                "btc_get_spendable_utxos",
-                encode_one(Self::spendable_utxos_request()).unwrap(),
+                "btc_get_pending_transactions",
+                encode_one(Self::pending_transactions_request()).unwrap(),
             )
-            .expect("btc_get_spendable_utxos was not accepted")
+            .expect("btc_get_pending_transactions was not accepted")
     }
 
-    fn await_spendable_utxos(&self, call: RawMessageId) -> SpendableUtxosResult {
+    fn await_pending_transactions(&self, call: RawMessageId) -> PendingTransactionsResult {
         let reply = self
             .backend
             .pic
             .await_call(call)
-            .expect("btc_get_spendable_utxos failed");
-        decode_one(&reply).expect("btc_get_spendable_utxos reply did not decode")
+            .expect("btc_get_pending_transactions failed");
+        decode_one(&reply).expect("btc_get_pending_transactions reply did not decode")
     }
 
     fn pending_transactions(&self) -> PendingTransactionsResult {
@@ -173,10 +130,7 @@ impl Wallet {
             .update(
                 controller(),
                 "btc_get_pending_transactions",
-                BtcGetPendingTransactionsRequest {
-                    network: BitcoinNetwork::Regtest,
-                    ii_delegation_chain: None,
-                },
+                Self::pending_transactions_request(),
             )
             .expect("btc_get_pending_transactions failed")
     }
@@ -199,23 +153,6 @@ impl Wallet {
             .expect("btc_add_pending_transaction failed")
     }
 
-    fn broadcast_transaction(
-        &self,
-        transaction: Vec<u8>,
-    ) -> Result<BtcBroadcastTransactionResponse, BtcBroadcastTransactionError> {
-        self.backend
-            .update(
-                controller(),
-                "btc_broadcast_transaction",
-                BtcBroadcastTransactionRequest {
-                    network: BitcoinNetwork::Regtest,
-                    transaction: ByteBuf::from(transaction),
-                    ii_delegation_chain: None,
-                },
-            )
-            .expect("btc_broadcast_transaction failed")
-    }
-
     /// Reserves UTXO 1 in a pending transaction, then lets an hour and a minute pass: the
     /// reservation is past its hour and still spends a listed UTXO, so the pruning reads the tip.
     fn reserve_utxo_an_hour_ago(&self) {
@@ -233,13 +170,6 @@ impl Wallet {
     }
 }
 
-fn assert_spendable_utxos_rate_limited(result: &SpendableUtxosResult) {
-    assert!(
-        matches!(result, Err(BtcGetSpendableUtxosError::RateLimited(_))),
-        "expected RateLimited, got {result:?}"
-    );
-}
-
 fn assert_pending_transactions_rate_limited(result: &PendingTransactionsResult) {
     assert!(
         matches!(result, Err(BtcGetPendingTransactionsError::RateLimited(_))),
@@ -251,23 +181,32 @@ fn assert_pending_transactions_rate_limited(result: &PendingTransactionsResult) 
 fn test_a_read_of_more_pages_than_one_call_reads_goes_on_a_minute_later() {
     let wallet = Wallet::new();
 
-    let (started, requests) = wallet.stub.requests_during(|| wallet.spendable_utxos());
-    assert_spendable_utxos_rate_limited(&started);
+    let (started, requests) = wallet
+        .stub
+        .requests_during(|| wallet.pending_transactions());
+    assert_pending_transactions_rate_limited(&started);
     assert_eq!(requests, started_read());
 
     wallet.wait(NEXT_MINUTE);
-    let (completed, requests) = wallet.stub.requests_during(|| wallet.spendable_utxos());
-    let completed = completed.expect("the next call must finish the read");
-    assert_eq!(by_height(completed.utxos), utxos(1..=UTXO_COUNT));
+    let (completed, requests) = wallet
+        .stub
+        .requests_during(|| wallet.pending_transactions());
+    completed.expect("the next call must finish the read");
     assert_eq!(requests, completed_read());
+
+    // The read lists the oldest UTXO, on its last page, and the newest, on its first.
+    assert_eq!(
+        wallet.add_pending_transaction(vec![utxo(1), utxo(UTXO_COUNT)]),
+        Ok(())
+    );
 }
 
 #[test]
 fn test_utxos_that_clear_the_floor_between_the_calls_are_listed_too() {
     let wallet = Wallet::new();
 
-    let started = wallet.spendable_utxos();
-    assert_spendable_utxos_rate_limited(&started);
+    let started = wallet.pending_transactions();
+    assert_pending_transactions_rate_limited(&started);
 
     // Three new blocks, each with a UTXO of the address.
     let new_utxos = utxos(TIP_HEIGHT + 1..=TIP_HEIGHT + 3);
@@ -275,40 +214,18 @@ fn test_utxos_that_clear_the_floor_between_the_calls_are_listed_too() {
     wallet.stub.set_tip_height(TIP_HEIGHT + 3);
 
     wallet.wait(NEXT_MINUTE);
-    let (completed, requests) = wallet.stub.requests_during(|| wallet.spendable_utxos());
-    let completed = completed.expect("the next call must finish the read");
-    assert_eq!(
-        by_height(completed.utxos),
-        [utxos(1..=UTXO_COUNT), new_utxos].concat()
-    );
+    let (completed, requests) = wallet
+        .stub
+        .requests_during(|| wallet.pending_transactions());
+    completed.expect("the next call must finish the read");
     // The read's last pages list the UTXOs as of its first page. The newest page lists the new
     // ones above the newest UTXO the read had, and reaches it.
     assert_eq!(requests, completed_read());
-}
 
-#[test]
-fn test_a_send_right_after_the_check_reads_only_the_newest_page() {
-    let wallet = Wallet::new();
-
-    // The check before the send reads the address over two calls.
-    let started = wallet.spendable_utxos();
-    assert_spendable_utxos_rate_limited(&started);
-    wallet.wait(NEXT_MINUTE);
-    wallet
-        .spendable_utxos()
-        .expect("the next call must finish the read");
-
-    // 11 pages of the budget are left this minute, too few to read the address again. UTXO 1 is on
-    // its last page.
-    let (sent, requests) = wallet
-        .stub
-        .requests_during(|| wallet.broadcast_transaction(unsigned_spend(&utxo(1))));
-    // The input is found, so only the signature fails.
     assert_eq!(
-        sent,
-        Err(BtcBroadcastTransactionError::InvalidSignature { index: 0 })
+        wallet.add_pending_transaction([vec![utxo(1)], new_utxos].concat()),
+        Ok(())
     );
-    assert_eq!(requests, vec![first_page()]);
 }
 
 #[test]
@@ -420,13 +337,13 @@ fn test_of_two_interleaving_calls_of_one_caller_the_read_that_got_further_goes_o
     // Both calls are submitted before either runs, so their reads interleave.
     let (results, requests) = wallet.stub.requests_during(|| {
         let calls = [
-            wallet.submit_spendable_utxos(),
-            wallet.submit_spendable_utxos(),
+            wallet.submit_pending_transactions(),
+            wallet.submit_pending_transactions(),
         ];
-        calls.map(|call| wallet.await_spendable_utxos(call))
+        calls.map(|call| wallet.await_pending_transactions(call))
     });
     for result in &results {
-        assert_spendable_utxos_rate_limited(result);
+        assert_pending_transactions_rate_limited(result);
     }
 
     // Each read its first page, and the two shared the caller's 20 further pages.
@@ -445,12 +362,17 @@ fn test_of_two_interleaving_calls_of_one_caller_the_read_that_got_further_goes_o
     let furthest = indexes.iter().copied().max().unwrap();
 
     wallet.wait(NEXT_MINUTE);
-    let (completed, requests) = wallet.stub.requests_during(|| wallet.spendable_utxos());
-    let completed = completed.expect("the next call must finish the read");
-    assert_eq!(by_height(completed.utxos), utxos(1..=UTXO_COUNT));
+    let (completed, requests) = wallet
+        .stub
+        .requests_during(|| wallet.pending_transactions());
+    completed.expect("the next call must finish the read");
     assert_eq!(
         requests,
         [pages(furthest + 1..=29), vec![first_page()]].concat()
+    );
+    assert_eq!(
+        wallet.add_pending_transaction(vec![utxo(1), utxo(UTXO_COUNT)]),
+        Ok(())
     );
 }
 
@@ -458,18 +380,20 @@ fn test_of_two_interleaving_calls_of_one_caller_the_read_that_got_further_goes_o
 fn test_a_read_whose_page_token_is_refused_is_dropped_and_starts_over() {
     let wallet = Wallet::new();
 
-    let started = wallet.spendable_utxos();
-    assert_spendable_utxos_rate_limited(&started);
+    let started = wallet.pending_transactions();
+    assert_pending_transactions_rate_limited(&started);
 
     // The block the read's page tokens were given out at is gone.
     wallet.stub.refuse_page_tokens();
 
     wallet.wait(NEXT_MINUTE);
-    let (refused, requests) = wallet.stub.requests_during(|| wallet.spendable_utxos());
+    let (refused, requests) = wallet
+        .stub
+        .requests_during(|| wallet.pending_transactions());
     assert!(
         matches!(
             &refused,
-            Err(BtcGetSpendableUtxosError::InternalError { msg }) if msg.contains("UnknownTipBlockHash")
+            Err(BtcGetPendingTransactionsError::InternalError { msg }) if msg.contains("UnknownTipBlockHash")
         ),
         "expected the refused page token, got {refused:?}"
     );
@@ -477,7 +401,9 @@ fn test_a_read_whose_page_token_is_refused_is_dropped_and_starts_over() {
     assert_eq!(requests, Vec::<String>::new());
 
     wallet.wait(NEXT_MINUTE);
-    let (next, requests) = wallet.stub.requests_during(|| wallet.spendable_utxos());
-    assert_spendable_utxos_rate_limited(&next);
+    let (next, requests) = wallet
+        .stub
+        .requests_during(|| wallet.pending_transactions());
+    assert_pending_transactions_rate_limited(&next);
     assert_eq!(requests, started_read());
 }

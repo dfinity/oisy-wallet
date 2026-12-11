@@ -366,7 +366,7 @@ export type BtcAddPendingTransactionError =
 	| {
 			/**
 			 * One of the UTXOs, or the txid with other UTXOs or at another address, is already reserved
-			 * by the caller, or a broadcast of this transaction is in flight.
+			 * by the caller.
 			 */
 			UtxosAlreadyReserved: null;
 	  };
@@ -3058,40 +3058,28 @@ export interface _SERVICE {
 		BtcAddPendingTransactionResult
 	>;
 	/**
-	 * Validates a signed transaction of the caller, reserves its inputs and broadcasts it, paying the
-	 * Bitcoin canister from the backend's own cycles.
+	 * Disabled: refuses every call with `BroadcastRejected`, and broadcasts nothing.
 	 *
-	 * The checks that need no paid call run first, so a bad request costs no Bitcoin canister call.
-	 * The inputs are reserved in the same synchronous block that checks them against the caller's
-	 * other pending transactions, before the broadcast. Sending the same bytes again is safe: after
-	 * a success it returns the txid without a second broadcast for as long as the inputs stay
-	 * reserved, and after an unclear outcome it broadcasts again, at most `MAX_BROADCAST_ATTEMPTS`
-	 * times in all. Once the reservation is pruned, the same bytes are handled as a new request.
-	 *
-	 * Requires a valid II delegation chain to verify the caller authenticated through Internet
-	 * Identity. Controllers bypass this check.
+	 * Only the frontend's BTC send through the backend called it, and OISY no longer uses that path.
+	 * It stays in the interface until it is removed, and returns before anything that costs more than
+	 * the call itself: no rate limit, no delegation check, no Bitcoin canister call.
 	 *
 	 * # Errors
-	 * Errors are enumerated by: `BtcBroadcastTransactionError`.
+	 * Always `BroadcastRejected`.
 	 */
 	btc_broadcast_transaction: ActorMethod<
 		[BtcBroadcastTransactionRequest],
 		BtcBroadcastTransactionResult
 	>;
 	/**
-	 * Returns the balance of the caller's P2WPKH address, counting only the outputs with at least
-	 * `min_confirmations` confirmations.
+	 * Disabled: refuses every call with `InternalError`.
 	 *
-	 * An update call, so the answer is certified. The backend pays for the Bitcoin canister call from
-	 * its own cycles. It used to pay the chain fusion signer's `btc_caller_balance` instead, from its
-	 * cycles ledger account and against the approval it grants each caller for signing, so every read
-	 * used up part of what the caller could sign.
-	 *
-	 * Requires a valid II delegation chain to verify the caller authenticated
-	 * through Internet Identity. Controllers bypass this check.
+	 * Only the frontend's BTC send through the backend called it, and OISY no longer uses that path.
+	 * It stays in the interface until it is removed, and returns before anything that costs more than
+	 * the call itself: no rate limit, no delegation check, no Bitcoin canister call.
 	 *
 	 * # Errors
-	 * Errors are enumerated by: `BtcGetBalanceError`.
+	 * Always `InternalError`.
 	 */
 	btc_get_balance: ActorMethod<[BtcGetBalanceRequest], BtcGetBalanceResult>;
 	/**
@@ -3128,21 +3116,14 @@ export interface _SERVICE {
 		BtcGetPendingTransactionsResult
 	>;
 	/**
-	 * Returns the caller's spendable UTXOs and pending transactions on the given network.
+	 * Disabled: refuses every call with `InternalError`.
 	 *
-	 * The UTXOs are those at the caller's address with at least 4 confirmations (1 on regtest), from
-	 * all pages, that no pending transaction of the caller reserves on any of its addresses: the
-	 * largest by value, largest first, at most 10 000 and fewer if the pending transactions leave less
-	 * room in the reply. The pending transactions are those at that address, as
-	 * `btc_get_pending_transactions` returns them.
-	 *
-	 * Requires a valid II delegation chain to verify the caller authenticated
-	 * through Internet Identity. Controllers bypass this check.
+	 * Only the frontend's BTC send through the backend called it, and OISY no longer uses that path.
+	 * It stays in the interface until it is removed, and returns before anything that costs more than
+	 * the call itself: no rate limit, no delegation check, no Bitcoin canister call.
 	 *
 	 * # Errors
-	 * Errors are enumerated by: `BtcGetSpendableUtxosError`. `InternalError` also covers pending
-	 * transactions too large for a reply, which only the caller's own reservations can cause, until
-	 * they are pruned.
+	 * Always `InternalError`.
 	 */
 	btc_get_spendable_utxos: ActorMethod<[BtcGetSpendableUtxosRequest], BtcGetSpendableUtxosResult>;
 	/**

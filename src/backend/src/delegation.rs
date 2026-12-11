@@ -32,9 +32,9 @@ struct VerifiedChain {
 thread_local! {
     /// The chains each caller passed [`require_ii_delegation`] with, up to
     /// [`MAX_VERIFIED_CHAINS_PER_CALLER`]. Verifying Internet Identity's canister signature costs
-    /// about 1.15B cycles, far more than the calls it guards: a `btc_get_balance` costs the backend
-    /// about 54M, and the wallet reads it every 30 seconds. A session sends the same chain on every
-    /// call, so it pays for the signature once.
+    /// about 1.15B cycles, far more than the calls it guards, such as the wallet's polling of
+    /// `btc_get_pending_transactions`. A session sends the same chain on every call, so it pays for
+    /// the signature once.
     ///
     /// Heap rather than stable memory on purpose: the II config only changes at install or
     /// upgrade, which clear it, and a cleared cache only costs each caller one check again.

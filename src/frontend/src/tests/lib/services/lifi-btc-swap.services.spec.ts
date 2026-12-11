@@ -53,6 +53,8 @@ vi.mock('$env/rest/lifi.env', async (importOriginal) => {
 
 	return {
 		...original,
+		// Off in every build for now; this spec covers the path it turns on.
+		LIFI_BTC_SWAP_ENABLED: true,
 		LIFI_ALLOWED_BRIDGES: { ...original.LIFI_ALLOWED_BRIDGES, [btcNetworkId]: ['layerswap'] }
 	};
 });
