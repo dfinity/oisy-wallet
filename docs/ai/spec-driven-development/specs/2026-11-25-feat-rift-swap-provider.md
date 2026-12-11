@@ -632,5 +632,3 @@ flip, gated as in [Flag and env](#flag-and-env).
 - `2026-10-07-feat-lifi-swap-provider.md`: AUT ordering, the API key pattern
 - `2026-11-02-feat-lifi-btc-source-swaps.md`: BTC through the backend, row before broadcast
 - `2026-08-25-feat-near-intents-btc-swap.md`: deposit-address BTC source, BTC destination
-- `2026-08-12-feat-ck-swap-provider.md`, `2026-08-25-feat-oisy-trade-swap-provider.md`: offers
-  without slippage semantics
