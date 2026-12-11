@@ -1,6 +1,7 @@
 import LiquidiumBorrowModal from '$lib/components/liquidium/borrow/LiquidiumBorrowModal.svelte';
 import * as addressesStore from '$lib/derived/address.derived';
 import * as liquidiumBorrowServices from '$lib/services/liquidium-borrow.services';
+import * as liquidiumEthServices from '$lib/services/liquidium-eth.services';
 import * as liquidiumSolServices from '$lib/services/liquidium-sol.services';
 import { liquidiumStore } from '$lib/stores/liquidium.store';
 import type { LiquidiumMarket, LiquidiumPortfolio } from '$lib/types/liquidium';
@@ -49,6 +50,11 @@ describe('LiquidiumBorrowModal', () => {
 		// Mainnet today: the minter's 0.002 SOL minimum withdrawal and two 500-lamport ledger fees.
 		vi.spyOn(liquidiumSolServices, 'getLiquidiumSolNativeOutflowMinimum').mockResolvedValue(
 			2_001_000n
+		);
+		// Mainnet today: the ckETH minter's 0.005 ETH minimum withdrawal plus two 0.000002 ETH ledger
+		// fees and a wei, rounded up.
+		vi.spyOn(liquidiumEthServices, 'getLiquidiumEthNativeOutflowMinimum').mockResolvedValue(
+			5_005_000_000_000_000n
 		);
 	});
 
@@ -108,6 +114,44 @@ describe('LiquidiumBorrowModal', () => {
 		await runResolvedPromises();
 
 		expect(liquidiumSolServices.getLiquidiumSolNativeOutflowMinimum).not.toHaveBeenCalled();
+	});
+
+	describe('ETH', () => {
+		const ethMarket: LiquidiumMarket = {
+			...market,
+			poolId: 'pool-eth',
+			asset: 'ETH',
+			chain: 'ETH'
+		};
+
+		beforeEach(() => {
+			liquidiumStore.set({
+				markets: [ethMarket],
+				portfolio,
+				assetPrices: { ETH: 3_000 }
+			});
+		});
+
+		// Liquidium takes 0.005 ETH, but the pool's ledger fees leave less than the minter pays out.
+		it("holds a native ETH borrow to the ckETH minter's minimum", async () => {
+			const { container } = render(LiquidiumBorrowModal, { props: { market: ethMarket } });
+
+			await waitFor(() => expect(container).toHaveTextContent('0.005005 ETH'));
+
+			expect(liquidiumSolServices.getLiquidiumSolNativeOutflowMinimum).not.toHaveBeenCalled();
+		});
+
+		it('reads no minter minimum for the ckETH rail', async () => {
+			const { container } = render(LiquidiumBorrowModal, {
+				props: { market: { ...ethMarket, chain: 'ICP' } }
+			});
+
+			await waitFor(() => expect(container).toHaveTextContent(en.liquidium.text.borrow_apy));
+			await runResolvedPromises();
+
+			expect(liquidiumEthServices.getLiquidiumEthNativeOutflowMinimum).not.toHaveBeenCalled();
+			expect(container).not.toHaveTextContent('0.005005 ETH');
+		});
 	});
 
 	it('borrows native SOL to the mainnet SOL address', async () => {

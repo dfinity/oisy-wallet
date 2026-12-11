@@ -1,6 +1,7 @@
 import LiquidiumWithdrawModal from '$lib/components/liquidium/withdraw/LiquidiumWithdrawModal.svelte';
 import { ZERO } from '$lib/constants/app.constants';
 import * as addressesStore from '$lib/derived/address.derived';
+import * as liquidiumEthServices from '$lib/services/liquidium-eth.services';
 import * as liquidiumSolServices from '$lib/services/liquidium-sol.services';
 import * as liquidiumWithdrawServices from '$lib/services/liquidium-withdraw.services';
 import { liquidiumStore } from '$lib/stores/liquidium.store';
@@ -50,11 +51,16 @@ describe('LiquidiumWithdrawModal', () => {
 			readable(mockSolAddress)
 		);
 
-		liquidiumStore.set({ markets: [], portfolio, assetPrices: { SOL: 150 } });
+		liquidiumStore.set({ markets: [], portfolio, assetPrices: { SOL: 150, ETH: 3_000 } });
 
 		// Mainnet today: the minter's 0.002 SOL minimum withdrawal and two 500-lamport ledger fees.
 		vi.spyOn(liquidiumSolServices, 'getLiquidiumSolNativeOutflowMinimum').mockResolvedValue(
 			2_001_000n
+		);
+		// Mainnet today: the ckETH minter's 0.005 ETH minimum withdrawal plus two 0.000002 ETH ledger
+		// fees and a wei, rounded up.
+		vi.spyOn(liquidiumEthServices, 'getLiquidiumEthNativeOutflowMinimum').mockResolvedValue(
+			5_005_000_000_000_000n
 		);
 	});
 
@@ -119,6 +125,41 @@ describe('LiquidiumWithdrawModal', () => {
 		expect(liquidiumSolServices.getLiquidiumSolNativeOutflowMinimum).not.toHaveBeenCalled();
 		expect(container).toHaveTextContent('0.001 SOL');
 		expect(container).not.toHaveTextContent('0.002001 SOL');
+	});
+
+	describe('ETH', () => {
+		const ethReserve: LiquidiumReserve = {
+			...reserve,
+			poolId: 'pool-eth',
+			asset: 'ETH',
+			chain: 'ETH',
+			deposited: 1_000_000_000_000_000_000n,
+			depositedDecimals: 18,
+			borrowedDecimals: 18,
+			suppliedUsd: 3_000
+		};
+
+		// Liquidium takes 0.005 ETH, but the pool's ledger fees leave less than the minter pays out.
+		it("holds a native ETH withdrawal to the ckETH minter's minimum", async () => {
+			const { container } = render(LiquidiumWithdrawModal, { props: { reserve: ethReserve } });
+
+			await waitFor(() => expect(container).toHaveTextContent('0.005005 ETH'));
+
+			expect(liquidiumSolServices.getLiquidiumSolNativeOutflowMinimum).not.toHaveBeenCalled();
+		});
+
+		it('reads no minter minimum for the ckETH rail', async () => {
+			const { container } = render(LiquidiumWithdrawModal, {
+				props: { reserve: { ...ethReserve, chain: 'ICP' } }
+			});
+
+			await waitFor(() => expect(container).toHaveTextContent(en.liquidium.text.supplied_label));
+			await runResolvedPromises();
+
+			expect(liquidiumEthServices.getLiquidiumEthNativeOutflowMinimum).not.toHaveBeenCalled();
+			expect(container).toHaveTextContent('0.005 ETH');
+			expect(container).not.toHaveTextContent('0.005005 ETH');
+		});
 	});
 
 	it('withdraws native SOL to the mainnet SOL address', async () => {

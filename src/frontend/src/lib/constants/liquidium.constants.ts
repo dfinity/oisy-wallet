@@ -48,6 +48,16 @@ export const LIQUIDIUM_SUPPORTED_ASSETS: string[] = ['BTC', 'ETH', 'ICP', 'USDC'
 // minter's minimum withdrawal plus these fees.
 export const LIQUIDIUM_SOL_NATIVE_OUTFLOW_LEDGER_FEES = 2n;
 
+// A native ETH borrow or withdraw leaves the pool as ckETH and reaches Ethereum through the ckETH
+// minter, paying the ckETH ledger fee this many times on the way, and the pool's first move can
+// lose one more wei. The minter refuses less than its minimum withdrawal, leaving the payout stuck
+// in the pool, so the forms ask for at least the minimum plus these costs.
+export const LIQUIDIUM_ETH_NATIVE_OUTFLOW_LEDGER_FEES = 2n;
+
+// The native ETH minimum is rounded up to this many wei (0.000001 ETH), so it reads as 0.005005 ETH
+// rather than 0.005004000000000001 ETH.
+export const LIQUIDIUM_ETH_NATIVE_OUTFLOW_MINIMUM_STEP = 1_000_000_000_000n;
+
 // Display order for the Markets list and the withdraw/repay pickers, applied as a stable sort on
 // top of the order Liquidium returns (see `orderLiquidiumRails`). Primary key: the lending pool,
 // by asset symbol. Assets not listed keep their received order, after the listed ones.

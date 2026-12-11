@@ -32,7 +32,7 @@
 		preview: LiquidiumWithdrawPreview;
 		amount: OptionAmount;
 		confirmChecked: boolean;
-		// The least the rail pays out, where it has a minimum: native SOL, through the ckSOL minter.
+		// The least the rail pays out, where it has a minimum: native SOL and ETH, through their ck minter.
 		railMinimum?: bigint;
 		// Opens the token-selection step; when set, the token logo becomes a selector.
 		onSelectToken?: () => void;

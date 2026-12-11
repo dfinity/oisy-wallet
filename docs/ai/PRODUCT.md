@@ -1289,7 +1289,9 @@ Liquidium quotes SOL's provider fee per account, so picking SOL to supply create
 
 A borrow or withdrawal goes only to the user's own address on the chain it pays out on: BTC, Ethereum, Solana or the Internet Computer. Any other chain has no address, so the form can't be submitted rather than paying out to an address of another chain.
 
-Liquidium refuses a withdrawal below its minimum for the asset, even of everything supplied: 5000 sats of BTC, 0.005 ETH, 1 USDC or USDT, and 0.001 SOL today. The withdraw form shows that minimum as "Minimum withdrawal" and blocks less, as the borrow form does with Liquidium's minimum borrow, so a supply smaller than the minimum can't be withdrawn from OISY. Where the rail asks for more, as native SOL's does, both forms show and enforce the rail's minimum instead. ICP has no minimum, and its form shows none.
+Liquidium refuses a withdrawal below its minimum for the asset, even of everything supplied: 5000 sats of BTC, 0.005 ETH, 1 USDC or USDT, and 0.001 SOL today. The withdraw form shows that minimum as "Minimum withdrawal" and blocks less, as the borrow form does with Liquidium's minimum borrow, so a supply smaller than the minimum can't be withdrawn from OISY. Where the rail asks for more, as native SOL's and native ETH's do, both forms show and enforce the rail's minimum instead. ICP has no minimum, and its form shows none.
+
+A native ETH borrow or withdrawal pays out through the ckETH minter, which pays out nothing below its minimum withdrawal (0.005 ETH today). The pool pays two ckETH ledger fees, and can lose a wei, out of the amount before the minter sees it, so at Liquidium's own 0.005 ETH the payout stays stuck in the pool. Both forms ask for the minter's minimum plus those, rounded up to a whole 0.000001 ETH (0.005005 ETH today), read from the minter and the ckETH ledger. A supply smaller than that can still be withdrawn as ckETH.
 
 ## Buy (OnRamper)
 

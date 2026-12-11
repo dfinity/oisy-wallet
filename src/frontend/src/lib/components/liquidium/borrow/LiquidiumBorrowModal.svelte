@@ -21,6 +21,7 @@
 		computeLiquidiumBorrowPreview,
 		executeLiquidiumBorrow
 	} from '$lib/services/liquidium-borrow.services';
+	import { getLiquidiumEthNativeOutflowMinimum } from '$lib/services/liquidium-eth.services';
 	import { getLiquidiumSolNativeOutflowMinimum } from '$lib/services/liquidium-sol.services';
 	import { i18n } from '$lib/stores/i18n.store';
 	import {
@@ -112,20 +113,28 @@
 						: undefined
 	);
 
-	// Native SOL only: the least the ckSOL minter pays out. Until it loads, or if it fails, the form
-	// holds the protocol's minimum; Liquidium still refuses less at submit, before anything is signed.
+	// Native SOL and ETH only: the least their minter pays out. Until it loads, or if it fails, the
+	// form holds the protocol's minimum. Liquidium refuses less SOL at submit, before anything is
+	// signed, but takes less ETH and its payout stays stuck in the pool.
 	let nativeOutflowMinimum = $state<bigint | undefined>();
 
 	$effect(() => {
 		nativeOutflowMinimum = undefined;
 
-		if (selectedMarket?.asset !== 'SOL' || selectedMarket.chain !== 'SOL') {
+		const loadMinimum =
+			selectedMarket?.asset === 'SOL' && selectedMarket.chain === 'SOL'
+				? getLiquidiumSolNativeOutflowMinimum
+				: selectedMarket?.asset === 'ETH' && selectedMarket.chain === 'ETH'
+					? getLiquidiumEthNativeOutflowMinimum
+					: undefined;
+
+		if (isNullish(loadMinimum)) {
 			return;
 		}
 
 		let cancelled = false;
 
-		getLiquidiumSolNativeOutflowMinimum()
+		loadMinimum()
 			.then((minimum) => {
 				if (!cancelled) {
 					nativeOutflowMinimum = minimum;

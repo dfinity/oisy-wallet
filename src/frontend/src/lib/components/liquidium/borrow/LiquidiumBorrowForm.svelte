@@ -39,8 +39,8 @@
 		preview: LiquidiumBorrowPreview;
 		amount: OptionAmount;
 		confirmChecked: boolean;
-		// The least the rail pays out, where it asks for more than the protocol: native SOL, through the
-		// ckSOL minter.
+		// The least the rail pays out, where it asks for more than the protocol: native SOL and ETH,
+		// through their ck minter.
 		railMinimum?: bigint;
 		// Opens the token-selection step; when set, the token logo becomes a selector.
 		onSelectToken?: () => void;
