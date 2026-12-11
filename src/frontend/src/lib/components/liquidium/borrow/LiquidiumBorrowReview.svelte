@@ -73,8 +73,6 @@
 		{/snippet}
 	</ModalValue>
 
-	<LiquidiumPayoutFee {amount} {payoutFee} price={borrowPrice} token={borrowToken} />
-
 	<ModalValue>
 		{#snippet label()}{$i18n.liquidium.text.funds_delivered_to}{/snippet}
 		{#snippet mainValue()}{replaceOisyPlaceholders(
@@ -86,6 +84,8 @@
 		{#snippet label()}{$i18n.liquidium.text.provider}{/snippet}
 		{#snippet mainValue()}{liquidium.name}{/snippet}
 	</ModalValue>
+
+	<LiquidiumPayoutFee {amount} {payoutFee} price={borrowPrice} token={borrowToken} />
 
 	<LiquidiumActivationFeeInfo {market} />
 

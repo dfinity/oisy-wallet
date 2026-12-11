@@ -212,8 +212,6 @@
 		</ModalValue>
 	{/if}
 
-	<LiquidiumPayoutFee {amount} {payoutFee} price={withdrawPrice} token={withdrawToken} />
-
 	<ModalValue>
 		{#snippet label()}{$i18n.liquidium.text.supplied_label}{/snippet}
 		{#snippet mainValue()}{suppliedFormatted}{/snippet}
@@ -225,6 +223,8 @@
 	</ModalValue>
 
 	<LiquidiumHealthFactor percent={preview.projectedHealthPercent} />
+
+	<LiquidiumPayoutFee {amount} {payoutFee} price={withdrawPrice} token={withdrawToken} />
 
 	{#if pricesUnavailable}
 		<MessageBox level="warning" styleClass="mt-3">

@@ -59,8 +59,6 @@
 		{/snippet}
 	</ModalValue>
 
-	<LiquidiumPayoutFee {amount} {payoutFee} price={withdrawPrice} token={withdrawToken} />
-
 	<ModalValue>
 		{#snippet label()}{$i18n.liquidium.text.funds_delivered_to}{/snippet}
 		{#snippet mainValue()}{replaceOisyPlaceholders(
@@ -72,6 +70,8 @@
 		{#snippet label()}{$i18n.liquidium.text.provider}{/snippet}
 		{#snippet mainValue()}{liquidium.name}{/snippet}
 	</ModalValue>
+
+	<LiquidiumPayoutFee {amount} {payoutFee} price={withdrawPrice} token={withdrawToken} />
 
 	{#if healthLevel === 'critical'}
 		<MessageBox level="error" styleClass="mt-4">

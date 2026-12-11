@@ -197,8 +197,6 @@
 		{#snippet mainValue()}{minBorrowFormatted}{/snippet}
 	</ModalValue>
 
-	<LiquidiumPayoutFee {amount} {payoutFee} price={borrowPrice} token={borrowToken} />
-
 	<ModalValue>
 		{#snippet label()}{$i18n.liquidium.text.borrow_apy}{/snippet}
 		{#snippet mainValue()}
@@ -212,6 +210,8 @@
 	</ModalValue>
 
 	<LiquidiumHealthFactor percent={preview.projectedHealthPercent} />
+
+	<LiquidiumPayoutFee {amount} {payoutFee} price={borrowPrice} token={borrowToken} />
 
 	<LiquidiumActivationFeeInfo {market} />
 

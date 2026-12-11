@@ -21,6 +21,14 @@ describe('LiquidiumPayoutFee', () => {
 		expect(container).toHaveTextContent('0.008999 SOL');
 	});
 
+	// 0.001001 SOL and 0.008999 SOL at $150.
+	it('shows what the fee and what arrives are worth', () => {
+		const { container } = render(LiquidiumPayoutFee, { props });
+
+		expect(container).toHaveTextContent('$0.15');
+		expect(container).toHaveTextContent('$1.35');
+	});
+
 	it('shows the fee alone before an amount is entered', () => {
 		const { container } = render(LiquidiumPayoutFee, { props: { ...props, amount: undefined } });
 

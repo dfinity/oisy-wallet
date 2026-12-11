@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { isNullish, nonNullish } from '@dfinity/utils';
+	import ConvertAmountDisplay from '$lib/components/convert/ConvertAmountDisplay.svelte';
 	import FeeDisplay from '$lib/components/fee/FeeDisplay.svelte';
-	import ModalValue from '$lib/components/ui/ModalValue.svelte';
 	import { i18n } from '$lib/stores/i18n.store';
 	import type { OptionAmount } from '$lib/types/send';
 	import type { Token } from '$lib/types/token';
@@ -20,7 +20,7 @@
 	let { payoutFee, amount, token, price }: Props = $props();
 
 	// At full precision, like the minimum: rounded, a payout such as 0.008999 SOL could read as more.
-	let receivedFormatted = $derived.by(() => {
+	let received = $derived.by(() => {
 		if (isNullish(payoutFee) || isNullish(token) || isNullish(amount) || invalidAmount(amount)) {
 			return undefined;
 		}
@@ -31,11 +31,11 @@
 			return undefined;
 		}
 
-		return `${formatToken({
+		return formatToken({
 			value: parsedAmount - payoutFee,
 			unitName: token.decimals,
 			displayDecimals: token.decimals
-		})} ${token.symbol}`;
+		});
 	});
 </script>
 
@@ -49,10 +49,9 @@
 		{#snippet label()}{$i18n.liquidium.text.payout_fee}{/snippet}
 	</FeeDisplay>
 
-	{#if nonNullish(receivedFormatted)}
-		<ModalValue>
+	{#if nonNullish(received)}
+		<ConvertAmountDisplay amount={received} exchangeRate={price} symbol={token.symbol}>
 			{#snippet label()}{$i18n.liquidium.text.you_receive}{/snippet}
-			{#snippet mainValue()}{receivedFormatted}{/snippet}
-		</ModalValue>
+		</ConvertAmountDisplay>
 	{/if}
 {/if}
