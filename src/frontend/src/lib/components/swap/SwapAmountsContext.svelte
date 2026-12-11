@@ -23,6 +23,7 @@
 	} from '$lib/stores/swap-amounts.store';
 	import {
 		IcpSwapPoolPausedError,
+		OisyTradeMinimumAmountError,
 		SwapAmountTooLowError,
 		SwapViaIntermediateTokenError
 	} from '$lib/types/errors';
@@ -218,7 +219,7 @@
 			// reason, which the form surfaces instead of the generic "swap is not offered"; one
 			// whose route goes through a token OISY lists names that token, for the form to point
 			// to the two separate swaps through it; a paused ICPSwap pool is named for the form to
-			// say so.
+			// say so; and OISY Trade's price-set minimum is named for the form to show it.
 			store.setSwaps({
 				swaps: [],
 				amountForSwap: parsedAmount,
@@ -236,6 +237,9 @@
 				}),
 				...(err instanceof IcpSwapPoolPausedError && {
 					quoteError: { type: 'icp-swap-pool-paused' }
+				}),
+				...(err instanceof OisyTradeMinimumAmountError && {
+					quoteError: { type: 'oisy-trade-minimum', minAmount: err.minAmount }
 				})
 			});
 		} finally {

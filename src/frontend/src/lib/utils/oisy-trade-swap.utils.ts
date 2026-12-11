@@ -154,7 +154,15 @@ export type OisyTradeOrderResolution =
 			 */
 			gross: bigint;
 	  }
-	| { ok: false };
+	| {
+			ok: false;
+			/**
+			 * The smallest source amount OISY Trade would offer for, in source smallest
+			 * units — set only when the book's price, rather than the pair alone, decides
+			 * that the amount is too small.
+			 */
+			minSourceAmount?: bigint;
+	  };
 
 /**
  * The typed source amount resolved into a submittable fill-or-kill order.
@@ -172,10 +180,10 @@ export type OisyTradeOrderResolution =
  * bigint, inside the module.
  *
  * Returns `ok: false` rather than throwing when the amount is not orderable —
- * OISY Trade simply contributes no offer. The module's reason is deliberately not
- * carried across: nothing downstream of the fan-out can read one, and the form
- * derives its own explanation from the pair (`oisyTradeAmountObjection`), which is
- * the only one it can reach without awaiting the book.
+ * OISY Trade simply contributes no offer. The module's reason is not carried across:
+ * the form derives its own explanation from the pair (`oisyTradeAmountObjection`).
+ * The exception is the minimum the book's price sets, which the pair cannot know, so
+ * it travels as `minSourceAmount`.
  */
 export const resolveOisyTradeOrder = ({
 	sourceToken,
@@ -204,7 +212,9 @@ export const resolveOisyTradeOrder = ({
 	});
 
 	if (!result.ok) {
-		return { ok: false };
+		const { minSourceAmount } = result;
+
+		return { ok: false, ...(nonNullish(minSourceAmount) && { minSourceAmount }) };
 	}
 
 	const { price, quantity, deposit, gross, maxSourceRelease } = result.offer;
@@ -241,8 +251,9 @@ export const toOisyTradeCandidSide = toCandidSide;
  *
  * They are also the only two objections a user can act on: both say "type more".
  * Every other absence — a book too thin, a notional that only binds once the price
- * is known — depends on the book, so it returns `undefined` and the form falls back
- * to the generic "swap is not offered", which is true and needs no new copy.
+ * is known — depends on the book, so it returns `undefined`. The quote names the one
+ * a user can act on, a Buy whose lot-floored order misses `min_notional`, with the
+ * amount that clears it; the rest fall back to the generic "swap is not offered".
  *
  * Where both bind at once the module may name the lot and this the notional. Both
  * statements are true and both point the same way, and the notional is the one the
