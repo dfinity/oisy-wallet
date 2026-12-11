@@ -5,7 +5,11 @@ import type {
 	TradingPairInfo
 } from '$declarations/oisy_trade/oisy_trade.did';
 import { ZERO } from '$lib/constants/app.constants';
-import { calculateOisyTradeOffer, type OisyTradeOfferRejection } from '$lib/oisy-trade';
+import {
+	calculateOisyTradeMinimum,
+	calculateOisyTradeOffer,
+	type OisyTradeOfferRejection
+} from '$lib/oisy-trade';
 import fixture from '$tests/fixtures/oisy-trade/offer-calculation.json';
 import { Principal } from '@dfinity/principal';
 import { toNullable } from '@dfinity/utils';
@@ -397,6 +401,64 @@ describe('calculateOisyTradeOffer', () => {
 				minSourceAmount: 1_001_000_000n
 			});
 		});
+	});
+});
+
+describe('calculateOisyTradeMinimum', () => {
+	// A 0.01 lot of an 8-decimal base and a 5 USDT floor.
+	const base = request(offerCases[0]);
+	const pair = { ...base.pair, lot_size: 1_000_000n, min_notional: 5_000_000n };
+	const level = (price: bigint) => [{ price, quantity: 100_000_000_000n }];
+
+	it('says the floor sets the minimum when one lot is worth less', () => {
+		expect(
+			calculateOisyTradeMinimum({
+				pair,
+				side: toSide('buy'),
+				depth: { bids: [], asks: level(1_545_000n) }
+			})
+		).toEqual({ sourceAmount: 5_005_800n, oneLot: false });
+		expect(
+			calculateOisyTradeMinimum({
+				pair,
+				side: toSide('sell'),
+				depth: { bids: level(1_545_000n), asks: [] }
+			})
+		).toEqual({ sourceAmount: 324_000_000n, oneLot: false });
+	});
+
+	it('says one lot is the minimum when one lot already clears the floor', () => {
+		// One lot at 1,000 USDT is worth 10 USDT.
+		expect(
+			calculateOisyTradeMinimum({
+				pair,
+				side: toSide('buy'),
+				depth: { bids: [], asks: level(1_000_000_000n) }
+			})
+		).toEqual({ sourceAmount: 10_000_000n, oneLot: true });
+		expect(
+			calculateOisyTradeMinimum({
+				pair,
+				side: toSide('sell'),
+				depth: { bids: level(1_000_000_000n), asks: [] }
+			})
+		).toEqual({ sourceAmount: 1_000_000n, oneLot: true });
+	});
+
+	it('names nothing when the book cannot fill an order worth the floor', () => {
+		expect(
+			calculateOisyTradeMinimum({ pair, side: toSide('buy'), depth: { bids: [], asks: [] } })
+		).toBeUndefined();
+	});
+
+	it('throws on a non-positive lot size', () => {
+		expect(() =>
+			calculateOisyTradeMinimum({
+				pair: { ...pair, lot_size: ZERO },
+				side: toSide('buy'),
+				depth: { bids: [], asks: level(1_545_000n) }
+			})
+		).toThrow(/non-positive lot size/);
 	});
 });
 
