@@ -30,7 +30,7 @@
 		type ModalTokensListContext
 	} from '$lib/stores/modal-tokens-list.store';
 	import { toastsError } from '$lib/stores/toasts.store';
-	import type { LiquidiumMarket } from '$lib/types/liquidium';
+	import type { LiquidiumMarket, LiquidiumRailMinimumState } from '$lib/types/liquidium';
 	import type { OptionAmount } from '$lib/types/send';
 	import type { WizardStep, WizardSteps } from '$lib/types/wizard';
 	import { consoleError } from '$lib/utils/console.utils';
@@ -113,13 +113,15 @@
 						: undefined
 	);
 
-	// Native SOL and ETH only: the least their minter pays out. Until it loads, or if it fails, the
-	// form holds the protocol's minimum. Liquidium refuses less SOL at submit, before anything is
-	// signed, but takes less ETH and its payout stays stuck in the pool.
+	// Native SOL and ETH only: the least their minter pays out. Review waits for it, as Convert does
+	// for the ckETH minimum, and stays blocked if it can't be read: Liquidium takes less ETH and the
+	// payout stays stuck in the pool.
 	let nativeOutflowMinimum = $state<bigint | undefined>();
+	let nativeOutflowMinimumState = $state<LiquidiumRailMinimumState | undefined>();
 
 	$effect(() => {
 		nativeOutflowMinimum = undefined;
+		nativeOutflowMinimumState = undefined;
 
 		const loadMinimum =
 			selectedMarket?.asset === 'SOL' && selectedMarket.chain === 'SOL'
@@ -132,15 +134,24 @@
 			return;
 		}
 
+		nativeOutflowMinimumState = 'loading';
+
 		let cancelled = false;
 
 		loadMinimum()
 			.then((minimum) => {
 				if (!cancelled) {
 					nativeOutflowMinimum = minimum;
+					nativeOutflowMinimumState = undefined;
 				}
 			})
-			.catch(consoleError);
+			.catch((err: unknown) => {
+				if (!cancelled) {
+					nativeOutflowMinimumState = 'unavailable';
+				}
+
+				consoleError(err);
+			});
 
 		return () => {
 			cancelled = true;
@@ -201,13 +212,6 @@
 			isNullish(selectedMarket)
 		) {
 			toastsError({ msg: { text: $i18n.liquidium.text.transaction_failed } });
-			return;
-		}
-
-		// The minimum can arrive after the amount reached the review. Liquidium takes a native ETH
-		// payout below it and the payout stays stuck in the pool, so the amount goes back to the form.
-		if (nonNullish(nativeOutflowMinimum) && parsedAmount < nativeOutflowMinimum) {
-			goToStep(WizardStepsLiquidiumBorrow.BORROW);
 			return;
 		}
 
@@ -287,6 +291,7 @@
 				portfolio={$liquidiumPortfolio}
 				{preview}
 				railMinimum={nativeOutflowMinimum}
+				railMinimumState={nativeOutflowMinimumState}
 				bind:amount
 				bind:confirmChecked
 			/>

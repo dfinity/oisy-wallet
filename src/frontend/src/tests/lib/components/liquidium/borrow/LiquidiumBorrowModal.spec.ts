@@ -154,42 +154,48 @@ describe('LiquidiumBorrowModal', () => {
 		});
 
 		// Liquidium would take 0.005 ETH, and the payout would stay stuck in the pool.
-		it('goes back to the amount when the minimum arrives on the review above it', async () => {
+		it('holds Review until the minimum arrives', async () => {
 			let resolveMinimum: (minimum: bigint) => void = () => {};
 			vi.mocked(liquidiumEthServices.getLiquidiumEthNativeOutflowMinimum).mockReturnValue(
 				new Promise((resolve) => {
 					resolveMinimum = resolve;
 				})
 			);
-			const executeSpy = vi
-				.spyOn(liquidiumBorrowServices, 'executeLiquidiumBorrow')
-				.mockResolvedValue(undefined);
 
 			const { container, getByPlaceholderText, getByRole } = render(LiquidiumBorrowModal, {
 				props: { market: ethMarket }
 			});
 
-			await fireEvent.input(getByPlaceholderText('0'), { target: { value: '0.005' } });
+			await fireEvent.input(getByPlaceholderText('0'), { target: { value: '0.006' } });
+			await runResolvedPromises();
 
 			const review = getByRole('button', { name: en.send.text.review });
 
-			await waitFor(() => expect(review).toBeEnabled());
-			await fireEvent.click(review);
-
-			const confirm = await waitFor(() =>
-				getByRole('button', { name: en.liquidium.text.action_borrow })
-			);
+			expect(review).toBeDisabled();
 
 			resolveMinimum(5_005_000_000_000_000n);
-			await runResolvedPromises();
 
-			await fireEvent.click(confirm);
+			await waitFor(() => expect(review).toBeEnabled());
 
-			await waitFor(() =>
-				expect(container).toHaveTextContent(en.liquidium.text.borrow_below_minimum)
+			expect(container).toHaveTextContent('0.005005 ETH');
+		});
+
+		it('holds Review and says so when the minimum cannot be read', async () => {
+			vi.mocked(liquidiumEthServices.getLiquidiumEthNativeOutflowMinimum).mockRejectedValue(
+				new Error('minter unreachable')
 			);
 
-			expect(executeSpy).not.toHaveBeenCalled();
+			const { container, getByPlaceholderText, getByRole } = render(LiquidiumBorrowModal, {
+				props: { market: ethMarket }
+			});
+
+			await fireEvent.input(getByPlaceholderText('0'), { target: { value: '0.006' } });
+
+			await waitFor(() =>
+				expect(container).toHaveTextContent(en.liquidium.text.rail_minimum_unavailable)
+			);
+
+			expect(getByRole('button', { name: en.send.text.review })).toBeDisabled();
 		});
 	});
 

@@ -3009,6 +3009,7 @@
 			"withdraw_exceeds_free_collateral": "Bạn không thể rút nhiều hơn tài sản thế chấp tự do trong khi vẫn còn khoản nợ chưa thanh toán.",
 			"withdraw_exceeds_supplied": "Số tiền vượt quá số dư đã cung cấp của bạn.",
 			"withdraw_prices_unavailable": "Giá tạm thời không khả dụng. Việc rút tiền bị vô hiệu hóa cho đến khi giá được tải.",
+			"rail_minimum_unavailable": "",
 			"withdraw_risk_info": "Rút tài sản thế chấp làm giảm hệ số sức khỏe của bạn. Nếu giảm quá thấp, tài sản thế chấp còn lại của bạn có thể bị thanh lý.",
 			"withdraw_at_risk_warning": "Khoản rút này làm giảm đáng kể hệ số sức khỏe của bạn.",
 			"withdraw_high_risk_warning": "Khoản rút này đưa vị thế của bạn đến gần mức thanh lý.",

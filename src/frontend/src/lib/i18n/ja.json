@@ -3009,6 +3009,7 @@
 			"withdraw_exceeds_free_collateral": "負債が残っている間は、自由担保額を超えて引き出すことはできません。",
 			"withdraw_exceeds_supplied": "金額が供給残高を超えています。",
 			"withdraw_prices_unavailable": "価格は一時的に利用できません。読み込まれるまで引き出しは無効になっています。",
+			"rail_minimum_unavailable": "",
 			"withdraw_risk_info": "担保を引き出すとヘルスファクターが下がります。下がりすぎると残りの担保が清算される可能性があります。",
 			"withdraw_at_risk_warning": "この引き出しによりヘルスファクターが大きく下がります。",
 			"withdraw_high_risk_warning": "この引き出しによりポジションが清算に近づきます。",

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { nonNullish } from '@dfinity/utils';
+	import { isNullish, nonNullish } from '@dfinity/utils';
 	import { getMinimumBorrowAmount } from '@liquidium/client';
 	import MaxBalanceButton from '$lib/components/common/MaxBalanceButton.svelte';
 	import LiquidiumHealthFactor from '$lib/components/liquidium/LiquidiumHealthFactor.svelte';
@@ -14,11 +14,16 @@
 	import ContentWithToolbar from '$lib/components/ui/ContentWithToolbar.svelte';
 	import MessageBox from '$lib/components/ui/MessageBox.svelte';
 	import ModalValue from '$lib/components/ui/ModalValue.svelte';
+	import SkeletonText from '$lib/components/ui/SkeletonText.svelte';
 	import { ZERO } from '$lib/constants/app.constants';
 	import { LIQUIDIUM_BORROWING_POWER_TOLERANCE } from '$lib/constants/liquidium.constants';
 	import type { LiquidiumBorrowPreview } from '$lib/services/liquidium-borrow.services';
 	import { i18n } from '$lib/stores/i18n.store';
-	import type { LiquidiumMarket, LiquidiumPortfolio } from '$lib/types/liquidium';
+	import type {
+		LiquidiumMarket,
+		LiquidiumPortfolio,
+		LiquidiumRailMinimumState
+	} from '$lib/types/liquidium';
 	import type { OptionAmount } from '$lib/types/send';
 	import type { DisplayUnit } from '$lib/types/swap';
 	import type { Token } from '$lib/types/token';
@@ -42,6 +47,8 @@
 		// The least the rail pays out, where it asks for more than the protocol: native SOL and ETH,
 		// through their ck minter.
 		railMinimum?: bigint;
+		// Set while the rail's minimum loads, or when it can't be read: Review waits for it.
+		railMinimumState?: LiquidiumRailMinimumState;
 		// Opens the token-selection step; when set, the token logo becomes a selector.
 		onSelectToken?: () => void;
 		onClose: () => void;
@@ -57,6 +64,7 @@
 		amount = $bindable(),
 		confirmChecked = $bindable(),
 		railMinimum,
+		railMinimumState,
 		onSelectToken,
 		onClose,
 		onNext
@@ -143,6 +151,7 @@
 		hasAmount &&
 			!belowMinimum &&
 			!pricesUnavailable &&
+			isNullish(railMinimumState) &&
 			preview.valid &&
 			(!needsConfirm || confirmChecked)
 	);
@@ -188,10 +197,18 @@
 		</TokenInput>
 	</div>
 
-	<ModalValue>
-		{#snippet label()}{$i18n.liquidium.text.minimum_borrow}{/snippet}
-		{#snippet mainValue()}{minBorrowFormatted}{/snippet}
-	</ModalValue>
+	{#if railMinimumState !== 'unavailable'}
+		<ModalValue>
+			{#snippet label()}{$i18n.liquidium.text.minimum_borrow}{/snippet}
+			{#snippet mainValue()}
+				{#if railMinimumState === 'loading'}
+					<span class="inline-block w-24"><SkeletonText /></span>
+				{:else}
+					{minBorrowFormatted}
+				{/if}
+			{/snippet}
+		</ModalValue>
+	{/if}
 
 	<ModalValue>
 		{#snippet label()}{$i18n.liquidium.text.borrow_apy}{/snippet}
@@ -212,6 +229,12 @@
 	{#if pricesUnavailable}
 		<MessageBox level="warning" styleClass="mt-3">
 			{$i18n.liquidium.text.borrow_prices_unavailable}
+		</MessageBox>
+	{/if}
+
+	{#if railMinimumState === 'unavailable'}
+		<MessageBox level="warning" styleClass="mt-3">
+			{$i18n.liquidium.text.rail_minimum_unavailable}
 		</MessageBox>
 	{/if}
 

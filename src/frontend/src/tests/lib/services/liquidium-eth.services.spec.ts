@@ -53,19 +53,19 @@ describe('liquidium-eth.services', () => {
 			await expect(getLiquidiumEthNativeOutflowMinimum()).resolves.toBeUndefined();
 		});
 
-		it('reads the ckETH minter and ledger uncertified', async () => {
+		it('reads the ckETH minter and ledger certified', async () => {
 			await getLiquidiumEthNativeOutflowMinimum();
 
 			expect(minterInfo).toHaveBeenCalledExactlyOnceWith(
 				expect.objectContaining({
 					minterCanisterId: IC_CKETH_MINTER_CANISTER_ID,
-					certified: false
+					certified: true
 				})
 			);
 			expect(transactionFee).toHaveBeenCalledExactlyOnceWith(
 				expect.objectContaining({
 					ledgerCanisterId: IC_CKETH_LEDGER_CANISTER_ID,
-					certified: false
+					certified: true
 				})
 			);
 		});

@@ -3009,6 +3009,7 @@
 			"withdraw_exceeds_free_collateral": "Cannot withdraw more than your free collateral while debt is open.",
 			"withdraw_exceeds_supplied": "Amount exceeds your supplied balance.",
 			"withdraw_prices_unavailable": "Prices are temporarily unavailable. Withdrawing is disabled until they load.",
+			"rail_minimum_unavailable": "The minimum amount for this network could not be loaded. Please try again later.",
 			"withdraw_risk_info": "Withdrawing collateral lowers your health factor. If it falls too far your remaining collateral can be liquidated.",
 			"withdraw_at_risk_warning": "This withdrawal noticeably lowers your health factor.",
 			"withdraw_high_risk_warning": "This withdrawal puts your position close to liquidation.",

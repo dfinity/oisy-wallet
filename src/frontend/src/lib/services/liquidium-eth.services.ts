@@ -20,15 +20,15 @@ import { AnonymousIdentity } from '@icp-sdk/core/agent';
  * Rounded up to a whole 0.000001 ETH, so the form shows a readable minimum. `undefined` when the
  * minter reports no minimum.
  *
- * Read uncertified, like the native SOL minimum: it only sizes a form, and a slow read would leave
- * the form on the protocol's own minimum for longer.
+ * Read certified, as Convert reads the ckETH minimum: nothing checks it again after the form, and the
+ * read (about 1.5 seconds) mostly happens while the user types the amount.
  */
 export const getLiquidiumEthNativeOutflowMinimum = async (): Promise<bigint | undefined> => {
 	const identity = new AnonymousIdentity();
 
 	const [{ minimum_withdrawal_amount }, ledgerFee] = await Promise.all([
-		minterInfo({ identity, minterCanisterId: IC_CKETH_MINTER_CANISTER_ID, certified: false }),
-		transactionFee({ identity, ledgerCanisterId: IC_CKETH_LEDGER_CANISTER_ID, certified: false })
+		minterInfo({ identity, minterCanisterId: IC_CKETH_MINTER_CANISTER_ID, certified: true }),
+		transactionFee({ identity, ledgerCanisterId: IC_CKETH_LEDGER_CANISTER_ID, certified: true })
 	]);
 
 	const minterMinimum = fromNullable(minimum_withdrawal_amount);

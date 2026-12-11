@@ -3009,6 +3009,7 @@
 			"withdraw_exceeds_free_collateral": "在债务未偿清前，您无法提取超过自由抵押品的金额。",
 			"withdraw_exceeds_supplied": "金额超过您已提供的余额。",
 			"withdraw_prices_unavailable": "价格暂时不可用。加载完成前，提取功能已禁用。",
+			"rail_minimum_unavailable": "",
 			"withdraw_risk_info": "提取抵押品会降低您的健康系数。如果降得太低，您剩余的抵押品可能会被清算。",
 			"withdraw_at_risk_warning": "此笔提取会明显降低您的健康系数。",
 			"withdraw_high_risk_warning": "此笔提取会使您的仓位接近清算。",

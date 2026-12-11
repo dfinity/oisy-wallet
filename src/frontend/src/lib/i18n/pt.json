@@ -3009,6 +3009,7 @@
 			"withdraw_exceeds_free_collateral": "Não podes levantar mais do que a tua garantia livre enquanto houver dívida em aberto.",
 			"withdraw_exceeds_supplied": "O montante excede o teu saldo fornecido.",
 			"withdraw_prices_unavailable": "Os preços estão temporariamente indisponíveis. O levantamento está desativado até serem carregados.",
+			"rail_minimum_unavailable": "",
 			"withdraw_risk_info": "Levantar garantia reduz o teu fator de saúde. Se cair demasiado, a tua garantia restante pode ser liquidada.",
 			"withdraw_at_risk_warning": "Este levantamento reduz notavelmente o teu fator de saúde.",
 			"withdraw_high_risk_warning": "Este levantamento aproxima a tua posição da liquidação.",

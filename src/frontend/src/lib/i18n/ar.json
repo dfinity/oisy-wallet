@@ -3009,6 +3009,7 @@
 			"withdraw_exceeds_free_collateral": "",
 			"withdraw_exceeds_supplied": "",
 			"withdraw_prices_unavailable": "",
+			"rail_minimum_unavailable": "",
 			"withdraw_risk_info": "",
 			"withdraw_at_risk_warning": "",
 			"withdraw_high_risk_warning": "",

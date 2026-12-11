@@ -62,3 +62,6 @@ export interface LiquidiumStoreData {
 	// SDK USD prices for the borrow form's USD math. Empty until loaded.
 	assetPrices: AssetPrices;
 }
+
+// A rail minimum Review waits for: still loading, or it could not be read.
+export type LiquidiumRailMinimumState = 'loading' | 'unavailable';
