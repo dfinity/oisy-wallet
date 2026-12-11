@@ -29,6 +29,7 @@ interface FixtureCase {
 		gross?: string;
 		maxSourceRelease?: string;
 		reason?: string;
+		minSourceAmount?: string;
 	};
 	expectReceive?: string;
 }
@@ -114,8 +115,14 @@ describe('calculateOisyTradeOffer', () => {
 		it.each(cases as FixtureCase[])('$id — $description', (testCase) => {
 			const result = calculateOisyTradeOffer(request(testCase));
 
-			if (testCase.expect.reason) {
-				expect(result).toEqual({ ok: false, reason: testCase.expect.reason });
+			const { reason, minSourceAmount } = testCase.expect;
+
+			if (reason) {
+				expect(result).toEqual({
+					ok: false,
+					reason,
+					...(minSourceAmount && { minSourceAmount: BigInt(minSourceAmount) })
+				});
 
 				return;
 			}
@@ -280,6 +287,74 @@ describe('calculateOisyTradeOffer', () => {
 				reason: 'below_min_notional',
 				minSourceAmount: 5_005_800n
 			});
+		});
+	});
+
+	describe('a Sell under the floor or one lot', () => {
+		// A 0.01 ICP lot and a 5 USDT floor, as above. Selling 1 ICP clears the lot but is
+		// worth 1.545 USDT; the floor needs 3.24 ICP at that bid.
+		const base = request(offerCases[0]);
+		const sellAt = ({ sourceAmount, bids }: { sourceAmount: bigint; bids: PriceLevel[] }) =>
+			calculateOisyTradeOffer({
+				...base,
+				pair: { ...base.pair, lot_size: 1_000_000n, min_notional: 5_000_000n },
+				sourceAmount,
+				depth: { bids, asks: [] }
+			});
+		const oneBid = [{ price: 1_545_000n, quantity: 100_000_000_000n }];
+
+		it('names the smallest Sell the bids take for an amount under the floor', () => {
+			expect(sellAt({ sourceAmount: 100_000_000n, bids: oneBid })).toEqual({
+				ok: false,
+				reason: 'below_min_notional' satisfies OisyTradeOfferRejection,
+				minSourceAmount: 324_000_000n
+			});
+		});
+
+		it('names the same amount for a Sell below one lot', () => {
+			expect(sellAt({ sourceAmount: 500_000n, bids: oneBid })).toEqual({
+				ok: false,
+				reason: 'below_lot' satisfies OisyTradeOfferRejection,
+				minSourceAmount: 324_000_000n
+			});
+		});
+
+		it('offers at exactly that amount, and not one lot less', () => {
+			assert(sellAt({ sourceAmount: 324_000_000n, bids: oneBid }).ok);
+
+			expect(sellAt({ sourceAmount: 323_999_999n, bids: oneBid })).toEqual({
+				ok: false,
+				reason: 'below_min_notional',
+				minSourceAmount: 324_000_000n
+			});
+		});
+
+		it('takes the lower price a larger Sell reaches deeper in the book', () => {
+			// 1 ICP bid at 2 USDT cannot hold the 2.5 ICP the floor needs there, and selling
+			// more reaches the 1 USDT level, where the floor needs 5 ICP.
+			const bids = [
+				{ price: 2_000_000n, quantity: 100_000_000n },
+				{ price: 1_000_000n, quantity: 100_000_000_000n }
+			];
+
+			expect(sellAt({ sourceAmount: 100_000_000n, bids })).toEqual({
+				ok: false,
+				reason: 'below_min_notional',
+				minSourceAmount: 500_000_000n
+			});
+
+			assert(sellAt({ sourceAmount: 500_000_000n, bids }).ok);
+
+			expect(sellAt({ sourceAmount: 499_000_000n, bids }).ok).toBeFalsy();
+		});
+
+		it('names no amount when the bids cannot fill an order worth the floor', () => {
+			expect(
+				sellAt({
+					sourceAmount: 100_000_000n,
+					bids: [{ price: 1_000_000n, quantity: 100_000_000n }]
+				})
+			).toEqual({ ok: false, reason: 'below_min_notional' });
 		});
 	});
 });

@@ -167,10 +167,10 @@
 		},
 		{
 			"id": "sell-below-one-lot",
-			"description": "sell 0.1 ICP under a 0.12 ICP lot",
+			"description": "sell 0.1 ICP under a 0.12 ICP lot; with no floor, one lot is the minimum",
 			"side": "sell",
 			"sourceAmount": "10000000",
-			"expect": { "reason": "below_lot" }
+			"expect": { "reason": "below_lot", "minSourceAmount": "12000000" }
 		},
 		{
 			"id": "buy-below-one-lot",
@@ -205,11 +205,11 @@
 		},
 		{
 			"id": "sell-below-min-notional",
-			"description": "column D's 4.8 USDT notional against a 5 USDT floor",
+			"description": "column D's 4.8 USDT notional against a 5 USDT floor; 1.08 ICP at 5 USDT clears it",
 			"side": "sell",
 			"sourceAmount": "100000000",
 			"pair": { "minNotional": "5000000" },
-			"expect": { "reason": "below_min_notional" }
+			"expect": { "reason": "below_min_notional", "minSourceAmount": "108000000" }
 		},
 		{
 			"id": "sell-above-max-notional",
