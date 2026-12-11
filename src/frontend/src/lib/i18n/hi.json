@@ -16,7 +16,7 @@
 		"cards": {
 			"liquidium": {
 				"title": "",
-				"description": "अपने जमा किए गए कोलैटरल के बदले USDC, USDT, BTC या SOL उधार लें।",
+				"description": "",
 				"action": ""
 			}
 		},
@@ -556,8 +556,8 @@
 			},
 			"liquidium": {
 				"name": "",
-				"one_liner": "USDT के बदले नेटिव Bitcoin और Solana उधार लें और उधार दें।",
-				"description": "Liquidium एक विकेंद्रीकृत क्रॉस-चेन लेंडिंग प्रोटोकॉल है। यह Bitcoin, Ethereum, Internet Computer और Solana को सपोर्ट करता है, साथ ही Ethereum पर USDC और USDT को भी। पारंपरिक DeFi प्रोटोकॉल के विपरीत, Liquidium आपको एक चेन पर कोलैटरल का उपयोग करके दूसरी चेन पर उधार लेने देता है, बिना केंद्रीकृत ब्रिज या रैप्ड टोकन के। Chain Fusion पर्दे के पीछे क्रॉस-चेन ऑपरेशन को सुरक्षित रूप से संभालता है।"
+				"one_liner": "",
+				"description": ""
 			},
 			"icpindex": {
 				"name": "",

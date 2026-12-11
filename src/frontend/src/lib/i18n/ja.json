@@ -16,7 +16,7 @@
 		"cards": {
 			"liquidium": {
 				"title": "",
-				"description": "供給した担保をもとに、USDC、USDT、BTC、SOLを借り入れましょう。",
+				"description": "",
 				"action": ""
 			}
 		},
@@ -556,8 +556,8 @@
 			},
 			"liquidium": {
 				"name": "",
-				"one_liner": "USDTに対して、ネイティブのBitcoinとSolanaを借り入れ・貸し出しできます。",
-				"description": "Liquidiumは分散型のクロスチェーンレンディングプロトコルです。Bitcoin、Ethereum、Internet Computer、Solanaに加え、Ethereum上のUSDCとUSDTに対応しています。従来のDeFiプロトコルとは異なり、Liquidiumでは、あるチェーン上の担保を使って別のチェーンで借り入れができ、中央集権的なブリッジやラップドトークンは不要です。Chain Fusionがクロスチェーン処理を裏側で安全に行います。"
+				"one_liner": "",
+				"description": ""
 			},
 			"icpindex": {
 				"name": "",

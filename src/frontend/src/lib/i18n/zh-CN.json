@@ -16,7 +16,7 @@
 		"cards": {
 			"liquidium": {
 				"title": "",
-				"description": "以您已提供的抵押品借入 USDC、USDT、BTC 或 SOL。",
+				"description": "",
 				"action": ""
 			}
 		},
@@ -556,8 +556,8 @@
 			},
 			"liquidium": {
 				"name": "",
-				"one_liner": "以 USDT 借入和出借原生 Bitcoin 和 Solana。",
-				"description": "Liquidium 是一个去中心化的跨链借贷协议。它支持 Bitcoin、Ethereum、Internet Computer 和 Solana，以及 Ethereum 上的 USDC 和 USDT。与传统 DeFi 协议不同，Liquidium 让您可以使用一条链上的抵押品在另一条链上借款，无需中心化桥接或包装代币。Chain Fusion 在后台安全地处理跨链操作。"
+				"one_liner": "",
+				"description": ""
 			},
 			"icpindex": {
 				"name": "",
