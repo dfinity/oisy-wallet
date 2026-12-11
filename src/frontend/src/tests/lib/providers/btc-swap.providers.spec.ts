@@ -25,11 +25,13 @@ describe('btc-swap.providers', () => {
 		vi.clearAllMocks();
 	});
 
-	// Both BTC providers are on in the default env; the two cases below drop one flag each.
-	it('should register Chain Fusion ahead of NEAR Intents under the default test env', () => {
+	// The providers on in the default env, LI.FI aside, which needs the backend send path; the two
+	// cases below drop one flag each.
+	it('should register Chain Fusion, then NEAR Intents, then Rift under the default test env', () => {
 		expect(btcSwapProviders.map(({ key }) => key)).toEqual([
 			SwapProvider.CHAIN_FUSION,
-			SwapProvider.NEAR_INTENTS
+			SwapProvider.NEAR_INTENTS,
+			SwapProvider.RIFT
 		]);
 		expect(btcSwapProviders.every(({ isEnabled }) => isEnabled)).toBeTruthy();
 	});
@@ -180,12 +182,7 @@ describe('btc-swap.providers', () => {
 			vi.resetModules();
 		});
 
-		// The backend send path defaults off in the test env.
-		it('should leave Rift out under the default test env', () => {
-			expect(keys(btcSwapProviders)).not.toContain(SwapProvider.RIFT);
-		});
-
-		// The deposit goes through the Chain Fusion Signer, as any BTC send, so the backend send path
+		// Its row is created before the Chain Fusion Signer sends the deposit, so the backend send path
 		// plays no part.
 		it.each([false, true])(
 			'should register Rift last once its flag is on, the backend send path on: %s',
@@ -233,7 +230,10 @@ describe('btc-swap.providers', () => {
 		try {
 			const { btcSwapProviders: providers } = await import('$lib/providers/btc-swap.providers');
 
-			expect(providers.map(({ key }) => key)).toEqual([SwapProvider.NEAR_INTENTS]);
+			expect(providers.map(({ key }) => key)).toEqual([
+				SwapProvider.NEAR_INTENTS,
+				SwapProvider.RIFT
+			]);
 		} finally {
 			vi.doUnmock('$env/chain-fusion-swap.env');
 			vi.resetModules();

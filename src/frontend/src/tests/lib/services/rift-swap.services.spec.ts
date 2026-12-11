@@ -1,18 +1,19 @@
 import { sendBtc } from '$btc/services/btc-send.services';
-import { BtcBroadcastUnconfirmedError } from '$btc/types/btc-send';
 import { BNB_MAINNET_TOKEN } from '$env/tokens/tokens-evm/tokens-bsc/tokens.bnb.env';
 import { BTC_MAINNET_TOKEN, BTC_TESTNET_TOKEN } from '$env/tokens/tokens.btc.env';
 import { ETHEREUM_TOKEN } from '$env/tokens/tokens.eth.env';
 import { SOLANA_TOKEN } from '$env/tokens/tokens.sol.env';
 import type { Erc20Token } from '$eth/types/erc20';
-import { BtcBroadcastTransactionCanisterError } from '$lib/canisters/errors';
+import { CanisterInternalError } from '$lib/canisters/errors';
+import { SignerCanisterPaymentError } from '$lib/canisters/signer.errors';
 import { ZERO } from '$lib/constants/app.constants';
 import { RIFT_QUOTE_REFRESH_INTERVAL_MS } from '$lib/constants/swap.constants';
 import { ProgressStepsSwap } from '$lib/enums/progress-steps';
 import { getRiftOrder, postRiftOrder, postRiftQuote } from '$lib/rest/rift.rest';
 import {
 	createActiveUserTransaction,
-	deleteUnbroadcastActiveUserTransaction
+	deleteUnbroadcastActiveUserTransaction,
+	updateActiveUserTransaction
 } from '$lib/services/active-user-transactions.services';
 import {
 	fetchRiftBtcSwap,
@@ -40,7 +41,6 @@ import {
 	mockRiftQuote,
 	mockRiftQuoteRequest
 } from '$tests/mocks/rift.mock';
-import { btcSendViaBackend } from '$tests/utils/btc-env.test-utils';
 
 vi.mock('$lib/rest/rift.rest', () => ({
 	postRiftQuote: vi.fn(),
@@ -54,7 +54,8 @@ vi.mock('$btc/services/btc-send.services', () => ({
 
 vi.mock('$lib/services/active-user-transactions.services', () => ({
 	createActiveUserTransaction: vi.fn(),
-	deleteUnbroadcastActiveUserTransaction: vi.fn()
+	deleteUnbroadcastActiveUserTransaction: vi.fn(),
+	updateActiveUserTransaction: vi.fn()
 }));
 
 vi.mock('$lib/services/swap.services', () => ({
@@ -282,13 +283,21 @@ describe('rift-swap.services', () => {
 		const recheck = (overrides: Partial<RiftOrder> = {}) =>
 			vi.mocked(getRiftOrder).mockResolvedValue({ ...mockRiftOrder, ...overrides });
 
-		// Signs, runs the hook, then broadcasts: refused by `outcome` when given.
-		const broadcast = ({ outcome }: { outcome?: unknown } = {}) =>
-			vi.mocked(sendBtc).mockImplementation(async ({ beforeBroadcast }) => {
-				await beforeBroadcast?.({ txid: TXID });
-
+		// Sends through the Chain Fusion Signer, which signs and broadcasts in one call: fails with
+		// `outcome` before the broadcast when given, or with `afterBroadcast` in the bookkeeping after it.
+		const send = ({
+			outcome,
+			afterBroadcast
+		}: { outcome?: unknown; afterBroadcast?: unknown } = {}) =>
+			vi.mocked(sendBtc).mockImplementation(async ({ onBroadcast }) => {
 				if (outcome !== undefined) {
 					throw outcome;
+				}
+
+				await onBroadcast?.({ txid: TXID });
+
+				if (afterBroadcast !== undefined) {
+					throw afterBroadcast;
 				}
 
 				return TXID;
@@ -312,7 +321,6 @@ describe('rift-swap.services', () => {
 		beforeEach(() => {
 			vi.clearAllMocks();
 			resetRiftQuoteCache();
-			btcSendViaBackend.enabled = true;
 
 			vi.useFakeTimers();
 			// Five minutes before the reviewed quote expires.
@@ -320,13 +328,13 @@ describe('rift-swap.services', () => {
 
 			order();
 			recheck();
-			broadcast();
+			send();
 			vi.mocked(createActiveUserTransaction).mockResolvedValue(mockRiftActiveUserTransaction);
+			vi.mocked(updateActiveUserTransaction).mockResolvedValue(undefined);
 		});
 
 		afterEach(() => {
 			vi.useRealTimers();
-			btcSendViaBackend.enabled = false;
 		});
 
 		it("orders the reviewed quote with the user's own addresses, and pays exactly the quoted amount", async () => {
@@ -347,7 +355,7 @@ describe('rift-swap.services', () => {
 			);
 		});
 
-		it('creates the row before the broadcast, then reads the order once more, ahead of other requests', async () => {
+		it('creates the row and reads the order once more before sending, ahead of other requests', async () => {
 			await fetchRiftBtcSwap(params());
 
 			const [[{ data, externalRefs }]] = vi.mocked(createActiveUserTransaction).mock.calls;
@@ -361,16 +369,40 @@ describe('rift-swap.services', () => {
 			});
 			expect(toRiftExternalRefsMap(externalRefs)).toMatchObject({
 				rift_order_id: mockRiftOrder.id,
-				rift_deposit_address: mockRiftOrder.deposit_address,
-				rift_deposit_tx: TXID
+				rift_deposit_address: mockRiftOrder.deposit_address
 			});
+			// The deposit's transaction does not exist yet.
+			expect(toRiftExternalRefsMap(externalRefs)).not.toHaveProperty('rift_deposit_tx');
 			expect(getRiftOrder).toHaveBeenCalledExactlyOnceWith({
 				orderId: mockRiftOrder.id,
 				urgent: true
 			});
-			expect(vi.mocked(createActiveUserTransaction).mock.invocationCallOrder[0]).toBeLessThan(
-				vi.mocked(getRiftOrder).mock.invocationCallOrder[0]
-			);
+
+			const [created] = vi.mocked(createActiveUserTransaction).mock.invocationCallOrder;
+			const [reread] = vi.mocked(getRiftOrder).mock.invocationCallOrder;
+			const [sent] = vi.mocked(sendBtc).mock.invocationCallOrder;
+
+			expect(created).toBeLessThan(reread);
+			expect(reread).toBeLessThan(sent);
+		});
+
+		it("adds the deposit's txid to its row once broadcast, with the refs it was created with", async () => {
+			await fetchRiftBtcSwap(params());
+
+			const [[{ externalRefs: created }]] = vi.mocked(createActiveUserTransaction).mock.calls;
+
+			expect(updateActiveUserTransaction).toHaveBeenCalledExactlyOnceWith({
+				identity: mockIdentity,
+				id: rowId(),
+				externalRefs: expect.any(Array)
+			});
+
+			const [[{ externalRefs: updated }]] = vi.mocked(updateActiveUserTransaction).mock.calls;
+
+			expect(toRiftExternalRefsMap(updated ?? [])).toEqual({
+				...toRiftExternalRefsMap(created),
+				rift_deposit_tx: TXID
+			});
 		});
 
 		it('keeps the destination token visible and reports its progress', async () => {
@@ -435,17 +467,13 @@ describe('rift-swap.services', () => {
 
 				expect(postRiftOrder).not.toHaveBeenCalled();
 			});
-
-			it('refuses to send without the backend path, which the row needs', async () => {
-				btcSendViaBackend.enabled = false;
-
-				await expect(fetchRiftBtcSwap(params())).rejects.toThrow();
-
-				expect(postRiftOrder).not.toHaveBeenCalled();
-			});
 		});
 
-		describe('right before the broadcast', () => {
+		describe('right before the deposit is sent', () => {
+			afterEach(() => {
+				expect(sendBtc).not.toHaveBeenCalled();
+			});
+
 			it('stops when the order already has a row, and keeps that row', async () => {
 				vi.mocked(createActiveUserTransaction).mockRejectedValue({ AlreadyInFlight: null });
 
@@ -477,7 +505,7 @@ describe('rift-swap.services', () => {
 				});
 			});
 
-			it('deletes its row and stops when the order passed its deadline during signing', async () => {
+			it('deletes its row and stops when the order passed its deadline since it was checked', async () => {
 				recheck({ deposit_deadline: new Date(Date.now() - 1).toISOString() });
 
 				await expectRefused({ reason: 'quoteExpired' });
@@ -497,13 +525,19 @@ describe('rift-swap.services', () => {
 			});
 		});
 
-		describe('after the broadcast', () => {
-			it('deletes the row when the backend refused the broadcast outright', async () => {
-				broadcast({
-					outcome: new BtcBroadcastTransactionCanisterError({ DuplicateInputs: null }, 'refused')
-				});
+		describe('when the send fails', () => {
+			// What `btc_caller_send`'s errors map to: its payment, and its build, signing or the Bitcoin
+			// canister's refusal. It answers with one only before the transaction was taken.
+			it.each([
+				{
+					label: 'payment error',
+					err: new SignerCanisterPaymentError({ UnsupportedPaymentType: null })
+				},
+				{ label: 'internal error', err: new CanisterInternalError('Error sending transaction') }
+			])("deletes the row after the signer's $label, which sent nothing", async ({ err }) => {
+				send({ outcome: err });
 
-				await expect(fetchRiftBtcSwap(params())).rejects.toThrow('refused');
+				await expect(fetchRiftBtcSwap(params())).rejects.toBe(err);
 
 				expect(deleteUnbroadcastActiveUserTransaction).toHaveBeenCalledExactlyOnceWith({
 					identity: mockIdentity,
@@ -512,15 +546,44 @@ describe('rift-swap.services', () => {
 				expect(enableSwapDestinationToken).not.toHaveBeenCalled();
 			});
 
-			it('keeps the row and enables the destination when the broadcast may have gone out', async () => {
-				broadcast({ outcome: new BtcBroadcastUnconfirmedError({ cause: new Error('lost') }) });
+			it('keeps the row and enables the destination when the deposit may have gone out', async () => {
+				const err = new Error('timeout');
 
-				await expect(fetchRiftBtcSwap(params())).rejects.toBeInstanceOf(
-					BtcBroadcastUnconfirmedError
-				);
+				send({ outcome: err });
+
+				await expect(fetchRiftBtcSwap(params())).rejects.toBe(err);
 
 				expect(deleteUnbroadcastActiveUserTransaction).not.toHaveBeenCalled();
-				expect(enableSwapDestinationToken).toHaveBeenCalledOnce();
+				expect(enableSwapDestinationToken).toHaveBeenCalledExactlyOnceWith({
+					destinationToken: USDC_ETHEREUM,
+					identity: mockIdentity
+				});
+			});
+
+			// A canister error there is no refusal: the deposit is out.
+			it('completes the swap when only the bookkeeping after the broadcast fails', async () => {
+				vi.spyOn(console, 'error').mockImplementation(() => {});
+				send({ afterBroadcast: new CanisterInternalError('add pending failed') });
+
+				const progress = vi.fn();
+
+				await expect(fetchRiftBtcSwap(params({ progress }))).resolves.toBeUndefined();
+
+				expect(deleteUnbroadcastActiveUserTransaction).not.toHaveBeenCalled();
+				expect(progress.mock.calls.map(([step]) => step)).toEqual([
+					ProgressStepsSwap.SIGN_TRANSFER,
+					ProgressStepsSwap.SWAP,
+					ProgressStepsSwap.UPDATE_UI
+				]);
+			});
+
+			it('completes the swap when the txid cannot be added to its row', async () => {
+				vi.spyOn(console, 'error').mockImplementation(() => {});
+				vi.mocked(updateActiveUserTransaction).mockRejectedValue(new Error('timeout'));
+
+				await expect(fetchRiftBtcSwap(params())).resolves.toBeUndefined();
+
+				expect(deleteUnbroadcastActiveUserTransaction).not.toHaveBeenCalled();
 			});
 		});
 

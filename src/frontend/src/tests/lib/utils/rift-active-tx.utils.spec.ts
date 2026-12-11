@@ -102,6 +102,19 @@ describe('rift-active-tx.utils', () => {
 			expect(refs.destination_token_symbol).toHaveLength(256);
 			expect(refs).not.toHaveProperty('usd_source_value');
 		});
+
+		// A BTC deposit's row is created before the Chain Fusion Signer sends it.
+		it('leaves the deposit transaction out until it exists', () => {
+			const refs = toRiftCreationRefs({
+				order: mockRiftOrder,
+				sourceToken: BTC_MAINNET_TOKEN,
+				destinationToken: usdc,
+				amount: '0.002'
+			});
+
+			expect(refs).not.toHaveProperty('rift_deposit_tx');
+			expect(refs.rift_order_id).toBe(mockRiftOrder.id);
+		});
 	});
 
 	describe('toRiftStatusUpdate', () => {
@@ -173,6 +186,40 @@ describe('rift-active-tx.utils', () => {
 			expect(
 				learned({ order: { status: 'delivered', amount_out: null, payout_tx: 'x'.repeat(257) } })
 			).toEqual({ rift_status: 'delivered' });
+		});
+
+		describe("the deposit's transaction", () => {
+			const withoutDepositTx = { ...rowRefs, [RIFT_EXTERNAL_REF_KEYS.DEPOSIT_TX]: undefined };
+
+			it.each(['funded', 'delivered'] as const)(
+				'is learned from Rift while the row has none, with the order %s',
+				(status) => {
+					expect(
+						learned({
+							order: { status, amount_out: null, deposit_tx: 'ab'.repeat(32) },
+							refs: withoutDepositTx
+						})
+					).toEqual({ rift_status: status, rift_deposit_tx: 'ab'.repeat(32) });
+				}
+			);
+
+			it('never replaces the one OISY recorded', () => {
+				expect(learned({ order: { status: 'funded', deposit_tx: 'ab'.repeat(32) } })).toEqual({
+					rift_status: 'funded'
+				});
+			});
+
+			it('is left out while Rift has none, or one too long for a ref', () => {
+				expect(learned({ order: { status: 'funded' }, refs: withoutDepositTx })).toEqual({
+					rift_status: 'funded'
+				});
+				expect(
+					learned({
+						order: { status: 'funded', deposit_tx: 'x'.repeat(257) },
+						refs: withoutDepositTx
+					})
+				).toEqual({ rift_status: 'funded' });
+			});
 		});
 	});
 

@@ -583,8 +583,9 @@ Each PR is atomic and updates `docs/ai/PRODUCT.md` when it changes behaviour.
    `rift.rest.ts` and `rift.ts` types, `rift.utils.ts` asset ids (native ids pinned from a live call),
    the `swapService` stub, `swapProvidersDetails` entry and placeholder logo. No behaviour change.
 3. **BTC → EVM quoting and presentation:** the `btcSwapProviders` entry, quote checks, offer
-   mapping, cadence, `SwapDetailsRift`, `SwapRiftEstimateWarning`, the BTC fee row, their three
-   [i18n keys](#i18n) and the widened gates. The flag is still `false`.
+   mapping, cadence, `SwapDetailsRift`,
+   `SwapRiftEstimateWarning`, the BTC fee row, their three [i18n keys](#i18n) and the widened gates.
+   The flag is still `false`.
 4. **BTC → EVM execution and tracking:** pre-send checks, `fetchRiftBtcSwap`, `SwapBtcWizard`
    dispatch, the poller and utils, loader and item branches, analytics and the error
    [i18n keys](#i18n). The flag becomes `LOCAL || STAGING`.
