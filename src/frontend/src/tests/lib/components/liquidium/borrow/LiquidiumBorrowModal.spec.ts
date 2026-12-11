@@ -152,6 +152,45 @@ describe('LiquidiumBorrowModal', () => {
 			expect(liquidiumEthServices.getLiquidiumEthNativeOutflowMinimum).not.toHaveBeenCalled();
 			expect(container).not.toHaveTextContent('0.005005 ETH');
 		});
+
+		// Liquidium would take 0.005 ETH, and the payout would stay stuck in the pool.
+		it('goes back to the amount when the minimum arrives on the review above it', async () => {
+			let resolveMinimum: (minimum: bigint) => void = () => {};
+			vi.mocked(liquidiumEthServices.getLiquidiumEthNativeOutflowMinimum).mockReturnValue(
+				new Promise((resolve) => {
+					resolveMinimum = resolve;
+				})
+			);
+			const executeSpy = vi
+				.spyOn(liquidiumBorrowServices, 'executeLiquidiumBorrow')
+				.mockResolvedValue(undefined);
+
+			const { container, getByPlaceholderText, getByRole } = render(LiquidiumBorrowModal, {
+				props: { market: ethMarket }
+			});
+
+			await fireEvent.input(getByPlaceholderText('0'), { target: { value: '0.005' } });
+
+			const review = getByRole('button', { name: en.send.text.review });
+
+			await waitFor(() => expect(review).toBeEnabled());
+			await fireEvent.click(review);
+
+			const confirm = await waitFor(() =>
+				getByRole('button', { name: en.liquidium.text.action_borrow })
+			);
+
+			resolveMinimum(5_005_000_000_000_000n);
+			await runResolvedPromises();
+
+			await fireEvent.click(confirm);
+
+			await waitFor(() =>
+				expect(container).toHaveTextContent(en.liquidium.text.borrow_below_minimum)
+			);
+
+			expect(executeSpy).not.toHaveBeenCalled();
+		});
 	});
 
 	it('borrows native SOL to the mainnet SOL address', async () => {

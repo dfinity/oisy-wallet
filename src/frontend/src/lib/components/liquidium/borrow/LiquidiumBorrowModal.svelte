@@ -204,6 +204,13 @@
 			return;
 		}
 
+		// The minimum can arrive after the amount reached the review. Liquidium takes a native ETH
+		// payout below it and the payout stays stuck in the pool, so the amount goes back to the form.
+		if (nonNullish(nativeOutflowMinimum) && parsedAmount < nativeOutflowMinimum) {
+			goToStep(WizardStepsLiquidiumBorrow.BORROW);
+			return;
+		}
+
 		const amountBaseUnits = parsedAmount;
 		const receiver = receiverAddress;
 		const { poolId, asset, chain } = selectedMarket;
