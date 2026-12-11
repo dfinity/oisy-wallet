@@ -88,10 +88,14 @@ export type OisyTradeOfferResult =
 			ok: false;
 			reason: OisyTradeOfferRejection;
 			/**
-			 * On a Buy's `below_min_notional` only: the smallest `sourceAmount`, in quote
-			 * smallest units, whose order clears the floor at the price this walk reached.
-			 * A spend at or above `min_notional` can still miss it, because the quantity is
-			 * floored onto the lot grid and the order's notional drops with it.
+			 * The smallest `sourceAmount` the book would take, when the amount was refused
+			 * as too small and the book can say what would do:
+			 *
+			 * - on a Buy's `below_min_notional`, in quote smallest units, at the price this
+			 *   walk reached. A spend at or above `min_notional` can still miss the floor,
+			 *   because the quantity is floored onto the lot grid and the notional with it;
+			 * - on a Sell's `below_lot` or `below_min_notional`, in base smallest units, at
+			 *   the bids' own prices: at least one lot, and enough to clear the floor.
 			 */
 			minSourceAmount?: bigint;
 	  };
