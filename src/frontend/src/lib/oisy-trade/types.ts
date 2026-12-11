@@ -25,6 +25,20 @@ export interface OisyTradeOfferRequest {
 	depth: OrderBookDepth;
 }
 
+/** What the smallest order needs: the request without an amount. */
+export type OisyTradeMinimumRequest = Omit<OisyTradeOfferRequest, 'sourceAmount'>;
+
+/** The smallest order the book would fill, for one side of a pair. */
+export interface OisyTradeMinimum {
+	/** In **source**-token smallest units: base units on a Sell, quote units on a Buy. */
+	sourceAmount: bigint;
+	/**
+	 * Whether one lot is the whole minimum: a single lot already clears `min_notional` at
+	 * the price the minimum is found at, so the floor plays no part in it.
+	 */
+	oneLot: boolean;
+}
+
 /**
  * Why no order is offerable. Venue vocabulary, deliberately not the Swap form's
  * `FieldErrorKind` — the mapping onto that lives in the swap adapter.

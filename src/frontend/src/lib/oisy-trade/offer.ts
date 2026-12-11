@@ -1,6 +1,8 @@
 import type { PriceLevel } from '$declarations/oisy_trade/oisy_trade.did';
 import { ZERO } from '$lib/constants/app.constants';
 import type {
+	OisyTradeMinimum,
+	OisyTradeMinimumRequest,
 	OisyTradeOfferRejection,
 	OisyTradeOfferRequest,
 	OisyTradeOfferResult
@@ -17,6 +19,15 @@ const ceilDiv = ({ numerator, denominator }: { numerator: bigint; denominator: b
 
 const ceilToLot = ({ value, lotSize }: { value: bigint; lotSize: bigint }): bigint =>
 	ceilDiv({ numerator: value, denominator: lotSize }) * lotSize;
+
+// A pair whose grid is non-positive is malformed, not merely unquotable: the canister
+// guarantees both are positive, and dividing by either would surface as an opaque
+// RangeError rather than as the bad input it is.
+const assertPositiveLot = ({ lot_size }: OisyTradeOfferRequest['pair']) => {
+	if (lot_size <= ZERO) {
+		throw new Error(`OISY Trade pair has a non-positive lot size: ${lot_size}`);
+	}
+};
 
 const assertPositivePrice = ({ price }: PriceLevel) => {
 	if (price <= ZERO) {
@@ -60,7 +71,7 @@ const minOrderQuantity = ({
  *
  * Nothing when no level can: the book is too thin to fill an order worth the floor.
  */
-const minBuySourceAmount = ({
+const minBuy = ({
 	asks,
 	minNotional,
 	lotSize,
@@ -70,7 +81,7 @@ const minBuySourceAmount = ({
 	minNotional: bigint;
 	lotSize: bigint;
 	baseUnit: bigint;
-}): bigint | undefined => {
+}): OisyTradeMinimum | undefined => {
 	// Value scaled by `10^baseDecimals`, as `priceCoveringValue` accumulates it.
 	let before = ZERO;
 
@@ -78,16 +89,13 @@ const minBuySourceAmount = ({
 		assertPositivePrice(level);
 
 		const through = before + level.price * level.quantity;
-		const affordsOrder = ceilDiv({
-			numerator:
-				minOrderQuantity({ price: level.price, minNotional, lotSize, baseUnit }) * level.price,
-			denominator: baseUnit
-		});
+		const orderAtPrice = minOrderQuantity({ price: level.price, minNotional, lotSize, baseUnit });
+		const affordsOrder = ceilDiv({ numerator: orderAtPrice * level.price, denominator: baseUnit });
 		const reachesLevel = before / baseUnit + 1n;
 		const spend = affordsOrder > reachesLevel ? affordsOrder : reachesLevel;
 
 		if (spend * baseUnit <= through) {
-			return spend;
+			return { sourceAmount: spend, oneLot: orderAtPrice === lotSize };
 		}
 
 		before = through;
@@ -106,7 +114,7 @@ const minBuySourceAmount = ({
  *
  * Nothing when no level can: the book is too thin to fill an order worth the floor.
  */
-const minSellQuantity = ({
+const minSell = ({
 	bids,
 	minNotional,
 	lotSize,
@@ -116,7 +124,7 @@ const minSellQuantity = ({
 	minNotional: bigint;
 	lotSize: bigint;
 	baseUnit: bigint;
-}): bigint | undefined => {
+}): OisyTradeMinimum | undefined => {
 	let before = ZERO;
 
 	for (const level of bids) {
@@ -128,7 +136,7 @@ const minSellQuantity = ({
 		const quantity = orderAtPrice > reachesLevel ? orderAtPrice : reachesLevel;
 
 		if (quantity <= through) {
-			return quantity;
+			return { sourceAmount: quantity, oneLot: quantity === lotSize };
 		}
 
 		before = through;
@@ -228,6 +236,31 @@ const sweptValue = ({
 };
 
 /**
+ * The smallest amount, in source smallest units, for which the book would fill an order on
+ * `side`: at least one lot, and enough to clear `min_notional`, at the book's own prices.
+ * Independent of any amount typed, so it can name a minimum before one is reached.
+ *
+ * Nothing when the book is too thin to fill an order worth the floor.
+ */
+export const calculateOisyTradeMinimum = ({
+	pair,
+	side,
+	depth
+}: OisyTradeMinimumRequest): OisyTradeMinimum | undefined => {
+	assertPositiveLot(pair);
+
+	const bounds = {
+		minNotional: pair.min_notional,
+		lotSize: pair.lot_size,
+		baseUnit: 10n ** BigInt(pair.base.metadata.decimals)
+	};
+
+	return 'Sell' in side
+		? minSell({ bids: depth.bids, ...bounds })
+		: minBuy({ asks: depth.asks, ...bounds });
+};
+
+/**
  * Quotes a fill-or-kill order against an order-book snapshot.
  *
  * Both sides run the same walk — accumulate levels until the order is covered, take
@@ -259,12 +292,7 @@ export const calculateOisyTradeOffer = ({
 	sourceAmount,
 	depth
 }: OisyTradeOfferRequest): OisyTradeOfferResult => {
-	// A pair whose grid is non-positive is malformed, not merely unquotable: the
-	// canister guarantees both are positive, and dividing by either would surface as
-	// an opaque RangeError rather than as the bad input it is.
-	if (pair.lot_size <= ZERO) {
-		throw new Error(`OISY Trade pair has a non-positive lot size: ${pair.lot_size}`);
-	}
+	assertPositiveLot(pair);
 
 	if (sourceAmount <= ZERO) {
 		return reject('below_lot');
@@ -276,10 +304,7 @@ export const calculateOisyTradeOffer = ({
 	// The smallest amount the book takes depends on the book alone, not on the amount typed,
 	// so every refusal of an amount too small names the same one.
 	const rejectTooSmall = (reason: OisyTradeOfferRejection): OisyTradeOfferResult => {
-		const bounds = { minNotional: pair.min_notional, lotSize: pair.lot_size, baseUnit };
-		const minSourceAmount = isSell
-			? minSellQuantity({ bids: depth.bids, ...bounds })
-			: minBuySourceAmount({ asks: depth.asks, ...bounds });
+		const minSourceAmount = calculateOisyTradeMinimum({ pair, side, depth })?.sourceAmount;
 
 		return { ok: false, reason, ...(nonNullish(minSourceAmount) && { minSourceAmount }) };
 	};
