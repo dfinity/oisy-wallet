@@ -792,7 +792,7 @@ const fetchSwapAmountsICP = async ({
 			throw icpSwapPoolPaused.reason;
 		}
 
-		// Likewise OISY Trade, which would offer from a slightly larger amount: rethrow its
+		// Likewise OISY Trade, which would offer from a larger amount: rethrow its
 		// minimum, so the form names that amount. OISY Trade, too, needs ICRC-2 for the deposit.
 		const oisyTradeMinimum = settledResults.find(
 			(result): result is PromiseRejectedResult =>

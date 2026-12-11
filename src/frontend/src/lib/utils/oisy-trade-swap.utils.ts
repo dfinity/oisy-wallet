@@ -1,4 +1,5 @@
 import type { OrderBookDepth, TradingPairInfo } from '$declarations/oisy_trade/oisy_trade.did';
+import { ZERO } from '$lib/constants/app.constants';
 import { calculateOisyTradeOffer } from '$lib/oisy-trade';
 import type { OisyTradeResolvedOrder } from '$lib/types/oisy-trade-swap';
 import type { SwapCategorizedTokenIds } from '$lib/types/swap';
@@ -245,15 +246,19 @@ export const toOisyTradeCandidSide = toCandidSide;
  * snapshot, so this reports only the two objections a pair settles on its own, and
  * both are certain rather than likely:
  *
- * - a **Sell** below one lot floors to a zero quantity, whatever the book says;
+ * - a **Sell** below one lot floors to a zero quantity, whatever the book says —
+ *   named only on a pair with no `min_notional`. With a floor, one lot is the whole
+ *   minimum only if a lot is worth the floor, which only the bids' prices can tell,
+ *   so the quote fetches the book and names the real minimum instead;
  * - a **Buy** spending less than `min_notional` cannot clear the floor either, since
  *   an order's notional is its reserve and the reserve never exceeds the spend.
  *
  * They are also the only two objections a user can act on: both say "type more".
  * Every other absence — a book too thin, a notional that only binds once the price
- * is known — depends on the book, so it returns `undefined`. The quote names the one
- * a user can act on, a Buy whose lot-floored order misses `min_notional`, with the
- * amount that clears it; the rest fall back to the generic "swap is not offered".
+ * is known — depends on the book, so it returns `undefined`. The quote names the ones
+ * a user can act on — a Buy whose lot-floored order misses `min_notional`, a Sell
+ * under one lot or the floor — with the amount that clears it; the rest fall back to
+ * the generic "swap is not offered".
  *
  * Where both bind at once the module may name the lot and this the notional. Both
  * statements are true and both point the same way, and the notional is the one the
@@ -281,7 +286,7 @@ export const oisyTradeAmountObjection = ({
 	}
 
 	if (side === 'sell') {
-		return amount < pair.lot_size ? 'lot' : undefined;
+		return pair.min_notional === ZERO && amount < pair.lot_size ? 'lot' : undefined;
 	}
 
 	return amount < pair.min_notional ? 'min_notional' : undefined;
