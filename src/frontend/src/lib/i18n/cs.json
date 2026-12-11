@@ -15,9 +15,9 @@
 		},
 		"cards": {
 			"liquidium": {
-				"title": "",
-				"description": "",
-				"action": ""
+				"title": "Liquidium",
+				"description": "Půjč si USDC, USDT, BTC nebo SOL oproti svému poskytnutému zajištění.",
+				"action": "Půjčit si"
 			}
 		},
 		"provider_unavailable": {
@@ -555,9 +555,9 @@
 				"description": ""
 			},
 			"liquidium": {
-				"name": "",
-				"one_liner": "",
-				"description": ""
+				"name": "Liquidium",
+				"one_liner": "Půjčuj si a půjčuj nativní Bitcoin a Solanu oproti USDT.",
+				"description": "Liquidium je decentralizovaný cross-chain lending protokol. Podporuje Bitcoin, Ethereum, Internet Computer a Solanu, stejně jako USDC a USDT na Ethereu. Na rozdíl od tradičních DeFi protokolů ti Liquidium umožňuje použít zajištění na jednom chainu k půjčce na jiném, bez centralizovaných bridge nebo wrapped tokenů. Chain Fusion bezpečně zajišťuje cross-chain operace na pozadí."
 			},
 			"icpindex": {
 				"name": "",

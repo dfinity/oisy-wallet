@@ -15,9 +15,9 @@
 		},
 		"cards": {
 			"liquidium": {
-				"title": "",
-				"description": "",
-				"action": ""
+				"title": "Liquidium",
+				"description": "공급한 담보로 USDC, USDT, BTC 또는 SOL을 대출받으세요.",
+				"action": "대출받기"
 			}
 		},
 		"provider_unavailable": {
@@ -555,9 +555,9 @@
 				"description": "Parcl은 사용자가 합성 부동산 지수를 롱 또는 숏할 수 있는 부동산 가격 영구 계약을 위한 솔라나 기반 탈중앙화 거래소입니다. Parcl Labs의 가격 데이터와 LP 지원 유동성을 사용하여 크로스 마진 거래를 제공합니다. 이 프로토콜은 기초 부동산을 보유하지 않고도 실물 자산 성과에 노출을 원하는 트레이더를 위해 맞춤화되었습니다."
 			},
 			"liquidium": {
-				"name": "",
-				"one_liner": "",
-				"description": ""
+				"name": "Liquidium",
+				"one_liner": "USDT를 상대로 네이티브 Bitcoin과 Solana를 빌리고 빌려주세요.",
+				"description": "Liquidium은 탈중앙화 크로스체인 대출 프로토콜입니다. Bitcoin, Ethereum, Internet Computer, Solana는 물론 Ethereum의 USDC와 USDT도 지원합니다. 기존 DeFi 프로토콜과 달리 Liquidium을 사용하면 한 체인의 담보로 다른 체인에서 대출받을 수 있으며, 중앙화된 브리지나 래핑된 토큰이 필요하지 않습니다. Chain Fusion이 크로스체인 작업을 백그라운드에서 안전하게 처리합니다."
 			},
 			"icpindex": {
 				"name": "",

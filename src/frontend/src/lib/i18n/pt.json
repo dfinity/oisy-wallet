@@ -15,9 +15,9 @@
 		},
 		"cards": {
 			"liquidium": {
-				"title": "",
-				"description": "",
-				"action": ""
+				"title": "Liquidium",
+				"description": "Pede emprestado USDC, USDT, BTC ou SOL contra a garantia que forneceste.",
+				"action": "Pedir emprestado"
 			}
 		},
 		"provider_unavailable": {
@@ -555,9 +555,9 @@
 				"description": ""
 			},
 			"liquidium": {
-				"name": "",
-				"one_liner": "",
-				"description": ""
+				"name": "Liquidium",
+				"one_liner": "Pede emprestado e empresta Bitcoin e Solana nativos contra USDT.",
+				"description": "A Liquidium é um protocolo de empréstimo cross-chain descentralizado. Suporta Bitcoin, Ethereum, o Internet Computer e Solana, bem como USDC e USDT no Ethereum. Ao contrário dos protocolos DeFi tradicionais, a Liquidium permite-te usar uma garantia numa chain para pedir emprestado noutra, sem pontes centralizadas ou tokens wrapped. A Chain Fusion trata das operações cross-chain de forma segura nos bastidores."
 			},
 			"icpindex": {
 				"name": "",
