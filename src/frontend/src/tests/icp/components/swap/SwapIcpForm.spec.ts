@@ -909,6 +909,40 @@ describe('SwapIcpForm', () => {
 			).not.toBeInTheDocument();
 		});
 
+		// Where one lot costs more than the floor, the pair alone would understate the
+		// minimum, so the book's figure wins over it.
+		it('names what one lot costs, from the quote, for a buy under the floor', async () => {
+			const { container, getByText, queryByText } = renderWithOisyTradePair({
+				amountForSwap: 3,
+				minNotional: 5_000_000n,
+				sourceToken: usdcToken,
+				destinationToken: icpToken,
+				quoteError: { type: 'oisy-trade-minimum', minAmount: 10_000_000n }
+			});
+
+			await enterAmount({ container, value: '3' });
+
+			await waitFor(() => {
+				expect(
+					getByText(
+						replacePlaceholders(en.swap.text.oisy_trade_rounding_minimum_info, {
+							$amount: '10',
+							$symbol: 'ckUSDC'
+						})
+					).closest('.bg-brand-light')
+				).not.toBeNull();
+			});
+
+			expect(
+				queryByText(
+					replacePlaceholders(en.swap.text.oisy_trade_minimum_info, {
+						$amount: '5',
+						$symbol: 'ckUSDC'
+					})
+				)
+			).not.toBeInTheDocument();
+		});
+
 		// A sell's floor is in the other token, so only the bids' prices turn it into ICP.
 		it('names the sell minimum the quote reports', async () => {
 			const { container, getByText, queryByText } = renderWithOisyTradePair({
