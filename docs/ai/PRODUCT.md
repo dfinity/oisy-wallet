@@ -1195,6 +1195,7 @@ When no provider offers a swap and OISY Trade would offer it for a larger amount
 
 - Buying with less than the pair's minimum order value: "OISY Trade requires a minimum of 5 ckUSDT."
 - Buying with the minimum order value or a little more, up to the amount whose order clears it: "With current prices and rounding, OISY Trade requires a minimum of 5.0058 ckUSDT." A buy's quantity is rounded down to whole lots at the order book's price, so spending exactly the minimum buys an order worth slightly less. The amount shown is the smallest spend that clears the minimum at the current price, so it moves with the book.
+- Buying with less than one lot costs, on a pair where one lot is worth more than the minimum order value: the same text, with what one lot costs at the order book's prices.
 - Selling less than the amount whose order clears the minimum order value: "With current prices and rounding, OISY Trade requires a minimum of 3.24 ICP." The minimum order value is in the other token, so the order book's prices turn it into an amount to sell, rounded up to whole lots. Where one lot is already worth the minimum, the form says "OISY Trade requires a minimum of 0.01 ICP." instead, and on a pair with no minimum order value it says so without asking the order book.
 
 ### 1Sec restricted to the unwrapping direction
