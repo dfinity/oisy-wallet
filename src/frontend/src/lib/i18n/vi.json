@@ -2,7 +2,7 @@
 	"borrow": {
 		"text": {
 			"header_title": "Chào mừng đến với Vay!",
-			"header_description": "",
+			"header_description": "Tiếp cận thanh khoản mà không cần bán. Vay stablecoin bằng cách thế chấp BTC, ICP, SOL và nhiều tài sản khác của bạn.",
 			"borrowing_options": "Tùy chọn vay",
 			"borrowing_potential": "Tiềm năng vay",
 			"borrowing_power_hint": "Ước tính số tiền bạn có thể vay nếu thế chấp tài sản của mình, theo mức lãi suất tốt nhất hiện có.",
@@ -16,7 +16,7 @@
 		"cards": {
 			"liquidium": {
 				"title": "",
-				"description": "",
+				"description": "Vay USDC, USDT, BTC hoặc SOL dựa trên tài sản thế chấp bạn đã cung cấp.",
 				"action": ""
 			}
 		},
@@ -556,8 +556,8 @@
 			},
 			"liquidium": {
 				"name": "",
-				"one_liner": "",
-				"description": ""
+				"one_liner": "Vay và cho vay Bitcoin và Solana gốc dựa trên USDT.",
+				"description": "Liquidium là một giao thức cho vay xuyên chuỗi phi tập trung. Giao thức hỗ trợ Bitcoin, Ethereum, Internet Computer và Solana, cũng như USDC và USDT trên Ethereum. Không giống các giao thức DeFi truyền thống, Liquidium cho phép bạn dùng tài sản thế chấp trên một chuỗi để vay trên chuỗi khác, mà không cần cầu nối tập trung hay token bọc (wrapped). Chain Fusion xử lý an toàn các hoạt động xuyên chuỗi ở phía sau."
 			},
 			"icpindex": {
 				"name": "",
@@ -3031,8 +3031,8 @@
 		"info": {
 			"title": "Liquidium là gì",
 			"description": "Liquidium là một giao thức cho vay phi tập trung, không lưu ký, cho phép bạn cung cấp hoặc vay trên nhiều mạng blockchain. Được xây dựng trên Internet Computer, nó cho phép cho vay xuyên chuỗi mà không cần cầu nối tập trung hay token bọc (wrapped).",
-			"fact_1_title": "",
-			"fact_1_description": "",
+			"fact_1_title": "Kiếm lời từ BTC và SOL của bạn",
+			"fact_1_description": "Cho vay Bitcoin hoặc Solana của bạn để kiếm lợi suất từ các khoản vay có thế chấp vượt mức.",
 			"fact_2_title": "Không lưu ký",
 			"fact_2_description": "Khoản tiền gửi được bảo vệ bởi hợp đồng thông minh on-chain, không có sự kiểm soát tập trung.",
 			"fact_3_title": "Bản địa, xuyên chuỗi",

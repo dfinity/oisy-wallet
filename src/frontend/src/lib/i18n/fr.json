@@ -2,7 +2,7 @@
 	"borrow": {
 		"text": {
 			"header_title": "Bienvenue dans Emprunter !",
-			"header_description": "",
+			"header_description": "Accédez à des liquidités sans vendre. Empruntez des stablecoins contre vos BTC, ICP, SOL et plus encore.",
 			"borrowing_options": "Options d'emprunt",
 			"borrowing_potential": "Potentiel d'emprunt",
 			"borrowing_power_hint": "Une estimation du montant que vous pourriez emprunter si vous fournissiez vos actifs en garantie, au meilleur taux disponible.",
@@ -16,7 +16,7 @@
 		"cards": {
 			"liquidium": {
 				"title": "",
-				"description": "",
+				"description": "Empruntez des USDC, USDT, BTC ou SOL contre votre garantie fournie.",
 				"action": ""
 			}
 		},
@@ -556,8 +556,8 @@
 			},
 			"liquidium": {
 				"name": "",
-				"one_liner": "",
-				"description": ""
+				"one_liner": "Empruntez et prêtez du Bitcoin et du Solana natifs contre des USDT.",
+				"description": "Liquidium est un protocole de prêt cross-chain décentralisé. Il prend en charge Bitcoin, Ethereum, Internet Computer et Solana, ainsi que l'USDC et l'USDT sur Ethereum. Contrairement aux protocoles DeFi traditionnels, Liquidium vous permet d'utiliser une garantie sur une chaîne pour emprunter sur une autre, sans ponts centralisés ni tokens enveloppés. Chain Fusion gère les opérations cross-chain en toute sécurité en arrière-plan."
 			},
 			"icpindex": {
 				"name": "",
@@ -3031,8 +3031,8 @@
 		"info": {
 			"title": "Qu'est-ce que Liquidium",
 			"description": "Liquidium est un protocole de prêt décentralisé et non custodial où vous pouvez fournir ou emprunter sur plusieurs réseaux blockchain. Construit sur Internet Computer, il permet des prêts cross-chain sans ponts centralisés ni tokens enveloppés.",
-			"fact_1_title": "",
-			"fact_1_description": "",
+			"fact_1_title": "Gagnez avec votre BTC et votre SOL",
+			"fact_1_description": "Prêtez votre Bitcoin ou votre Solana pour obtenir un rendement sur des prêts surcollatéralisés.",
 			"fact_2_title": "Non custodial",
 			"fact_2_description": "Les dépôts sont sécurisés par des smart contracts onchain, sans contrôle centralisé.",
 			"fact_3_title": "Natif, Cross-Chain",

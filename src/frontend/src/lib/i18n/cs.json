@@ -2,7 +2,7 @@
 	"borrow": {
 		"text": {
 			"header_title": "Vítejte u půjček!",
-			"header_description": "",
+			"header_description": "Získej likviditu, aniž bys musel(a) prodávat. Půjč si stablecoiny oproti svým BTC, ICP, SOL a dalším aktivům.",
 			"borrowing_options": "Možnosti půjček",
 			"borrowing_potential": "Potenciál půjčky",
 			"borrowing_power_hint": "Odhad toho, kolik by sis mohl(a) půjčit, kdybys své assety poskytl(a) jako zajištění, za nejlepší dostupnou sazbu.",
@@ -16,7 +16,7 @@
 		"cards": {
 			"liquidium": {
 				"title": "",
-				"description": "",
+				"description": "Půjč si USDC, USDT, BTC nebo SOL oproti svému poskytnutému zajištění.",
 				"action": ""
 			}
 		},
@@ -556,8 +556,8 @@
 			},
 			"liquidium": {
 				"name": "",
-				"one_liner": "",
-				"description": ""
+				"one_liner": "Půjčuj si a půjčuj nativní Bitcoin a Solanu oproti USDT.",
+				"description": "Liquidium je decentralizovaný cross-chain lending protokol. Podporuje Bitcoin, Ethereum, Internet Computer a Solanu, stejně jako USDC a USDT na Ethereu. Na rozdíl od tradičních DeFi protokolů ti Liquidium umožňuje použít zajištění na jednom chainu k půjčce na jiném, bez centralizovaných bridge nebo wrapped tokenů. Chain Fusion bezpečně zajišťuje cross-chain operace na pozadí."
 			},
 			"icpindex": {
 				"name": "",
@@ -3031,8 +3031,8 @@
 		"info": {
 			"title": "Co je Liquidium",
 			"description": "Liquidium je decentralizovaný, non-custodial lending protokol, ve kterém můžeš poskytovat nebo si půjčovat napříč více blockchainovými sítěmi. Je postaven na Internet Computeru a umožňuje cross-chain lending bez centralizovaných bridge nebo wrapped tokenů.",
-			"fact_1_title": "",
-			"fact_1_description": "",
+			"fact_1_title": "Vydělávej na svém BTC a SOL",
+			"fact_1_description": "Půjčuj svůj Bitcoin nebo svou Solanu a získávej výnos z nadměrně zajištěných půjček.",
 			"fact_2_title": "Non-Custodial",
 			"fact_2_description": "Vklady jsou zajištěny onchain smart kontrakty, bez centralizované kontroly.",
 			"fact_3_title": "Nativní, Cross-Chain",

@@ -2,7 +2,7 @@
 	"borrow": {
 		"text": {
 			"header_title": "उधार में आपका स्वागत है!",
-			"header_description": "",
+			"header_description": "बिना बेचे लिक्विडिटी पाएं। अपने BTC, ICP, SOL और अन्य एसेट्स के बदले स्टेबलकॉइन उधार लें।",
 			"borrowing_options": "उधार के विकल्प",
 			"borrowing_potential": "उधार क्षमता",
 			"borrowing_power_hint": "यह अनुमान है कि यदि आप अपने एसेट्स को कोलैटरल के रूप में देते हैं, तो सबसे अच्छी उपलब्ध दर पर आप कितना उधार ले सकते हैं।",
@@ -16,7 +16,7 @@
 		"cards": {
 			"liquidium": {
 				"title": "",
-				"description": "",
+				"description": "अपने जमा किए गए कोलैटरल के बदले USDC, USDT, BTC या SOL उधार लें।",
 				"action": ""
 			}
 		},
@@ -556,8 +556,8 @@
 			},
 			"liquidium": {
 				"name": "",
-				"one_liner": "",
-				"description": ""
+				"one_liner": "USDT के बदले नेटिव Bitcoin और Solana उधार लें और उधार दें।",
+				"description": "Liquidium एक विकेंद्रीकृत क्रॉस-चेन लेंडिंग प्रोटोकॉल है। यह Bitcoin, Ethereum, Internet Computer और Solana को सपोर्ट करता है, साथ ही Ethereum पर USDC और USDT को भी। पारंपरिक DeFi प्रोटोकॉल के विपरीत, Liquidium आपको एक चेन पर कोलैटरल का उपयोग करके दूसरी चेन पर उधार लेने देता है, बिना केंद्रीकृत ब्रिज या रैप्ड टोकन के। Chain Fusion पर्दे के पीछे क्रॉस-चेन ऑपरेशन को सुरक्षित रूप से संभालता है।"
 			},
 			"icpindex": {
 				"name": "",
@@ -3031,8 +3031,8 @@
 		"info": {
 			"title": "Liquidium क्या है",
 			"description": "Liquidium एक विकेंद्रीकृत, नॉन-कस्टोडियल लेंडिंग प्रोटोकॉल है, जहां आप कई ब्लॉकचेन नेटवर्क में एसेट्स जमा कर सकते हैं या उधार ले सकते हैं। यह Internet Computer पर बना है और बिना केंद्रीकृत ब्रिज या रैप्ड टोकन के क्रॉस-चेन लेंडिंग को संभव बनाता है।",
-			"fact_1_title": "",
-			"fact_1_description": "",
+			"fact_1_title": "अपने BTC और SOL पर कमाएं",
+			"fact_1_description": "अपना Bitcoin या Solana उधार दें और ओवर-कोलैटरलाइज़्ड लोन से यील्ड कमाएं।",
 			"fact_2_title": "नॉन-कस्टोडियल",
 			"fact_2_description": "जमा राशि ऑनचेन स्मार्ट कॉन्ट्रैक्ट्स द्वारा सुरक्षित है, बिना किसी केंद्रीकृत नियंत्रण के।",
 			"fact_3_title": "नेटिव, क्रॉस-चेन",

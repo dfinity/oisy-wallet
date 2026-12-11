@@ -2,7 +2,7 @@
 	"borrow": {
 		"text": {
 			"header_title": "Witaj w sekcji Pożyczki!",
-			"header_description": "",
+			"header_description": "Uzyskaj płynność bez sprzedaży. Pożycz stablecoiny pod zastaw swoich BTC, ICP, SOL i innych aktywów.",
 			"borrowing_options": "Opcje pożyczki",
 			"borrowing_potential": "Potencjał pożyczkowy",
 			"borrowing_power_hint": "Szacunkowa kwota, jaką mógłbyś/mogłabyś pożyczyć, gdybyś przekazał(a) swoje aktywa jako zabezpieczenie, po najlepszej dostępnej stawce.",
@@ -16,7 +16,7 @@
 		"cards": {
 			"liquidium": {
 				"title": "",
-				"description": "",
+				"description": "Pożycz USDC, USDT, BTC lub SOL pod zastaw dostarczonego zabezpieczenia.",
 				"action": ""
 			}
 		},
@@ -556,8 +556,8 @@
 			},
 			"liquidium": {
 				"name": "",
-				"one_liner": "",
-				"description": ""
+				"one_liner": "Pożyczaj i udzielaj pożyczek natywnego Bitcoina i Solany pod zastaw USDT.",
+				"description": "Liquidium to zdecentralizowany protokół pożyczkowy cross-chain. Obsługuje Bitcoin, Ethereum, Internet Computer i Solanę, a także USDC i USDT na Ethereum. W przeciwieństwie do tradycyjnych protokołów DeFi Liquidium pozwala ci użyć zabezpieczenia na jednym łańcuchu, aby pożyczyć na innym, bez scentralizowanych mostów czy tokenów wrapped. Chain Fusion bezpiecznie obsługuje operacje cross-chain w tle."
 			},
 			"icpindex": {
 				"name": "",
@@ -3031,8 +3031,8 @@
 		"info": {
 			"title": "Czym jest Liquidium",
 			"description": "Liquidium to zdecentralizowany, niepowierniczy protokół pożyczkowy, w którym możesz dostarczać aktywa lub pożyczać w wielu sieciach blockchain. Zbudowany na Internet Computer, umożliwia pożyczki cross-chain bez scentralizowanych mostów czy tokenów wrapped.",
-			"fact_1_title": "",
-			"fact_1_description": "",
+			"fact_1_title": "Zarabiaj na swoim BTC i SOL",
+			"fact_1_description": "Pożyczaj swojego Bitcoina lub Solanę, aby uzyskać zysk z nadzabezpieczonych pożyczek.",
 			"fact_2_title": "Niepowierniczy",
 			"fact_2_description": "Depozyty są zabezpieczone przez smart kontrakty onchain, bez scentralizowanej kontroli.",
 			"fact_3_title": "Natywny, Cross-Chain",

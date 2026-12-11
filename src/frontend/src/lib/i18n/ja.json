@@ -2,7 +2,7 @@
 	"borrow": {
 		"text": {
 			"header_title": "借りるへようこそ！",
-			"header_description": "",
+			"header_description": "売却せずに流動性を得られます。BTC、ICP、SOLなどを担保にステーブルコインを借り入れましょう。",
 			"borrowing_options": "借入オプション",
 			"borrowing_potential": "借入可能額",
 			"borrowing_power_hint": "資産を担保として提供した場合に、最良の金利でどれくらい借り入れできるかの見積もりです。",
@@ -16,7 +16,7 @@
 		"cards": {
 			"liquidium": {
 				"title": "",
-				"description": "",
+				"description": "供給した担保をもとに、USDC、USDT、BTC、SOLを借り入れましょう。",
 				"action": ""
 			}
 		},
@@ -556,8 +556,8 @@
 			},
 			"liquidium": {
 				"name": "",
-				"one_liner": "",
-				"description": ""
+				"one_liner": "USDTに対して、ネイティブのBitcoinとSolanaを借り入れ・貸し出しできます。",
+				"description": "Liquidiumは分散型のクロスチェーンレンディングプロトコルです。Bitcoin、Ethereum、Internet Computer、Solanaに加え、Ethereum上のUSDCとUSDTに対応しています。従来のDeFiプロトコルとは異なり、Liquidiumでは、あるチェーン上の担保を使って別のチェーンで借り入れができ、中央集権的なブリッジやラップドトークンは不要です。Chain Fusionがクロスチェーン処理を裏側で安全に行います。"
 			},
 			"icpindex": {
 				"name": "",
@@ -3031,8 +3031,8 @@
 		"info": {
 			"title": "Liquidiumとは",
 			"description": "Liquidiumは分散型かつノンカストディアルなレンディングプロトコルで、複数のブロックチェーンネットワークをまたいで供給または借入ができます。Internet Computer上に構築されており、中央集権的なブリッジやラップドトークンなしでクロスチェーンレンディングを実現します。",
-			"fact_1_title": "",
-			"fact_1_description": "",
+			"fact_1_title": "BTCとSOLで収益を得る",
+			"fact_1_description": "BitcoinやSolanaを貸し出して、担保過剰型ローンから利回りを得られます。",
 			"fact_2_title": "ノンカストディアル",
 			"fact_2_description": "預け入れはオンチェーンのスマートコントラクトによって保護されており、中央集権的な管理はありません。",
 			"fact_3_title": "ネイティブ、クロスチェーン",
