@@ -779,21 +779,12 @@ const fetchSwapAmountsICP = async ({
 		[]
 	);
 
-	// Nothing is offered, and ICPSwap would have offered but its pool for the pair is paused:
-	// rethrow the pause, so the form names it instead of the generic "swap is not offered".
-	// ICPSwap offers nothing for a source without ICRC-2, so the pause is no reason there.
+	// Nothing is offered, but a provider named why: rethrow that, so the form names it instead
+	// of the generic "swap is not offered". Both providers that can name one need ICRC-2 for
+	// the deposit, so neither reason applies to a source without it.
 	if (mappedProvidersResults.length === 0 && isSourceTokenIcrc2) {
-		const icpSwapPoolPaused = settledResults.find(
-			(result): result is PromiseRejectedResult =>
-				result.status === 'rejected' && result.reason instanceof IcpSwapPoolPausedError
-		);
-
-		if (nonNullish(icpSwapPoolPaused)) {
-			throw icpSwapPoolPaused.reason;
-		}
-
-		// Likewise OISY Trade, which would offer from a larger amount: rethrow its
-		// minimum, so the form names that amount. OISY Trade, too, needs ICRC-2 for the deposit.
+		// OISY Trade would offer from a larger amount: rethrow its minimum, so the form names
+		// that amount. It goes first, because it says a swap is possible.
 		const oisyTradeMinimum = settledResults.find(
 			(result): result is PromiseRejectedResult =>
 				result.status === 'rejected' && result.reason instanceof OisyTradeMinimumAmountError
@@ -801,6 +792,16 @@ const fetchSwapAmountsICP = async ({
 
 		if (nonNullish(oisyTradeMinimum)) {
 			throw oisyTradeMinimum.reason;
+		}
+
+		// ICPSwap would have offered, but its pool for the pair is paused.
+		const icpSwapPoolPaused = settledResults.find(
+			(result): result is PromiseRejectedResult =>
+				result.status === 'rejected' && result.reason instanceof IcpSwapPoolPausedError
+		);
+
+		if (nonNullish(icpSwapPoolPaused)) {
+			throw icpSwapPoolPaused.reason;
 		}
 	}
 

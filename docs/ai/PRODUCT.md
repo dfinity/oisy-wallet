@@ -1191,7 +1191,7 @@ NEAR Intents does: 1Click signs a minimum receive amount derived from the slippa
 
 ### OISY Trade minimums
 
-When no provider offers a swap and OISY Trade would offer it for a larger amount, the form says so in an info box instead of "This swap is currently not offered." It is info, not an error: the amount is valid, and only OISY Trade sets a floor above it. Review stays disabled because there is no offer.
+When no provider offers a swap and OISY Trade would offer it for a larger amount, the form says so in an info box instead of "This swap is currently not offered." It is info, not an error: the amount is valid, and only OISY Trade sets a floor above it. Review stays disabled because there is no offer. When ICPSwap has paused its pool for the pair as well, the form shows only the OISY Trade minimum: it says a swap is possible for a larger amount, while the pause says only that one pool takes none.
 
 - Buying with less than the pair's minimum order value: "OISY Trade requires a minimum of 5 ckUSDT."
 - Buying with the minimum order value or a little more, up to the amount whose order clears it: "With current prices and rounding, OISY Trade requires a minimum of 5.0058 ckUSDT." A buy's quantity is rounded down to whole lots at the order book's price, so spending exactly the minimum buys an order worth slightly less. The amount shown is the smallest spend that clears the minimum at the current price, so it moves with the book.

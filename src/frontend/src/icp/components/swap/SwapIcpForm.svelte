@@ -299,9 +299,13 @@
 	let messageBoxInfo = $derived(infoMessage ?? oisyTradeInfoMessage);
 
 	// ICPSwap still quotes from a paused pool, but that quote is no offer. When nothing else is
-	// offered, the fan-out names the pause, and the form says so instead of "not offered".
+	// offered, the fan-out names the pause, and the form says so instead of "not offered" —
+	// unless OISY Trade names a minimum: that says a swap is possible for a larger amount,
+	// the pause only that this one pool takes none.
 	let icpSwapPoolPausedMessage = $derived(
-		noOfferQuoted && $swapAmountsStore?.quoteError?.type === 'icp-swap-pool-paused'
+		noOfferQuoted &&
+			isNullish(oisyTradeInfoMessage) &&
+			$swapAmountsStore?.quoteError?.type === 'icp-swap-pool-paused'
 			? $i18n.swap.text.icp_swap_pool_paused_info
 			: undefined
 	);
@@ -391,7 +395,7 @@
 			</div>
 		{/if}
 
-		<!-- A box of its own: an OISY Trade minimum can stand at the same time, and both are true. -->
+		<!-- A box of its own: the minter's info can stand at the same time, and both are true. -->
 		{#if nonNullish(icpSwapPoolPausedMessage)}
 			<div in:fade>
 				<MessageBox level="info">{icpSwapPoolPausedMessage}</MessageBox>

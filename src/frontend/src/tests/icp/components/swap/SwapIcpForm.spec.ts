@@ -776,10 +776,10 @@ describe('SwapIcpForm', () => {
 			oisyTradeStore.reset();
 		});
 
-		// Both reasons are true at once, so neither may hide the other: the OISY Trade minimum
-		// and the paused ICPSwap pool each get a box.
-		it('names a paused ICPSwap pool next to the lot grid', async () => {
-			const { container, getByText } = renderWithOisyTradePair({
+		// The OISY Trade minimum says a swap is possible for a larger amount; the pause says
+		// only that one pool takes none. So the minimum wins.
+		it('names the OISY Trade minimum instead of a paused ICPSwap pool', async () => {
+			const { container, getByText, queryByText } = renderWithOisyTradePair({
 				amountForSwap: 0.005,
 				quoteError: { type: 'icp-swap-pool-paused' }
 			});
@@ -790,7 +790,7 @@ describe('SwapIcpForm', () => {
 				expect(getByText(lotMessage)).toBeInTheDocument();
 			});
 
-			expect(getByText(en.swap.text.icp_swap_pool_paused_info)).toBeInTheDocument();
+			expect(queryByText(en.swap.text.icp_swap_pool_paused_info)).not.toBeInTheDocument();
 		});
 
 		it('names the lot grid when the amount is below one lot', async () => {
