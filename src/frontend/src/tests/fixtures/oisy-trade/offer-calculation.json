@@ -174,10 +174,10 @@
 		},
 		{
 			"id": "buy-below-one-lot",
-			"description": "buy with 0.5 USDT, which affords 0.0625 ICP at the best ask",
+			"description": "buy with 0.5 USDT, which affords 0.0625 ICP at the best ask; one 0.12 ICP lot costs 0.96 USDT there",
 			"side": "buy",
 			"sourceAmount": "500000",
-			"expect": { "reason": "below_lot" }
+			"expect": { "reason": "below_lot", "minSourceAmount": "960000" }
 		},
 		{
 			"id": "sell-empty-book",
