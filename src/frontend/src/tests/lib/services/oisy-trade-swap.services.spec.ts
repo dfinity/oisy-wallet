@@ -33,7 +33,7 @@ import { fetchSwapAmounts } from '$lib/services/swap.services';
 import * as tradingAnalytics from '$lib/services/trading-analytics.services';
 import { activeUserTransactionsStore } from '$lib/stores/active-user-transactions.store';
 import { oisyTradeStore } from '$lib/stores/oisy-trade.store';
-import { OisyTradeMinimumAmountError } from '$lib/types/errors';
+import { IcpSwapPoolPausedError, OisyTradeMinimumAmountError } from '$lib/types/errors';
 import {
 	OISY_TRADE_EXTERNAL_REF_KEYS,
 	type OisyTradeResolvedOrder
@@ -70,8 +70,12 @@ vi.mock('$lib/api/kong_backend.api', () => ({
 	kongSwapAmounts: () => Promise.reject(new Error('kong unavailable in test'))
 }));
 
+// What ICPSwap's quote fails with. A case may swap in a named reason, such as a paused pool.
+const mockIcpSwap = vi.hoisted(() => ({ error: undefined as Error | undefined }));
+
 vi.mock('$lib/services/icp-swap.services', () => ({
-	icpSwapAmounts: () => Promise.reject(new Error('icpSwap unavailable in test')),
+	icpSwapAmounts: () =>
+		Promise.reject(mockIcpSwap.error ?? new Error('icpSwap unavailable in test')),
 	icpSwapSupportedTokens: () => Promise.resolve(new Set<string>())
 }));
 
@@ -717,6 +721,32 @@ describe('oisy-trade-swap.services', () => {
 				await expect(
 					fetchSwapAmounts({ ...buyParams, isSourceTokenIcrc2: false })
 				).resolves.toEqual([]);
+			});
+
+			// The minimum says a swap is possible for a larger amount; the pause says only
+			// that one pool takes none.
+			describe('with a paused ICPSwap pool', () => {
+				beforeEach(() => {
+					mockIcpSwap.error = new IcpSwapPoolPausedError();
+				});
+
+				afterEach(() => {
+					mockIcpSwap.error = undefined;
+				});
+
+				it('names the OISY Trade minimum rather than the pause', async () => {
+					await expect(
+						fetchSwapAmounts({ ...buyParams, isSourceTokenIcrc2: true })
+					).rejects.toEqual(new OisyTradeMinimumAmountError(5_005_800n));
+				});
+
+				it('still names the pause when OISY Trade has no minimum to name', async () => {
+					oisyTradeStore.reset();
+
+					await expect(
+						fetchSwapAmounts({ ...buyParams, isSourceTokenIcrc2: true })
+					).rejects.toBeInstanceOf(IcpSwapPoolPausedError);
+				});
 			});
 		});
 	});
