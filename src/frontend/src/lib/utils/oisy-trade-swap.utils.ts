@@ -1,6 +1,6 @@
 import type { OrderBookDepth, TradingPairInfo } from '$declarations/oisy_trade/oisy_trade.did';
 import { ZERO } from '$lib/constants/app.constants';
-import { calculateOisyTradeOffer } from '$lib/oisy-trade';
+import { calculateOisyTradeMinimum, calculateOisyTradeOffer } from '$lib/oisy-trade';
 import type { OisyTradeResolvedOrder } from '$lib/types/oisy-trade-swap';
 import type { SwapCategorizedTokenIds } from '$lib/types/swap';
 import type { Token } from '$lib/types/token';
@@ -238,6 +238,31 @@ export const resolveOisyTradeOrder = ({
 export const toOisyTradeCandidSide = toCandidSide;
 
 /**
+ * What one lot costs, in source smallest units, when one lot is the whole minimum the book
+ * would fill — a single lot already clears `min_notional`, so a Buy's real minimum can sit
+ * far above the floor. Nothing when the floor sets the minimum, or the book is too thin.
+ */
+export const oisyTradeLotMinimum = ({
+	sourceToken,
+	depth,
+	pair
+}: {
+	sourceToken: Token;
+	depth: OrderBookDepth;
+	pair: TradingPairInfo;
+}): bigint | undefined => {
+	const side = resolveOisyTradeSide({ sourceToken, pair });
+
+	if (isNullish(side)) {
+		return undefined;
+	}
+
+	const minimum = calculateOisyTradeMinimum({ pair, side: toCandidSide(side), depth });
+
+	return minimum?.oneLot ? minimum.sourceAmount : undefined;
+};
+
+/**
  * Why a typed amount can never yield an OISY Trade order, judged from the pair
  * alone — for the form's empty-offer-list explanation.
  *
@@ -251,7 +276,9 @@ export const toOisyTradeCandidSide = toCandidSide;
  *   minimum only if a lot is worth the floor, which only the bids' prices can tell,
  *   so the quote fetches the book and names the real minimum instead;
  * - a **Buy** spending less than `min_notional` cannot clear the floor either, since
- *   an order's notional is its reserve and the reserve never exceeds the spend.
+ *   an order's notional is its reserve and the reserve never exceeds the spend. The
+ *   floor is its minimum unless one lot costs more, so the quote still asks the book
+ *   and names that cost when it does (`oisyTradeLotMinimum`).
  *
  * They are also the only two objections a user can act on: both say "type more".
  * Every other absence — a book too thin, a notional that only binds once the price

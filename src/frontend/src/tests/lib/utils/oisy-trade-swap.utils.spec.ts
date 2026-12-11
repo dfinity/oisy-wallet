@@ -7,6 +7,7 @@ import {
 	isOisyTradePair,
 	oisyTradeAmountObjection,
 	oisyTradeCompatibleDestinations,
+	oisyTradeLotMinimum,
 	oisyTradeSupportedSourceTokens,
 	resolveOisyTradeOrder,
 	resolveOisyTradeSide,
@@ -454,6 +455,36 @@ describe('oisy-trade-swap.utils', () => {
 				expect(result.order.quantity % ckethUsdc.lot_size).toBe(ZERO);
 				expect(result.order.depositAmount).toBe(9_000_000n);
 			});
+		});
+	});
+
+	describe('oisyTradeLotMinimum', () => {
+		it('names nothing when the floor sets the minimum', () => {
+			// One 0.01 ICP lot at 10 ckUSDC costs 0.1 ckUSDC, far under the 5 ckUSDC floor.
+			expect(
+				oisyTradeLotMinimum({
+					sourceToken: CKUSDC,
+					depth: { bids: [], asks: [{ price: 10_000_000n, quantity: 5_000_000_000n }] },
+					pair: icpUsdc
+				})
+			).toBeUndefined();
+		});
+
+		it('names what one lot costs when one lot already clears the floor', () => {
+			// One 0.01 ICP lot at 1,000 ckUSDC costs 10 ckUSDC.
+			expect(
+				oisyTradeLotMinimum({
+					sourceToken: CKUSDC,
+					depth: { bids: [], asks: [{ price: 1_000_000_000n, quantity: 5_000_000_000n }] },
+					pair: icpUsdc
+				})
+			).toBe(10_000_000n);
+		});
+
+		it('names nothing for a token that is not a leg of the pair', () => {
+			expect(
+				oisyTradeLotMinimum({ sourceToken: CKBTC, depth: { bids: [], asks: [] }, pair: icpUsdc })
+			).toBeUndefined();
 		});
 	});
 
