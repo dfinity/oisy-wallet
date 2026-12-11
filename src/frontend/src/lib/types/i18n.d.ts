@@ -2525,6 +2525,8 @@ interface I18nLiquidium {
 		minimum_borrow: string;
 		provider: string;
 		funds_delivered_to: string;
+		payout_fee: string;
+		you_receive: string;
 		your_oisy_address: string;
 		borrow_risk_info: string;
 		borrow_activation_fee_info: string;

@@ -11,6 +11,7 @@
 		exchangeRate?: number;
 		displayExchangeRate?: boolean;
 		zeroAmountLabel?: string;
+		approximate?: boolean;
 		label?: Snippet;
 	}
 
@@ -21,6 +22,7 @@
 		exchangeRate,
 		displayExchangeRate = true,
 		zeroAmountLabel,
+		approximate = false,
 		label
 	}: Props = $props();
 
@@ -33,6 +35,7 @@
 
 <ConvertAmountDisplay
 	amount={formattedFeeAmount}
+	{approximate}
 	{displayExchangeRate}
 	{exchangeRate}
 	{label}

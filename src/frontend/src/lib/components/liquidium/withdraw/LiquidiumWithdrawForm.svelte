@@ -3,6 +3,7 @@
 	import { getMinimumWithdrawAmount } from '@liquidium/client';
 	import MaxBalanceButton from '$lib/components/common/MaxBalanceButton.svelte';
 	import LiquidiumHealthFactor from '$lib/components/liquidium/LiquidiumHealthFactor.svelte';
+	import LiquidiumPayoutFee from '$lib/components/liquidium/LiquidiumPayoutFee.svelte';
 	import TokenInput from '$lib/components/tokens/TokenInput.svelte';
 	import TokenInputAmountExchange from '$lib/components/tokens/TokenInputAmountExchange.svelte';
 	import Button from '$lib/components/ui/Button.svelte';
@@ -41,6 +42,8 @@
 		railMinimum?: bigint;
 		// Set while the rail's minimum loads, or when it can't be read: Review waits for it.
 		railMinimumState?: LiquidiumRailMinimumState;
+		// Taken out of what arrives, where known exactly: native SOL, through the ckSOL minter.
+		payoutFee?: bigint;
 		// Opens the token-selection step; when set, the token logo becomes a selector.
 		onSelectToken?: () => void;
 		onClose: () => void;
@@ -57,6 +60,7 @@
 		confirmChecked = $bindable(),
 		railMinimum,
 		railMinimumState,
+		payoutFee,
 		onSelectToken,
 		onClose,
 		onNext
@@ -234,6 +238,8 @@
 	</ModalValue>
 
 	<LiquidiumHealthFactor percent={preview.projectedHealthPercent} />
+
+	<LiquidiumPayoutFee {amount} {payoutFee} price={withdrawPrice} token={withdrawToken} />
 
 	{#if pricesUnavailable}
 		<MessageBox level="warning" styleClass="mt-3">

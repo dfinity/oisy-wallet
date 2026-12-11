@@ -70,7 +70,7 @@ The fee API accepted a well-formed principal that is not a profile, so it checks
 
 - A SOL-owned Liquidium profile. OISY can now sign Ed25519 messages, but the profile stays ETH-owned.
 - Liquidium recovery flows, Simple Loans, and payouts to external addresses (all out of scope for every asset today).
-- Showing the payout fee on borrow and withdraw (Decision 5).
+- Showing the payout fee on borrow and withdraw, except for native SOL (Decision 5).
 - Completing or recovering a native SOL deposit that landed below the balance Liquidium requires (Open question 4).
 
 ---
@@ -94,6 +94,7 @@ The supply and repay modals quote the provider fee when a rail is picked (`estim
 - **Repay** always has a profile (there is debt), so nothing changes there.
 - **Supply** may have no profile yet (today it is created in the first action's Progress step). When the user picks a SOL or ckSOL rail and has no profile, the modal creates it first with `getOrCreateLiquidiumProfile` (OISY's ETH key signs, with no prompt), then quotes. Meanwhile the fee shows as loading; a failure shows the existing "fee unavailable" state. A user who opens a SOL supply and leaves keeps the profile, which is harmless. The other assets keep creating the profile at submit.
 - Since a SOL quote can take a profile creation's time, a quote for a rail picked before never overwrites the current rail's fee.
+- Native SOL's fee is Liquidium's estimate of the deposit's cost, and on staging it ran about 0.00017 SOL above what was charged. The supply and repay forms and reviews show it with "~" (`inflowFeeApproximate`), as an exchange value is.
 
 ### Supply
 
@@ -124,10 +125,11 @@ The supply and repay modals quote the provider fee when a rail is picked (`estim
 - ckSOL needs nothing new: ICP rails already receive to the user's ICRC account.
 - Signing does not change (ETH-owned profile, `signerChain: Chain.ETH`).
 - **Native SOL minimum:** the forms must not offer less than the ckSOL minter's minimum (`minimum_withdrawal_amount` + 2 × ledger fee, read with `minterInfo` and the ledger fee). Otherwise the SDK refuses at submit. The static SDK minimum (0.001 SOL) still applies to ckSOL. The withdraw form has no minimum check for any asset today; native SOL needs one.
-  - `getLiquidiumSolNativeOutflowMinimum` (`liquidium-sol.services.ts`) reads both uncertified: it only sizes a form, and the SDK reads them again at submit.
+  - `getLiquidiumSolNativeOutflow` (`liquidium-sol.services.ts`) reads both uncertified: it only sizes a form, and the SDK reads them again at submit.
   - The borrow and withdraw modals load it when the native SOL rail is picked and pass it to the form as `railMinimum`. The borrow form enforces the larger of it and the SDK's static minimum. The withdraw form enforces it alone, with a "Minimum withdrawal" row and message (`liquidium.text.minimum_withdraw`, `liquidium.text.withdraw_below_minimum`), so no other rail's withdraw form changes.
   - Both show it at full precision, since a rounded 0.002001 SOL would read below what the form enforces.
   - Review waits for it (`railMinimumState`), and stays disabled with a message (`liquidium.text.rail_minimum_unavailable`) if the read fails. The native ETH minimum, added later, uses the same path, and there nothing refuses a smaller payout at submit.
+- **Native SOL payout fee:** the pool pays a ckSOL ledger fee to move the amount to its payout subaccount and another to approve the minter, and the minter keeps its `withdrawal_fee` (0.001 SOL) from what it sends. Staging payouts matched exactly: 0.01 SOL withdrawn arrived as 0.008999 SOL. `getLiquidiumSolNativeOutflow` returns that fee next to the minimum, and the borrow and withdraw forms and reviews show it as "Network fee" with "You receive" (`LiquidiumPayoutFee.svelte`). Until it loads, or if the read fails, neither row shows.
 
 ### Active transactions
 
@@ -212,7 +214,7 @@ Decided on 2026-11-20.
 2. **Minimum:** "Minimum supply" shows the net minimum (`minimumSendAmount − totalFee`), so it compares with the amount the user types.
 3. **Small native SOL repays:** blocked when the transfer would be below the minimum send; the form points to ckSOL.
 4. **A row's rail:** the `liquidium_chain` external ref on supply and repay rows. No backend change, and `token` keeps its meaning. Writing `BtcNativeMainnet` / `SolNativeMainnet` as the token was rejected. The BTC fix uses the same ref.
-5. **Payout fee on borrow and withdraw:** out of v1, consistent with the other rails, which don't show theirs either.
+5. **Payout fee on borrow and withdraw:** out of v1 at first, consistent with the other rails, which don't show theirs either. Shown for native SOL after the staging test (2026-12-11): it is exact, read from the minter, and large next to small payouts (half of the 0.002001 SOL minimum). The other rails still don't show theirs.
 6. **Gating:** a dedicated `LIQUIDIUM_SOL_ENABLED` flag hides the whole SOL pool, `LOCAL || STAGING` until launch. `CKSOL_ENABLED` remains a kill switch too.
 7. **Pool order:** SOL comes last, after USDT.
 

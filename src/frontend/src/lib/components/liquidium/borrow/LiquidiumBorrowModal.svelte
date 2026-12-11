@@ -22,7 +22,7 @@
 		executeLiquidiumBorrow
 	} from '$lib/services/liquidium-borrow.services';
 	import { getLiquidiumEthNativeOutflowMinimum } from '$lib/services/liquidium-eth.services';
-	import { getLiquidiumSolNativeOutflowMinimum } from '$lib/services/liquidium-sol.services';
+	import { getLiquidiumSolNativeOutflow } from '$lib/services/liquidium-sol.services';
 	import { i18n } from '$lib/stores/i18n.store';
 	import {
 		initModalTokensListContext,
@@ -113,24 +113,24 @@
 						: undefined
 	);
 
-	// Native SOL and ETH only: the least their minter pays out. Review waits for it, as Convert does
-	// for the ckETH minimum, and stays blocked if it can't be read: Liquidium takes less ETH and the
-	// payout stays stuck in the pool.
-	let nativeOutflowMinimum = $state<bigint | undefined>();
+	// Native SOL and ETH only: the least their minter pays out and, for SOL, the fee it takes out of
+	// the payout. Review waits for the minimum, as Convert does for the ckETH minimum, and stays
+	// blocked if it can't be read: Liquidium takes less ETH and the payout stays stuck in the pool.
+	let nativeOutflow = $state<{ minimum?: bigint; fee?: bigint } | undefined>();
 	let nativeOutflowMinimumState = $state<LiquidiumRailMinimumState | undefined>();
 
 	$effect(() => {
-		nativeOutflowMinimum = undefined;
+		nativeOutflow = undefined;
 		nativeOutflowMinimumState = undefined;
 
-		const loadMinimum =
+		const loadOutflow =
 			selectedMarket?.asset === 'SOL' && selectedMarket.chain === 'SOL'
-				? getLiquidiumSolNativeOutflowMinimum
+				? getLiquidiumSolNativeOutflow
 				: selectedMarket?.asset === 'ETH' && selectedMarket.chain === 'ETH'
-					? getLiquidiumEthNativeOutflowMinimum
+					? async () => ({ minimum: await getLiquidiumEthNativeOutflowMinimum() })
 					: undefined;
 
-		if (isNullish(loadMinimum)) {
+		if (isNullish(loadOutflow)) {
 			return;
 		}
 
@@ -138,10 +138,10 @@
 
 		let cancelled = false;
 
-		loadMinimum()
-			.then((minimum) => {
+		loadOutflow()
+			.then((outflow) => {
 				if (!cancelled) {
-					nativeOutflowMinimum = minimum;
+					nativeOutflow = outflow;
 					nativeOutflowMinimumState = undefined;
 				}
 			})
@@ -276,6 +276,7 @@
 				market={selectedMarket}
 				onBack={() => modal?.back()}
 				onConfirm={borrow}
+				payoutFee={nativeOutflow?.fee}
 				{preview}
 			/>
 		{:else if currentStep?.name === WizardStepsLiquidiumBorrow.BORROWING}
@@ -288,9 +289,10 @@
 				onClose={close}
 				onNext={() => modal?.next()}
 				onSelectToken={enterTokensList}
+				payoutFee={nativeOutflow?.fee}
 				portfolio={$liquidiumPortfolio}
 				{preview}
-				railMinimum={nativeOutflowMinimum}
+				railMinimum={nativeOutflow?.minimum}
 				railMinimumState={nativeOutflowMinimumState}
 				bind:amount
 				bind:confirmChecked

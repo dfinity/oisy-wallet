@@ -2985,6 +2985,8 @@
 			"minimum_borrow": "Minimalna pożyczka",
 			"provider": "Dostawca",
 			"funds_delivered_to": "Środki wysłane do",
+			"payout_fee": "Opłata sieciowa",
+			"you_receive": "Otrzymujesz",
 			"your_oisy_address": "Twój adres $oisy_short",
 			"borrow_risk_info": "Pożyczanie obniża twój wskaźnik zdrowia. Jeśli spadnie zbyt nisko, twoje zabezpieczenie może zostać zlikwidowane.",
 			"borrow_activation_fee_info": "Liquidium dolicza do pożyczonej kwoty opłatę aktywacyjną w wysokości $fee%.",

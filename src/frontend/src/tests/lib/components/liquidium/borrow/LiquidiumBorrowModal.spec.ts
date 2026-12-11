@@ -4,7 +4,11 @@ import * as liquidiumBorrowServices from '$lib/services/liquidium-borrow.service
 import * as liquidiumEthServices from '$lib/services/liquidium-eth.services';
 import * as liquidiumSolServices from '$lib/services/liquidium-sol.services';
 import { liquidiumStore } from '$lib/stores/liquidium.store';
-import type { LiquidiumMarket, LiquidiumPortfolio } from '$lib/types/liquidium';
+import type {
+	LiquidiumMarket,
+	LiquidiumPortfolio,
+	LiquidiumSolNativeOutflow
+} from '$lib/types/liquidium';
 import { mockAuthStore } from '$tests/mocks/auth.mock';
 import { mockEthAddress } from '$tests/mocks/eth.mock';
 import en from '$tests/mocks/i18n.mock';
@@ -47,10 +51,12 @@ describe('LiquidiumBorrowModal', () => {
 
 		liquidiumStore.set({ markets: [market], portfolio, assetPrices: { SOL: 150 } });
 
-		// Mainnet today: the minter's 0.002 SOL minimum withdrawal and two 500-lamport ledger fees.
-		vi.spyOn(liquidiumSolServices, 'getLiquidiumSolNativeOutflowMinimum').mockResolvedValue(
-			2_001_000n
-		);
+		// Mainnet today: the minter's 0.002 SOL minimum withdrawal and 0.001 SOL withdrawal fee, each
+		// with two 500-lamport ledger fees.
+		vi.spyOn(liquidiumSolServices, 'getLiquidiumSolNativeOutflow').mockResolvedValue({
+			minimum: 2_001_000n,
+			fee: 1_001_000n
+		});
 		// Mainnet today: the ckETH minter's 0.005 ETH minimum withdrawal plus two 0.000002 ETH ledger
 		// fees and a wei, rounded up.
 		vi.spyOn(liquidiumEthServices, 'getLiquidiumEthNativeOutflowMinimum').mockResolvedValue(
@@ -70,14 +76,14 @@ describe('LiquidiumBorrowModal', () => {
 		// The input validates on a 300ms debounce.
 		const VALIDATION_DEBOUNCE_MS = 300;
 
-		let resolveMinimum: (minimum: bigint) => void;
+		let resolveOutflow: (outflow: LiquidiumSolNativeOutflow) => void;
 
 		beforeEach(() => {
 			vi.useFakeTimers();
 
-			vi.mocked(liquidiumSolServices.getLiquidiumSolNativeOutflowMinimum).mockReturnValue(
+			vi.mocked(liquidiumSolServices.getLiquidiumSolNativeOutflow).mockReturnValue(
 				new Promise((resolve) => {
-					resolveMinimum = resolve;
+					resolveOutflow = resolve;
 				})
 			);
 		});
@@ -98,14 +104,14 @@ describe('LiquidiumBorrowModal', () => {
 
 			expect(container).not.toHaveTextContent(en.liquidium.text.borrow_below_minimum);
 
-			resolveMinimum(2_001_000n);
+			resolveOutflow({ minimum: 2_001_000n, fee: 1_001_000n });
 			await vi.advanceTimersByTimeAsync(VALIDATION_DEBOUNCE_MS);
 
 			expect(container).toHaveTextContent(en.liquidium.text.borrow_below_minimum);
 		});
 	});
 
-	it('reads no minter minimum for the ckSOL rail', async () => {
+	it('reads no minter minimum or fee for the ckSOL rail', async () => {
 		const { container } = render(LiquidiumBorrowModal, {
 			props: { market: { ...market, chain: 'ICP' } }
 		});
@@ -113,7 +119,34 @@ describe('LiquidiumBorrowModal', () => {
 		await waitFor(() => expect(container).toHaveTextContent(en.liquidium.text.borrow_apy));
 		await runResolvedPromises();
 
-		expect(liquidiumSolServices.getLiquidiumSolNativeOutflowMinimum).not.toHaveBeenCalled();
+		expect(liquidiumSolServices.getLiquidiumSolNativeOutflow).not.toHaveBeenCalled();
+		expect(container).not.toHaveTextContent(en.liquidium.text.payout_fee);
+	});
+
+	it("shows the ckSOL minter's fee and what arrives, on the form and the review", async () => {
+		const { container, getByPlaceholderText, getByRole } = render(LiquidiumBorrowModal, {
+			props: { market }
+		});
+
+		await fireEvent.input(getByPlaceholderText('0'), { target: { value: '0.5' } });
+
+		await waitFor(() => expect(container).toHaveTextContent(en.liquidium.text.you_receive));
+
+		expect(container).toHaveTextContent(en.liquidium.text.payout_fee);
+		expect(container).toHaveTextContent('0.001001 SOL');
+		expect(container).toHaveTextContent('0.498999 SOL');
+
+		const review = getByRole('button', { name: en.send.text.review });
+
+		await waitFor(() => expect(review).toBeEnabled());
+		await fireEvent.click(review);
+
+		await waitFor(() =>
+			expect(getByRole('button', { name: en.liquidium.text.action_borrow })).toBeInTheDocument()
+		);
+
+		expect(container).toHaveTextContent('0.001001 SOL');
+		expect(container).toHaveTextContent('0.498999 SOL');
 	});
 
 	describe('ETH', () => {
@@ -138,7 +171,7 @@ describe('LiquidiumBorrowModal', () => {
 
 			await waitFor(() => expect(container).toHaveTextContent('0.005005 ETH'));
 
-			expect(liquidiumSolServices.getLiquidiumSolNativeOutflowMinimum).not.toHaveBeenCalled();
+			expect(liquidiumSolServices.getLiquidiumSolNativeOutflow).not.toHaveBeenCalled();
 		});
 
 		it('reads no minter minimum for the ckETH rail', async () => {
