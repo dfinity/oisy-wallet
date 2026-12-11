@@ -357,6 +357,47 @@ describe('calculateOisyTradeOffer', () => {
 			).toEqual({ ok: false, reason: 'below_min_notional' });
 		});
 	});
+
+	describe('a Buy that cannot afford one lot', () => {
+		// A pair where one lot is worth far more than the 5 USDT floor: a 0.01 lot of an
+		// 8-decimal base at about 100,000 USDT. The best ask holds only half a lot, so one
+		// lot reaches the next, dearer level.
+		const base = request(offerCases[3]);
+		const asks = [
+			{ price: 100_000_000_000n, quantity: 500_000n },
+			{ price: 100_100_000_000n, quantity: 100_000_000n }
+		];
+		const buyAt = (sourceAmount: bigint) =>
+			calculateOisyTradeOffer({
+				...base,
+				pair: { ...base.pair, lot_size: 1_000_000n, min_notional: 5_000_000n },
+				sourceAmount,
+				depth: { bids: [], asks }
+			});
+
+		it('names what one lot costs at the level it reaches', () => {
+			// 10 USDT clears the floor but buys no lot. One lot at the second level's
+			// 100,100 USDT costs 1,001 USDT.
+			expect(buyAt(10_000_000n)).toEqual({
+				ok: false,
+				reason: 'below_lot' satisfies OisyTradeOfferRejection,
+				minSourceAmount: 1_001_000_000n
+			});
+		});
+
+		it('offers at exactly that spend, and not one unit less', () => {
+			const result = buyAt(1_001_000_000n);
+
+			assert(result.ok);
+
+			expect(result.offer.quantity).toBe(1_000_000n);
+			expect(buyAt(1_000_999_999n)).toEqual({
+				ok: false,
+				reason: 'below_lot',
+				minSourceAmount: 1_001_000_000n
+			});
+		});
+	});
 });
 
 describe('the offer-calculation fixture', () => {

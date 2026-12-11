@@ -18,17 +18,17 @@ const ceilDiv = ({ numerator, denominator }: { numerator: bigint; denominator: b
 const ceilToLot = ({ value, lotSize }: { value: bigint; lotSize: bigint }): bigint =>
 	ceilDiv({ numerator: value, denominator: lotSize }) * lotSize;
 
+const assertPositivePrice = ({ price }: PriceLevel) => {
+	if (price <= ZERO) {
+		throw new Error('OISY Trade order book returned a non-positive price level');
+	}
+};
+
 /**
- * The smallest spend whose Buy clears `minNotional` at `price`, in quote smallest units.
- *
- * Inverts the two floors a Buy goes through — the quantity floored onto the lot grid,
- * the notional floored to a quote unit — so the result is exact: one unit less and the
- * order lands a lot short of the floor.
- *
- * Only exact for this price. A larger spend can need a deeper level, priced higher,
- * which buys less; the quote for that spend then reports its own minimum.
+ * The smallest order quantity at `price`, in base smallest units: at least one lot, and a
+ * lot multiple whose notional clears `minNotional`.
  */
-const minBuySourceAmount = ({
+const minOrderQuantity = ({
 	price,
 	minNotional,
 	lotSize,
@@ -39,12 +39,59 @@ const minBuySourceAmount = ({
 	lotSize: bigint;
 	baseUnit: bigint;
 }): bigint => {
-	const quantity = ceilToLot({
+	const clearsFloor = ceilToLot({
 		value: ceilDiv({ numerator: minNotional * baseUnit, denominator: price }),
 		lotSize
 	});
 
-	return ceilDiv({ numerator: quantity * price, denominator: baseUnit });
+	return clearsFloor > lotSize ? clearsFloor : lotSize;
+};
+
+/**
+ * The smallest Buy spend, in quote smallest units, whose order fills at least one lot and
+ * clears `minNotional` against `asks`.
+ *
+ * A Buy's limit is the price of the level whose value completes the spend, so spending
+ * more can only raise it. Walks the levels best first: inside one level the price is
+ * fixed, and the answer is the smallest spend that both reaches into that level and
+ * affords the smallest order at its price — if the level's value covers it. Any smaller
+ * spend was already tried at a better level. Exact, because it inverts both floors a Buy
+ * goes through: the quantity onto the lot grid, and the notional to a quote unit.
+ *
+ * Nothing when no level can: the book is too thin to fill an order worth the floor.
+ */
+const minBuySourceAmount = ({
+	asks,
+	minNotional,
+	lotSize,
+	baseUnit
+}: {
+	asks: PriceLevel[];
+	minNotional: bigint;
+	lotSize: bigint;
+	baseUnit: bigint;
+}): bigint | undefined => {
+	// Value scaled by `10^baseDecimals`, as `priceCoveringValue` accumulates it.
+	let before = ZERO;
+
+	for (const level of asks) {
+		assertPositivePrice(level);
+
+		const through = before + level.price * level.quantity;
+		const affordsOrder = ceilDiv({
+			numerator:
+				minOrderQuantity({ price: level.price, minNotional, lotSize, baseUnit }) * level.price,
+			denominator: baseUnit
+		});
+		const reachesLevel = before / baseUnit + 1n;
+		const spend = affordsOrder > reachesLevel ? affordsOrder : reachesLevel;
+
+		if (spend * baseUnit <= through) {
+			return spend;
+		}
+
+		before = through;
+	}
 };
 
 /**
@@ -73,17 +120,12 @@ const minSellQuantity = ({
 	let before = ZERO;
 
 	for (const level of bids) {
-		if (level.price <= ZERO) {
-			throw new Error('OISY Trade order book returned a non-positive price level');
-		}
+		assertPositivePrice(level);
 
 		const through = before + level.quantity;
-		const clearsFloor = ceilToLot({
-			value: ceilDiv({ numerator: minNotional * baseUnit, denominator: level.price }),
-			lotSize
-		});
+		const orderAtPrice = minOrderQuantity({ price: level.price, minNotional, lotSize, baseUnit });
 		const reachesLevel = ceilToLot({ value: before + 1n, lotSize });
-		const quantity = clearsFloor > reachesLevel ? clearsFloor : reachesLevel;
+		const quantity = orderAtPrice > reachesLevel ? orderAtPrice : reachesLevel;
 
 		if (quantity <= through) {
 			return quantity;
@@ -205,11 +247,11 @@ const sweptValue = ({
  * receive more (a Sell sweeping levels better than its limit) but never less.
  *
  * Returns a reason rather than throwing when there is simply no offerable order — a
- * book too thin, an amount below one lot, a notional outside the pair's bounds. A Buy
- * under the floor also gets the spend that would clear it, because only the book's
- * price can tell how far the lot grid pushes that spend above `min_notional`. A Sell
- * below one lot or under the floor gets the smallest Sell the bids would take, which
- * only the bids' prices can turn from a quote-token floor into a base-token amount.
+ * book too thin, an amount below one lot, a notional outside the pair's bounds. An
+ * amount refused as below one lot or under the floor also gets the smallest amount the
+ * book would take, because only the book's prices can tell it: how far the lot grid
+ * pushes a Buy's spend above `min_notional`, what one lot costs, and how much base token
+ * a Sell needs to clear a floor set in the quote token.
  */
 export const calculateOisyTradeOffer = ({
 	pair,
@@ -231,15 +273,13 @@ export const calculateOisyTradeOffer = ({
 	const isSell = 'Sell' in side;
 	const baseUnit = 10n ** BigInt(pair.base.metadata.decimals);
 
-	// A Sell's minimum depends on the bids alone, not on the amount typed, so every Sell
-	// refused as too small names the same one.
-	const rejectSmallSell = (reason: OisyTradeOfferRejection): OisyTradeOfferResult => {
-		const minSourceAmount = minSellQuantity({
-			bids: depth.bids,
-			minNotional: pair.min_notional,
-			lotSize: pair.lot_size,
-			baseUnit
-		});
+	// The smallest amount the book takes depends on the book alone, not on the amount typed,
+	// so every refusal of an amount too small names the same one.
+	const rejectTooSmall = (reason: OisyTradeOfferRejection): OisyTradeOfferResult => {
+		const bounds = { minNotional: pair.min_notional, lotSize: pair.lot_size, baseUnit };
+		const minSourceAmount = isSell
+			? minSellQuantity({ bids: depth.bids, ...bounds })
+			: minBuySourceAmount({ asks: depth.asks, ...bounds });
 
 		return { ok: false, reason, ...(nonNullish(minSourceAmount) && { minSourceAmount }) };
 	};
@@ -253,7 +293,7 @@ export const calculateOisyTradeOffer = ({
 	// whatever the book holds. Asking afterwards would let an empty opposite side
 	// rename the reason to `no_liquidity`, which the caller cannot act on.
 	if (isSell && sellQuantity <= ZERO) {
-		return rejectSmallSell('below_lot');
+		return rejectTooSmall('below_lot');
 	}
 
 	const price = isSell
@@ -275,7 +315,7 @@ export const calculateOisyTradeOffer = ({
 		: floorToLot({ value: (sourceAmount * baseUnit) / price, lotSize: pair.lot_size });
 
 	if (quantity <= ZERO) {
-		return reject('below_lot');
+		return rejectTooSmall('below_lot');
 	}
 
 	// Gross, and the value the pair's bounds are measured against — the did's own
@@ -283,18 +323,7 @@ export const calculateOisyTradeOffer = ({
 	const notional = (price * quantity) / baseUnit;
 
 	if (notional < pair.min_notional) {
-		return isSell
-			? rejectSmallSell('below_min_notional')
-			: {
-					ok: false,
-					reason: 'below_min_notional',
-					minSourceAmount: minBuySourceAmount({
-						price,
-						minNotional: pair.min_notional,
-						lotSize: pair.lot_size,
-						baseUnit
-					})
-				};
+		return rejectTooSmall('below_min_notional');
 	}
 
 	const maxNotional = fromNullable(pair.max_notional);
