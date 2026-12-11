@@ -18,6 +18,7 @@ import {
 	createActiveUserTransaction,
 	updateActiveUserTransaction
 } from '$lib/services/active-user-transactions.services';
+import * as analyticsServices from '$lib/services/analytics.services';
 import * as oisyTradeSwapServices from '$lib/services/oisy-trade-swap.services';
 import {
 	fetchOisyTradeQuote,
@@ -32,6 +33,7 @@ import { fetchSwapAmounts } from '$lib/services/swap.services';
 import * as tradingAnalytics from '$lib/services/trading-analytics.services';
 import { activeUserTransactionsStore } from '$lib/stores/active-user-transactions.store';
 import { oisyTradeStore } from '$lib/stores/oisy-trade.store';
+import { OisyTradeMinimumAmountError } from '$lib/types/errors';
 import {
 	OISY_TRADE_EXTERNAL_REF_KEYS,
 	type OisyTradeResolvedOrder
@@ -158,6 +160,13 @@ const icpUsdc = buildPair({ base: ICP, quote: CKUSDC });
 const depth: OrderBookDepth = {
 	bids: [{ price: 10_000_000n, quantity: 500_000_000n }],
 	asks: [{ price: 10_000_000n, quantity: 5_000_000_000n }]
+};
+
+// One ask at 1.545 ckUSDC/ICP: a price at which 5 ckUSDC does not buy a whole number of
+// 0.01 ICP lots, so the lot-floored order falls under a 5 ckUSDC floor.
+const minimumDepth: OrderBookDepth = {
+	bids: [],
+	asks: [{ price: 1_545_000n, quantity: 100_000_000_000n }]
 };
 
 describe('oisy-trade-swap.services', () => {
@@ -422,6 +431,21 @@ describe('oisy-trade-swap.services', () => {
 			).resolves.toEqual({ ok: false });
 		});
 
+		it('names the smallest amount when a buy misses the floor once rounded to lots', async () => {
+			// 5 ckUSDC at 1.545 buys 3.23 ICP, worth 4.99035 ckUSDC: under the 5 ckUSDC
+			// floor. 3.24 ICP clears it, for 5.0058 ckUSDC.
+			oisyTradeStore.setPairs([buildPair({ base: ICP, quote: CKUSDC, minNotional: 5_000_000n })]);
+			vi.spyOn(oisyTradeApi, 'getOrderBookDepth').mockResolvedValue(minimumDepth);
+
+			await expect(
+				quote({
+					sourceToken: CKUSDC,
+					destinationToken: ICP,
+					sourceAmount: 5_000_000n
+				})
+			).resolves.toEqual({ ok: false, minSourceAmount: 5_005_800n });
+		});
+
 		it('rejects a quote whose fees would swallow the whole fill', async () => {
 			// One lot of ICP against a 0.001 ckUSDC/ICP book grosses 10 units — three
 			// orders of magnitude under the 10_000 withdrawal ledger fee. Needs a pair
@@ -618,6 +642,52 @@ describe('oisy-trade-swap.services', () => {
 					isSourceTokenIcrc2: true
 				})
 			).resolves.toEqual([]);
+		});
+
+		describe('a buy that misses the floor once rounded to lots', () => {
+			const buyParams = {
+				...fanOutParams,
+				sourceToken: CKUSDC,
+				destinationToken: ICP,
+				amount: 5
+			};
+
+			beforeEach(() => {
+				oisyTradeStore.setPairs([buildPair({ base: ICP, quote: CKUSDC, minNotional: 5_000_000n })]);
+				vi.spyOn(oisyTradeApi, 'getOrderBookDepth').mockResolvedValue(minimumDepth);
+			});
+
+			it('names the OISY Trade minimum when nothing else is offered', async () => {
+				await expect(fetchSwapAmounts({ ...buyParams, isSourceTokenIcrc2: true })).rejects.toEqual(
+					new OisyTradeMinimumAmountError(5_005_800n)
+				);
+			});
+
+			it('keeps the minimum out of the error analytics', async () => {
+				const trackEventSpy = vi.spyOn(analyticsServices, 'trackEvent');
+
+				await expect(
+					fetchSwapAmounts({ ...buyParams, isSourceTokenIcrc2: true })
+				).rejects.toBeInstanceOf(OisyTradeMinimumAmountError);
+
+				// ICPSwap's failure is tracked, so the spy does see the fan-out.
+				expect(trackEventSpy).toHaveBeenCalledWith(
+					expect.objectContaining({
+						metadata: expect.objectContaining({ event_subcontext: SwapProvider.ICP_SWAP })
+					})
+				);
+				expect(trackEventSpy).not.toHaveBeenCalledWith(
+					expect.objectContaining({
+						metadata: expect.objectContaining({ event_subcontext: SwapProvider.OISY_TRADE })
+					})
+				);
+			});
+
+			it('does not name the minimum for a source without ICRC-2, which OISY Trade cannot take', async () => {
+				await expect(
+					fetchSwapAmounts({ ...buyParams, isSourceTokenIcrc2: false })
+				).resolves.toEqual([]);
+			});
 		});
 	});
 
