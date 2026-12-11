@@ -260,9 +260,10 @@
 	});
 
 	// The minimums only the book's prices can set: a Buy that clears the pair's minimum
-	// order value but misses it once its quantity is floored onto the lot grid, and a Sell,
-	// whose floor is in the other token. The quote names the amount that clears it. A Sell
-	// whose minimum is one lot meets the pair's own minimum, so it reads as that.
+	// order value but misses it once its quantity is floored onto the lot grid, a Buy that
+	// cannot afford one lot where a lot costs more than the floor, and a Sell, whose floor
+	// is in the other token. The quote names the amount that clears it. A Sell whose
+	// minimum is one lot meets the pair's own minimum, so it reads as that.
 	let oisyTradeQuotedMinimumMessage = $derived.by(() => {
 		const quoteError = $swapAmountsStore?.quoteError;
 
@@ -293,8 +294,10 @@
 	// Info, not error: the amount itself is valid, and only OISY Trade sets a floor above
 	// it. This form compares providers, so one provider's floor is a fact about its offer,
 	// not a fault in the input. Mutually exclusive with a Chain Fusion input error in
-	// practice: that needs an offer to exist, and these only appear when none did.
-	let oisyTradeInfoMessage = $derived(oisyTradeMinimumMessage ?? oisyTradeQuotedMinimumMessage);
+	// practice: that needs an offer to exist, and these only appear when none did. The
+	// quoted minimum goes first: it is the book's, and where one lot costs more than a
+	// Buy's floor, it is the real minimum the pair alone would understate.
+	let oisyTradeInfoMessage = $derived(oisyTradeQuotedMinimumMessage ?? oisyTradeMinimumMessage);
 
 	let messageBoxInfo = $derived(infoMessage ?? oisyTradeInfoMessage);
 
