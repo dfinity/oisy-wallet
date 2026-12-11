@@ -15,9 +15,9 @@
 		},
 		"cards": {
 			"liquidium": {
-				"title": "",
-				"description": "",
-				"action": ""
+				"title": "Liquidium",
+				"description": "Vay USDC, USDT, BTC hoặc SOL dựa trên tài sản thế chấp bạn đã cung cấp.",
+				"action": "Vay"
 			}
 		},
 		"provider_unavailable": {
@@ -555,9 +555,9 @@
 				"description": ""
 			},
 			"liquidium": {
-				"name": "",
-				"one_liner": "",
-				"description": ""
+				"name": "Liquidium",
+				"one_liner": "Vay và cho vay Bitcoin và Solana gốc dựa trên USDT.",
+				"description": "Liquidium là một giao thức cho vay xuyên chuỗi phi tập trung. Giao thức hỗ trợ Bitcoin, Ethereum, Internet Computer và Solana, cũng như USDC và USDT trên Ethereum. Không giống các giao thức DeFi truyền thống, Liquidium cho phép bạn dùng tài sản thế chấp trên một chuỗi để vay trên chuỗi khác, mà không cần cầu nối tập trung hay token bọc (wrapped). Chain Fusion xử lý an toàn các hoạt động xuyên chuỗi ở phía sau."
 			},
 			"icpindex": {
 				"name": "",

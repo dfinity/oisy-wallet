@@ -15,9 +15,9 @@
 		},
 		"cards": {
 			"liquidium": {
-				"title": "",
-				"description": "",
-				"action": ""
+				"title": "Liquidium",
+				"description": "Занимай USDC, USDT, BTC или SOL под предоставленный залог.",
+				"action": "Брать в долг"
 			}
 		},
 		"provider_unavailable": {
@@ -555,9 +555,9 @@
 				"description": ""
 			},
 			"liquidium": {
-				"name": "",
-				"one_liner": "",
-				"description": ""
+				"name": "Liquidium",
+				"one_liner": "Занимай и одалживай нативные Bitcoin и Solana под USDT.",
+				"description": "Liquidium представляет собой децентрализованный протокол кредитования между сетями. Он поддерживает Bitcoin, Ethereum, Internet Computer и Solana, а также USDC и USDT в Ethereum. В отличие от традиционных DeFi-протоколов, Liquidium позволяет тебе использовать залог в одной сети, чтобы занимать в другой, без централизованных мостов или обёрнутых токенов. Chain Fusion безопасно выполняет операции между сетями в фоновом режиме."
 			},
 			"icpindex": {
 				"name": "",
