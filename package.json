@@ -73,7 +73,7 @@
 	},
 	"dependencies": {
 		"@dfinity/ic-pub-key": "^1.0.2",
-		"@dfinity/oisy-wallet-signer": "^6.0.0",
+		"@dfinity/oisy-wallet-signer": "^6.0.1",
 		"@dfinity/utils": "~4.0.3",
 		"@dfinity/verifiable-credentials": "^1.2.0",
 		"@dfinity/vetkeys": "0.4.0",
@@ -142,19 +142,20 @@
 		"prettier-plugin-svelte": "^4.1.0",
 		"prettier-plugin-tailwindcss": "^0.8.1",
 		"sass": "^1.105.1",
-		"svelte": "^5.57.1",
+		"svelte": "^5.57.3",
 		"svelte-check": "^4.7.8",
 		"tailwindcss": "4.3.3",
 		"tslib": "^2.9.1",
 		"typescript": "^5.4.5",
-		"vite": "^7.3.7",
+		"vite": "^7.3.8",
 		"vite-node": "^6.0.0",
 		"vitest": "^4.1.11",
-		"vitest-mock-extended": "^5.1.1"
+		"vitest-mock-extended": "^6.0.0"
 	},
 	"type": "module",
 	"overrides": {
 		"cookie": "^0.7.0",
+		"ws@>=8.0.0 <8.23.2": "^8.23.2",
 		"@icp-sdk/core": "^4.2.1",
 		"@icp-sdk/canisters": "~3.1.0",
 		"@dfinity/utils": "~4.0.3",
