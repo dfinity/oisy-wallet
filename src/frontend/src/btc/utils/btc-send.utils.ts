@@ -5,7 +5,7 @@ import {
 } from '$btc/types/btc-send';
 import { BTC_SEND_VIA_BACKEND_ENABLED } from '$env/btc.env';
 import { BTC_DECIMALS } from '$env/tokens/tokens.btc.env';
-import { BtcBroadcastTransactionCanisterError } from '$lib/canisters/errors';
+import { BtcBroadcastTransactionCanisterError, CanisterInternalError } from '$lib/canisters/errors';
 import { SignerCanisterPaymentError } from '$lib/canisters/signer.errors';
 import { NANO_SECONDS_IN_SECOND } from '$lib/constants/app.constants';
 import type { Amount } from '$lib/types/send';
@@ -77,6 +77,20 @@ export const isDefinitiveBtcBroadcastRefusal = (err: unknown): boolean =>
 export const isUnclearBtcBroadcastOutcome = (err: unknown): boolean =>
 	err instanceof BtcBroadcastUnconfirmedError ||
 	(err instanceof BtcBroadcastTransactionCanisterError && isOpenBroadcastAnswer(err));
+
+/**
+ * Whether a BTC send that failed before its broadcast surely sent nothing: a canister answered it with
+ * a typed error that leaves nothing open. Through the Chain Fusion Signer, `btc_caller_send` answers
+ * with one only before the Bitcoin canister has taken the transaction: its payment, its building or
+ * its signing failed, or the Bitcoin canister refused it, a call that always gets its answer. Through
+ * the backend, it is a refusal before the broadcast, or `isDefinitiveBtcBroadcastRefusal`'s. A failure
+ * with no typed answer, such as a lost response, may have sent it.
+ *
+ * `sendBtc` can still fail with a canister error after the broadcast, in its bookkeeping: a caller
+ * tells the two apart by whether `onBroadcast` ran.
+ */
+export const isDefinitiveBtcSendRefusal = (err: unknown): boolean =>
+	err instanceof CanisterInternalError && !isUnclearBtcBroadcastOutcome(err);
 
 // The window of the backend's rate-limit tier that refused the broadcast: a minute, an hour or a day.
 const btcBroadcastRateLimitWindowSeconds = (err: unknown): bigint | undefined =>

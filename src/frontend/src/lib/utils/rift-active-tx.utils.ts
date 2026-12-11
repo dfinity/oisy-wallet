@@ -73,9 +73,10 @@ const toRefValue = (text: string): string =>
 	truncateUtf8Bytes({ text, maxBytes: ACTIVE_USER_TRANSACTION_REF_VALUE_MAX_BYTES });
 
 /**
- * The refs a Rift row is created with, once its deposit is signed: the order it pays, where and with
- * which transaction, the decimals its settled amount will be formatted with, and the display metadata
- * every swap provider shares.
+ * The refs a Rift row is created with, before its deposit goes out: the order it pays and where, the
+ * deposit's transaction when it is already known, the decimals its settled amount will be formatted
+ * with, and the display metadata every swap provider shares. A BTC deposit's transaction only exists
+ * once the Chain Fusion Signer has sent it, so its row is created without one.
  */
 export const toRiftCreationRefs = ({
 	order: { id, deposit_address },
@@ -86,7 +87,7 @@ export const toRiftCreationRefs = ({
 	usdSourceValue
 }: {
 	order: Pick<RiftOrder, 'id' | 'deposit_address'>;
-	depositTx: string;
+	depositTx?: string;
 	sourceToken: Token;
 	destinationToken: Token;
 	amount: string;
@@ -94,7 +95,7 @@ export const toRiftCreationRefs = ({
 }): Partial<Record<RiftExternalRefKey, string>> => ({
 	[RIFT_EXTERNAL_REF_KEYS.ORDER_ID]: id,
 	[RIFT_EXTERNAL_REF_KEYS.DEPOSIT_ADDRESS]: deposit_address,
-	[RIFT_EXTERNAL_REF_KEYS.DEPOSIT_TX]: depositTx,
+	...(nonNullish(depositTx) && { [RIFT_EXTERNAL_REF_KEYS.DEPOSIT_TX]: depositTx }),
 	[RIFT_EXTERNAL_REF_KEYS.SOURCE_DECIMALS]: `${sourceToken.decimals}`,
 	[RIFT_EXTERNAL_REF_KEYS.DEST_DECIMALS]: `${destinationToken.decimals}`,
 	[RIFT_EXTERNAL_REF_KEYS.AMOUNT]: amount,
@@ -168,19 +169,32 @@ export const toRiftStatusUpdate = (status: RiftOrderStatus): RiftStatusUpdate | 
 	}
 };
 
+const fitsRef = (value: Nullish<string>): value is string =>
+	notEmptyString(value) && value.length <= ACTIVE_USER_TRANSACTION_REF_VALUE_MAX_BYTES;
+
 /**
- * The refs an order teaches: its last status, and once it is `delivered` or `refunded` the amount paid
- * out, formatted, and the payout transaction. A value that does not fit a ref is left out.
+ * The refs an order teaches: its last status, the deposit's transaction while the row has none, and
+ * once it is `delivered` or `refunded` the amount paid out, formatted, and the payout transaction. A
+ * value that does not fit a ref is left out.
  */
 export const toRiftLearnedRefs = ({
-	order: { status, amount_out, payout_tx },
+	order: { status, deposit_tx, amount_out, payout_tx },
 	refs
 }: {
-	order: Pick<RiftOrder, 'status' | 'amount_out' | 'payout_tx'>;
+	order: Pick<RiftOrder, 'status' | 'deposit_tx' | 'amount_out' | 'payout_tx'>;
 	refs: Partial<Record<RiftExternalRefKey, string>>;
 }): Partial<Record<RiftExternalRefKey, string>> => {
+	// A BTC deposit's row is created before its transaction exists, and gets it once broadcast, at
+	// best: a write that failed, or an answer lost before it, leaves it to Rift. The one OISY recorded
+	// is never replaced.
+	const learned: Partial<Record<RiftExternalRefKey, string>> = {
+		[RIFT_EXTERNAL_REF_KEYS.STATUS]: status,
+		...(isNullish(refs[RIFT_EXTERNAL_REF_KEYS.DEPOSIT_TX]) &&
+			fitsRef(deposit_tx) && { [RIFT_EXTERNAL_REF_KEYS.DEPOSIT_TX]: deposit_tx })
+	};
+
 	if (status !== 'delivered' && status !== 'refunded') {
-		return { [RIFT_EXTERNAL_REF_KEYS.STATUS]: status };
+		return learned;
 	}
 
 	const amountOut = formatRiftAmountOut({
@@ -194,12 +208,9 @@ export const toRiftLearnedRefs = ({
 	});
 
 	return {
-		[RIFT_EXTERNAL_REF_KEYS.STATUS]: status,
+		...learned,
 		...(nonNullish(amountOut) && { [RIFT_EXTERNAL_REF_KEYS.AMOUNT_OUT]: amountOut }),
-		...(notEmptyString(payout_tx) &&
-			payout_tx.length <= ACTIVE_USER_TRANSACTION_REF_VALUE_MAX_BYTES && {
-				[RIFT_EXTERNAL_REF_KEYS.PAYOUT_TX]: payout_tx
-			})
+		...(fitsRef(payout_tx) && { [RIFT_EXTERNAL_REF_KEYS.PAYOUT_TX]: payout_tx })
 	};
 };
 
