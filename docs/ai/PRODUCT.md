@@ -1275,15 +1275,17 @@ A **fill-or-kill** order is the exception to all of this: it can only execute by
 
 Liquidium's supply and borrow rates show as APYs, like Harvest's, so the two compare like for like. Liquidium reports APRs; OISY shows the APYs Liquidium's SDK estimates from them, compounded as the protocol does (a supply every 15 seconds, a debt every second, over a 365-day year). A 4.81% supply APR shows as 4.93% APY. Every Liquidium rate in OISY is one of these and is labelled APY, including the Borrow page's "Borrow APY from", its Active loans card and the borrowed positions, which used to say APR. Every yearly amount is worked out from them.
 
-### SOL (staging)
+### SOL
 
-On staging builds, Liquidium's SOL pool is offered on both of its rails: native SOL from and to the user's Solana address, and ckSOL from and to their Internet Computer account, like the other ck assets. Its markets show as SOL and ckSOL, native first, last in the Markets list. A picker lists native SOL only with the Solana network enabled, and ckSOL only with ckSOL enabled. Local builds have no ckSOL and offer no SOL; beta and production don't offer it yet.
+Liquidium's SOL pool is offered on both of its rails: native SOL from and to the user's Solana address, and ckSOL from and to their Internet Computer account, like the other ck assets. Its markets show as SOL and ckSOL, native first, last in the Markets list. A picker lists native SOL only with the Solana network enabled, and ckSOL only with ckSOL enabled. Local builds have no ckSOL and offer no SOL. `LIQUIDIUM_SOL_ENABLED` (`src/frontend/src/env/liquidium.ts`) is kept as a kill switch: `false` takes the SOL markets out of the Markets list and every picker, as `CKSOL_ENABLED` off does.
 
 A native SOL supply or repayment sends the amount plus Liquidium's fee from the user's Solana address, and the Solana network fee is paid on top; the balance must cover all three. Liquidium's fee is a quote, and what it charges can differ, so it shows with "~". Liquidium credits nothing below its quoted minimum transfer (0.02 SOL today), so the supply form shows that minimum net of the fee as "Minimum supply" (about 0.0181 SOL) and blocks less. A native repayment below it is blocked too, and the form says to repay with ckSOL. A transfer Solana refused, or one whose transaction expired before it was sent, goes back to the review with a translated message; one that may have left closes with the unknown-outcome message. A native SOL supply or repayment whose transaction failed, or expired on the finalized chain without landing, fails and stops counting against the repay maximum.
 
 A native SOL borrow or withdrawal pays out through the ckSOL minter, which pays out nothing below its minimum withdrawal plus two ckSOL ledger fees (0.002001 SOL today). Both forms show that minimum, as "Minimum borrow" and "Minimum withdrawal", and block less. What arrives is short by the minter's withdrawal fee plus the two ledger fees the pool pays on the way (0.001001 SOL today), so both forms and their reviews show that as "Network fee", with what arrives as "You receive". The other rails' payout fees are not shown.
 
-On every build, a SOL position shows with the SOL token and its amount, whichever rail funded it, including one made on Liquidium's own app. Outside staging it can't be acted on from OISY.
+On every build, a SOL position shows with the SOL token and its amount, whichever rail funded it, including one made on Liquidium's own app. Where SOL is not offered, on local builds or with either switch off, it can't be acted on from OISY.
+
+On every build, the Earn and Borrow cards show Solana and SOL among Liquidium's networks and assets, and the Borrow page, the Liquidium card, the provider page and Liquidium's Explore entry name SOL among its assets.
 
 Liquidium quotes SOL's provider fee per account, so picking SOL to supply creates the user's Liquidium profile first when there is none, then quotes. The other assets still create the profile when the supply is submitted. A fee quoted for a token picked before never replaces the fee of the one picked now.
 

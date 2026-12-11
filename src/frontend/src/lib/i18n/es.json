@@ -2,7 +2,7 @@
 	"borrow": {
 		"text": {
 			"header_title": "¡Bienvenido a Préstamos!",
-			"header_description": "Obtén liquidez sin vender. Pide prestadas stablecoins contra tus BTC, ICP y más.",
+			"header_description": "Obtén liquidez sin vender. Pide prestadas stablecoins contra tus BTC, ICP, SOL y más.",
 			"borrowing_options": "Opciones de préstamo",
 			"borrowing_potential": "Potencial de préstamo",
 			"borrowing_power_hint": "Una estimación de cuánto podrías pedir prestado si aportaras tus activos como garantía, a la mejor tasa disponible.",
@@ -3033,8 +3033,8 @@
 		"info": {
 			"title": "Qué es Liquidium",
 			"description": "Liquidium es un protocolo de préstamos descentralizado y no custodiado en el que puedes suministrar o pedir prestado a través de múltiples redes blockchain. Construido sobre Internet Computer, permite préstamos cross-chain sin puentes centralizados ni tokens envueltos.",
-			"fact_1_title": "Gana con tu BTC",
-			"fact_1_description": "Presta tu Bitcoin para obtener rendimiento de préstamos sobrecolateralizados.",
+			"fact_1_title": "Gana con tu BTC y SOL",
+			"fact_1_description": "Presta tu Bitcoin o Solana para obtener rendimiento de préstamos sobrecolateralizados.",
 			"fact_2_title": "No custodiado",
 			"fact_2_description": "Los depósitos están protegidos por contratos inteligentes onchain, sin control centralizado.",
 			"fact_3_title": "Nativo, Cross-Chain",
