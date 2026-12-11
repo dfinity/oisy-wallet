@@ -3009,7 +3009,7 @@
 			"withdraw_exceeds_free_collateral": "부채가 남아 있는 동안에는 여유 담보보다 많이 출금할 수 없습니다.",
 			"withdraw_exceeds_supplied": "금액이 공급 잔액을 초과합니다.",
 			"withdraw_prices_unavailable": "가격 정보를 일시적으로 사용할 수 없습니다. 로드될 때까지 출금이 비활성화됩니다.",
-			"rail_minimum_unavailable": "",
+			"rail_minimum_unavailable": "이 네트워크의 최소 금액을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.",
 			"withdraw_risk_info": "담보를 출금하면 건강 지수가 낮아집니다. 너무 낮아지면 남은 담보가 청산될 수 있습니다.",
 			"withdraw_at_risk_warning": "이 출금으로 건강 지수가 눈에 띄게 낮아집니다.",
 			"withdraw_high_risk_warning": "이 출금으로 포지션이 청산에 가까워집니다.",

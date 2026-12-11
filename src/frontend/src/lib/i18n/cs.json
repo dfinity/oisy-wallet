@@ -3009,7 +3009,7 @@
 			"withdraw_exceeds_free_collateral": "Dokud máš otevřený dluh, nemůžeš vybrat více než své volné zajištění.",
 			"withdraw_exceeds_supplied": "Částka přesahuje tvůj poskytnutý zůstatek.",
 			"withdraw_prices_unavailable": "Ceny jsou dočasně nedostupné. Výběr je deaktivován, dokud se nenačtou.",
-			"rail_minimum_unavailable": "",
+			"rail_minimum_unavailable": "Minimální částku pro tuto síť se nepodařilo načíst. Zkuste to prosím později.",
 			"withdraw_risk_info": "Výběr zajištění snižuje tvůj faktor zdraví. Pokud klesne příliš nízko, tvé zbývající zajištění může být zlikvidováno.",
 			"withdraw_at_risk_warning": "Tento výběr citelně sníží tvůj faktor zdraví.",
 			"withdraw_high_risk_warning": "Tento výběr přibližuje tvou pozici k likvidaci.",

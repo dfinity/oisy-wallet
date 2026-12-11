@@ -3009,7 +3009,7 @@
 			"withdraw_exceeds_free_collateral": "Vous ne pouvez pas retirer plus que votre garantie libre tant qu'une dette est ouverte.",
 			"withdraw_exceeds_supplied": "Le montant dépasse votre solde fourni.",
 			"withdraw_prices_unavailable": "Les prix sont temporairement indisponibles. Le retrait est désactivé jusqu'à leur chargement.",
-			"rail_minimum_unavailable": "",
+			"rail_minimum_unavailable": "Le montant minimum pour ce réseau n'a pas pu être chargé. Veuillez réessayer plus tard.",
 			"withdraw_risk_info": "Retirer une garantie réduit votre facteur de santé. S'il descend trop bas, votre garantie restante peut être liquidée.",
 			"withdraw_at_risk_warning": "Ce retrait réduit sensiblement votre facteur de santé.",
 			"withdraw_high_risk_warning": "Ce retrait rapproche votre position de la liquidation.",

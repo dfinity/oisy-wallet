@@ -3009,7 +3009,7 @@
 			"withdraw_exceeds_free_collateral": "No puedes retirar más de tu garantía libre mientras haya deuda abierta.",
 			"withdraw_exceeds_supplied": "El importe supera tu saldo suministrado.",
 			"withdraw_prices_unavailable": "Los precios no están disponibles temporalmente. El retiro está deshabilitado hasta que se carguen.",
-			"rail_minimum_unavailable": "",
+			"rail_minimum_unavailable": "No se pudo cargar la cantidad mínima para esta red. Inténtalo de nuevo más tarde.",
 			"withdraw_risk_info": "Retirar garantía reduce tu factor de salud. Si cae demasiado, tu garantía restante puede ser liquidada.",
 			"withdraw_at_risk_warning": "Este retiro reduce notablemente tu factor de salud.",
 			"withdraw_high_risk_warning": "Este retiro acerca tu posición a la liquidación.",

@@ -3009,7 +3009,7 @@
 			"withdraw_exceeds_free_collateral": "Solange Schulden offen sind, kannst du nicht mehr als deine freie Sicherheit abheben.",
 			"withdraw_exceeds_supplied": "Der Betrag übersteigt dein bereitgestelltes Guthaben.",
 			"withdraw_prices_unavailable": "Preise sind vorübergehend nicht verfügbar. Abheben ist deaktiviert, bis sie geladen sind.",
-			"rail_minimum_unavailable": "",
+			"rail_minimum_unavailable": "Der Mindestbetrag für dieses Netzwerk konnte nicht geladen werden. Bitte versuche es später erneut.",
 			"withdraw_risk_info": "Das Abheben von Sicherheiten senkt deinen Gesundheitsfaktor. Fällt er zu weit, kann deine verbleibende Sicherheit liquidiert werden.",
 			"withdraw_at_risk_warning": "Diese Abhebung senkt deinen Gesundheitsfaktor spürbar.",
 			"withdraw_high_risk_warning": "Diese Abhebung bringt deine Position nahe an die Liquidation.",
