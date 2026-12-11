@@ -147,11 +147,11 @@ export const fetchOisyTradeQuote = async ({
 		return { ok: false };
 	}
 
-	// The two objections the pair settles on its own — a Sell below one lot, a Buy
-	// spending less than `min_notional`. Both are certain, so asking before the
-	// fetch spares a canister query on every keystroke and every 5s re-quote tick
-	// for an amount no book could rescue. The same function answers the form's
-	// empty-offer-list message, which is why the two cannot come to disagree.
+	// The two objections the pair settles on its own — a Sell below one lot on a pair
+	// with no floor, a Buy spending less than `min_notional`. Both are certain, so
+	// asking before the fetch spares a canister query on every keystroke and every 5s
+	// re-quote tick for an amount no book could rescue. The same function answers the
+	// form's empty-offer-list message, which is why the two cannot come to disagree.
 	if (nonNullish(oisyTradeAmountObjection({ sourceToken, amount: sourceAmount, pair }))) {
 		return { ok: false };
 	}
