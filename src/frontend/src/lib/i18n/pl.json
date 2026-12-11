@@ -1488,6 +1488,8 @@
 			"swap_button": "Wymień teraz",
 			"swap_is_not_offered": "Ta wymiana nie jest obecnie oferowana.",
 			"icp_swap_pool_paused_info": "ICPSwap wstrzymał pulę dla tej pary. Spróbuj ponownie później.",
+			"oisy_trade_minimum_info": "",
+			"oisy_trade_rounding_minimum_info": "",
 			"swap_amount_too_low": "",
 			"swap_amount_too_low_minimum": "",
 			"executing_transaction": "Wykonywanie transakcji...",
