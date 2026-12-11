@@ -51,6 +51,7 @@ import {
 import {
 	findOisyTradePair,
 	oisyTradeAmountObjection,
+	oisyTradeLotMinimum,
 	oisyTradeSupportedSourceTokens,
 	resolveOisyTradeOrder,
 	toOisyTradeCandidSide,
@@ -148,11 +149,13 @@ export const fetchOisyTradeQuote = async ({
 	}
 
 	// The two objections the pair settles on its own — a Sell below one lot on a pair
-	// with no floor, a Buy spending less than `min_notional`. Both are certain, so
-	// asking before the fetch spares a canister query on every keystroke and every 5s
-	// re-quote tick for an amount no book could rescue. The same function answers the
-	// form's empty-offer-list message, which is why the two cannot come to disagree.
-	if (nonNullish(oisyTradeAmountObjection({ sourceToken, amount: sourceAmount, pair }))) {
+	// with no floor, a Buy spending less than `min_notional`. Both are certain, and the
+	// same function answers the form's empty-offer-list message, which is why the two
+	// cannot come to disagree. The Sell needs nothing more, so asking before the fetch
+	// spares a canister query on every keystroke and every 5s re-quote tick.
+	const objection = oisyTradeAmountObjection({ sourceToken, amount: sourceAmount, pair });
+
+	if (objection === 'lot') {
 		return { ok: false };
 	}
 
@@ -166,6 +169,15 @@ export const fetchOisyTradeQuote = async ({
 		request: { trading_pair: toTradingPair(pair), limit: [] },
 		nullishIdentityErrorMessage: get(i18n).auth.error.no_internet_identity
 	});
+
+	// A Buy under the floor cannot fill, and the floor is the minimum the form names —
+	// unless one lot costs more than the floor, which only the book can tell. Then that
+	// cost is the minimum.
+	if (objection === 'min_notional') {
+		const minSourceAmount = oisyTradeLotMinimum({ sourceToken, depth, pair });
+
+		return { ok: false, ...(nonNullish(minSourceAmount) && { minSourceAmount }) };
+	}
 
 	const resolution = resolveOisyTradeOrder({
 		sourceToken,

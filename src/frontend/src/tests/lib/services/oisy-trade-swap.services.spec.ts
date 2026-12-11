@@ -256,11 +256,13 @@ describe('oisy-trade-swap.services', () => {
 				sourceAmount: 200_000_000n,
 				onProviderParticipating
 			});
-			// A buy under the pair floor: unorderable at any price.
+			// A sell below one lot on a pair with no floor: unorderable at any price, and
+			// one lot is the whole minimum, so there is nothing to look up.
+			oisyTradeStore.setPairs([buildPair({ base: ICP, quote: CKUSDC, minNotional: ZERO })]);
 			await quote({
-				sourceToken: CKUSDC,
-				destinationToken: ICP,
-				sourceAmount: 1n,
+				sourceToken: ICP,
+				destinationToken: CKUSDC,
+				sourceAmount: 100_000n,
 				onProviderParticipating
 			});
 
@@ -539,18 +541,41 @@ describe('oisy-trade-swap.services', () => {
 			expect(spy).toHaveBeenCalledOnce();
 		});
 
-		it('does not fetch the book for a buy under the pair floor', async () => {
+		// A spend under `min_notional` cannot clear the floor at any price: the order's
+		// notional is its reserve, and the reserve never exceeds the spend. Only the book
+		// can tell whether one lot costs more than the floor.
+		it('asks the book for a buy under the pair floor, and names no amount when the floor is the minimum', async () => {
+			// One 0.01 ICP lot at 10 ckUSDC costs 0.1 ckUSDC, far under the 5 ckUSDC floor:
+			// the floor sets the minimum, which the form names from the pair.
+			oisyTradeStore.setPairs([buildPair({ base: ICP, quote: CKUSDC, minNotional: 5_000_000n })]);
 			const spy = mockDepth();
 
-			// A spend under `min_notional` cannot clear the floor at any price: the
-			// order's notional is its reserve, and the reserve never exceeds the spend.
-			await quote({
-				sourceToken: CKUSDC,
-				destinationToken: ICP,
-				sourceAmount: 500n
+			await expect(
+				quote({
+					sourceToken: CKUSDC,
+					destinationToken: ICP,
+					sourceAmount: 3_000_000n
+				})
+			).resolves.toEqual({ ok: false });
+
+			expect(spy).toHaveBeenCalledOnce();
+		});
+
+		it('names what one lot costs for a buy under the floor when a lot costs more', async () => {
+			// One 0.01 ICP lot at 1,000 ckUSDC/ICP costs 10 ckUSDC, over the 5 ckUSDC floor.
+			oisyTradeStore.setPairs([buildPair({ base: ICP, quote: CKUSDC, minNotional: 5_000_000n })]);
+			vi.spyOn(oisyTradeApi, 'getOrderBookDepth').mockResolvedValue({
+				bids: [],
+				asks: [{ price: 1_000_000_000n, quantity: 100_000_000_000n }]
 			});
 
-			expect(spy).not.toHaveBeenCalled();
+			await expect(
+				quote({
+					sourceToken: CKUSDC,
+					destinationToken: ICP,
+					sourceAmount: 3_000_000n
+				})
+			).resolves.toEqual({ ok: false, minSourceAmount: 10_000_000n });
 		});
 
 		// A failing depth query is a broken provider, not an absent one: it belongs in
