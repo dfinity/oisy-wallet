@@ -1490,6 +1490,7 @@
 			"icp_swap_pool_paused_info": "ICPSwap pozastavil pool pro tento pár. Zkuste to prosím později znovu.",
 			"swap_amount_too_low": "",
 			"swap_amount_too_low_minimum": "",
+			"swap_amount_too_low_minimum_fiat": "",
 			"executing_transaction": "Provádění transakce...",
 			"initializing": "Inicializace transakce...",
 			"swapping": "Výměna...",

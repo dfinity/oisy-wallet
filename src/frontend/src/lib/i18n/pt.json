@@ -1490,6 +1490,7 @@
 			"icp_swap_pool_paused_info": "O ICPSwap pausou o pool deste par. Por favor, tente novamente mais tarde.",
 			"swap_amount_too_low": "",
 			"swap_amount_too_low_minimum": "",
+			"swap_amount_too_low_minimum_fiat": "",
 			"executing_transaction": "Executando transação...",
 			"initializing": "Inicializando transação...",
 			"swapping": "Trocando...",

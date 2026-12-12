@@ -1206,6 +1206,7 @@ interface I18nSwap {
 		icp_swap_pool_paused_info: string;
 		swap_amount_too_low: string;
 		swap_amount_too_low_minimum: string;
+		swap_amount_too_low_minimum_fiat: string;
 		executing_transaction: string;
 		initializing: string;
 		swapping: string;

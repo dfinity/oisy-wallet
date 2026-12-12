@@ -1490,6 +1490,7 @@
 			"icp_swap_pool_paused_info": "ICPSwap has paused the pool for this pair. Please try again later.",
 			"swap_amount_too_low": "The amount is below the provider's minimum. Please enter a higher amount.",
 			"swap_amount_too_low_minimum": "The amount is below the provider's minimum. Enter at least $amount $symbol.",
+			"swap_amount_too_low_minimum_fiat": "The amount is below the provider's minimum. Enter at least $amount.",
 			"executing_transaction": "Executing transaction...",
 			"initializing": "Initializing transaction...",
 			"swapping": "Swapping...",
