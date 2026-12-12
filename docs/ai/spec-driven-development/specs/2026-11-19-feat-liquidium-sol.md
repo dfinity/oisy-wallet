@@ -128,7 +128,7 @@ The supply and repay modals quote the provider fee when a rail is picked (`estim
   - `getLiquidiumSolNativeOutflow` (`liquidium-sol.services.ts`) reads both uncertified: it only sizes a form, and the SDK reads them again at submit.
   - The borrow and withdraw modals load it when the native SOL rail is picked and pass it to the form as `railMinimum`. The borrow form enforces the larger of it and the SDK's static minimum. The withdraw form enforces it alone, with a "Minimum withdrawal" row and message (`liquidium.text.minimum_withdraw`, `liquidium.text.withdraw_below_minimum`), so no other rail's withdraw form changes.
   - Both show it at full precision, since a rounded 0.002001 SOL would read below what the form enforces.
-  - Until it loads, or if the read fails, a form enforces what it did before. The SDK still refuses less at submit, before anything is signed.
+  - Review waits for it (`railMinimumState`), and stays disabled with a message (`liquidium.text.rail_minimum_unavailable`) if the read fails. The native ETH minimum, added later, uses the same path, and there nothing refuses a smaller payout at submit.
 - **Native SOL payout fee:** the pool pays a ckSOL ledger fee to move the amount to its payout subaccount and another to approve the minter, and the minter keeps its `withdrawal_fee` (0.001 SOL) from what it sends. Staging payouts matched exactly: 0.01 SOL withdrawn arrived as 0.008999 SOL. `getLiquidiumSolNativeOutflow` returns that fee next to the minimum, and the borrow and withdraw forms and reviews show it as "Network fee" with "You receive" (`LiquidiumPayoutFee.svelte`). Until it loads, or if the read fails, neither row shows.
 
 ### Active transactions

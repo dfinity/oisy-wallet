@@ -2551,6 +2551,7 @@ interface I18nLiquidium {
 		withdraw_exceeds_free_collateral: string;
 		withdraw_exceeds_supplied: string;
 		withdraw_prices_unavailable: string;
+		rail_minimum_unavailable: string;
 		withdraw_risk_info: string;
 		withdraw_at_risk_warning: string;
 		withdraw_high_risk_warning: string;

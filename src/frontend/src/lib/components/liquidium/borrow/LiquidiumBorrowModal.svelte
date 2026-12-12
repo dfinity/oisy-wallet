@@ -21,6 +21,7 @@
 		computeLiquidiumBorrowPreview,
 		executeLiquidiumBorrow
 	} from '$lib/services/liquidium-borrow.services';
+	import { getLiquidiumEthNativeOutflowMinimum } from '$lib/services/liquidium-eth.services';
 	import { getLiquidiumSolNativeOutflow } from '$lib/services/liquidium-sol.services';
 	import { i18n } from '$lib/stores/i18n.store';
 	import {
@@ -29,7 +30,7 @@
 		type ModalTokensListContext
 	} from '$lib/stores/modal-tokens-list.store';
 	import { toastsError } from '$lib/stores/toasts.store';
-	import type { LiquidiumMarket, LiquidiumSolNativeOutflow } from '$lib/types/liquidium';
+	import type { LiquidiumMarket, LiquidiumRailMinimumState } from '$lib/types/liquidium';
 	import type { OptionAmount } from '$lib/types/send';
 	import type { WizardStep, WizardSteps } from '$lib/types/wizard';
 	import { consoleError } from '$lib/utils/console.utils';
@@ -112,27 +113,45 @@
 						: undefined
 	);
 
-	// Native SOL only: the least the ckSOL minter pays out, and what it costs. Until they load, or if
-	// they fail, the form holds the protocol's minimum and shows no fee; Liquidium still refuses less at
-	// submit, before anything is signed.
-	let nativeOutflow = $state<LiquidiumSolNativeOutflow | undefined>();
+	// Native SOL and ETH only: the least their minter pays out and, for SOL, the fee it takes out of
+	// the payout. Review waits for the minimum, as Convert does for the ckETH minimum, and stays
+	// blocked if it can't be read: Liquidium takes less ETH and the payout stays stuck in the pool.
+	let nativeOutflow = $state<{ minimum?: bigint; fee?: bigint } | undefined>();
+	let nativeOutflowMinimumState = $state<LiquidiumRailMinimumState | undefined>();
 
 	$effect(() => {
 		nativeOutflow = undefined;
+		nativeOutflowMinimumState = undefined;
 
-		if (selectedMarket?.asset !== 'SOL' || selectedMarket.chain !== 'SOL') {
+		const loadOutflow =
+			selectedMarket?.asset === 'SOL' && selectedMarket.chain === 'SOL'
+				? getLiquidiumSolNativeOutflow
+				: selectedMarket?.asset === 'ETH' && selectedMarket.chain === 'ETH'
+					? async () => ({ minimum: await getLiquidiumEthNativeOutflowMinimum() })
+					: undefined;
+
+		if (isNullish(loadOutflow)) {
 			return;
 		}
 
+		nativeOutflowMinimumState = 'loading';
+
 		let cancelled = false;
 
-		getLiquidiumSolNativeOutflow()
+		loadOutflow()
 			.then((outflow) => {
 				if (!cancelled) {
 					nativeOutflow = outflow;
+					nativeOutflowMinimumState = undefined;
 				}
 			})
-			.catch(consoleError);
+			.catch((err: unknown) => {
+				if (!cancelled) {
+					nativeOutflowMinimumState = 'unavailable';
+				}
+
+				consoleError(err);
+			});
 
 		return () => {
 			cancelled = true;
@@ -274,6 +293,7 @@
 				portfolio={$liquidiumPortfolio}
 				{preview}
 				railMinimum={nativeOutflow?.minimum}
+				railMinimumState={nativeOutflowMinimumState}
 				bind:amount
 				bind:confirmChecked
 			/>

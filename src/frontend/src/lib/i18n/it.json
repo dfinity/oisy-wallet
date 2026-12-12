@@ -3011,6 +3011,7 @@
 			"withdraw_exceeds_free_collateral": "Non puoi prelevare più della tua garanzia libera finché è aperto un debito.",
 			"withdraw_exceeds_supplied": "L'importo supera il tuo saldo fornito.",
 			"withdraw_prices_unavailable": "I prezzi non sono temporaneamente disponibili. Il prelievo è disabilitato finché non vengono caricati.",
+			"rail_minimum_unavailable": "Impossibile caricare l'importo minimo per questa rete. Riprova più tardi.",
 			"withdraw_risk_info": "Prelevare la garanzia riduce il tuo fattore di salute. Se scende troppo, la garanzia rimanente può essere liquidata.",
 			"withdraw_at_risk_warning": "Questo prelievo riduce notevolmente il tuo fattore di salute.",
 			"withdraw_high_risk_warning": "Questo prelievo avvicina la tua posizione alla liquidazione.",

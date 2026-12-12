@@ -221,6 +221,39 @@ describe('LiquidiumWithdrawForm', () => {
 			expect(container).toHaveTextContent('0.002001 SOL');
 		});
 
+		it('holds Review while it loads, showing no minimum yet', async () => {
+			const { container, getByRole } = render(LiquidiumWithdrawForm, {
+				props: { ...solProps, railMinimum: undefined, railMinimumState: 'loading', amount: 0.5 }
+			});
+
+			await vi.advanceTimersByTimeAsync(VALIDATION_DEBOUNCE_MS);
+
+			expect(container).not.toHaveTextContent('0.001 SOL');
+			expect(reviewButton(getByRole)).toBeDisabled();
+		});
+
+		it('holds Review and says so when it could not be read', async () => {
+			const { container, getByRole } = render(LiquidiumWithdrawForm, {
+				props: { ...solProps, railMinimum: undefined, railMinimumState: 'unavailable', amount: 0.5 }
+			});
+
+			await vi.advanceTimersByTimeAsync(VALIDATION_DEBOUNCE_MS);
+
+			expect(container).toHaveTextContent(en.liquidium.text.rail_minimum_unavailable);
+			expect(container).not.toHaveTextContent(en.liquidium.text.minimum_withdraw);
+			expect(reviewButton(getByRole)).toBeDisabled();
+		});
+
+		it('enables Review once it is read', async () => {
+			const { getByRole } = render(LiquidiumWithdrawForm, {
+				props: { ...solProps, amount: 0.5 }
+			});
+
+			await vi.advanceTimersByTimeAsync(VALIDATION_DEBOUNCE_MS);
+
+			expect(reviewButton(getByRole)).toBeEnabled();
+		});
+
 		// 0.002 SOL clears the protocol's 0.001 SOL but not the rail's 0.002001.
 		it('blocks an amount below it', async () => {
 			const { container, getByRole } = render(LiquidiumWithdrawForm, {

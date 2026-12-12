@@ -3011,6 +3011,7 @@
 			"withdraw_exceeds_free_collateral": "Nie możesz wypłacić więcej niż twoje wolne zabezpieczenie, dopóki dług jest otwarty.",
 			"withdraw_exceeds_supplied": "Kwota przekracza twoje dostarczone saldo.",
 			"withdraw_prices_unavailable": "Ceny są tymczasowo niedostępne. Wypłacanie jest wyłączone do czasu ich wczytania.",
+			"rail_minimum_unavailable": "Nie udało się załadować minimalnej kwoty dla tej sieci. Spróbuj ponownie później.",
 			"withdraw_risk_info": "Wypłata zabezpieczenia obniża twój wskaźnik zdrowia. Jeśli spadnie zbyt nisko, twoje pozostałe zabezpieczenie może zostać zlikwidowane.",
 			"withdraw_at_risk_warning": "Ta wypłata wyraźnie obniża twój wskaźnik zdrowia.",
 			"withdraw_high_risk_warning": "Ta wypłata zbliża twoją pozycję do likwidacji.",
