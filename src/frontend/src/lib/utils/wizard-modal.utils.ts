@@ -10,6 +10,7 @@ import type {
 	WizardStepsLiquidiumRepay,
 	WizardStepsLiquidiumSupply,
 	WizardStepsLiquidiumWithdraw,
+	WizardStepsPrivateIcp,
 	WizardStepsReceive,
 	WizardStepsScanner,
 	WizardStepsSend,
@@ -40,7 +41,8 @@ type StepName =
 	| WizardStepsLiquidiumBorrow
 	| WizardStepsLiquidiumWithdraw
 	| WizardStepsLiquidiumRepay
-	| WizardStepsTip;
+	| WizardStepsTip
+	| WizardStepsPrivateIcp;
 
 export const goToWizardStep = <T extends StepName>({
 	modal,

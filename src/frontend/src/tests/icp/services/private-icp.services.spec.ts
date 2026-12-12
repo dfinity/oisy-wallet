@@ -6,6 +6,7 @@ import {
 	makeIcpPrivate,
 	moveIcpOutOfPrivate,
 	quotePrivateIcp,
+	quotePrivateIcpPayment,
 	sendIcpPrivately,
 	takeBackPrivateIcpPayment,
 	toProgressStep
@@ -37,6 +38,8 @@ const snapshotOf = (privateE8s: bigint): Snapshot => ({
 vi.mock('menese-shielded-icp', () => {
 	class PrivateEngine {
 		snapshot = snapshotOf(ZERO);
+		fees = { sendE8s: 10_000_000n, moveOutBps: 30, ledgerE8s: 10_000n };
+		keysCached = false;
 		open = vi.fn(() => {
 			if (engine.failNextOpen) {
 				engine.failNextOpen = false;
@@ -99,6 +102,8 @@ interface MockEngine {
 	takeBack: ReturnType<typeof vi.fn>;
 	moveOut: ReturnType<typeof vi.fn>;
 	enable: ReturnType<typeof vi.fn>;
+	fees: { sendE8s: bigint };
+	keysCached: boolean;
 }
 const instance = (index: number): MockEngine => engine.instances[index] as MockEngine;
 
@@ -172,6 +177,40 @@ describe('private-icp.services', () => {
 				to: mockPrincipalText
 			});
 			expect(quote.privateFeesE8s).toBe(10_000_000n);
+		});
+	});
+
+	describe('quotePrivateIcpPayment', () => {
+		it("costs the ledger's transfer fee, and lists the proof keys while this device has none", async () => {
+			const quote = await quotePrivateIcpPayment({ identity: mockIdentity });
+
+			expect(quote).toEqual({
+				possible: true,
+				reason: null,
+				privateFeesE8s: 10_000_000n,
+				publicFeesE8s: ZERO,
+				claimable: false,
+				steps: ['keys', 'prove', 'submit', 'confirm']
+			});
+			expect(instance(0).quote).not.toHaveBeenCalled();
+		});
+
+		it('follows the fee the ledger sets', async () => {
+			await loadPrivateIcp({ identity: mockIdentity });
+			instance(0).fees.sendE8s = 20_000_000n;
+
+			const quote = await quotePrivateIcpPayment({ identity: mockIdentity });
+
+			expect(quote.privateFeesE8s).toBe(20_000_000n);
+		});
+
+		it('leaves out the proof keys once they are loaded', async () => {
+			await loadPrivateIcp({ identity: mockIdentity });
+			instance(0).keysCached = true;
+
+			const quote = await quotePrivateIcpPayment({ identity: mockIdentity });
+
+			expect(quote.steps).toEqual(['prove', 'submit', 'confirm']);
 		});
 	});
 

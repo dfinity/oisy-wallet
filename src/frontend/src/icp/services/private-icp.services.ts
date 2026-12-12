@@ -1,5 +1,6 @@
 import { PRIVATE_ICP_KEYS_BASE } from '$env/private-icp.env';
 import { privateIcpStore } from '$icp/stores/private-icp.store';
+import { ZERO } from '$lib/constants/app.constants';
 import { ProgressStepsPrivateIcp } from '$lib/enums/progress-steps';
 import type { Identity } from '@icp-sdk/core/agent';
 import type {
@@ -109,6 +110,26 @@ export const quotePrivateIcp = async ({
 }): Promise<Quote> => {
 	const engine = await engineFor(identity);
 	return await engine.quote({ kind, amountE8s: amount, to });
+};
+
+// The quote for claiming a payment or taking one back. The engine's `quote` does not cover these: each
+// is one transfer that spends the payment's notes, so it is always possible, costs the ledger's transfer
+// fee out of the payment, and takes the steps the engine's `claim` / `takeBack` report (the proof keys
+// first, when this device has not loaded them yet).
+export const quotePrivateIcpPayment = async ({
+	identity
+}: {
+	identity: Identity;
+}): Promise<Quote> => {
+	const engine = await engineFor(identity);
+	return {
+		possible: true,
+		reason: null,
+		privateFeesE8s: engine.fees.sendE8s,
+		publicFeesE8s: ZERO,
+		claimable: false,
+		steps: [...(engine.keysCached ? [] : (['keys'] as const)), 'prove', 'submit', 'confirm']
+	};
 };
 
 interface ActionParams {
