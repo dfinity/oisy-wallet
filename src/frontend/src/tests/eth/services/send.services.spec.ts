@@ -8,6 +8,7 @@ import {
 	type InfuraCkETHProvider
 } from '$eth/providers/infura-cketh.providers';
 import * as approveServices from '$eth/services/approve.services';
+import { toErc20TransferAmount } from '$eth/services/erc20-scaled-ui-amount.services';
 import * as ethTransactionServices from '$eth/services/eth-transaction.services';
 import * as prepareServices from '$eth/services/prepare.services';
 import { erc20PrepareTransaction, ethPrepareTransaction, send } from '$eth/services/send.services';
@@ -32,6 +33,9 @@ const { mockSendTransaction } = vi.hoisted(() => ({
 }));
 
 vi.mock('$eth/services/approve.services');
+vi.mock('$eth/services/erc20-scaled-ui-amount.services', () => ({
+	toErc20TransferAmount: vi.fn()
+}));
 vi.mock('$eth/services/eth-transaction.services');
 vi.mock('$eth/services/prepare.services');
 vi.mock('$lib/api/signer.api');
@@ -70,6 +74,8 @@ vi.mock('$eth/providers/infura-ckerc20.providers', () => ({
 describe('send.services', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+
+		vi.mocked(toErc20TransferAmount).mockImplementation(({ amount }) => Promise.resolve(amount));
 	});
 
 	describe('ethPrepareTransaction', () => {
@@ -199,6 +205,60 @@ describe('send.services', () => {
 					amount: ZERO
 				})
 			);
+		});
+
+		it('should populate the raw amount a transfer of the typed amount moves', async () => {
+			const mockPopulate = vi.fn().mockResolvedValue({ data: '0xpopulateddata' });
+
+			vi.mocked(toErc20TransferAmount).mockResolvedValue(250_000n);
+
+			await erc20PrepareTransaction({
+				from: '0xSender',
+				to: '0xRecipient',
+				amount: 1_000_000n,
+				maxPriorityFeePerGas: 100n,
+				maxFeePerGas: 200n,
+				nonce: 0,
+				gas: 60_000n,
+				chainId: 1n,
+				token: mockValidErc20Token,
+				populate: mockPopulate
+			});
+
+			expect(toErc20TransferAmount).toHaveBeenCalledExactlyOnceWith({
+				token: mockValidErc20Token,
+				amount: 1_000_000n,
+				from: '0xSender'
+			});
+
+			expect(mockPopulate).toHaveBeenCalledExactlyOnceWith({
+				contract: mockValidErc20Token,
+				to: '0xRecipient',
+				amount: 250_000n
+			});
+		});
+
+		it('should not populate a transfer whose amount cannot be converted', async () => {
+			const mockPopulate = vi.fn();
+
+			vi.mocked(toErc20TransferAmount).mockRejectedValue(new Error('no multiplier'));
+
+			await expect(
+				erc20PrepareTransaction({
+					from: '0xSender',
+					to: '0xRecipient',
+					amount: 1_000_000n,
+					maxPriorityFeePerGas: 100n,
+					maxFeePerGas: 200n,
+					nonce: 0,
+					gas: 60_000n,
+					chainId: 1n,
+					token: mockValidErc20Token,
+					populate: mockPopulate
+				})
+			).rejects.toThrow('no multiplier');
+
+			expect(mockPopulate).not.toHaveBeenCalled();
 		});
 
 		it('should throw when data is undefined', async () => {

@@ -1,4 +1,6 @@
+import { USDC_TOKEN } from '$env/tokens/tokens-erc20/tokens.usdc.env';
 import { BTC_MAINNET_TOKEN } from '$env/tokens/tokens.btc.env';
+import { erc20ScaledUiAmountStore } from '$eth/stores/erc20-scaled-ui-amount.store';
 import KnownDestination from '$lib/components/send/KnownDestination.svelte';
 import { MAX_DISPLAYED_KNOWN_DESTINATION_AMOUNTS } from '$lib/constants/app.constants';
 import type { ContactUi } from '$lib/types/contact';
@@ -84,5 +86,21 @@ describe('KnownDestination', () => {
 		});
 
 		expect(container).toHaveTextContent(contact.name);
+	});
+
+	it('renders an amount of a token with a scaled UI amount in its scaled terms', () => {
+		erc20ScaledUiAmountStore.set({
+			tokenId: USDC_TOKEN.id,
+			multiplier: 4_000_000_000_000_000_000n
+		});
+
+		const { container } = render(KnownDestination, {
+			props: { ...props, amounts: [{ value: 1_000_000n, token: USDC_TOKEN }] }
+		});
+
+		expect(container).toHaveTextContent(`4 ${USDC_TOKEN.symbol}`);
+		expect(container).not.toHaveTextContent(`1 ${USDC_TOKEN.symbol}`);
+
+		erc20ScaledUiAmountStore.reset();
 	});
 });

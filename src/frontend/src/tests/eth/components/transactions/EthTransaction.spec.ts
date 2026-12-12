@@ -6,6 +6,7 @@ import {
 	ERC20_DEPOSIT_HASH,
 	ERC20_TRANSFER_HASH
 } from '$eth/constants/erc20.constants';
+import { erc20ScaledUiAmountStore } from '$eth/stores/erc20-scaled-ui-amount.store';
 import { ethTransactionsStore } from '$eth/stores/eth-transactions.store';
 import { EIGHT_DECIMALS, ZERO } from '$lib/constants/app.constants';
 import { TRANSACTION_CHILDREN_CONTAINER } from '$lib/constants/test-ids.constants';
@@ -675,6 +676,95 @@ describe('EthTransaction', () => {
 					get(i18n).send.text.send
 				);
 			});
+		});
+	});
+
+	describe('with a token with a scaled UI amount', () => {
+		const fourfold = 4_000_000_000_000_000_000n;
+
+		// Decoded: { to: '0x1234567890abcdef1234567890abcdef12345678', value: 10000000n }
+		const mockTransferData = `${ERC20_TRANSFER_HASH}0000000000000000000000001234567890abcdef1234567890abcdef123456780000000000000000000000000000000000000000000000000000000000989680`;
+
+		beforeEach(() => {
+			erc20ScaledUiAmountStore.reset();
+			erc20ScaledUiAmountStore.set({ tokenId: USDC_TOKEN.id, multiplier: fourfold });
+		});
+
+		afterEach(() => {
+			erc20ScaledUiAmountStore.reset();
+		});
+
+		it('should render the amount of the token in its scaled terms', () => {
+			const { container } = render(EthTransaction, {
+				props: {
+					transaction: { ...mockTrx, value: 1_500_000n, type: 'receive' },
+					token: USDC_TOKEN
+				}
+			});
+
+			const amountElement = container.querySelector('div.leading-5>span.justify-end');
+
+			assertNonNullish(amountElement);
+
+			expect(amountElement.textContent).toBe(
+				`${formatToken({
+					value: 6_000_000n,
+					displayDecimals: EIGHT_DECIMALS,
+					unitName: USDC_TOKEN.decimals,
+					showPlusSign: true
+				})} ${getTokenDisplaySymbol(USDC_TOKEN)}`
+			);
+		});
+
+		it('should name the transferred amount in its scaled terms', () => {
+			const { getByTestId } = render(EthTransaction, {
+				props: {
+					transaction: {
+						...mockTrx,
+						type: 'send',
+						value: ZERO,
+						to: USDC_TOKEN.address,
+						data: mockTransferData,
+						gasUsed: 21000n,
+						gasPrice: 1000000000n
+					},
+					token: ETHEREUM_TOKEN
+				}
+			});
+
+			expect(getByTestId(TRANSACTION_CHILDREN_CONTAINER).textContent).toBe(
+				replacePlaceholders(get(i18n).send.text.send_token, {
+					$token: `${formatToken({
+						value: 40_000_000n,
+						displayDecimals: USDC_TOKEN.decimals,
+						unitName: USDC_TOKEN.decimals
+					})} ${getTokenDisplaySymbol(USDC_TOKEN)}`
+				})
+			);
+		});
+
+		it('should leave the amount of a token read without a scaled UI amount unchanged', () => {
+			erc20ScaledUiAmountStore.set({ tokenId: USDC_TOKEN.id, multiplier: null });
+
+			const { container } = render(EthTransaction, {
+				props: {
+					transaction: { ...mockTrx, value: 1_500_000n, type: 'receive' },
+					token: USDC_TOKEN
+				}
+			});
+
+			const amountElement = container.querySelector('div.leading-5>span.justify-end');
+
+			assertNonNullish(amountElement);
+
+			expect(amountElement.textContent).toBe(
+				`${formatToken({
+					value: 1_500_000n,
+					displayDecimals: EIGHT_DECIMALS,
+					unitName: USDC_TOKEN.decimals,
+					showPlusSign: true
+				})} ${getTokenDisplaySymbol(USDC_TOKEN)}`
+			);
 		});
 	});
 });

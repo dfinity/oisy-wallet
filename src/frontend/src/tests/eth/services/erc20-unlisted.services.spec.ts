@@ -4,6 +4,7 @@ import {
 	type InfuraErc20Provider
 } from '$eth/providers/infura-erc20.providers';
 import { loadUnlistedErc20TokenData } from '$eth/services/erc20-unlisted.services';
+import { ZERO } from '$lib/constants/app.constants';
 
 vi.mock('$eth/providers/infura-erc20.providers', () => ({
 	InfuraErc20Provider: vi.fn(class {}),
@@ -18,6 +19,8 @@ describe('erc20-unlisted.services', () => {
 		const mockDecimals = vi.fn();
 		const mockSymbol = vi.fn();
 		const mockBalance = vi.fn();
+		const mockSupportsScaledUiAmount = vi.fn();
+		const mockUiMultiplier = vi.fn();
 
 		const params = { address, networkId: ETHEREUM_NETWORK_ID, owner };
 
@@ -27,11 +30,15 @@ describe('erc20-unlisted.services', () => {
 			mockDecimals.mockResolvedValue(18);
 			mockSymbol.mockResolvedValue('PAXG');
 			mockBalance.mockResolvedValue(2_500_000_000_000_000_000n);
+			mockSupportsScaledUiAmount.mockResolvedValue(false);
+			mockUiMultiplier.mockResolvedValue(4_000_000_000_000_000_000n);
 
 			vi.mocked(infuraErc20Providers).mockReturnValue({
 				decimals: mockDecimals,
 				symbol: mockSymbol,
-				balance: mockBalance
+				balance: mockBalance,
+				supportsScaledUiAmount: mockSupportsScaledUiAmount,
+				uiMultiplier: mockUiMultiplier
 			} as unknown as InfuraErc20Provider);
 		});
 
@@ -100,6 +107,50 @@ describe('erc20-unlisted.services', () => {
 				decimals: 18,
 				balance: 2_500_000_000_000_000_000n
 			});
+		});
+
+		describe('a token with a scaled UI amount', () => {
+			beforeEach(() => {
+				mockSupportsScaledUiAmount.mockResolvedValue(true);
+			});
+
+			it('should state the balance in its scaled terms, with the multiplier', async () => {
+				await expect(loadUnlistedErc20TokenData(params)).resolves.toStrictEqual({
+					decimals: 18,
+					symbol: 'PAXG',
+					balance: 10_000_000_000_000_000_000n,
+					multiplier: 4_000_000_000_000_000_000n
+				});
+
+				expect(mockSupportsScaledUiAmount).toHaveBeenCalledExactlyOnceWith({ address });
+				expect(mockUiMultiplier).toHaveBeenCalledExactlyOnceWith({ address });
+			});
+
+			it('should read nothing when the multiplier is not above zero', async () => {
+				mockUiMultiplier.mockResolvedValue(ZERO);
+
+				await expect(loadUnlistedErc20TokenData(params)).resolves.toBeUndefined();
+			});
+
+			it('should read nothing when the multiplier does not answer', async () => {
+				mockUiMultiplier.mockRejectedValue(new Error('no multiplier'));
+
+				await expect(loadUnlistedErc20TokenData(params)).resolves.toBeUndefined();
+			});
+		});
+
+		it('should read nothing when the contract does not say whether it scales', async () => {
+			mockSupportsScaledUiAmount.mockRejectedValue(new Error('no answer'));
+
+			await expect(loadUnlistedErc20TokenData(params)).resolves.toBeUndefined();
+
+			expect(mockUiMultiplier).not.toHaveBeenCalled();
+		});
+
+		it('should not read a multiplier for a token without a scaled UI amount', async () => {
+			await loadUnlistedErc20TokenData(params);
+
+			expect(mockUiMultiplier).not.toHaveBeenCalled();
 		});
 
 		it('should not throw when the network has no provider', async () => {

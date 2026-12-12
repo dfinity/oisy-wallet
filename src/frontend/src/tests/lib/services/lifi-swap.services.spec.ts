@@ -7,6 +7,11 @@ import { BTC_MAINNET_TOKEN } from '$env/tokens/tokens.btc.env';
 import { ETHEREUM_TOKEN } from '$env/tokens/tokens.eth.env';
 import { SOLANA_TOKEN } from '$env/tokens/tokens.sol.env';
 import {
+	toErc20RawAmount,
+	toErc20ScaledAmount,
+	toStoredErc20ScaledAmount
+} from '$eth/services/erc20-scaled-ui-amount.services';
+import {
 	LIFI_QUOTE_REFRESH_INTERVAL_MS,
 	LIFI_QUOTE_TIMEOUT_MS
 } from '$lib/constants/swap.constants';
@@ -103,6 +108,13 @@ vi.mock('$lib/services/analytics.services', () => ({
 	trackEvent: vi.fn()
 }));
 
+vi.mock('$eth/services/erc20-scaled-ui-amount.services', async (importOriginal) => ({
+	...(await importOriginal()),
+	toErc20RawAmount: vi.fn(),
+	toErc20ScaledAmount: vi.fn(),
+	toStoredErc20ScaledAmount: vi.fn()
+}));
+
 describe('lifi-swap.services', () => {
 	const params = {
 		sourceToken: BASE_ETH_TOKEN,
@@ -136,6 +148,10 @@ describe('lifi-swap.services', () => {
 		resetLifiQuoteCache();
 
 		vi.mocked(fetchLifiQuote).mockResolvedValue(mockLifiQuote);
+
+		vi.mocked(toErc20RawAmount).mockImplementation(({ amount }) => Promise.resolve(amount));
+		vi.mocked(toErc20ScaledAmount).mockImplementation(({ amount }) => Promise.resolve(amount));
+		vi.mocked(toStoredErc20ScaledAmount).mockImplementation(({ amount }) => amount);
 	});
 
 	afterEach(() => {
@@ -155,6 +171,57 @@ describe('lifi-swap.services', () => {
 
 			expect(onProviderParticipating).toHaveBeenCalledTimes(3);
 			expect(fetchLifiQuote).toHaveBeenCalledOnce();
+		});
+
+		describe('an EVM token with a scaled UI amount', () => {
+			it('should ask LI.FI for the raw amount of a source typed in its scaled terms', async () => {
+				vi.mocked(toErc20RawAmount).mockImplementation(({ amount }) =>
+					Promise.resolve(amount / 4n)
+				);
+
+				await fetchLifiSwapQuote({
+					...params,
+					sourceToken: mockLifiBaseUsdcToken,
+					destinationToken: BASE_ETH_TOKEN
+				});
+
+				expect(toErc20RawAmount).toHaveBeenCalledExactlyOnceWith({
+					token: mockLifiBaseUsdcToken,
+					amount: mockLifiFromAmount
+				});
+				expect(vi.mocked(fetchLifiQuote).mock.calls[0]?.[0]).toMatchObject({
+					fromToken: mockLifiBaseUsdcToken.address,
+					fromAmount: `${mockLifiFromAmount / 4n}`
+				});
+			});
+
+			it('should state the offer of a destination in its scaled terms, and keep the quote', async () => {
+				vi.mocked(toErc20ScaledAmount).mockImplementation(({ amount }) =>
+					Promise.resolve(amount * 4n)
+				);
+				vi.mocked(toStoredErc20ScaledAmount).mockImplementation(({ amount }) => amount * 4n);
+
+				await expect(fetchLifiSwapQuote(params)).resolves.toMatchObject({
+					provider: SwapProvider.LIFI,
+					receiveAmount: BigInt(mockLifiQuote.estimate.toAmount) * 4n,
+					receiveOutMinimum: BigInt(mockLifiQuote.estimate.toAmountMin) * 4n,
+					swapDetails: mockLifiQuote
+				});
+			});
+
+			it('should give no offer when the source cannot be read', async () => {
+				vi.mocked(toErc20RawAmount).mockRejectedValue(new Error('no multiplier'));
+
+				await expect(
+					fetchLifiSwapQuote({
+						...params,
+						sourceToken: mockLifiBaseUsdcToken,
+						destinationToken: BASE_ETH_TOKEN
+					})
+				).resolves.toBeUndefined();
+
+				expect(fetchLifiQuote).not.toHaveBeenCalled();
+			});
 		});
 
 		it('does not report an ineligible Solana source as participating', async () => {

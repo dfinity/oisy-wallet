@@ -9,10 +9,15 @@ import {
 } from '$env/networks/networks-evm/networks.evm.bsc.env';
 import { ROBINHOOD_MAINNET_NETWORK } from '$env/networks/networks-evm/networks.evm.robinhood.env';
 import { ETHEREUM_NETWORK } from '$env/networks/networks.eth.env';
+import {
+	infuraErc20Providers,
+	type InfuraErc20Provider
+} from '$eth/providers/infura-erc20.providers';
 import * as infuraMod from '$eth/providers/infura.providers';
 import type * as InfuraRestModule from '$eth/rest/infura.rest';
 import { InfuraGasRest } from '$eth/rest/infura.rest';
-import { getEthFeeDataWithProvider } from '$eth/services/fee.services';
+import { toErc20RawAmount } from '$eth/services/erc20-scaled-ui-amount.services';
+import { getErc20FeeData, getEthFeeDataWithProvider } from '$eth/services/fee.services';
 import type { EthFeePerGas, EthFeePriorities } from '$eth/types/fee';
 import { OP_STACK_UNSIGNED_TX_SIZE } from '$evm/base/constants/base.constants';
 import {
@@ -21,7 +26,16 @@ import {
 } from '$evm/bsc/constants/bsc.constants';
 import { ZERO } from '$lib/constants/app.constants';
 import { EthFeePriority } from '$lib/enums/eth-fee-priority';
+import { mockValidErc20Token } from '$tests/mocks/erc20-tokens.mock';
 import type { MockInstance } from 'vitest';
+
+vi.mock('$eth/providers/infura-erc20.providers', () => ({
+	infuraErc20Providers: vi.fn()
+}));
+
+vi.mock('$eth/services/erc20-scaled-ui-amount.services', () => ({
+	toErc20RawAmount: vi.fn()
+}));
 
 vi.mock('$eth/rest/infura.rest', () => ({
 	InfuraGasRest: vi.fn()
@@ -609,6 +623,49 @@ describe('eth-fee-data.services', () => {
 
 				expect(l1Fees).toEqual([l1Fee, l1Fee, l1Fee]);
 			});
+		});
+	});
+});
+
+describe('getErc20FeeData', () => {
+	const fromAddr = '0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+	const toAddr = '0x1111111111111111111111111111111111111111';
+
+	const getFeeData = vi.fn();
+
+	beforeEach(() => {
+		vi.clearAllMocks();
+
+		getFeeData.mockResolvedValue(100_000n);
+
+		vi.mocked(infuraErc20Providers).mockReturnValue({
+			getFeeData
+		} as unknown as InfuraErc20Provider);
+	});
+
+	it('should estimate the transfer of the raw amount the typed one stands for', async () => {
+		vi.mocked(toErc20RawAmount).mockResolvedValue(250n);
+
+		await expect(
+			getErc20FeeData({
+				from: fromAddr,
+				to: toAddr,
+				contract: mockValidErc20Token,
+				amount: 1_000n,
+				sourceNetwork: ETHEREUM_NETWORK,
+				targetNetwork: undefined
+			})
+		).resolves.toBe(150_000n);
+
+		expect(toErc20RawAmount).toHaveBeenCalledExactlyOnceWith({
+			token: mockValidErc20Token,
+			amount: 1_000n
+		});
+		expect(getFeeData).toHaveBeenCalledExactlyOnceWith({
+			from: fromAddr,
+			to: toAddr,
+			contract: mockValidErc20Token,
+			amount: 250n
 		});
 	});
 });

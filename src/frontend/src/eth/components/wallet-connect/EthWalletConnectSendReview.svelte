@@ -20,16 +20,24 @@
 		ETH_WALLET_CONNECT_GAS_WARNING_MULTIPLIER
 	} from '$eth/constants/eth.constants';
 	import { ercFungibleTokens } from '$eth/derived/erc-fungible.derived';
+	import { loadErc20ScaledUiAmount } from '$eth/services/erc20-scaled-ui-amount.services';
 	import {
 		loadUnlistedErc20TokenData,
 		type UnlistedErc20TokenData
 	} from '$eth/services/erc20-unlisted.services';
+	import { erc20ScaledUiAmountStore } from '$eth/stores/erc20-scaled-ui-amount.store';
 	import { ETH_FEE_CONTEXT_KEY, type EthFeeContext } from '$eth/stores/eth-fee.store';
 	import type { EthereumNetwork } from '$eth/types/network';
 	import type { WalletConnectEthCall } from '$eth/types/wallet-connect';
+	import { toErc20ScaledUiAmount } from '$eth/utils/erc20-scaled-ui-amount.utils';
 	import { toUnlistedErc20Token, unlistedErc20Name } from '$eth/utils/erc20-unlisted.utils';
+	import { isTokenErc20 } from '$eth/utils/erc20.utils';
 	import { getExplorerUrl } from '$eth/utils/eth.utils';
-	import { decodeErc20AbiData, decodeSetApprovalForAllData } from '$eth/utils/transactions.utils';
+	import {
+		decodeErc20AbiData,
+		decodeSetApprovalForAllData,
+		isMaxUint256
+	} from '$eth/utils/transactions.utils';
 	import { isWalletConnectEthTokenCallWithValue } from '$eth/utils/wallet-connect.utils';
 	import NetworkWithLogo from '$lib/components/networks/NetworkWithLogo.svelte';
 	import SendData from '$lib/components/send/SendData.svelte';
@@ -378,7 +386,67 @@
 		`${getExplorerUrl({ network: sourceNetworkProp })}/token/${destination}`
 	);
 
-	let amountDisplay = $derived(erc20 ? decodedErc20Data?.value : (ckDeposit?.amount ?? amount));
+	// The ERC-20 tokens the summary states an amount of. One with a scaled UI amount is stated in its
+	// scaled terms, as its balance is: one not read yet is read now, and one that cannot be read
+	// cannot be stated. A token OISY does not list is read with the rest of its data.
+	let statedErc20Tokens = $derived(
+		[
+			listedToken,
+			swap?.paid.token,
+			swap?.received.token,
+			...(swap?.fees ?? []).map(({ token }) => token),
+			swap?.approval?.token
+		]
+			.filter(nonNullish)
+			.filter(isTokenErc20)
+	);
+
+	let scaledUiAmountsUnread = $derived(
+		statedErc20Tokens.some(({ id }) => $erc20ScaledUiAmountStore[id] === undefined)
+	);
+
+	let scaledUiAmountsFailed = $state(false);
+
+	$effect(() => {
+		const unread = statedErc20Tokens.filter(
+			({ id }) => $erc20ScaledUiAmountStore[id] === undefined
+		);
+
+		if (unread.length === 0) {
+			return;
+		}
+
+		let current = true;
+
+		Promise.all(unread.map((token) => loadErc20ScaledUiAmount({ token }))).catch(() => {
+			if (current) {
+				scaledUiAmountsFailed = true;
+			}
+		});
+
+		return () => {
+			current = false;
+		};
+	});
+
+	// The largest amount stays as it is: an approval of it is an unlimited one, not a quantity.
+	let erc20AmountDisplay = $derived.by(() => {
+		const value = decodedErc20Data?.value;
+
+		if (isNullish(value) || isMaxUint256(value)) {
+			return value;
+		}
+
+		const multiplier = nonNullish(unlistedTokenData)
+			? unlistedTokenData.multiplier
+			: nonNullish(listedToken)
+				? $erc20ScaledUiAmountStore[listedToken.id]
+				: undefined;
+
+		return isNullish(multiplier) ? value : toErc20ScaledUiAmount({ amount: value, multiplier });
+	});
+
+	let amountDisplay = $derived(erc20 ? erc20AmountDisplay : (ckDeposit?.amount ?? amount));
 
 	// A transfer moves tokens to the address encoded in the calldata, not to the
 	// contract the transaction is addressed to. Any other token call is addressed to the token
@@ -390,7 +458,9 @@
 	// Fail closed: without both the token and its decoded calldata, the review cannot state what
 	// the user would actually approve. This covers approve as well as transfer, since an
 	// undecodable approve would otherwise render as a zero-amount interaction and stay approvable.
-	let unverifiableErc20 = $derived(erc20 && (isNullish(decodedErc20Data) || isNullish(token)));
+	let unverifiableErc20 = $derived(
+		(erc20 && (isNullish(decodedErc20Data) || isNullish(token))) || scaledUiAmountsFailed
+	);
 
 	// The summary of a token call states the token amount, so native value sent along with it would
 	// have no line of its own. The request is refused, and the notice states that amount instead.
@@ -586,6 +656,11 @@
 				<LoaderSpinner inline size="small" />
 				<span class="sr-only">{$i18n.init.info.hold_loading}</span>
 			</div>
+		{:else if activeTab === 'summary' && scaledUiAmountsUnread && !scaledUiAmountsFailed}
+			<div class="mb-4" data-tid="wallet-connect-scaled-ui-amount-loading" role="status">
+				<LoaderSpinner inline size="small" />
+				<span class="sr-only">{$i18n.init.info.hold_loading}</span>
+			</div>
 		{:else if activeTab === 'summary' && liquidiumPoolLoading}
 			<div class="mb-4" data-tid="wallet-connect-liquidium-pool-loading" role="status">
 				<LoaderSpinner inline size="small" />
@@ -709,7 +784,8 @@
 				ckEthDepositRefused ||
 				ckEthHelperUnconfirmed ||
 				ckDepositRefused ||
-				liquidiumPoolLoading}
+				liquidiumPoolLoading ||
+				scaledUiAmountsUnread}
 			{onApprove}
 			{onReject}
 		/>

@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { isNullish, nonNullish } from '@dfinity/utils';
+	import { erc20ScaledUiAmountStore } from '$eth/stores/erc20-scaled-ui-amount.store';
+	import { toDisplayedErc20Amount } from '$eth/utils/erc20-scaled-ui-amount.utils';
 	import { normalizeTimestampToSeconds } from '$icp/utils/date.utils';
 	import AvatarWithBadge from '$lib/components/contact/AvatarWithBadge.svelte';
 	import SendContactName from '$lib/components/send/SendContactName.svelte';
@@ -58,7 +60,15 @@
 
 	{#snippet description()}
 		{#each amountsToDisplay as { token, value }, index (index)}
-			<Amount amount={value} decimals={token.decimals} symbol={token.symbol} />
+			<Amount
+				amount={toDisplayedErc20Amount({
+					amount: value,
+					token,
+					scaledUiAmounts: $erc20ScaledUiAmountStore
+				})}
+				decimals={token.decimals}
+				symbol={token.symbol}
+			/>
 			{#if index < amounts.length - 1}
 				&nbsp;&middot;&nbsp;
 			{/if}

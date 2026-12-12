@@ -1,8 +1,10 @@
 import { infuraErc20Providers } from '$eth/providers/infura-erc20.providers';
 import { infuraProviders } from '$eth/providers/infura.providers';
+import { loadErc20ScaledUiAmount } from '$eth/services/erc20-scaled-ui-amount.services';
 import type { OptionEthAddress } from '$eth/types/address';
 import type { Erc20Token } from '$eth/types/erc20';
 import type { Erc4626Token } from '$eth/types/erc4626';
+import { toErc20ScaledUiAmount } from '$eth/utils/erc20-scaled-ui-amount.utils';
 import { isSupportedEthTokenId } from '$eth/utils/eth.utils';
 import { isSupportedEvmNativeTokenId } from '$evm/utils/native-token.utils';
 import { TRACK_COUNT_ETH_LOADING_BALANCE_ERROR } from '$lib/constants/analytics.constants';
@@ -105,7 +107,18 @@ const loadErc20Balance = async ({
 
 	try {
 		const { balance } = infuraErc20Providers(contract.network.id);
-		const data = await balance({ address, contract });
+
+		const [rawBalance, multiplier] = await Promise.all([
+			balance({ address, contract }),
+			loadErc20ScaledUiAmount({ token: contract, maxAgeMillis: 0 })
+		]);
+
+		// A token with a scaled UI amount is shown and typed in its scaled terms, so its balance is
+		// stored in them, and every reader of the balance works in them.
+		const data = isNullish(multiplier)
+			? rawBalance
+			: toErc20ScaledUiAmount({ amount: rawBalance, multiplier });
+
 		balancesStore.batchSet({ id: contract.id, data: { data, certified: false } });
 	} catch (err: unknown) {
 		balancesStore.reset(contract.id);

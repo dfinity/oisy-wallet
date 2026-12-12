@@ -1,3 +1,5 @@
+import { erc20ScaledUiAmountStore } from '$eth/stores/erc20-scaled-ui-amount.store';
+import { toDisplayedErc20Amount } from '$eth/utils/erc20-scaled-ui-amount.utils';
 import { loadNextIcTransactionsByOldest } from '$icp/services/ic-transactions.services';
 import { isIcrcTokenSupportIcrc3 } from '$icp/services/icrc.services';
 import type { LedgerCanisterIdText } from '$icp/types/canister';
@@ -263,9 +265,23 @@ const TRANSACTION_CSV_TYPE_BY_VARIANT = {
 	extended: PLAUSIBLE_EVENT_VALUES.TRANSACTIONS_EXTENDED
 } as const;
 
-// A Solana record keeps the raw amounts the chain states. The file states each amount as the app
-// shows it: scaled, for a mint with a scaled UI amount.
+// A Solana or EVM record keeps the raw amounts the chain states. The file states each amount as the
+// app shows it: scaled, for a token with a scaled UI amount.
 const toExportedTransaction = (entry: AllTransactionUiWithCmp): AllTransactionUiWithCmp => {
+	if (entry.component === 'ethereum') {
+		return {
+			...entry,
+			transaction: {
+				...entry.transaction,
+				value: toDisplayedErc20Amount({
+					amount: entry.transaction.value,
+					token: entry.token,
+					scaledUiAmounts: get(erc20ScaledUiAmountStore)
+				})
+			}
+		};
+	}
+
 	if (entry.component !== 'solana') {
 		return entry;
 	}

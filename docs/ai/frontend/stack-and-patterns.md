@@ -32,6 +32,24 @@ multiplier wherever OISY shows or takes an amount of it (see "Solana tokens with
   them. Render them through the `toDisplayed*` helpers
   (`$sol/utils/sol-scaled-ui-amount-display.utils.ts`), and never feed the displayed copies to a check.
 
+## EVM amounts — raw on chain, scaled on screen
+
+An ERC-20 with a scaled UI amount (ERC-8056) counts in raw units on chain, and in raw units times its
+multiplier wherever OISY shows or takes an amount of it (see "EVM tokens with a scaled amount" in
+`docs/ai/PRODUCT.md`).
+
+- Balances are scaled where they are read (`loadErc20Balances`), so every reader of `balancesStore`
+  already works in the scaled terms. The multiplier of each token read so far is in
+  `erc20ScaledUiAmountStore`, keyed by `TokenId`, and `null` for a token without one.
+- An amount returns to raw units where it leaves OISY: `erc20PrepareTransaction` converts with
+  `toErc20TransferAmount`, the fee estimate with `toErc20RawAmount`
+  (`$eth/services/erc20-scaled-ui-amount.services.ts`). A provider that takes tokens of several
+  chains, as a swap does, is asked with `toRawTokenAmount` and shown with `toScaledTokenAmount`
+  (`$lib/services/scaled-ui-amount.services.ts`), which hand each token to its chain's service.
+- Records keep the raw amounts the chain states. Render them through `toDisplayedErc20Amount`
+  (`$eth/utils/erc20-scaled-ui-amount.utils.ts`) with the store, and never feed the displayed copies
+  to a check. An approval of the largest amount is unlimited: test it before scaling.
+
 ## Token identity — key by `TokenId`
 
 Whenever a `TokenId` is in scope, identify, compare and key tokens by it.

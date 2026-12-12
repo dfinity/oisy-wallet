@@ -6,7 +6,12 @@ import {
 } from '$env/networks/networks.eth.env';
 import { ICP_NETWORK_ID } from '$env/networks/networks.icp.env';
 import { PEPE_TOKEN } from '$env/tokens/tokens-erc20/tokens.pepe.env';
-import { ERC20_ABI, ERC20_PERMIT_ABI } from '$eth/constants/erc20.constants';
+import { Erc165Identifier } from '$eth/constants/erc.constants';
+import {
+	ERC20_ABI,
+	ERC20_PERMIT_ABI,
+	ERC20_SCALED_UI_AMOUNT_ABI
+} from '$eth/constants/erc20.constants';
 import { InfuraErc20Provider, infuraErc20Providers } from '$eth/providers/infura-erc20.providers';
 import type { EthAddress } from '$eth/types/address';
 import type { EthereumNetwork } from '$eth/types/network';
@@ -18,6 +23,7 @@ import { nonNullish } from '@dfinity/utils';
 import { Contract, type ContractTransaction } from 'ethers/contract';
 import { TypedDataEncoder } from 'ethers/hash';
 import { InfuraProvider, InfuraProvider as InfuraProviderLib } from 'ethers/providers';
+import { makeError } from 'ethers/utils';
 
 vi.mock('$env/rest/infura.env', () => ({
 	INFURA_API_KEY: 'test-api-key'
@@ -243,6 +249,87 @@ describe('infura-erc20.providers', () => {
 				const provider = new InfuraErc20Provider(ETHEREUM_NETWORK);
 
 				await expect(provider.balance(mockParams)).rejects.toThrow(errorMessage);
+			});
+		});
+
+		describe('scaled UI amount methods', () => {
+			const mockSupportsInterface = vi.fn();
+			const mockUiMultiplier = vi.fn();
+
+			beforeEach(() => {
+				mockSupportsInterface.mockImplementation((interfaceId: string) =>
+					Promise.resolve(interfaceId === Erc165Identifier.ERC8056_SCALED_UI_AMOUNT)
+				);
+				mockUiMultiplier.mockResolvedValue(4_000_000_000_000_000_000n);
+
+				mockContract.prototype.supportsInterface =
+					mockSupportsInterface as unknown as typeof mockContract.prototype.supportsInterface;
+				mockContract.prototype.uiMultiplier =
+					mockUiMultiplier as unknown as typeof mockContract.prototype.uiMultiplier;
+			});
+
+			it('should find a token with a scaled UI amount through ERC-165', async () => {
+				const provider = new InfuraErc20Provider(ETHEREUM_NETWORK);
+
+				await expect(
+					provider.supportsScaledUiAmount({ address: contractAddress })
+				).resolves.toBeTruthy();
+
+				expect(mockContract).toHaveBeenCalledWith(
+					contractAddress,
+					ERC20_SCALED_UI_AMOUNT_ABI,
+					new mockProvider()
+				);
+				expect(mockSupportsInterface).toHaveBeenCalledWith(
+					Erc165Identifier.ERC8056_SCALED_UI_AMOUNT
+				);
+				expect(mockSupportsInterface).toHaveBeenCalledWith(Erc165Identifier.INVALID);
+			});
+
+			it('should not count a contract that claims every interface', async () => {
+				mockSupportsInterface.mockResolvedValue(true);
+
+				const provider = new InfuraErc20Provider(ETHEREUM_NETWORK);
+
+				await expect(
+					provider.supportsScaledUiAmount({ address: contractAddress })
+				).resolves.toBeFalsy();
+			});
+
+			it.each([
+				{ answer: 'refuses the call', error: makeError('execution reverted', 'CALL_EXCEPTION') },
+				{
+					answer: 'answers no boolean',
+					error: makeError('could not decode result data', 'BAD_DATA')
+				}
+			])('should count a contract that $answer as one without', async ({ error }) => {
+				mockSupportsInterface.mockRejectedValue(error);
+
+				const provider = new InfuraErc20Provider(ETHEREUM_NETWORK);
+
+				await expect(
+					provider.supportsScaledUiAmount({ address: contractAddress })
+				).resolves.toBeFalsy();
+			});
+
+			it('should reject an answer that did not arrive', async () => {
+				mockSupportsInterface.mockRejectedValue(makeError('timeout', 'TIMEOUT'));
+
+				const provider = new InfuraErc20Provider(ETHEREUM_NETWORK);
+
+				await expect(provider.supportsScaledUiAmount({ address: contractAddress })).rejects.toThrow(
+					'timeout'
+				);
+			});
+
+			it('should read the multiplier in effect', async () => {
+				const provider = new InfuraErc20Provider(ETHEREUM_NETWORK);
+
+				await expect(provider.uiMultiplier({ address: contractAddress })).resolves.toBe(
+					4_000_000_000_000_000_000n
+				);
+
+				expect(mockUiMultiplier).toHaveBeenCalledOnce();
 			});
 		});
 
