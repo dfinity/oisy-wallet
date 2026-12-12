@@ -34,6 +34,7 @@
 		onClick?: MouseEventHandler<HTMLButtonElement>;
 		fullWidth?: boolean;
 		disabled?: boolean;
+		button?: HTMLButtonElement;
 	}
 
 	let {
@@ -58,7 +59,8 @@
 		fullWidth = false,
 		disabled = false,
 		titleStyleClass = '',
-		subtitleStyleClass = ''
+		subtitleStyleClass = '',
+		button = $bindable()
 	}: Props = $props();
 
 	const contentId = $props.id();
@@ -172,6 +174,7 @@
 	     from underneath and takes its name from the rest of the row, which lets presses through to it
 	     everywhere except on the end action. -->
 	<button
+		bind:this={button}
 		style="--focus-outline-offset: -3px"
 		class={nonNullish(endAction)
 			? 'absolute inset-0 rounded-lg border-0'
