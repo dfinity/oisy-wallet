@@ -23,8 +23,9 @@ use serde_bytes::ByteBuf;
 use shared::types::tip::{SetTipSecretRequest, TipError, MAX_TIP_SECRET_CIPHERTEXT_BYTES};
 
 use crate::{
-    state::{with_existing_tip_secrets_mut, with_tip_secrets, with_tip_secrets_mut},
+    state::{read_state, with_existing_tip_secrets_mut, with_tip_secrets, with_tip_secrets_mut},
     tips::model::{sha256, validate_tip_id},
+    types::storable::{Candid, TipId},
 };
 
 /// Domain separator bound into the vetKD derivation for the tip-secrets store.
@@ -85,17 +86,32 @@ fn tip_id_to_map_key(tip_id: String) -> Result<Blob<32>, TipError> {
 
 /// Stores the encrypted claim code for one of the caller's tips.
 ///
-/// Not gated on the tip existing: the browser writes this immediately after a
-/// successful `create_tip`, and a stray entry for a tip that never materialised
-/// is a few opaque bytes in the caller's own map, cleaned up with the tip.
+/// Only for a tip the caller sent, which the browser writes right after a
+/// successful `create_tip`. So the caller's map holds no more codes than the
+/// caller has tips stored, and each code goes with its tip: on claim, on cancel
+/// or when the retention sweep removes it.
+///
+/// # Errors
+/// [`TipError::NotFound`] if no such tip, [`TipError::NotYourTip`] if it belongs
+/// to someone else.
 pub fn set_tip_secret(request: SetTipSecretRequest) -> Result<(), TipError> {
     if request.encrypted_claim_code.len() > MAX_TIP_SECRET_CIPHERTEXT_BYTES {
         return Err(TipError::SecretCiphertextTooLarge);
     }
 
-    let map_key = tip_id_to_map_key(request.tip_id)?;
+    let map_key = tip_id_to_map_key(request.tip_id.clone())?;
     let key_id = caller_key_id();
     let caller = key_id.0;
+
+    match read_state(|s| {
+        s.tips
+            .get(&TipId(request.tip_id))
+            .map(|Candid(tip)| tip.sender)
+    }) {
+        None => return Err(TipError::NotFound),
+        Some(sender) if sender != caller => return Err(TipError::NotYourTip),
+        Some(_) => {}
+    }
 
     with_tip_secrets_mut(|encrypted_maps| {
         encrypted_maps

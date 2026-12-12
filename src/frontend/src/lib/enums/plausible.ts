@@ -183,6 +183,8 @@ export enum PLAUSIBLE_EVENT_TIP_ERROR_TYPES {
 	// The claim was valid but the sender's balance was short.
 	INSUFFICIENT_FUNDS = 'insufficient_funds',
 	AMOUNT_TOO_SMALL = 'amount_too_small',
+	// The sender's Internet Identity session was missing or did not pass the check.
+	INVALID_DELEGATION_CHAIN = 'invalid_delegation_chain',
 	LEDGER_GENERIC_ERROR = 'ledger_generic_error',
 	LEDGER_TEMPORARILY_UNAVAILABLE = 'ledger_temporarily_unavailable',
 	LEDGER_DUPLICATE = 'ledger_duplicate',

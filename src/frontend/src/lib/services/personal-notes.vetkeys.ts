@@ -4,6 +4,7 @@ import {
 	getPersonalNotesVetkeyPublicKey
 } from '$lib/api/backend.api';
 import type { PersonalNoteEnvelope } from '$lib/types/personal-note';
+import { extractIIDelegationChain } from '$lib/utils/delegation.utils';
 import { nonNullish } from '@dfinity/utils';
 import {
 	DerivedPublicKey,
@@ -75,7 +76,8 @@ export const deriveKeyMaterial = ({
 		const [encryptedVetkey, verificationKey] = await Promise.all([
 			getPersonalNotesEncryptedVetkey({
 				identity,
-				transportPublicKey: transportSecretKey.publicKeyBytes()
+				transportPublicKey: transportSecretKey.publicKeyBytes(),
+				iiDelegationChain: extractIIDelegationChain(identity)
 			}),
 			getPersonalNotesVetkeyPublicKey({ identity })
 		]);

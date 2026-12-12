@@ -112,6 +112,30 @@ Apply with `#[update(guard = "caller_is_X")]` /
 `#[query(guard = "caller_is_X")]`. New guards live in
 `utils/guards.rs`.
 
+## Rate limits — a shared tier only behind the Internet Identity check
+
+Rate-limit every update per caller, in
+[`utils/rate_limiter.rs`](../../../src/backend/src/utils/rate_limiter.rs). A
+tier shared by all callers is what bounds a flood spread over many
+principals, and principals cost nothing to make, so:
+
+- Give a shared tier only to paid work (a vetKD derivation, ledger or HTTP
+  calls), and check it with `TieredRateLimiter::check_caller_verified`, which
+  runs the Internet Identity check (`delegation::require_caller_ii_delegation`)
+  between the caller's own tiers and the shared ones. A caller the check
+  refuses spends one call of its own budget and none of the shared one, so keys
+  made by a script cannot use the shared tier up for every other caller. The
+  frontend sends `extractIIDelegationChain(identity)` with these calls.
+  Examples: `create_tip`, `get_personal_notes_encrypted_vetkey`,
+  `get_tip_encrypted_vetkey`.
+- Cheap work, or work only on the caller's own records, gets per-caller tiers
+  only (`TieredRateLimiter::without_shared_tiers`): a shared tier there bounds
+  no cost and only lets one person with many principals turn every other caller
+  away. Examples: `claim_tip`, `cancel_tip`, `set_tip_secret`.
+- A value that is the same for every caller is cached after the first call and
+  gets an ordinary per-caller `RateLimiter`: `get_personal_notes_vetkey_public_key`,
+  `get_tip_vetkey_public_key`.
+
 ## Endpoint shape
 
 ```rust

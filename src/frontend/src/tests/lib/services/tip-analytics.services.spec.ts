@@ -168,6 +168,10 @@ describe('tip-analytics.services', () => {
 			{
 				err: { RateLimited: { max_calls: 5, window_ns: 60_000_000_000n } },
 				expected: PLAUSIBLE_EVENT_TIP_ERROR_TYPES.RATE_LIMITED
+			},
+			{
+				err: { InvalidDelegationChain: { msg: 'II delegation chain is required' } },
+				expected: PLAUSIBLE_EVENT_TIP_ERROR_TYPES.INVALID_DELEGATION_CHAIN
 			}
 		])('maps the tip canister variant $err to $expected', ({ err, expected }) => {
 			expect(toTipErrorType(err)).toBe(expected);

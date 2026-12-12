@@ -8,14 +8,16 @@
 //! full pocket-ic instance) and group assertions per flow, the same way
 //! `personal_note_shares.rs` does.
 
-use std::time::Duration;
+use std::{cell::RefCell, collections::HashMap, time::Duration};
 
-use candid::{decode_one, encode_one, Nat, Principal};
+use candid::{decode_one, encode_args, encode_one, CandidType, Nat, Principal};
+use ic_vetkeys::TransportSecretKey;
 use pocket_ic::common::rest::RawMessageId;
 use pretty_assertions::assert_eq;
 use serde_bytes::ByteBuf;
 use sha2::{Digest, Sha256};
 use shared::types::{
+    delegation::IIDelegationChain,
     result_types::{CancelTipResult, GetTipSecretResult, SetTipSecretResult},
     signer::RateLimitError,
     tip::{
@@ -27,7 +29,8 @@ use shared::types::{
 
 use crate::utils::{
     icrc1_ledger::{self, Allowance, TRANSFER_FEE},
-    pocketic::{controller, setup, PicBackend, PicCanisterTrait},
+    ii::IICanister,
+    pocketic::{controller, setup_with_ii, PicBackend, PicCanisterTrait},
     scripted_ledger::{self, Answer},
 };
 
@@ -38,6 +41,8 @@ use crate::utils::{
 const ONE_HOUR_NS: u64 = 60 * 60 * 1_000_000_000;
 const TIP_AMOUNT: u64 = 500_000;
 const SENDER_BALANCE: u64 = 100_000_000;
+/// The longest delegation II signs, so a session outlasts every time jump here.
+const SESSION_TTL_NS: u64 = 30 * 24 * ONE_HOUR_NS;
 
 fn now_ns(pic_setup: &PicBackend) -> u64 {
     pic_setup.pic.get_time().as_nanos_since_unix_epoch()
@@ -57,23 +62,42 @@ fn claim_code_hash(claim_code: &str) -> ByteBuf {
 
 struct TipEnv {
     pic_setup: PicBackend,
+    ii: IICanister,
     ledger: Principal,
     sender: Principal,
+    /// The chain each sender signed in with Internet Identity sends.
+    chains: RefCell<HashMap<Principal, IIDelegationChain>>,
 }
 
 fn setup_tips() -> TipEnv {
-    let pic_setup = setup();
-    let sender = Principal::self_authenticating("tip-sender");
+    let (pic_setup, ii) = setup_with_ii();
+    let (sender, chain) = ii.sign_in("tip-sender", Some(SESSION_TTL_NS));
     let ledger = icrc1_ledger::deploy(&pic_setup.pic, controller(), &[(sender, SENDER_BALANCE)]);
     pic_setup.ensure_user_profile(sender);
     TipEnv {
         pic_setup,
+        ii,
         ledger,
         sender,
+        chains: RefCell::new(HashMap::from([(sender, chain)])),
     }
 }
 
 impl TipEnv {
+    /// Signs another sender in with Internet Identity and gives them a profile.
+    fn ii_sender(&self, name: &str) -> Principal {
+        let (sender, chain) = self.ii.sign_in(name, Some(SESSION_TTL_NS));
+        self.pic_setup.ensure_user_profile(sender);
+        self.chains.borrow_mut().insert(sender, chain);
+        sender
+    }
+
+    /// The chain `sender` sends, none for a sender that did not sign in with
+    /// Internet Identity.
+    fn chain_of(&self, sender: Principal) -> Option<IIDelegationChain> {
+        self.chains.borrow().get(&sender).cloned()
+    }
+
     /// Grants the backend an allowance for this tip, sized the way the client
     /// will size it: the payout **plus** one ledger fee, since the ledger draws
     /// its fee from the allowance rather than from the amount.
@@ -110,6 +134,7 @@ impl TipEnv {
                     expires_at_ns,
                     message: Some("thanks for the help".to_string()),
                     claim_code_hash: claim_code_hash(claim_code),
+                    ii_delegation_chain: self.chain_of(self.sender),
                 },
             )
             .expect("create_tip should reach the handler")
@@ -208,6 +233,7 @@ impl TipEnv {
                     expires_at_ns: now_ns(&self.pic_setup) + ONE_HOUR_NS,
                     message: None,
                     claim_code_hash: claim_code_hash(tip_id),
+                    ii_delegation_chain: self.chain_of(sender),
                 })
                 .unwrap(),
             )
@@ -273,6 +299,7 @@ impl TipEnv {
                     expires_at_ns: now_ns(&self.pic_setup) + ONE_HOUR_NS,
                     message: None,
                     claim_code_hash: claim_code_hash(tip_id),
+                    ii_delegation_chain: self.chain_of(self.sender),
                 },
             )
             .expect("create_tip should reach the handler")
@@ -589,6 +616,7 @@ fn an_amount_no_allowance_can_cover_is_refused_before_any_ledger_call() {
                 expires_at_ns: now_ns(&env.pic_setup) + ONE_HOUR_NS,
                 message: None,
                 claim_code_hash: claim_code_hash("code-too-wide"),
+                ii_delegation_chain: env.chain_of(env.sender),
             },
         )
         .expect("create_tip should reach the handler");
@@ -837,35 +865,128 @@ fn a_swept_tip_drops_its_recoverable_claim_code() {
 
 #[test]
 fn storing_claim_codes_is_rate_limited() {
-    // `set_tip_secret` writes to stable memory and is deliberately not gated on
-    // the tip existing, so without a limiter one registered caller could grow the
-    // store without creating a single tip. That is exactly what this loop does.
+    // `set_tip_secret` writes to stable memory, so a loop rewriting the code of
+    // one tip is held back after the per-caller minute's worth.
     let env = setup_tips();
+    let tip_id = "tip-rewritten-code";
+    env.reserve(tip_id, "claim-code-rewritten", TIP_AMOUNT);
 
+    let mut stored = 0;
     let mut limited = false;
-    for i in 0..40u32 {
+    for _ in 0..40u32 {
         let result: SetTipSecretResult = env
             .pic_setup
             .update(
                 env.sender,
                 "set_tip_secret",
                 SetTipSecretRequest {
-                    tip_id: format!("no-such-tip-{i}"),
+                    tip_id: tip_id.to_string(),
                     encrypted_claim_code: ByteBuf::from(vec![1u8; 32]),
                 },
             )
             .expect("the endpoint answers");
 
-        if matches!(result, SetTipSecretResult::Err(TipError::RateLimited(_))) {
-            limited = true;
-            break;
+        match result {
+            SetTipSecretResult::Ok => stored += 1,
+            SetTipSecretResult::Err(TipError::RateLimited(_)) => {
+                limited = true;
+                break;
+            }
+            other @ SetTipSecretResult::Err(_) => {
+                panic!("a code for the sender's own tip is stored: {other:?}")
+            }
         }
     }
 
-    assert!(
-        limited,
-        "storing claim codes without limit is how the secrets store grows unbounded"
+    assert!(limited, "rewriting a code without limit is held back");
+    assert_eq!(stored, 20, "after the per-caller minute's worth");
+}
+
+#[test]
+fn a_claim_code_is_stored_only_for_the_callers_own_tip() {
+    // Each stored code belongs to one of the caller's tips and goes with it, so
+    // the store holds no more codes than there are tips.
+    let env = setup_tips();
+    let tip_id = "tip-own-code";
+    env.reserve(tip_id, "claim-code-own", TIP_AMOUNT);
+
+    let store = |caller: Principal, tip_id: &str| -> SetTipSecretResult {
+        env.pic_setup
+            .update(
+                caller,
+                "set_tip_secret",
+                SetTipSecretRequest {
+                    tip_id: tip_id.to_string(),
+                    encrypted_claim_code: ByteBuf::from(vec![3u8; 32]),
+                },
+            )
+            .expect("set_tip_secret should reach the handler")
+    };
+    let read = |caller: Principal, tip_id: &str| -> GetTipSecretResult {
+        env.pic_setup
+            .query(caller, "get_tip_secret", tip_id.to_string())
+            .expect("get_tip_secret should reach the handler")
+    };
+
+    assert_eq!(
+        store(env.sender, "no-such-tip"),
+        SetTipSecretResult::Err(TipError::NotFound)
     );
+    assert_eq!(
+        read(env.sender, "no-such-tip"),
+        GetTipSecretResult::Ok(None)
+    );
+
+    let stranger = Principal::self_authenticating("tip-code-stranger");
+    env.pic_setup.ensure_user_profile(stranger);
+    assert_eq!(
+        store(stranger, tip_id),
+        SetTipSecretResult::Err(TipError::NotYourTip)
+    );
+    assert_eq!(read(stranger, tip_id), GetTipSecretResult::Ok(None));
+
+    assert_eq!(store(env.sender, tip_id), SetTipSecretResult::Ok);
+}
+
+#[test]
+fn wrong_codes_from_many_principals_leave_the_claim_open() {
+    // A wrong code is turned down from state alone, and a code cannot be guessed,
+    // so claims share no budget between callers: a minute of wrong codes from 300
+    // principals leaves the holder of the right one free to claim.
+    let env = setup_tips();
+    let tip_id = "tip-many-wrong-codes";
+    let claim_code = "claim-code-right";
+    env.reserve(tip_id, claim_code, TIP_AMOUNT);
+
+    let wrong: Vec<RawMessageId> = (0..300u32)
+        .map(|i| {
+            env.pic_setup
+                .pic
+                .submit_call(
+                    env.pic_setup.canister_id(),
+                    Principal::self_authenticating(format!("wrong-code-{i}")),
+                    "claim_tip",
+                    encode_one(TipClaimRequest {
+                        tip_id: tip_id.to_string(),
+                        claim_code: format!("wrong-code-{i}"),
+                    })
+                    .unwrap(),
+                )
+                .expect("claim_tip should be accepted")
+        })
+        .collect();
+    for message in wrong {
+        let reply = env.pic_setup.pic.await_call(message).unwrap();
+        assert_eq!(
+            decode_one::<Result<TipClaim, TipError>>(&reply).unwrap(),
+            Err(TipError::NotFound)
+        );
+    }
+
+    let claimer = Principal::self_authenticating("holds-the-right-code");
+    env.claim(claimer, tip_id, claim_code)
+        .expect("the claim is paid");
+    assert_eq!(env.balance(claimer), Nat::from(TIP_AMOUNT));
 }
 
 #[test]
@@ -1394,11 +1515,7 @@ fn ledger_calls_open_at_once_are_capped_for_creates_and_claims_together() {
 
     // Spread over fresh senders to stay inside the per-caller limit of 20 a minute.
     let senders: Vec<Principal> = (0..3)
-        .map(|i| {
-            let sender = Principal::self_authenticating(format!("tip-cap-sender-{i}"));
-            env.pic_setup.ensure_user_profile(sender);
-            sender
-        })
+        .map(|i| env.ii_sender(&format!("tip-cap-sender-{i}")))
         .collect();
     let places = usize::try_from(MAX_OPEN_TIP_LEDGER_CALLS).unwrap();
     let places_per_ledger = usize::try_from(MAX_OPEN_CALLS_PER_TIP_LEDGER).unwrap();
@@ -1618,4 +1735,176 @@ fn calls_open_at_once_to_one_ledger_are_capped() {
         matches!(&after, Err(TipError::TransferFailed { msg }) if msg.starts_with("icrc1_fee not called")),
         "and from then on the ledger is not called at all: {after:?}"
     );
+}
+
+/// The request a wallet released before the Internet Identity check sends: no
+/// `ii_delegation_chain`.
+#[derive(CandidType)]
+struct CreateTipRequestWithoutChain {
+    tip_id: String,
+    ledger_canister_id: Principal,
+    amount: Nat,
+    expires_at_ns: u64,
+    message: Option<String>,
+    claim_code_hash: ByteBuf,
+}
+
+#[test]
+fn a_tip_is_created_only_with_an_internet_identity_session() {
+    let env = setup_tips();
+    let expires_at_ns = now_ns(&env.pic_setup) + ONE_HOUR_NS;
+    let request = |tip_id: &str, chain: Option<IIDelegationChain>| CreateTipRequest {
+        tip_id: tip_id.to_string(),
+        ledger_canister_id: env.ledger,
+        amount: Nat::from(TIP_AMOUNT),
+        expires_at_ns,
+        message: None,
+        claim_code_hash: claim_code_hash(tip_id),
+        ii_delegation_chain: chain,
+    };
+    let create = |caller: Principal, request: CreateTipRequest| -> Result<(), TipError> {
+        env.pic_setup
+            .update::<Result<(), TipError>>(caller, "create_tip", request)
+            .expect("create_tip should reach the handler")
+    };
+
+    // A key made by a script, with a profile and no session to show.
+    let script_key = Principal::self_authenticating("script-made-sender");
+    env.pic_setup.ensure_user_profile(script_key);
+    assert!(matches!(
+        create(script_key, request("tip-no-session", None)),
+        Err(TipError::InvalidDelegationChain { .. })
+    ));
+    // Another user's chain does not help it either.
+    assert!(matches!(
+        create(
+            script_key,
+            request("tip-borrowed-session", env.chain_of(env.sender))
+        ),
+        Err(TipError::InvalidDelegationChain { .. })
+    ));
+    assert!(
+        env.my_tips(script_key).is_empty(),
+        "a refused tip leaves nothing stored"
+    );
+
+    // A wallet released before the check sends no chain, so it is refused too.
+    let reply = env
+        .pic_setup
+        .pic
+        .update_call(
+            env.pic_setup.canister_id(),
+            env.sender,
+            "create_tip",
+            encode_one(CreateTipRequestWithoutChain {
+                tip_id: "tip-old-wallet".to_string(),
+                ledger_canister_id: env.ledger,
+                amount: Nat::from(TIP_AMOUNT),
+                expires_at_ns,
+                message: None,
+                claim_code_hash: claim_code_hash("tip-old-wallet"),
+            })
+            .unwrap(),
+        )
+        .expect("create_tip should reach the handler");
+    assert!(matches!(
+        decode_one::<Result<(), TipError>>(&reply).unwrap(),
+        Err(TipError::InvalidDelegationChain { .. })
+    ));
+
+    // The sender signed in with Internet Identity creates it.
+    env.approve(
+        "tip-with-session",
+        TIP_AMOUNT + TRANSFER_FEE,
+        Some(expires_at_ns),
+    );
+    assert_eq!(
+        create(
+            env.sender,
+            request("tip-with-session", env.chain_of(env.sender))
+        ),
+        Ok(())
+    );
+}
+
+#[test]
+fn senders_without_a_session_never_use_up_the_create_limit_shared_by_all() {
+    // The create limit shared by all senders holds 300 a minute. Keys made by a
+    // script are refused before it, so 300 of them leave it whole for a sender
+    // signed in with Internet Identity.
+    let env = setup_tips();
+
+    let script_keys: Vec<Principal> = (0..300u32)
+        .map(|i| {
+            let script_key = Principal::self_authenticating(format!("script-made-sender-{i}"));
+            env.pic_setup.ensure_user_profile(script_key);
+            script_key
+        })
+        .collect();
+    let creates: Vec<RawMessageId> = script_keys
+        .iter()
+        .enumerate()
+        .map(|(i, &script_key)| {
+            env.submit_create_on(env.ledger, script_key, &format!("tip-script-made-{i}"))
+        })
+        .collect();
+    for message in creates {
+        let reply = env.pic_setup.pic.await_call(message).unwrap();
+        assert!(matches!(
+            decode_one::<Result<(), TipError>>(&reply).unwrap(),
+            Err(TipError::InvalidDelegationChain { .. })
+        ));
+    }
+
+    env.reserve(
+        "tip-after-script-keys",
+        "code-after-script-keys",
+        TIP_AMOUNT,
+    );
+}
+
+#[test]
+fn the_tip_vetkey_is_derived_only_with_an_internet_identity_session() {
+    let env = setup_tips();
+    let transport_key = ByteBuf::from(
+        TransportSecretKey::from_seed(vec![7; 32])
+            .unwrap()
+            .public_key(),
+    );
+    let derive = |caller: Principal, args: Vec<u8>| -> Result<ByteBuf, TipError> {
+        let reply = env
+            .pic_setup
+            .pic
+            .update_call(
+                env.pic_setup.canister_id(),
+                caller,
+                "get_tip_encrypted_vetkey",
+                args,
+            )
+            .expect("get_tip_encrypted_vetkey should reach the handler");
+        decode_one(&reply).unwrap()
+    };
+
+    let script_key = Principal::self_authenticating("script-made-deriver");
+    env.pic_setup.ensure_user_profile(script_key);
+    assert!(matches!(
+        derive(
+            script_key,
+            encode_args((transport_key.clone(), None::<IIDelegationChain>)).unwrap()
+        ),
+        Err(TipError::InvalidDelegationChain { .. })
+    ));
+
+    // A wallet released before the check sends the transport key alone.
+    assert!(matches!(
+        derive(env.sender, encode_one(transport_key.clone()).unwrap()),
+        Err(TipError::InvalidDelegationChain { .. })
+    ));
+
+    let vetkey = derive(
+        env.sender,
+        encode_args((transport_key, env.chain_of(env.sender))).unwrap(),
+    )
+    .expect("the sender signed in with Internet Identity gets the vetKey");
+    assert!(!vetkey.is_empty());
 }

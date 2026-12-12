@@ -8,6 +8,7 @@ import {
 	mapBtcGetSpendableUtxosError,
 	mapGetAllowedCyclesError,
 	mapGetFrontendApiKeysError,
+	mapPersonalNotesVetkeyError,
 	mapSignOnramperWidgetUrlError
 } from '$lib/canisters/backend.errors';
 import {
@@ -15,7 +16,8 @@ import {
 	BtcSpendableUtxosRateLimitedError,
 	CanisterInternalError,
 	OnramperRateLimitedError,
-	OnramperSecretNotConfiguredError
+	OnramperSecretNotConfiguredError,
+	PersonalNotesRateLimitedError
 } from '$lib/canisters/errors';
 import { mockPrincipal } from '$tests/mocks/identity.mock';
 import { ApproveError } from '@icp-sdk/canisters/ledger/icp';
@@ -187,6 +189,28 @@ describe('backend.errors', () => {
 
 			expect(err).toBeInstanceOf(CanisterInternalError);
 			expect(err.message).toBe('Unknown GetFrontendApiKeysError');
+		});
+	});
+
+	describe('mapPersonalNotesVetkeyError', () => {
+		it('should map RateLimited', () => {
+			const err = mapPersonalNotesVetkeyError({
+				RateLimited: { max_calls: 2, window_ns: 60_000_000_000n, caller: mockPrincipal }
+			});
+
+			expect(err).toBeInstanceOf(PersonalNotesRateLimitedError);
+		});
+
+		it('should map InvalidDelegationChain', () => {
+			const err = mapPersonalNotesVetkeyError({
+				InvalidDelegationChain: { msg: 'II delegation chain is required' }
+			});
+
+			expect(err).toBeInstanceOf(CanisterInternalError);
+			expect(err).not.toBeInstanceOf(PersonalNotesRateLimitedError);
+			expect(err.message).toBe(
+				'II delegation chain verification failed: II delegation chain is required'
+			);
 		});
 	});
 
