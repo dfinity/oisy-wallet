@@ -62,7 +62,7 @@
 	import type { ContactUi } from '$lib/types/contact';
 	import type { Nft } from '$lib/types/nft';
 	import type { QrResponse, QrStatus } from '$lib/types/qr-code';
-	import type { SendDestinationTab } from '$lib/types/send';
+	import type { OptionAmount, SendDestinationTab } from '$lib/types/send';
 	import type { OptionToken, Token, TokenId } from '$lib/types/token';
 	import type { WizardStep } from '$lib/types/wizard';
 	import { closeModal } from '$lib/utils/modal.utils';
@@ -99,7 +99,7 @@
 	let destination = $state(initialModalData?.destination ?? '');
 	let activeSendDestinationTab = $state<SendDestinationTab>('recentlyUsed');
 	let selectedContact = $state<ContactUi | undefined>();
-	let amount = $state<number | undefined>();
+	let amount = $state<OptionAmount>();
 	let sendProgressStep = $state<ProgressStepsSend>(ProgressStepsSend.INITIALIZATION);
 
 	// Compared by identity, not by the symbol's description: `TokenId` is minted from the token
