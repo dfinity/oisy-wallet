@@ -1379,12 +1379,21 @@
 			"step_approve": "Approving the ICP transfer",
 			"step_prove": "Making the proof on this device",
 			"step_submit": "Sending to the private ledger",
-			"step_confirm": "Updating your private balance"
+			"step_confirm": "Updating your private balance",
+			"send_privately": "Send privately",
+			"send_title": "Send ICP privately",
+			"recipient": "Recipient",
+			"recipient_placeholder": "Recipient principal",
+			"they_receive": "They receive",
+			"claimable_note": "This principal has no private balance yet. The payment waits as a claimable payment, which they pick up the next time they open Private ICP. Until then you can take it back.",
+			"sent": "Sent $amount ICP privately. Payment reference: $reference",
+			"sent_claimable": "Sent $amount ICP as a claimable payment. Payment reference: $reference"
 		},
 		"error": {
 			"open_failed": "Private ICP could not be opened. Please try again. Reason: $reason",
 			"not_possible": "This is not possible: $reason",
-			"failed": "It did not complete. Reason: $reason"
+			"failed": "It did not complete. Reason: $reason",
+			"invalid_recipient": "Enter a valid principal."
 		}
 	},
 	"active_user_transactions": {
