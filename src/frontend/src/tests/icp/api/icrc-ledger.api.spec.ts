@@ -4,6 +4,7 @@ import {
 	approve,
 	balance,
 	getBlocks,
+	getIndexPrincipal,
 	getMintingAccount,
 	icrc10SupportedStandards,
 	icrc1SupportedStandards,
@@ -603,6 +604,49 @@ describe('icrc-ledger.api', () => {
 
 		it('throws an error if identity is undefined', async () => {
 			await expect(icrc10SupportedStandards({ ...params, identity: undefined })).rejects.toThrow();
+		});
+	});
+
+	describe('getIndexPrincipal', () => {
+		const params = {
+			ledgerCanisterId: IC_CKBTC_LEDGER_CANISTER_ID,
+			identity: mockIdentity
+		};
+
+		beforeEach(() => {
+			ledgerCanisterMock.getIndexPrincipal.mockResolvedValue(mockPrincipal2);
+		});
+
+		it('successfully calls getIndexPrincipal endpoint as certified by default', async () => {
+			const result = await getIndexPrincipal(params);
+
+			expect(result).toEqual(mockPrincipal2);
+
+			expect(ledgerCanisterMock.getIndexPrincipal).toHaveBeenCalledExactlyOnceWith({
+				certified: true
+			});
+		});
+
+		it('successfully calls getIndexPrincipal endpoint as query', async () => {
+			const result = await getIndexPrincipal({ ...params, certified: false });
+
+			expect(result).toEqual(mockPrincipal2);
+
+			expect(ledgerCanisterMock.getIndexPrincipal).toHaveBeenCalledExactlyOnceWith({
+				certified: false
+			});
+		});
+
+		it('throws an error if identity is undefined', async () => {
+			await expect(getIndexPrincipal({ ...params, identity: undefined })).rejects.toThrow();
+		});
+
+		it('throws the error of the endpoint', async () => {
+			const error = new Error('Index principal not set');
+
+			ledgerCanisterMock.getIndexPrincipal.mockRejectedValue(error);
+
+			await expect(getIndexPrincipal(params)).rejects.toThrow(error);
 		});
 	});
 
