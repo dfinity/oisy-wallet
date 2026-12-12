@@ -7,13 +7,15 @@ import { ATA_SIZE } from '$sol/constants/ata.constants';
 import {
 	ADDRESS_LOOKUP_TABLE_PROGRAM_ADDRESS,
 	ASSOCIATED_TOKEN_ACCOUNT_PROGRAM_ADDRESS,
+	BPF_LOADER_UPGRADEABLE_PROGRAM_ADDRESS,
 	COMPUTE_BUDGET_PROGRAM_ADDRESS,
 	MEMO_LEGACY_PROGRAM_ADDRESS,
 	MEMO_PROGRAM_ADDRESS,
 	STAKE_PROGRAM_ADDRESS,
 	SYSTEM_PROGRAM_ADDRESS,
 	TOKEN_2022_PROGRAM_ADDRESS,
-	TOKEN_PROGRAM_ADDRESS
+	TOKEN_PROGRAM_ADDRESS,
+	VOTE_PROGRAM_ADDRESS
 } from '$sol/constants/sol.constants';
 import type { OptionSolAddress, SolAddress } from '$sol/types/address';
 import type { SolanaNetworkType } from '$sol/types/network';
@@ -486,14 +488,34 @@ const fundsBeyondRent = ({
 }): boolean =>
 	isNullish(rentExemptMinimum) || lamports > rentExemptMinimumFor({ space, rentExemptMinimum });
 
+// The programs whose new accounts anybody can make their own, and that the message has to initialise
+// for a creation to read as rent. See `leftUninitialised`.
+const SOLANA_CLAIMABLE_ACCOUNT_OWNERS: SolAddress[] = [
+	TOKEN_PROGRAM_ADDRESS,
+	TOKEN_2022_PROGRAM_ADDRESS,
+	STAKE_PROGRAM_ADDRESS,
+	VOTE_PROGRAM_ADDRESS,
+	BPF_LOADER_UPGRADEABLE_PROGRAM_ADDRESS
+];
+
 /**
- * Whether a creation opens an account for a token program that the message leaves uninitialised.
+ * Whether a creation opens an account for a program that lets anybody claim it, and the message
+ * leaves it uninitialised.
  *
- * Such an account has no holder yet, and the token programs let anyone give it one: initialising a
- * token account names its holder and needs nobody's signature, and that holder can close it at once
- * and take every lamport in it. Its rent bounds nothing either, since the size it is measured by is
- * the one the request states. A creation for a token program reads as rent only when the message
- * itself initialises what it opens, through the program it opens it for.
+ * Such an account has no holder yet, and these programs let anyone give it one. Initialising a token
+ * account names its holder and needs nobody's signature, and that holder can close it at once and
+ * take every lamport in it; its rent bounds nothing either, since the size it is measured by is the
+ * one the request states. Initialising a stake account names its withdraw authority, again without
+ * the account's signature, and that authority can withdraw every lamport in it. A vote account
+ * names its withdraw authority the same way, against the signature of a validator identity whoever
+ * initialises it picks. An account of the upgradeable program loader that was never initialised can
+ * be closed by anyone, with nobody's signature, and initialising one as a program buffer names its
+ * authority, again with nobody's signature. A creation for one of these programs reads as rent only
+ * when the message itself initialises what it opens, through the program it opens it for.
+ *
+ * The review reads neither the Vote program nor the loader, so nothing counts their accounts as
+ * initialised and every creation for them is refused: a dApp has no reason to open a vote account or
+ * a program buffer through a wallet connection.
  */
 const leftUninitialised = ({
 	owner,
@@ -501,8 +523,7 @@ const leftUninitialised = ({
 }: {
 	owner: SolAddress;
 	initialised: boolean;
-}): boolean =>
-	(owner === TOKEN_PROGRAM_ADDRESS || owner === TOKEN_2022_PROGRAM_ADDRESS) && !initialised;
+}): boolean => SOLANA_CLAIMABLE_ACCOUNT_OWNERS.includes(owner) && !initialised;
 
 const mapSolSystemInstruction = ({
 	instruction,
@@ -516,8 +537,8 @@ const mapSolSystemInstruction = ({
 	// Whether this creation opens a wrapped SOL account the message closes back to the wallet, whose
 	// funding beyond the rent is the SOL it wraps rather than a payment.
 	returnsToWallet: boolean;
-	// Whether the message initialises the account this creation opens, which a creation for a token
-	// program needs to read as rent.
+	// Whether the message initialises the account this creation opens, which a creation for a program
+	// that lets anybody claim its accounts needs to read as rent.
 	initialised: boolean;
 	userAddress?: OptionSolAddress;
 }): MappedSolTransaction => {
@@ -569,8 +590,9 @@ const mapSolSystemInstruction = ({
 		// creation for a program: without it the review states neither the account's rent nor the SOL
 		// it wraps.
 		//
-		// And an account for a token program is rent only once the message initialises it: left
-		// uninitialised, anybody can make it theirs and close it (see `leftUninitialised`).
+		// And an account for a program that lets anybody claim it is rent only once the message
+		// initialises it: left uninitialised, anybody can make it theirs and empty it (see
+		// `leftUninitialised`).
 		if (
 			owner === SYSTEM_PROGRAM_ADDRESS ||
 			isNullish(rentExemptMinimum) ||
@@ -592,8 +614,8 @@ const mapSolSystemInstruction = ({
 	// account opened this way is therefore the same native wallet, spendable by whoever holds that
 	// base, and the review can no more name it than it can name a plain creation's. Owned by a
 	// program instead, it states its rent like the plain form and is bounded by it the same way,
-	// since the seed pays out no differently once the account exists. An account for a token program
-	// has to be initialised by the message here too.
+	// since the seed pays out no differently once the account exists. An account for a program that
+	// lets anybody claim it has to be initialised by the message here too.
 	if (instructionType === SystemInstruction.CreateAccountWithSeed) {
 		const {
 			data: { amount, space, programAddress: owner },
@@ -1609,25 +1631,68 @@ export const solWrappedSolOpeningsReturnedToWallet = ({
 };
 
 /**
- * The positions of the creations that open an account for the Token or Token-2022 program which the
- * message then initialises itself - as a token account, a mint or a multisig - through the program
- * it opened the account for. See `leftUninitialised` for why the others are refused.
+ * The stake account a Stake `Initialize` or `InitializeChecked` sets up.
+ *
+ * Read on its own rather than through `asSolParsedRpcInstruction`, which leaves the Stake program out
+ * (see `vocabularyOf`). An instruction the decoder cannot read sets nothing up.
+ */
+const solStakeAccountInitialised = (instruction: unknown): SolAddress | undefined => {
+	if (!isKitInstruction(instruction) || instruction.programAddress !== STAKE_PROGRAM_ADDRESS) {
+		return;
+	}
+
+	try {
+		const parsed = parseSolStakeInstruction(instruction);
+
+		return parsed.instructionType === StakeInstruction.Initialize ||
+			parsed.instructionType === StakeInstruction.InitializeChecked
+			? parsed.accounts.stake.address
+			: undefined;
+	} catch (_err: unknown) {
+		// Nothing to vouch for.
+	}
+};
+
+/**
+ * The positions of the creations that open an account for a program that lets anybody claim it,
+ * which the message then initialises itself through the program it opened the account for: for the
+ * Token or Token-2022 program as a token account, a mint or a multisig, for the Stake program as a
+ * stake account. See `leftUninitialised` for why the others are refused.
  *
  * By position rather than by address, as for the wrapped SOL openings: an address closed and opened
  * again is a second account, and only the opening an initialisation follows is vouched for.
  */
-export const solTokenProgramOpeningsInitialised = ({
+export const solClaimableOpeningsInitialised = ({
 	instructions
 }: {
 	instructions: readonly unknown[];
 }): Set<number> => {
 	const initialised = new Set<number>();
 
-	// The accounts opened for a token program so far and not initialised yet, each with the position
-	// of its opening and the program it was opened for.
+	// The accounts opened for one of those programs so far and not initialised yet, each with the
+	// position of its opening and the program it was opened for.
 	const open = new Map<SolAddress, { opening: number; owner: SolAddress }>();
 
+	const vouch = ({ account, programId }: { account: unknown; programId: SolAddress }) => {
+		const opened = typeof account === 'string' ? open.get(account) : undefined;
+
+		if (typeof account !== 'string' || isNullish(opened) || opened.owner !== programId) {
+			return;
+		}
+
+		initialised.add(opened.opening);
+		open.delete(account);
+	};
+
 	instructions.forEach((instruction, position) => {
+		const staked = solStakeAccountInitialised(instruction);
+
+		if (nonNullish(staked)) {
+			vouch({ account: staked, programId: STAKE_PROGRAM_ADDRESS });
+
+			return;
+		}
+
 		const parsed = asSolParsedRpcInstruction(instruction);
 
 		if (isNullish(parsed)) {
@@ -1652,7 +1717,7 @@ export const solTokenProgramOpeningsInitialised = ({
 
 			open.delete(account);
 
-			if (owner === TOKEN_PROGRAM_ADDRESS || owner === TOKEN_2022_PROGRAM_ADDRESS) {
+			if (typeof owner === 'string' && SOLANA_CLAIMABLE_ACCOUNT_OWNERS.includes(owner)) {
 				open.set(account, { opening: position, owner });
 			}
 
@@ -1660,15 +1725,10 @@ export const solTokenProgramOpeningsInitialised = ({
 		}
 
 		const key = INITIALIZED_ACCOUNT_KEYS.get(type);
-		const account = nonNullish(key) ? read(key) : undefined;
-		const opened = typeof account === 'string' ? open.get(account) : undefined;
 
-		if (typeof account !== 'string' || isNullish(opened) || opened.owner !== programId) {
-			return;
+		if (nonNullish(key)) {
+			vouch({ account: read(key), programId });
 		}
-
-		initialised.add(opened.opening);
-		open.delete(account);
 	});
 
 	return initialised;
@@ -1690,8 +1750,9 @@ export const mapSolInstruction = ({
 	// Whether this instruction opens a wrapped SOL account the message closes back to the wallet,
 	// which only the whole message can say. See `solWrappedSolOpeningsReturnedToWallet`.
 	returnsToWallet?: boolean;
-	// Whether the message initialises the account this instruction opens for a token program, which
-	// only the whole message can say either. See `solTokenProgramOpeningsInitialised`.
+	// Whether the message initialises the account this instruction opens for a program that lets
+	// anybody claim it, which only the whole message can say either. See
+	// `solClaimableOpeningsInitialised`.
 	initialised?: boolean;
 }): MappedSolTransaction => {
 	// Compute budget instructions can never move funds, but they do set the prioritisation

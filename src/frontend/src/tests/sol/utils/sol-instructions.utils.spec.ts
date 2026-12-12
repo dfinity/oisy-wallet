@@ -3,6 +3,7 @@ import { ZERO } from '$lib/constants/app.constants';
 import {
 	ADDRESS_LOOKUP_TABLE_PROGRAM_ADDRESS,
 	ASSOCIATED_TOKEN_ACCOUNT_PROGRAM_ADDRESS,
+	BPF_LOADER_UPGRADEABLE_PROGRAM_ADDRESS,
 	COMPUTE_BUDGET_PROGRAM_ADDRESS,
 	MEMO_LEGACY_PROGRAM_ADDRESS,
 	MEMO_PROGRAM_ADDRESS,
@@ -10,7 +11,8 @@ import {
 	STAKE_PROGRAM_ADDRESS,
 	SYSTEM_PROGRAM_ADDRESS,
 	TOKEN_2022_PROGRAM_ADDRESS,
-	TOKEN_PROGRAM_ADDRESS
+	TOKEN_PROGRAM_ADDRESS,
+	VOTE_PROGRAM_ADDRESS
 } from '$sol/constants/sol.constants';
 import { solanaHttpRpc } from '$sol/providers/sol-rpc.providers';
 import type { SolanaNetworkType } from '$sol/types/network';
@@ -36,7 +38,7 @@ import {
 	asSolParsedRpcInstruction,
 	mapSolInstruction,
 	mapSolParsedInstruction,
-	solTokenProgramOpeningsInitialised,
+	solClaimableOpeningsInitialised,
 	solUnbatchedInstructions
 } from '$sol/utils/sol-instructions.utils';
 import { mockIdentity } from '$tests/mocks/identity.mock';
@@ -1133,6 +1135,78 @@ describe('sol-instructions.utils', () => {
 			}
 		);
 
+		it.each([
+			{ program: 'Stake', programAddress: STAKE_PROGRAM_ADDRESS, space: 200n, rent: 1_666_240n },
+			{ program: 'Vote', programAddress: VOTE_PROGRAM_ADDRESS, space: 3_762n, rent: 19_761_200n },
+			// A program buffer's header, before any program data.
+			{
+				program: 'upgradeable loader',
+				programAddress: BPF_LOADER_UPGRADEABLE_PROGRAM_ADDRESS,
+				space: 37n,
+				rent: 838_200n
+			}
+		])(
+			'should fail closed on a `CreateAccount` instruction for the $program program the message does not initialise',
+			({ programAddress, space, rent }) => {
+				// Each names who can take everything the account holds when it is initialised, or lets
+				// anyone close it before, without the account's signature, so whoever comes first can
+				// empty what the user paid.
+				const instruction = getCreateAccountInstruction({
+					payer: createNoopSigner(address(mockSolAddress)),
+					newAccount: createNoopSigner(address(mockSolAddress2)),
+					lamports: rent,
+					space,
+					programAddress: address(programAddress)
+				});
+
+				expect(mapSolInstruction({ instruction, rentExemptMinimum: 1_488_440n })).toStrictEqual({
+					amount: undefined,
+					ambiguous: true
+				});
+
+				expect(console.warn).not.toHaveBeenCalled();
+			}
+		);
+
+		it('should state the rent of a `CreateAccount` instruction for the Stake program the message initialises', () => {
+			const instruction = getCreateAccountInstruction({
+				payer: createNoopSigner(address(mockSolAddress)),
+				newAccount: createNoopSigner(address(mockSolAddress2)),
+				lamports: 1_666_240n,
+				space: 200n,
+				programAddress: address(STAKE_PROGRAM_ADDRESS)
+			});
+
+			expect(
+				mapSolInstruction({ instruction, rentExemptMinimum: 1_488_440n, initialised: true })
+			).toStrictEqual({
+				amount: 1_666_240n,
+				payer: mockSolAddress
+			});
+
+			expect(console.warn).not.toHaveBeenCalled();
+		});
+
+		it('should fail closed on a `CreateAccountWithSeed` instruction opening a stake account the message does not initialise', () => {
+			const instruction = getCreateAccountWithSeedInstruction({
+				payer: createNoopSigner(address(mockSolAddress)),
+				newAccount: address(mockSolAddress2),
+				base: address(mockSolAddress3),
+				baseAccount: createNoopSigner(address(mockSolAddress3)),
+				seed: 'stake',
+				amount: 1_666_240n,
+				space: 200n,
+				programAddress: address(STAKE_PROGRAM_ADDRESS)
+			});
+
+			expect(mapSolInstruction({ instruction, rentExemptMinimum: 1_488_440n })).toStrictEqual({
+				amount: undefined,
+				ambiguous: true
+			});
+
+			expect(console.warn).not.toHaveBeenCalled();
+		});
+
 		it('should fail closed on a `CreateAccountWithSeed` instruction that opens a System-owned account', () => {
 			// No key signs for a derived address, but System `transferSolWithSeed` spends such an account
 			// against a signature from its base, so this funds a native wallet just as a plain creation
@@ -1298,8 +1372,9 @@ describe('sol-instructions.utils', () => {
 		])(
 			'should fail closed on a `CreateAccount` instruction that opens the wallet itself for $program',
 			({ owner, space, rent }) => {
-				// Paid by the dApp and funded with exactly the rent of its size, so the same creation at
-				// any other address reads as that rent. At the wallet's address it hands the wallet over.
+				// Paid by the dApp, funded with exactly the rent of its size and initialised by the message,
+				// so the same creation at any other address reads as that rent. At the wallet's address it
+				// hands the wallet over.
 				const creation = (newAccount: string) =>
 					getCreateAccountInstruction({
 						payer: createNoopSigner(address(mockSolAddress2)),
@@ -1313,7 +1388,8 @@ describe('sol-instructions.utils', () => {
 					mapSolInstruction({
 						instruction: creation(mockSolAddress4),
 						userAddress: mockSolAddress,
-						rentExemptMinimum: 1_488_440n
+						rentExemptMinimum: 1_488_440n,
+						initialised: true
 					})
 				).toStrictEqual({ amount: rent, payer: mockSolAddress2 });
 
@@ -2942,7 +3018,7 @@ describe('sol-instructions.utils', () => {
 		});
 	});
 
-	describe('solTokenProgramOpeningsInitialised', () => {
+	describe('solClaimableOpeningsInitialised', () => {
 		const account = mockSolAddress2;
 
 		const opening = ({ programAddress = TOKEN_PROGRAM_ADDRESS } = {}) =>
@@ -2962,7 +3038,7 @@ describe('sol-instructions.utils', () => {
 			});
 
 		const initialised = (instructions: unknown[]) =>
-			solTokenProgramOpeningsInitialised({ instructions });
+			solClaimableOpeningsInitialised({ instructions });
 
 		it('should find the opening the recorded message initialises', () => {
 			// A swap routed through Whirlpool opens its wrapped SOL account, then initialises it.
@@ -3086,6 +3162,63 @@ describe('sol-instructions.utils', () => {
 					opening()
 				])
 			).toStrictEqual(new Set([0]));
+		});
+
+		describe('for the Stake program', () => {
+			const stakeOpening = () => opening({ programAddress: STAKE_PROGRAM_ADDRESS });
+
+			const stakeInitialisation = ({ of = account } = {}) =>
+				getInitializeInstruction({
+					stake: address(of),
+					arg0: { staker: address(mockSolAddress), withdrawer: address(mockSolAddress) },
+					arg1: { unixTimestamp: ZERO, epoch: ZERO, custodian: address(SYSTEM_PROGRAM_ADDRESS) }
+				});
+
+			it.each([
+				{ form: 'Initialize', initialise: () => stakeInitialisation() },
+				{
+					form: 'InitializeChecked',
+					initialise: () =>
+						getInitializeCheckedInstruction({
+							stake: address(account),
+							stakeAuthority: address(mockSolAddress),
+							withdrawAuthority: createNoopSigner(address(mockSolAddress))
+						})
+				}
+			])('should find an opening the message initialises with $form', ({ initialise }) => {
+				expect(initialised([stakeOpening(), initialise()])).toStrictEqual(new Set([0]));
+			});
+
+			it('should not find an opening the message leaves uninitialised', () => {
+				expect(initialised([stakeOpening()]).size).toBe(0);
+			});
+
+			it('should not find an opening initialised before it', () => {
+				expect(initialised([stakeInitialisation(), stakeOpening()]).size).toBe(0);
+			});
+
+			it('should not count a stake initialisation of another account', () => {
+				expect(
+					initialised([stakeOpening(), stakeInitialisation({ of: mockSolAddress3 })]).size
+				).toBe(0);
+			});
+
+			// Only the program an account is opened for can initialise it.
+			it('should not find a stake opening a token program initialises', () => {
+				expect(initialised([stakeOpening(), initialisation()]).size).toBe(0);
+			});
+
+			it('should not find a token opening a stake initialisation names', () => {
+				expect(initialised([opening(), stakeInitialisation()]).size).toBe(0);
+			});
+		});
+
+		// The review reads neither program, so nothing vouches for their accounts.
+		it.each([
+			{ program: 'Vote', programAddress: VOTE_PROGRAM_ADDRESS },
+			{ program: 'upgradeable loader', programAddress: BPF_LOADER_UPGRADEABLE_PROGRAM_ADDRESS }
+		])('should never find an opening for the $program program', ({ programAddress }) => {
+			expect(initialised([opening({ programAddress }), initialisation()]).size).toBe(0);
 		});
 	});
 
