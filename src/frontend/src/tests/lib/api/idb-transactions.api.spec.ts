@@ -407,6 +407,23 @@ describe('idb-transactions.api', () => {
 		);
 	});
 
+	it('keeps ETH transactions in a versioned database, so caches that can hold failed transactions are not read', async () => {
+		vi.resetModules();
+
+		const { createStore: createStoreOnImport } = await import('idb-keyval');
+
+		await import('$lib/api/idb-transactions.api');
+
+		expect(createStoreOnImport).toHaveBeenCalledWith(
+			'oisy-eth-v2-transactions',
+			'eth-v2-transactions'
+		);
+		expect(createStoreOnImport).not.toHaveBeenCalledWith(
+			'oisy-eth-transactions',
+			'eth-transactions'
+		);
+	});
+
 	describe('setIdbIcTransactions', () => {
 		const mockIcTransactions = createMockIcTransactionsUi(4);
 
