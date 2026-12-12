@@ -168,9 +168,10 @@ New `src/frontend/src/env/rest/rift.env.ts`:
 - The flag gates **new** quotes and orders only. Rift rows that already exist are polled, refreshed
   and shown whatever its value, as LI.FI's are: turning it off while a deposit settles must not
   strand the row or skip its balance refresh.
-- The BTC → EVM entry is enabled only while `BTC_SEND_VIA_BACKEND_ENABLED` is on too (as
-  `LIFI_BTC_PROVIDER_ENABLED` is): only the backend path signs before broadcasting, which the row
-  needs (see [Active User Transactions](#active-user-transactions)).
+- The BTC → EVM entry needs nothing more: its deposit goes through the Chain Fusion Signer, as every
+  plain BTC send does, and its row is created before the signer's call (decided 2026-12-11, see
+  [Active User Transactions](#active-user-transactions)). OISY no longer sends BTC through the
+  backend, whose BTC send endpoints are disabled (#14906).
 - `RIFT_API_URL = 'https://api.rift.trade'`.
 - `RIFT_API_KEY: string | undefined = import.meta.env.VITE_RIFT_API_KEY`: one key per environment,
   shipped in the bundle as LI.FI's is. Request an origin restriction from Rift if it offers one.
@@ -336,18 +337,31 @@ word, which is a documented risk and an open question to Rift. It is not a produ
 it when the selected provider is Rift (transfer-style, as for NEAR Intents).
 
 1. Run the [Pre-send checks](#pre-send-checks).
-2. `sendBtc` to `deposit_address` for exactly `amount_in` (one transfer, at the fee the form
-   reviewed).
-   - In `beforeBroadcast`, create the AUT row with its refs (txid included). If the row cannot be
-     created, nothing is broadcast. That includes a second row for the same order
-     ([one row per order](#active-user-transactions)). Once the row exists, the hook re-reads the
-     order and broadcasts only if it still awaits its deposit
-     ([re-check before broadcast](#active-user-transactions)).
-   - On `isDefinitiveBtcBroadcastRefusal`, delete the row (`deleteUnbroadcastActiveUserTransaction`).
-   - On an unclear outcome, keep the row and still enable the destination token, as
+2. Create the AUT row with its refs, all but the txid, which does not exist yet. The Chain Fusion
+   Signer signs and broadcasts in one call, so there is no moment between the two to create it. If
+   the row cannot be created, nothing is sent. That includes a second row for the same order
+   ([one row per order](#active-user-transactions)).
+3. Re-read the order, and send only if it still awaits its deposit; otherwise delete the row
+   ([re-check before broadcast](#active-user-transactions)).
+4. `sendBtc` to `deposit_address` for exactly `amount_in` (one transfer, at the fee the form
+   reviewed), through the Chain Fusion Signer.
+   - In `onBroadcast`, add `rift_deposit_tx` to the row, best-effort: the poller also learns it
+     from the order while the row has none.
+   - On `isDefinitiveBtcSendRefusal` before the broadcast, delete the row
+     (`deleteUnbroadcastActiveUserTransaction`). `btc_caller_send` answers with a typed error only
+     before the Bitcoin canister has taken the transaction: its payment, building or signing
+     failed, or the Bitcoin canister refused it, in a call that always gets its answer.
+   - On any other failure before the broadcast, such as a lost answer, keep the row, which the
+     poller fails once the order expires, and still enable the destination token, as
      `fetchNearIntentsBtcSwap` does.
-3. `enableSwapDestinationToken`, so the payout lands in a token the user can see.
-4. Track `TRACK_COUNT_SWAP_SUBMITTED`. The modal closes and the AUT poller takes over.
+   - A failure after the broadcast, in `sendBtc`'s pending-transaction bookkeeping, is logged and
+     the swap carries on as sent.
+5. `enableSwapDestinationToken`, so the payout lands in a token the user can see.
+6. Track `TRACK_COUNT_SWAP_SUBMITTED`. The modal closes and the AUT poller takes over.
+
+A swap that stops before its deposit (`RiftSwapRefusedError`: an expired quote, a refused, unverified
+or in-flight order) says why, and the form comes back with a fresh quote. Its `TRACK_COUNT_SWAP_ERROR`
+event carries the `quote_rejected` category, never Rift's text, which can name the user's addresses.
 
 ### Execution: EVM → BTC
 
@@ -391,9 +405,11 @@ defers to CI's Candid compatibility check (`backend-tests / breaking-interface`)
 flags the change, PR 1 is marked breaking as the doc describes. Regenerate `backend.did` and the
 declarations per that doc either way.
 
-**Row timing** (decided 2026-11-25). The row is created after the order is checked and the deposit
-is signed, before it is broadcast. No row means nothing is sent. It is deleted only on a definitive
-broadcast refusal, as LI.FI's and the XRP sends' rows are.
+**Row timing** (decided 2026-11-25, BTC revised 2026-12-11). The row is created after the order is
+checked and before the deposit is broadcast: for an EVM deposit once it is signed, for a BTC one
+before the Chain Fusion Signer's call, which signs and broadcasts at once. No row means nothing is
+sent. It is deleted only when nothing was sent, after a definitive refusal, as LI.FI's and the XRP
+sends' rows are.
 
 **One row per order.** `create` refuses a Rift row whose `rift_order_id` is already on one of the
 caller's rows, in any state, with `AlreadyInFlight`. This is the same kind of guard as the one
@@ -410,8 +426,9 @@ alone is the same order, so it is accepted.
   frontend check cannot be atomic with the create.
 
 On that refusal, nothing is broadcast. The existing row is kept and **never deleted**, and the swap
-stops with `swap.error.rift_order_in_flight`. After any attempt whose outcome is unclear, the
-reviewed quote is dropped, so a new swap starts from a fresh quote and therefore a new order. A row
+stops with `swap.error.rift_order_in_flight`. After any attempt, whether its deposit went
+out, failed or is unclear, the reviewed quote is dropped, so a new swap, even one with the same
+inputs, starts from a fresh quote and therefore a new order. A row
 deleted after a definitive refusal no longer counts, so a retry on that order is allowed: nothing
 was sent.
 
@@ -419,13 +436,14 @@ was sent.
 exists. A row also goes when the user dismisses it, or when `make_room` evicts it at the cap, and
 both only happen once it is terminal. A tab that stalled between its pre-send checks and its
 broadcast (a sleeping laptop, a suspended tab) could outlast that, and then pass the guard. So,
-once its row is created and right before broadcasting, the hook re-reads the order
+once its row is created and right before the deposit is sent, the swap re-reads the order
 (`GET /order/{id}`, served with order-creation priority by the limiter):
 
 - It broadcasts only if the order still reads `awaiting_deposit` with no `deposit_tx`.
 - Otherwise it deletes its own row (nothing was sent), broadcasts nothing, and stops with
   `swap.error.rift_order_in_flight`. If the order cannot be read, it does the same but stops with
-  `swap.error.rift_order_refused`.
+  `swap.error.rift_order_refused`. If the order's `deposit_deadline` has passed since its checks
+  (signing takes time), it does the same but stops with `swap.error.rift_quote_expired`.
 
 That closes the gap without new backend state. A row is only terminal once Rift or the source chain
 has settled the first deposit. If Rift saw it, the order no longer reads `awaiting_deposit` with no
@@ -441,7 +459,7 @@ retention policy.
 | ----------------------- | ---------------------------------- | -------------------------------------- |
 | `rift_order_id`         | creation                           | the order `id` (what the poller reads) |
 | `rift_deposit_address`  | creation                           | `deposit_address`                      |
-| `rift_deposit_tx`       | creation                           | the BTC txid or the EVM tx hash        |
+| `rift_deposit_tx`       | creation (EVM), broadcast (BTC)    | the BTC txid or the EVM tx hash        |
 | `rift_deposit_nonce`    | creation (EVM)                     | the deposit's nonce                    |
 | `rift_deposit_chain_id` | creation (EVM)                     | the source chain id                    |
 | `rift_source_decimals`  | creation                           | the source token's decimals            |
@@ -451,7 +469,8 @@ retention policy.
 | `rift_payout_tx`        | learned (`delivered` / `refunded`) | `payout_tx`                            |
 
 `rift_amount_out` is stored **formatted** in the token it was paid in, as `lifi_received_amount` is:
-with `rift_dest_decimals` for a delivery and `rift_source_decimals` for a refund. The decimals are
+with `rift_dest_decimals` for a delivery and `rift_source_decimals` for a refund. It keeps the token's
+full precision, so a refund never reads, rounded, as the whole amount sent. The decimals are
 saved at creation because a disabled custom token's metadata may be gone by the time the order
 settles. An amount that fails to parse or format is left out. The row then shows the destination
 token's symbol with no received amount, as a LI.FI row does without its received pair; the quote's
@@ -474,13 +493,19 @@ disabled.
 The poller runs for every non-terminal Rift row, whatever `RIFT_SWAP_ENABLED` says.
 
 - Each row is read with one `GET /order/{rift_order_id}`, through the
-  [limiter](#rest-client-no-sdk-no-new-dependency), one after another.
+  [limiter](#rest-client-no-sdk-no-new-dependency), one after another. An answer about another
+  order is ignored. The last status seen is stored as `rift_status`, in the same write as any
+  status change, so a terminal row is never written again.
 - A tick (every 5 s, `ACTIVE_USER_TRANSACTIONS_POLL_INTERVAL_MILLIS`) reads at most
   `RIFT_MAX_ORDER_READS_PER_TICK` (3) rows, **least recently read first**. The other providers'
   pollers run in the same tick, so one provider's round must stay short.
-- A 429 ends the round. The rows it did not reach are the least recently read, so the next round,
-  once `Retry-After` has elapsed, starts with them. No row is starved by one that keeps waiting for
-  its deposit.
+- A 429 ends the round. The row that got it counts as read, so the next round starts with the rows
+  this one did not reach, and no row keeps the others waiting, whether for its deposit or for Rift's
+  rate limit.
+- While the limiter holds requests back after a 429 (`isRiftRateLimited`), a round reads nothing.
+- The loader runs the Rift round beside its tick, behind a guard of its own, rather than awaiting it
+  inside the tick: a read that was already waiting for its turn when a 429 came in waits out the
+  `Retry-After`, which must not hold back the other providers' pollers.
 
 Status mapping (decided 2026-11-25):
 
@@ -555,8 +580,8 @@ Each PR is atomic and updates `docs/ai/PRODUCT.md` when it changes behaviour.
 2. **Frontend foundation:** `SwapProvider.RIFT`, `rift.env.ts` (`RIFT_SWAP_ENABLED = false`),
    `rift.rest.ts` and `rift.ts` types, `rift.utils.ts` asset ids (native ids pinned from a live call),
    the `swapService` stub, `swapProvidersDetails` entry and placeholder logo. No behaviour change.
-3. **BTC → EVM quoting and presentation:** the `btcSwapProviders` entry (which also requires
-   `BTC_SEND_VIA_BACKEND_ENABLED`), quote checks, offer mapping, cadence, `SwapDetailsRift`,
+3. **BTC → EVM quoting and presentation:** the `btcSwapProviders` entry, quote checks, offer
+   mapping, cadence, `SwapDetailsRift`,
    `SwapRiftEstimateWarning`, the BTC fee row, their three [i18n keys](#i18n) and the widened gates.
    The flag is still `false`.
 4. **BTC → EVM execution and tracking:** pre-send checks, `fetchRiftBtcSwap`, `SwapBtcWizard`
@@ -586,7 +611,8 @@ flip, gated as in [Flag and env](#flag-and-env).
 6. At Swap, an expired quote, a refused order, or an order that fails any binding check stops with
    its error, and no transaction is signed.
 7. Every order is created with `refund_address` set to the user's own source-chain address.
-8. No deposit is broadcast without a Rift AUT row. A definitively refused broadcast leaves no row.
+8. No deposit is broadcast without a Rift AUT row. A definitively refused send leaves no row, and a
+   BTC deposit's row gets its txid once broadcast, or from Rift's order.
    A second attempt on an order that already has a row (a retry after an unclear broadcast, or a
    second tab) broadcasts nothing and leaves the existing row as it is. An attempt whose order no
    longer reads `awaiting_deposit` with no `deposit_tx` right before broadcast, or cannot be read,
@@ -657,7 +683,7 @@ flip, gated as in [Flag and env](#flag-and-env).
   wording; the intent is fixed above.
 - **Logo**: the official asset from Rift, replacing the placeholder.
 
-## Decisions (2026-11-25, 2026-11-26)
+## Decisions (2026-11-25, 2026-11-26, 2026-12-11)
 
 1. **Scope:** BTC ↔ EVM in v1, one PR per direction; EVM ↔ EVM later.
 2. **Midway stop:** design for Rift's documented model (`delivered` in the destination token,
@@ -679,6 +705,9 @@ flip, gated as in [Flag and env](#flag-and-env).
 11. **Production timing:** after the no-slippage form redesign (`LOCAL || STAGING` through v1).
 12. **Stalled tabs** (2026-11-26): the frontend re-reads the order right before broadcasting,
     rather than the backend keeping tombstones of used order ids.
+13. **BTC deposits through the Chain Fusion Signer** (2026-12-11): the backend's BTC send path is
+    retired (#14906), so the BTC row is created before the signer's call, and its txid is added
+    once broadcast.
 
 ## References
 

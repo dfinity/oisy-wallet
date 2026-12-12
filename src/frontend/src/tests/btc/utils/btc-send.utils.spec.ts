@@ -4,15 +4,19 @@ import {
 	convertSatoshisToBtc,
 	isBtcSendLimitError,
 	isDefinitiveBtcBroadcastRefusal,
+	isDefinitiveBtcSendRefusal,
 	isInvalidUtxosFee,
 	isUnclearBtcBroadcastOutcome,
 	mapBtcBroadcastErrorToMessage,
 	mapUtxosFeeErrorToMessage
 } from '$btc/utils/btc-send.utils';
 import type { BtcBroadcastTransactionError } from '$declarations/backend/backend.did';
-import type { PaymentError } from '$declarations/signer/signer.did';
+import type { PaymentError, SendBtcError } from '$declarations/signer/signer.did';
 import { BtcBroadcastTransactionCanisterError } from '$lib/canisters/errors';
-import { SignerCanisterPaymentError } from '$lib/canisters/signer.errors';
+import {
+	mapSignerCanisterSendBtcError,
+	SignerCanisterPaymentError
+} from '$lib/canisters/signer.errors';
 import { ZERO } from '$lib/constants/app.constants';
 import { mockUtxosFee } from '$tests/mocks/btc.mock';
 import en from '$tests/mocks/i18n.mock';
@@ -221,6 +225,45 @@ describe('BTC broadcast outcomes', () => {
 		expect(isUnclearBtcBroadcastOutcome(err)).toBeFalsy();
 		expect(isDefinitiveBtcBroadcastRefusal(err)).toBeFalsy();
 		expect(mapBtcBroadcastErrorToMessage({ err, i18n: en })).toBeUndefined();
+	});
+});
+
+describe('isDefinitiveBtcSendRefusal', () => {
+	// `btc_caller_send` answers with each of these before the Bitcoin canister has taken the
+	// transaction, and the signer canister maps them as here.
+	it.each<SendBtcError>([
+		{ PaymentError: { InsufficientFunds: { needed: 20n, available: 10n } } },
+		{ BuildP2wpkhError: { NotEnoughFunds: { available: 10n, required: 20n } } },
+		{ InternalError: { msg: 'Error sending transaction: rejected' } }
+	])("should read the Chain Fusion Signer's %o as sending nothing", (sendBtcError) => {
+		expect(isDefinitiveBtcSendRefusal(mapSignerCanisterSendBtcError(sendBtcError))).toBeTruthy();
+	});
+
+	it("should read the backend's outright refusal as sending nothing", () => {
+		expect(
+			isDefinitiveBtcSendRefusal(
+				new BtcBroadcastTransactionCanisterError({ FeeTooLow: null }, 'test')
+			)
+		).toBeTruthy();
+	});
+
+	it.each<BtcBroadcastTransactionError>([
+		{ BroadcastOutcomeUnknown: { msg: 'trap' } },
+		{ BroadcastInProgress: null }
+	])("should read the backend's open answer %o as possibly sent", (variant) => {
+		expect(
+			isDefinitiveBtcSendRefusal(new BtcBroadcastTransactionCanisterError(variant, 'test'))
+		).toBeFalsy();
+	});
+
+	it.each([
+		{ label: 'a lost answer', err: new Error('timeout') },
+		{
+			label: 'an unconfirmed broadcast',
+			err: new BtcBroadcastUnconfirmedError({ cause: new Error('timeout') })
+		}
+	])('should read $label as possibly sent', ({ err }) => {
+		expect(isDefinitiveBtcSendRefusal(err)).toBeFalsy();
 	});
 });
 
