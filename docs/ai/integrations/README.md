@@ -4,14 +4,15 @@ This folder documents the external APIs and services OISY depends on — what da
 we fetch from each, on which chains, and where it is consumed in the code. Each
 provider gets its own file so the docs scale as more integrations are added.
 
-| Provider                    | Transport                                                           | Scope        | Used for                                                                                                         |
-| --------------------------- | ------------------------------------------------------------------- | ------------ | ---------------------------------------------------------------------------------------------------------------- |
-| [Alchemy](./alchemy.md)     | viem `PublicClient` + ethers.js `JsonRpcProvider` + NFT API v3 + WS | EVM + Solana | NFT indexing, real-time tx subscriptions, Solana HTTP RPC, fallback for Infura on EVM sends                      |
-| [Infura](./infura.md)       | ethers.js `InfuraProvider` + Gas REST                               | EVM          | Primary EVM JSON-RPC: balances, fees/gas, contract reads, tx broadcast, ckETH logs                               |
-| [Etherscan](./etherscan.md) | ethers.js `EtherscanProvider` (REST)                                | EVM          | EVM transaction history (native, internal, ERC-20/721/1155 transfers)                                            |
-| [QuickNode](./quicknode.md) | `@solana/kit` WSS + HTTP JSON-RPC                                   | Solana       | Solana WS tx confirmation (mainnet) + SPL token metadata (`getAsset`)                                            |
-| [XRP Ledger](./xrpl.md)     | `fetch` HTTP JSON-RPC                                               | XRP Ledger   | Native XRP balance (`account_info`) and signed-transaction submission (`submit`); disabled in user-facing builds |
-| [OnRamper](./onramper.md)   | Backend HMAC signing + `fetch` REST                                 | —            | Buy-widget URL signing (backend runbook), lists of supported tokens for the ids of ERC-20 and SPL tokens         |
+| Provider                                        | Transport                                                              | Scope        | Used for                                                                                                                                     |
+| ----------------------------------------------- | ---------------------------------------------------------------------- | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Alchemy](./alchemy.md)                         | viem `PublicClient` + ethers.js `JsonRpcProvider` + NFT API v3 + WS    | EVM + Solana | NFT indexing, real-time tx subscriptions, Solana HTTP RPC, fallback for Infura on EVM sends                                                  |
+| [Infura](./infura.md)                           | ethers.js `InfuraProvider` + Gas REST                                  | EVM          | Primary EVM JSON-RPC: balances, fees/gas, contract reads, tx broadcast, ckETH logs                                                           |
+| [Etherscan](./etherscan.md)                     | ethers.js `EtherscanProvider` (REST)                                   | EVM          | EVM transaction history (native, internal, ERC-20/721/1155 transfers)                                                                        |
+| [QuickNode](./quicknode.md)                     | `@solana/kit` WSS + HTTP JSON-RPC                                      | Solana       | Solana WS tx confirmation (mainnet) + SPL token metadata (`getAsset`)                                                                        |
+| [XRP Ledger](./xrpl.md)                         | `fetch` HTTP JSON-RPC                                                  | XRP Ledger   | Native XRP balance (`account_info`) and signed-transaction submission (`submit`); disabled in user-facing builds                             |
+| [OnRamper](./onramper.md)                       | Backend HMAC signing + `fetch` REST                                    | —            | Buy-widget URL signing (backend runbook), lists of supported tokens for the ids of ERC-20 and SPL tokens                                     |
+| [Menese shielded ICP](./menese-shielded-icp.md) | npm package `menese-shielded-icp` (agent-js actors, Web Workers, wasm) | ICP          | Private ICP: a private balance, private sends and claims, with proofs made on the device; the proving keys are served from OISY's own origin |
 
 ## Future work
 
