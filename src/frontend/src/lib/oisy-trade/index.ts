@@ -1,5 +1,7 @@
-export { calculateOisyTradeOffer } from '$lib/oisy-trade/offer';
+export { calculateOisyTradeMinimum, calculateOisyTradeOffer } from '$lib/oisy-trade/offer';
 export type {
+	OisyTradeMinimum,
+	OisyTradeMinimumRequest,
 	OisyTradeOffer,
 	OisyTradeOfferRejection,
 	OisyTradeOfferRequest,

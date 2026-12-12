@@ -25,6 +25,20 @@ export interface OisyTradeOfferRequest {
 	depth: OrderBookDepth;
 }
 
+/** What the smallest order needs: the request without an amount. */
+export type OisyTradeMinimumRequest = Omit<OisyTradeOfferRequest, 'sourceAmount'>;
+
+/** The smallest order the book would fill, for one side of a pair. */
+export interface OisyTradeMinimum {
+	/** In **source**-token smallest units: base units on a Sell, quote units on a Buy. */
+	sourceAmount: bigint;
+	/**
+	 * Whether one lot is the whole minimum: a single lot already clears `min_notional` at
+	 * the price the minimum is found at, so the floor plays no part in it.
+	 */
+	oneLot: boolean;
+}
+
 /**
  * Why no order is offerable. Venue vocabulary, deliberately not the Swap form's
  * `FieldErrorKind` — the mapping onto that lives in the swap adapter.
@@ -88,10 +102,15 @@ export type OisyTradeOfferResult =
 			ok: false;
 			reason: OisyTradeOfferRejection;
 			/**
-			 * On a Buy's `below_min_notional` only: the smallest `sourceAmount`, in quote
-			 * smallest units, whose order clears the floor at the price this walk reached.
-			 * A spend at or above `min_notional` can still miss it, because the quantity is
-			 * floored onto the lot grid and the order's notional drops with it.
+			 * The smallest `sourceAmount` the book would take, when the amount was refused
+			 * as too small and the book can say what would do:
+			 *
+			 * - on a Buy's `below_lot` or `below_min_notional`, in quote smallest units, at
+			 *   the asks' own prices: enough for at least one lot, and to clear the floor. A
+			 *   spend at or above `min_notional` can still miss the floor, because the
+			 *   quantity is floored onto the lot grid and the notional with it;
+			 * - on a Sell's `below_lot` or `below_min_notional`, in base smallest units, at
+			 *   the bids' own prices: at least one lot, and enough to clear the floor.
 			 */
 			minSourceAmount?: bigint;
 	  };

@@ -92,8 +92,8 @@ export class IcpSwapPoolPausedError extends Error {
 
 /**
  * OISY Trade has no offer for the amount, but would have one from `minAmount` up, in the source
- * token's smallest units. The amount clears the pair's minimum order value, but the order it buys,
- * rounded down to whole lots at the book's current price, does not.
+ * token's smallest units: a minimum that the book's current prices and the pair's lot size set,
+ * rather than the pair alone.
  */
 export class OisyTradeMinimumAmountError extends Error {
 	constructor(readonly minAmount: bigint) {

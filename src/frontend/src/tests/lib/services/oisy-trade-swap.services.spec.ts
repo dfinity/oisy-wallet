@@ -33,7 +33,7 @@ import { fetchSwapAmounts } from '$lib/services/swap.services';
 import * as tradingAnalytics from '$lib/services/trading-analytics.services';
 import { activeUserTransactionsStore } from '$lib/stores/active-user-transactions.store';
 import { oisyTradeStore } from '$lib/stores/oisy-trade.store';
-import { OisyTradeMinimumAmountError } from '$lib/types/errors';
+import { IcpSwapPoolPausedError, OisyTradeMinimumAmountError } from '$lib/types/errors';
 import {
 	OISY_TRADE_EXTERNAL_REF_KEYS,
 	type OisyTradeResolvedOrder
@@ -70,8 +70,12 @@ vi.mock('$lib/api/kong_backend.api', () => ({
 	kongSwapAmounts: () => Promise.reject(new Error('kong unavailable in test'))
 }));
 
+// What ICPSwap's quote fails with. A case may swap in a named reason, such as a paused pool.
+const mockIcpSwap = vi.hoisted(() => ({ error: undefined as Error | undefined }));
+
 vi.mock('$lib/services/icp-swap.services', () => ({
-	icpSwapAmounts: () => Promise.reject(new Error('icpSwap unavailable in test')),
+	icpSwapAmounts: () =>
+		Promise.reject(mockIcpSwap.error ?? new Error('icpSwap unavailable in test')),
 	icpSwapSupportedTokens: () => Promise.resolve(new Set<string>())
 }));
 
@@ -162,10 +166,10 @@ const depth: OrderBookDepth = {
 	asks: [{ price: 10_000_000n, quantity: 5_000_000_000n }]
 };
 
-// One ask at 1.545 ckUSDC/ICP: a price at which 5 ckUSDC does not buy a whole number of
-// 0.01 ICP lots, so the lot-floored order falls under a 5 ckUSDC floor.
+// One bid and one ask at 1.545 ckUSDC/ICP: a price at which 5 ckUSDC is not a whole
+// number of 0.01 ICP lots, so a lot-floored order can fall under a 5 ckUSDC floor.
 const minimumDepth: OrderBookDepth = {
-	bids: [],
+	bids: [{ price: 1_545_000n, quantity: 100_000_000_000n }],
 	asks: [{ price: 1_545_000n, quantity: 100_000_000_000n }]
 };
 
@@ -252,10 +256,13 @@ describe('oisy-trade-swap.services', () => {
 				sourceAmount: 200_000_000n,
 				onProviderParticipating
 			});
+			// A sell below one lot on a pair with no floor: unorderable at any price, and
+			// one lot is the whole minimum, so there is nothing to look up.
+			oisyTradeStore.setPairs([buildPair({ base: ICP, quote: CKUSDC, minNotional: ZERO })]);
 			await quote({
 				sourceToken: ICP,
 				destinationToken: CKUSDC,
-				sourceAmount: 1n,
+				sourceAmount: 100_000n,
 				onProviderParticipating
 			});
 
@@ -411,14 +418,29 @@ describe('oisy-trade-swap.services', () => {
 			).resolves.toEqual({ ok: false });
 		});
 
-		it('rejects an amount below one lot', async () => {
+		it('names one lot as the minimum for a sell below it, when one lot clears the floor', async () => {
+			// One 0.01 ICP lot at 10 ckUSDC is worth 0.1 ckUSDC, over the 0.001 ckUSDC floor.
 			await expect(
 				quote({
 					sourceToken: ICP,
 					destinationToken: CKUSDC,
 					sourceAmount: 100_000n
 				})
-			).resolves.toEqual({ ok: false });
+			).resolves.toEqual({ ok: false, minSourceAmount: 1_000_000n });
+		});
+
+		it('names the smallest sell the bids take when a sell is under the floor', async () => {
+			// 1 ICP at 1.545 is worth 1.545 ckUSDC; the 5 ckUSDC floor needs 3.24 ICP.
+			oisyTradeStore.setPairs([buildPair({ base: ICP, quote: CKUSDC, minNotional: 5_000_000n })]);
+			vi.spyOn(oisyTradeApi, 'getOrderBookDepth').mockResolvedValue(minimumDepth);
+
+			await expect(
+				quote({
+					sourceToken: ICP,
+					destinationToken: CKUSDC,
+					sourceAmount: 100_000_000n
+				})
+			).resolves.toEqual({ ok: false, minSourceAmount: 324_000_000n });
 		});
 
 		it('rejects an order the book cannot absorb', async () => {
@@ -493,7 +515,8 @@ describe('oisy-trade-swap.services', () => {
 
 		// Nor for an amount the pair alone already refuses: no book could rescue a Sell
 		// that floors to zero quantity, or a Buy that cannot reach `min_notional`.
-		it('does not fetch the book for a sell below one lot', async () => {
+		it('does not fetch the book for a sell below one lot on a pair with no floor', async () => {
+			oisyTradeStore.setPairs([buildPair({ base: ICP, quote: CKUSDC, minNotional: ZERO })]);
 			const spy = mockDepth();
 
 			await quote({
@@ -505,18 +528,54 @@ describe('oisy-trade-swap.services', () => {
 			expect(spy).not.toHaveBeenCalled();
 		});
 
-		it('does not fetch the book for a buy under the pair floor', async () => {
+		// With a floor, only the bids' prices tell whether one lot or more is the minimum.
+		it('fetches the book for a sell below one lot on a pair with a floor', async () => {
 			const spy = mockDepth();
 
-			// A spend under `min_notional` cannot clear the floor at any price: the
-			// order's notional is its reserve, and the reserve never exceeds the spend.
 			await quote({
-				sourceToken: CKUSDC,
-				destinationToken: ICP,
-				sourceAmount: 500n
+				sourceToken: ICP,
+				destinationToken: CKUSDC,
+				sourceAmount: 100_000n
 			});
 
-			expect(spy).not.toHaveBeenCalled();
+			expect(spy).toHaveBeenCalledOnce();
+		});
+
+		// A spend under `min_notional` cannot clear the floor at any price: the order's
+		// notional is its reserve, and the reserve never exceeds the spend. Only the book
+		// can tell whether one lot costs more than the floor.
+		it('asks the book for a buy under the pair floor, and names no amount when the floor is the minimum', async () => {
+			// One 0.01 ICP lot at 10 ckUSDC costs 0.1 ckUSDC, far under the 5 ckUSDC floor:
+			// the floor sets the minimum, which the form names from the pair.
+			oisyTradeStore.setPairs([buildPair({ base: ICP, quote: CKUSDC, minNotional: 5_000_000n })]);
+			const spy = mockDepth();
+
+			await expect(
+				quote({
+					sourceToken: CKUSDC,
+					destinationToken: ICP,
+					sourceAmount: 3_000_000n
+				})
+			).resolves.toEqual({ ok: false });
+
+			expect(spy).toHaveBeenCalledOnce();
+		});
+
+		it('names what one lot costs for a buy under the floor when a lot costs more', async () => {
+			// One 0.01 ICP lot at 1,000 ckUSDC/ICP costs 10 ckUSDC, over the 5 ckUSDC floor.
+			oisyTradeStore.setPairs([buildPair({ base: ICP, quote: CKUSDC, minNotional: 5_000_000n })]);
+			vi.spyOn(oisyTradeApi, 'getOrderBookDepth').mockResolvedValue({
+				bids: [],
+				asks: [{ price: 1_000_000_000n, quantity: 100_000_000_000n }]
+			});
+
+			await expect(
+				quote({
+					sourceToken: CKUSDC,
+					destinationToken: ICP,
+					sourceAmount: 3_000_000n
+				})
+			).resolves.toEqual({ ok: false, minSourceAmount: 10_000_000n });
 		});
 
 		// A failing depth query is a broken provider, not an absent one: it belongs in
@@ -687,6 +746,32 @@ describe('oisy-trade-swap.services', () => {
 				await expect(
 					fetchSwapAmounts({ ...buyParams, isSourceTokenIcrc2: false })
 				).resolves.toEqual([]);
+			});
+
+			// The minimum says a swap is possible for a larger amount; the pause says only
+			// that one pool takes none.
+			describe('with a paused ICPSwap pool', () => {
+				beforeEach(() => {
+					mockIcpSwap.error = new IcpSwapPoolPausedError();
+				});
+
+				afterEach(() => {
+					mockIcpSwap.error = undefined;
+				});
+
+				it('names the OISY Trade minimum rather than the pause', async () => {
+					await expect(
+						fetchSwapAmounts({ ...buyParams, isSourceTokenIcrc2: true })
+					).rejects.toEqual(new OisyTradeMinimumAmountError(5_005_800n));
+				});
+
+				it('still names the pause when OISY Trade has no minimum to name', async () => {
+					oisyTradeStore.reset();
+
+					await expect(
+						fetchSwapAmounts({ ...buyParams, isSourceTokenIcrc2: true })
+					).rejects.toBeInstanceOf(IcpSwapPoolPausedError);
+				});
 			});
 		});
 	});
