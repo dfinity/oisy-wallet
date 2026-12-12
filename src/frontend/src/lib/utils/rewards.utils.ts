@@ -15,6 +15,12 @@ import { fromNullable } from '@dfinity/utils';
 
 export const INITIAL_REWARD_RESULT = 'initialRewardResult';
 
+// The rewards canister rejects the calls it rate limits with a message that starts with this.
+const REWARDS_RATE_LIMITED_MARKER = 'Rate limited';
+
+export const isRewardsRateLimitedError = (err: unknown): boolean =>
+	err instanceof Error && err.message.includes(REWARDS_RATE_LIMITED_MARKER);
+
 export const isOngoingCampaign = ({ startDate, endDate }: { startDate: Date; endDate: Date }) => {
 	const currentDate = new Date(Date.now());
 	const startDiff = startDate.getTime() - currentDate.getTime();

@@ -9,6 +9,7 @@ import {
 	getCampaignState,
 	isEndedCampaign,
 	isOngoingCampaign,
+	isRewardsRateLimitedError,
 	isUpcomingCampaign,
 	mapEligibilityReport,
 	normalizeNetworkMultiplier,
@@ -18,6 +19,22 @@ import { mockRewardCampaigns } from '$tests/mocks/reward-campaigns.mock';
 import { assertNonNullish, toNullable } from '@dfinity/utils';
 
 describe('rewards.utils', () => {
+	describe('isRewardsRateLimitedError', () => {
+		it('should be true for the rejection of a rate-limited call', () => {
+			const err = new Error(
+				"Canister called `ic0.trap` with message: 'Rate limited: too many calls from aaaaa-aa; try again later'"
+			);
+
+			expect(isRewardsRateLimitedError(err)).toBeTruthy();
+		});
+
+		it('should be false for other errors', () => {
+			expect(isRewardsRateLimitedError(new Error('Unknown referrer'))).toBeFalsy();
+			expect(isRewardsRateLimitedError('Rate limited')).toBeFalsy();
+			expect(isRewardsRateLimitedError(undefined)).toBeFalsy();
+		});
+	});
+
 	describe('isOngoingCampaign', () => {
 		it('should return true if the current date is between the start and end dates of the campaign', () => {
 			const startDate = new Date(Date.now() - 86400000);

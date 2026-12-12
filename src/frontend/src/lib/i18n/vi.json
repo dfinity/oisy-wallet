@@ -2643,7 +2643,8 @@
 				"information": "Nhận sprinkles thưởng, mỗi khi bạn bè của bạn nhận được một cái!",
 				"not_referred_yet": "Bạn chưa giới thiệu bất kỳ ai",
 				"referred_amount": "Bạn đã giới thiệu $amount người",
-				"learn_more": "Tìm hiểu thêm"
+				"learn_more": "Tìm hiểu thêm",
+				"try_again_later": ""
 			},
 			"error": {
 				"loading_referrer_info": "Lỗi khi tải thông tin người giới thiệu",

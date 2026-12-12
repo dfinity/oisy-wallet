@@ -2643,7 +2643,8 @@
 				"information": "Parrainez des amis et obtenez des sprinkles bonus !",
 				"not_referred_yet": "Vous n'avez encore parrainé personne",
 				"referred_amount": "Vous avez déjà parrainé $amount personnes",
-				"learn_more": "En savoir plus"
+				"learn_more": "En savoir plus",
+				"try_again_later": ""
 			},
 			"error": {
 				"loading_referrer_info": "Erreur lors du chargement des infos du parrain",
