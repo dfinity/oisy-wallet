@@ -13,6 +13,9 @@ export const LIQUIDIUM_EXTERNAL_REF_KEYS = {
 	// them the poller tells a transfer that will never land from one a lagging node has not seen yet.
 	SOL_BLOCKHASH: 'liquidium_sol_blockhash',
 	SOL_BLOCKHASH_SLOT: 'liquidium_sol_blockhash_slot',
+	// Ethereum repay only: the nonce the transfer was signed with. Once another transaction has taken
+	// it, the poller knows this one can never be mined.
+	ETH_NONCE: 'liquidium_eth_nonce',
 	// Display snapshot for the row.
 	AMOUNT: 'amount',
 	ASSET_SYMBOL: 'asset_symbol'

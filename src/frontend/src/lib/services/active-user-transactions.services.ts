@@ -8,10 +8,10 @@ import {
 	updateActiveUserTransaction as updateActiveUserTransactionApi
 } from '$lib/api/backend.api';
 import {
-	BTC_NEVER_LANDED_CHECK_INTERVAL_MILLIS,
-	BTC_NEVER_LANDED_GRACE_MILLIS,
-	BTC_NEVER_LANDED_NOT_FOUND_ANSWERS_REQUIRED,
 	NANO_SECONDS_IN_MILLISECOND,
+	NEVER_LANDED_CHECK_INTERVAL_MILLIS,
+	NEVER_LANDED_GRACE_MILLIS,
+	NEVER_LANDED_NOT_FOUND_ANSWERS_REQUIRED,
 	UNBROADCAST_ACTIVE_USER_TRANSACTION_DELETE_ATTEMPTS,
 	UNBROADCAST_ACTIVE_USER_TRANSACTION_DELETE_RETRY_DELAY_MILLIS
 } from '$lib/constants/app.constants';
@@ -179,14 +179,14 @@ export const deleteUnbroadcastActiveUserTransaction = async ({
 };
 
 /**
- * Each BTC row's last "is it known" check and its run of "not found" answers. In memory, like the
+ * Each row's last "is it known" check and its run of "not found" answers. In memory, like the
  * pollers' other counters: a refresh restarts the run, which only delays a verdict.
  */
-const btcNeverLandedChecks = new Map<string, { checkedAtMs: number; notFoundAnswers: number }>();
+const neverLandedChecks = new Map<string, { checkedAtMs: number; notFoundAnswers: number }>();
 
 // Test seam — module-level state would otherwise leak between cases.
-export const resetBtcNeverLandedChecks = (): void => {
-	btcNeverLandedChecks.clear();
+export const resetNeverLandedChecks = (): void => {
+	neverLandedChecks.clear();
 };
 
 /**
@@ -194,7 +194,57 @@ export const resetBtcNeverLandedChecks = (): void => {
  * of its own: `isBtcTransactionNeverLanded` counts answers in a row, and that sighting is one too.
  */
 export const noteBtcTransactionSeen = (id: string): void => {
-	btcNeverLandedChecks.delete(id);
+	neverLandedChecks.delete(id);
+};
+
+/**
+ * Whether a row's transaction never reached the network, by what `isKnown` answers: the network not
+ * knowing it `NEVER_LANDED_NOT_FOUND_ANSWERS_REQUIRED` times in a row, asked at most once per
+ * `NEVER_LANDED_CHECK_INTERVAL_MILLIS`, once the row has gone `NEVER_LANDED_GRACE_MILLIS` without a
+ * write. A transaction in a mempool is known, so its row keeps waiting however long it takes to
+ * confirm. A failed request counts for nothing either way.
+ *
+ * The grace runs from the row's last write, not its creation: a Liquidium repay renews its row while
+ * its broadcast is pending, and that call has no deadline.
+ */
+export const isTransactionNeverLanded = async ({
+	id,
+	updatedAtNs,
+	isKnown
+}: {
+	id: string;
+	updatedAtNs: bigint;
+	isKnown: () => Promise<boolean>;
+}): Promise<boolean> => {
+	const now = Date.now();
+
+	if (now - Number(updatedAtNs / NANO_SECONDS_IN_MILLISECOND) < NEVER_LANDED_GRACE_MILLIS) {
+		return false;
+	}
+
+	const previous = neverLandedChecks.get(id);
+
+	if (nonNullish(previous) && now - previous.checkedAtMs < NEVER_LANDED_CHECK_INTERVAL_MILLIS) {
+		return false;
+	}
+
+	let notFoundAnswers = previous?.notFoundAnswers ?? 0;
+
+	try {
+		notFoundAnswers = (await isKnown()) ? 0 : notFoundAnswers + 1;
+	} catch (_: unknown) {
+		// Unknown either way: the run neither grows nor restarts, and the interval still applies.
+	}
+
+	if (notFoundAnswers >= NEVER_LANDED_NOT_FOUND_ANSWERS_REQUIRED) {
+		neverLandedChecks.delete(id);
+
+		return true;
+	}
+
+	neverLandedChecks.set(id, { checkedAtMs: now, notFoundAnswers });
+
+	return false;
 };
 
 /**
@@ -203,14 +253,8 @@ export const noteBtcTransactionSeen = (id: string): void => {
  * have sent nothing, though its outcome was unclear.
  *
  * Bitcoin cannot prove that nothing was broadcast. The evidence is the network not knowing the
- * txid: neither in Blockstream's mempool nor in a block, `BTC_NEVER_LANDED_NOT_FOUND_ANSWERS_REQUIRED`
- * times in a row, at most once per `BTC_NEVER_LANDED_CHECK_INTERVAL_MILLIS`, once the row has gone
- * `BTC_NEVER_LANDED_GRACE_MILLIS` without a write. A transaction in a mempool is found, so its row
- * keeps waiting however long it takes to confirm. A failed request counts for nothing either way.
- *
- * The grace runs from the row's last write, not its creation: a Liquidium repay renews its row while
- * its broadcast is pending, and that call has no deadline. Once the renewals stop, the backend frees
- * the reservation within the hour too.
+ * txid, neither in Blockstream's mempool nor in a block (`isTransactionNeverLanded`). Once a
+ * Liquidium repay's renewals stop, the backend frees the reservation within the hour too.
  */
 export const isBtcTransactionNeverLanded = async ({
 	id,
@@ -220,42 +264,13 @@ export const isBtcTransactionNeverLanded = async ({
 	id: string;
 	txid: string;
 	updatedAtNs: bigint;
-}): Promise<boolean> => {
-	const now = Date.now();
-
-	if (
-		!BTC_TXID_REGEX.test(txid) ||
-		now - Number(updatedAtNs / NANO_SECONDS_IN_MILLISECOND) < BTC_NEVER_LANDED_GRACE_MILLIS
-	) {
-		return false;
-	}
-
-	const previous = btcNeverLandedChecks.get(id);
-
-	if (nonNullish(previous) && now - previous.checkedAtMs < BTC_NEVER_LANDED_CHECK_INTERVAL_MILLIS) {
-		return false;
-	}
-
-	let notFoundAnswers = previous?.notFoundAnswers ?? 0;
-
-	try {
-		const status = await btcTransactionStatus({ txid });
-
-		notFoundAnswers = isNullish(status) ? notFoundAnswers + 1 : 0;
-	} catch (_: unknown) {
-		// Unknown either way: the run neither grows nor restarts, and the interval still applies.
-	}
-
-	if (notFoundAnswers >= BTC_NEVER_LANDED_NOT_FOUND_ANSWERS_REQUIRED) {
-		btcNeverLandedChecks.delete(id);
-
-		return true;
-	}
-
-	btcNeverLandedChecks.set(id, { checkedAtMs: now, notFoundAnswers });
-
-	return false;
-};
+}): Promise<boolean> =>
+	BTC_TXID_REGEX.test(txid) &&
+	(await isTransactionNeverLanded({
+		id,
+		updatedAtNs,
+		isKnown: async () => nonNullish(await btcTransactionStatus({ txid }))
+	}));
 
 /**
  * Marks every row in the store seen: at once in this browser, and in the backend, up to its latest

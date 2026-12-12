@@ -4,6 +4,7 @@ import { ETHEREUM_TOKEN } from '$env/tokens/tokens.eth.env';
 import { alchemyProviders } from '$eth/providers/alchemy.providers';
 import { reloadEthereumBalance } from '$eth/services/eth-balance.services';
 import type { EthAddress } from '$eth/types/address';
+import { EthSubmissionUnconfirmedError } from '$eth/types/send';
 import * as liquidiumApi from '$lib/api/liquidium.api';
 import { BtcBroadcastTransactionCanisterError } from '$lib/canisters/errors';
 import { TRACK_COUNT_LIQUIDIUM_SUBMITTED } from '$lib/constants/analytics.constants';
@@ -832,6 +833,131 @@ describe('liquidium-repay.services', () => {
 				await expect(runSol()).rejects.toBe(unclear);
 
 				expect(deleteActiveUserTransaction).not.toHaveBeenCalled();
+				expect(
+					activeUserTransactionsServices.deleteUnbroadcastActiveUserTransaction
+				).not.toHaveBeenCalled();
+			});
+		});
+
+		describe('an Ethereum transfer', () => {
+			const hash = `0x${'ab'.repeat(32)}`;
+			const nonce = 7;
+
+			// A node's answer to a broadcast it turned down, as ethers reports it.
+			const nodeAnswer = (message: string) =>
+				Object.assign(new Error(`could not coalesce error (${message})`), {
+					code: 'UNKNOWN_ERROR',
+					error: { code: -32000, message },
+					payload: { id: 1, jsonrpc: '2.0', method: 'eth_sendRawTransaction' }
+				});
+
+			// As the ETH wizard's `send` does: `beforeBroadcast` with the signed transaction's hash and
+			// nonce, then the broadcast, which either goes out or fails with `failure`.
+			const broadcastEth = (failure?: unknown) =>
+				broadcast.mockImplementation(
+					async ({
+						beforeBroadcast
+					}: {
+						beforeBroadcast: (params: { txid: string; ethNonce?: number }) => Promise<void>;
+					}) => {
+						await beforeBroadcast({ txid: hash, ethNonce: nonce });
+
+						if (nonNullish(failure)) {
+							throw failure;
+						}
+
+						return hash;
+					}
+				);
+
+			const runOn = (chain: 'ETH' | 'SOL') =>
+				executeLiquidiumRepay({
+					identity: mockIdentity,
+					ethAddress,
+					poolId: 'pool-eth',
+					chain,
+					asset: 'ETH',
+					amount: 10_000_000_000_000_000n,
+					inflowFee: 100_000_000_000_000n,
+					displayAmount: '0.01',
+					progressStep: 'repaying',
+					broadcast
+				});
+
+			const rowId = () => createActiveUserTransaction.mock.calls[0]?.[0].id;
+
+			beforeEach(() => {
+				supply.mockResolvedValue(
+					buildFlow({
+						poolId: 'pool-eth',
+						asset: 'ETH',
+						chain: 'ETH',
+						action: 'repayment',
+						address: '0x2222222222222222222222222222222222222222'
+					})
+				);
+			});
+
+			// Each write replaces the refs, so the poller would lose the nonce if the one after the
+			// broadcast left it out.
+			it('records the nonce with the txid, before the broadcast and after it', async () => {
+				broadcastEth();
+
+				await runOn('ETH');
+
+				const write = {
+					identity: mockIdentity,
+					id: rowId(),
+					externalRefs: expect.arrayContaining([
+						{ key: LIQUIDIUM_EXTERNAL_REF_KEYS.CHAIN, value: 'ETH' },
+						{ key: LIQUIDIUM_EXTERNAL_REF_KEYS.TXID, value: hash },
+						{ key: LIQUIDIUM_EXTERNAL_REF_KEYS.ETH_NONCE, value: '7' }
+					])
+				};
+
+				expect(updateActiveUserTransaction).toHaveBeenCalledTimes(2);
+				expect(updateActiveUserTransaction).toHaveBeenNthCalledWith(1, write);
+				expect(updateActiveUserTransaction).toHaveBeenNthCalledWith(2, write);
+				expect(submit).toHaveBeenCalledExactlyOnceWith({ txid: hash });
+			});
+
+			it('deletes the row, with retries, when the node refused the transfer outright', async () => {
+				const refusal = nodeAnswer('max fee per gas less than block base fee');
+				broadcastEth(refusal);
+
+				await expect(runOn('ETH')).rejects.toBe(refusal);
+
+				expect(
+					activeUserTransactionsServices.deleteUnbroadcastActiveUserTransaction
+				).toHaveBeenCalledExactlyOnceWith({ identity: mockIdentity, id: rowId() });
+				expect(submit).not.toHaveBeenCalled();
+			});
+
+			// The row nets this repay out of the repay max until it settles, so a second full repay
+			// cannot follow a first that went out. A transaction one node found out of gas, another
+			// node can still mine.
+			it.each([
+				new EthSubmissionUnconfirmedError(new Error('timeout')),
+				nodeAnswer('out of gas: gas required exceeds: 21000')
+			])('keeps the row when the transfer may have gone out: %s', async (unclear) => {
+				broadcastEth(unclear);
+
+				await expect(runOn('ETH')).rejects.toBe(unclear);
+
+				expect(deleteActiveUserTransaction).not.toHaveBeenCalled();
+				expect(
+					activeUserTransactionsServices.deleteUnbroadcastActiveUserTransaction
+				).not.toHaveBeenCalled();
+				expect(submit).not.toHaveBeenCalled();
+			});
+
+			// Only an Ethereum transfer's failure is read as a node's answer to its broadcast.
+			it('keeps the row of another chain whose failure reads like such a refusal', async () => {
+				const lookalike = nodeAnswer('invalid signature');
+				broadcastEth(lookalike);
+
+				await expect(runOn('SOL')).rejects.toBe(lookalike);
+
 				expect(
 					activeUserTransactionsServices.deleteUnbroadcastActiveUserTransaction
 				).not.toHaveBeenCalled();

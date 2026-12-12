@@ -264,7 +264,7 @@
 				inflowFee,
 				displayAmount: `${amount}`,
 				progress: (step) => (repayProgressStep = step),
-				broadcast: async ({ target, amount: transferAmount }) => {
+				broadcast: async ({ target, amount: transferAmount, beforeBroadcast }) => {
 					const unmined = $balancesStore;
 
 					const { hash } = await send({
@@ -276,7 +276,11 @@
 						sourceNetwork,
 						maxFeePerGas,
 						maxPriorityFeePerGas,
-						gas
+						gas,
+						// The repay's record learns the transfer before it goes out, so it can follow a
+						// transfer whose broadcast ends without telling whether it was sent.
+						beforeBroadcast: ({ hash: signedHash, nonce }) =>
+							beforeBroadcast({ txid: signedHash, ethNonce: nonce })
 					});
 
 					holdLiquidiumRepayUntilMined({
