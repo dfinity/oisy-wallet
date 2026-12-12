@@ -129,6 +129,9 @@ export type SwapSlippageStatus = 'valid' | 'warning' | 'invalid';
  *
  * `icp-swap-pool-paused`: ICPSwap's pool for the pair quoted, but it is paused, so it takes no
  * deposit until ICPSwap resumes it.
+ *
+ * `oisy-trade-minimum`: OISY Trade would offer from `minAmount` up, a minimum set by the book's
+ * current price and the pair's lot size rather than by the pair alone.
  */
 export type SwapQuoteError =
 	| {
@@ -142,6 +145,10 @@ export type SwapQuoteError =
 	  }
 	| {
 			type: 'icp-swap-pool-paused';
+	  }
+	| {
+			type: 'oisy-trade-minimum';
+			minAmount: bigint;
 	  };
 
 export type SwapMappedResult =

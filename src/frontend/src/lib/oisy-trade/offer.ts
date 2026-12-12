@@ -12,6 +12,36 @@ const reject = (reason: OisyTradeOfferRejection): OisyTradeOfferResult => ({ ok:
 const floorToLot = ({ value, lotSize }: { value: bigint; lotSize: bigint }): bigint =>
 	value - (value % lotSize);
 
+const ceilDiv = ({ numerator, denominator }: { numerator: bigint; denominator: bigint }): bigint =>
+	(numerator + denominator - 1n) / denominator;
+
+/**
+ * The smallest spend whose Buy clears `minNotional` at `price`, in quote smallest units.
+ *
+ * Inverts the two floors a Buy goes through — the quantity floored onto the lot grid,
+ * the notional floored to a quote unit — so the result is exact: one unit less and the
+ * order lands a lot short of the floor.
+ *
+ * Only exact for this price. A larger spend can need a deeper level, priced higher,
+ * which buys less; the quote for that spend then reports its own minimum.
+ */
+const minBuySourceAmount = ({
+	price,
+	minNotional,
+	lotSize,
+	baseUnit
+}: {
+	price: bigint;
+	minNotional: bigint;
+	lotSize: bigint;
+	baseUnit: bigint;
+}): bigint => {
+	const minQuantity = ceilDiv({ numerator: minNotional * baseUnit, denominator: price });
+	const quantity = ceilDiv({ numerator: minQuantity, denominator: lotSize }) * lotSize;
+
+	return ceilDiv({ numerator: quantity * price, denominator: baseUnit });
+};
+
 /**
  * The price at which the book can absorb `quantity` base tokens outright.
  *
@@ -124,7 +154,9 @@ const sweptValue = ({
  * receive more (a Sell sweeping levels better than its limit) but never less.
  *
  * Returns a reason rather than throwing when there is simply no offerable order — a
- * book too thin, an amount below one lot, a notional outside the pair's bounds.
+ * book too thin, an amount below one lot, a notional outside the pair's bounds. A Buy
+ * under the floor also gets the spend that would clear it, because only the book's
+ * price can tell how far the lot grid pushes that spend above `min_notional`.
  */
 export const calculateOisyTradeOffer = ({
 	pair,
@@ -185,7 +217,18 @@ export const calculateOisyTradeOffer = ({
 	const notional = (price * quantity) / baseUnit;
 
 	if (notional < pair.min_notional) {
-		return reject('below_min_notional');
+		return isSell
+			? reject('below_min_notional')
+			: {
+					ok: false,
+					reason: 'below_min_notional',
+					minSourceAmount: minBuySourceAmount({
+						price,
+						minNotional: pair.min_notional,
+						lotSize: pair.lot_size,
+						baseUnit
+					})
+				};
 	}
 
 	const maxNotional = fromNullable(pair.max_notional);

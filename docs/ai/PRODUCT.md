@@ -1189,6 +1189,13 @@ Changing the max slippage asks the providers for new offers, the same way changi
 
 NEAR Intents does: 1Click signs a minimum receive amount derived from the slippage into its quote, and the deposit settles against it. Its expected minimum, on the form and on Review, is that signed figure; only a quote without one shows the slippage applied to the quoted amount. The slippage goes to 1Click in whole basis points, rounded down, so a quote never allows more than the setting. Right before the deposit, next to the signature and expiry checks, OISY checks that the quote was requested with the max slippage Review showed; a quote for another one stops before anything is sent, with a message that no funds were sent.
 
+### OISY Trade minimums
+
+When no provider offers a swap and OISY Trade would offer it for a larger amount, the form says so in an info box instead of "This swap is currently not offered." It is info, not an error: the amount is valid, and only OISY Trade sets a floor above it. Review stays disabled because there is no offer.
+
+- Under the pair's minimum order value, or under one lot when selling the base token: "OISY Trade requires a minimum of 5 ckUSDT." (or "0.01 ICP").
+- From the minimum order value up to the amount whose order clears it: "With current prices and rounding, OISY Trade requires a minimum of 5.0058 ckUSDT." A buy's quantity is rounded down to whole lots at the order book's price, so spending exactly the minimum buys an order worth slightly less. The amount shown is the smallest spend that clears the minimum at the current price, so it moves with the book.
+
 ### 1Sec restricted to the unwrapping direction
 
 1Sec is switched off as a swap provider: `ONESEC_SWAP_ENABLED` in `src/frontend/src/env/rest/onesec.env.ts` is `false`, so the swap form asks 1Sec for no offer, in either direction. Transfers already started are still tracked in Active transactions, and the Help page keeps its 1Sec explorer links. The rest of this section describes the rule that applies while the flag is on.

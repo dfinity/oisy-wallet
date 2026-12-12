@@ -713,8 +713,8 @@ describe('SwapIcpForm', () => {
 				taker_fee_bps: 10
 			}) as unknown as TradingPairInfo;
 
-		const lotMessage = replacePlaceholders(en.trading.limit_order.error_lot_minimum, {
-			$step: '0.01',
+		const lotMessage = replacePlaceholders(en.swap.text.oisy_trade_minimum_info, {
+			$amount: '0.01',
 			$symbol: 'ICP'
 		});
 
@@ -774,8 +774,8 @@ describe('SwapIcpForm', () => {
 			oisyTradeStore.reset();
 		});
 
-		// Both reasons are true at once, so neither may hide the other: the amount error and
-		// the paused ICPSwap pool each get a box.
+		// Both reasons are true at once, so neither may hide the other: the OISY Trade minimum
+		// and the paused ICPSwap pool each get a box.
 		it('names a paused ICPSwap pool next to the lot grid', async () => {
 			const { container, getByText } = renderWithOisyTradePair({
 				amountForSwap: 0.005,
@@ -799,6 +799,20 @@ describe('SwapIcpForm', () => {
 			await waitFor(() => {
 				expect(getByText(lotMessage)).toBeInTheDocument();
 			});
+		});
+
+		// The amount is valid; only OISY Trade has a floor above it. This form compares
+		// providers, so that floor is information about one offer, not an input error.
+		it('shows the minimum as info, not as an error', async () => {
+			const { container, getByText } = renderWithOisyTradePair({ amountForSwap: 0.005 });
+
+			await enterAmount({ container, value: '0.005' });
+
+			await waitFor(() => {
+				expect(getByText(lotMessage).closest('.bg-brand-light')).not.toBeNull();
+			});
+
+			expect(getByText(lotMessage).closest('.bg-error-light')).toBeNull();
 		});
 
 		// An off-grid Sell is floored onto the lot grid rather than refused, so it is
@@ -850,13 +864,47 @@ describe('SwapIcpForm', () => {
 			await waitFor(() => {
 				expect(
 					getByText(
-						replacePlaceholders(en.trading.limit_order.error_min_notional, {
+						replacePlaceholders(en.swap.text.oisy_trade_minimum_info, {
 							$amount: '10',
 							$symbol: 'ckUSDC'
 						})
 					)
 				).toBeInTheDocument();
 			});
+		});
+
+		// Spending exactly the 5 ckUSDC floor: the pair alone has no objection, but the
+		// order, floored to whole lots at the book's price, is worth less. The quote names
+		// the amount that clears it.
+		it('names the minimum the quote reports when lot rounding pushes it up', async () => {
+			const roundingMessage = replacePlaceholders(en.swap.text.oisy_trade_rounding_minimum_info, {
+				$amount: '5.0058',
+				$symbol: 'ckUSDC'
+			});
+
+			const { container, getByText, queryByText } = renderWithOisyTradePair({
+				amountForSwap: 5,
+				minNotional: 5_000_000n,
+				sourceToken: usdcToken,
+				destinationToken: icpToken,
+				quoteError: { type: 'oisy-trade-minimum', minAmount: 5_005_800n }
+			});
+
+			await enterAmount({ container, value: '5' });
+
+			await waitFor(() => {
+				expect(getByText(roundingMessage).closest('.bg-brand-light')).not.toBeNull();
+			});
+
+			expect(queryByText(en.swap.text.swap_is_not_offered)).not.toBeInTheDocument();
+			expect(
+				queryByText(
+					replacePlaceholders(en.swap.text.oisy_trade_minimum_info, {
+						$amount: '5',
+						$symbol: 'ckUSDC'
+					})
+				)
+			).not.toBeInTheDocument();
 		});
 
 		// The single highest-risk behaviour in the integration: an ICP source has five

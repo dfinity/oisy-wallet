@@ -1488,6 +1488,8 @@
 			"swap_button": "Scambia ora",
 			"swap_is_not_offered": "Questo scambio non è attualmente offerto.",
 			"icp_swap_pool_paused_info": "ICPSwap ha sospeso il pool per questa coppia. Riprova più tardi.",
+			"oisy_trade_minimum_info": "OISY Trade richiede un minimo di $amount $symbol.",
+			"oisy_trade_rounding_minimum_info": "Con i prezzi attuali e l'arrotondamento, OISY Trade richiede un minimo di $amount $symbol.",
 			"swap_amount_too_low": "",
 			"swap_amount_too_low_minimum": "",
 			"executing_transaction": "Esecuzione transazione...",

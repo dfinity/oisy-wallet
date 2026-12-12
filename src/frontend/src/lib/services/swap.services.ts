@@ -102,6 +102,7 @@ import type { CoingeckoSimpleTokenPriceResponse } from '$lib/types/coingecko';
 import type { SaveCustomTokenWithKey } from '$lib/types/custom-token';
 import {
 	IcpSwapPoolPausedError,
+	OisyTradeMinimumAmountError,
 	SwapAmountTooLowError,
 	SwapViaIntermediateTokenError
 } from '$lib/types/errors';
@@ -713,15 +714,19 @@ const fetchSwapAmountsICP = async ({
 		(acc, provider, index) => {
 			const result = settledResults[index];
 			if (result.status !== 'fulfilled') {
-				trackEvent({
-					name: PLAUSIBLE_EVENTS.SWAP_OFFER,
-					metadata: {
-						...trackEventBaseParams,
-						event_subcontext: provider.key,
-						result_status: 'error',
-						result_error: result.reason.message
-					}
-				});
+				// OISY Trade's minimum is a non-offer that names its amount, not a failure: like any
+				// other non-offer, it is not tracked.
+				if (!(result.reason instanceof OisyTradeMinimumAmountError)) {
+					trackEvent({
+						name: PLAUSIBLE_EVENTS.SWAP_OFFER,
+						metadata: {
+							...trackEventBaseParams,
+							event_subcontext: provider.key,
+							result_status: 'error',
+							result_error: result.reason.message
+						}
+					});
+				}
 
 				return acc;
 			}
@@ -785,6 +790,17 @@ const fetchSwapAmountsICP = async ({
 
 		if (nonNullish(icpSwapPoolPaused)) {
 			throw icpSwapPoolPaused.reason;
+		}
+
+		// Likewise OISY Trade, which would offer from a slightly larger amount: rethrow its
+		// minimum, so the form names that amount. OISY Trade, too, needs ICRC-2 for the deposit.
+		const oisyTradeMinimum = settledResults.find(
+			(result): result is PromiseRejectedResult =>
+				result.status === 'rejected' && result.reason instanceof OisyTradeMinimumAmountError
+		);
+
+		if (nonNullish(oisyTradeMinimum)) {
+			throw oisyTradeMinimum.reason;
 		}
 	}
 

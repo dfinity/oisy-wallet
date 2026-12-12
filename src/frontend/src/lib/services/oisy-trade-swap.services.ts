@@ -175,7 +175,9 @@ export const fetchOisyTradeQuote = async ({
 	});
 
 	if (!resolution.ok) {
-		return { ok: false };
+		const { minSourceAmount } = resolution;
+
+		return { ok: false, ...(nonNullish(minSourceAmount) && { minSourceAmount }) };
 	}
 
 	const { order, gross } = resolution;
