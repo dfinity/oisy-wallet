@@ -1350,6 +1350,105 @@ fn a_payout_past_its_deadline_holds_the_claim_and_pays_exactly_once() {
     );
 }
 
+/// A payout whose answer missed its deadline, on a tip whose allowance covers more than one
+/// payout. No OISY screen leaves a link with such an allowance, but the sender's ledger accepts
+/// any approve, so the backend must not count on it: only the first claimer's retry, which the
+/// ledger deduplicates, may follow a payout whose outcome is unknown.
+#[test]
+fn an_unanswered_payout_passes_to_its_own_claimer_and_nobody_else() {
+    let env = setup_tips();
+    let tip_id = "tip-unanswered";
+    let claim_code = "unanswered-code";
+    let first = Principal::self_authenticating("unanswered-first-claimer");
+    let second = Principal::self_authenticating("unanswered-second-claimer");
+
+    let expires_at_ns = env.reserve(tip_id, claim_code, TIP_AMOUNT);
+    env.approve(tip_id, 2 * (TIP_AMOUNT + TRANSFER_FEE), Some(expires_at_ns));
+
+    let request = encode_one(TipClaimRequest {
+        tip_id: tip_id.to_string(),
+        claim_code: claim_code.to_string(),
+    })
+    .expect("the claim request encodes");
+    let claim = env
+        .pic_setup
+        .pic
+        .submit_call(env.pic_setup.canister_id(), first, "claim_tip", request)
+        .expect("claim_tip should be accepted");
+    // As in the deadline test above: the transfer runs, its answer arrives past the deadline.
+    env.pic_setup.pic.tick();
+    env.pic_setup.pic.advance_time(Duration::from_secs(31));
+    let reply = env
+        .pic_setup
+        .pic
+        .await_call(claim)
+        .expect("claim_tip should return rather than trap");
+    let result: Result<TipClaim, TipError> =
+        candid::decode_one(&reply).expect("the claim result decodes");
+    assert!(
+        matches!(result, Err(TipError::TransferFailed { .. })),
+        "the first claimer is told the outcome is unknown: {result:?}"
+    );
+    assert_eq!(env.balance(first), Nat::from(TIP_AMOUNT));
+    assert_eq!(
+        env.tip_allowance(tip_id),
+        Nat::from(TIP_AMOUNT + TRANSFER_FEE),
+        "the allowance still covers a second payout"
+    );
+
+    env.pic_setup
+        .pic
+        .advance_time(Duration::from_secs(5 * 60 + 1));
+    let blocks_before = icrc1_ledger::chain_length(&env.pic_setup.pic, env.ledger);
+
+    assert_eq!(
+        env.claim(second, tip_id, claim_code),
+        Err(TipError::NotFound),
+        "another account holding the link cannot start a second transfer"
+    );
+    assert_eq!(env.balance(second), Nat::from(0u8));
+    assert_eq!(
+        icrc1_ledger::chain_length(&env.pic_setup.pic, env.ledger),
+        blocks_before,
+        "and nothing reaches the ledger"
+    );
+
+    let retry = env
+        .claim(first, tip_id, claim_code)
+        .expect("the first claimer's retry is told the payout happened");
+    assert_eq!(
+        retry.block_index,
+        Nat::from(blocks_before - 1),
+        "with the block the first attempt wrote"
+    );
+    assert_eq!(
+        icrc1_ledger::chain_length(&env.pic_setup.pic, env.ledger),
+        blocks_before
+    );
+    assert_eq!(
+        env.balance(first),
+        Nat::from(TIP_AMOUNT),
+        "paid exactly once"
+    );
+    assert_eq!(
+        env.tip_allowance(tip_id),
+        Nat::from(TIP_AMOUNT + TRANSFER_FEE),
+        "the rest of the allowance is untouched"
+    );
+
+    let row = env
+        .my_tips(env.sender)
+        .into_iter()
+        .find(|tip| tip.tip_id == tip_id)
+        .expect("the tip is on record");
+    assert_eq!(row.status, TipStatus::Claimed);
+    assert_eq!(
+        row.claimed_by,
+        Some(first),
+        "History names the account that was paid"
+    );
+}
+
 #[test]
 fn a_ledger_read_past_its_deadline_fails_that_create_alone() {
     let env = setup_tips();

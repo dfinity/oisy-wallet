@@ -112,6 +112,20 @@ impl TipRecord {
             && !self.is_expired(now_ns)
     }
 
+    /// Whether `claimer` may start a claim now: [`Self::is_claimable`], except
+    /// that a claim left in flight past its window passes to its own claimer only.
+    ///
+    /// That claim never got an answer, so its payout may have landed. Its own
+    /// claimer's retry carries the pinned stamp to the same `to` account, which the
+    /// ledger runs once or answers with the block where it already ran. Anyone
+    /// else's payout is a new transaction to the ledger, held back by the
+    /// allowance alone.
+    pub fn is_claimable_by(&self, claimer: Principal, now_ns: u64) -> bool {
+        self.is_claimable(now_ns)
+            && !matches!(&self.state, TipState::Claiming { claimer: in_flight, .. }
+                if *in_flight != claimer)
+    }
+
     /// The lifecycle as the sender sees it in History. A claim in flight still
     /// reads as `Reserved` — an attempt is not a payout.
     pub fn status(&self, now_ns: u64) -> TipStatus {
@@ -144,14 +158,13 @@ impl TipRecord {
     /// it landed, and the allowance covering exactly one payout is what still
     /// keeps a tip from paying twice.
     ///
-    /// What this does not resolve, because the ledger cannot: the stamp is shared
-    /// but a transaction's identity also covers the `to` account, so only a retry
-    /// by the *same claimer* is recognised. If claimer A's payout landed and its
-    /// answer was lost, A retrying is told it worked — but claimer B arriving
-    /// first sends a different transaction, meets the spent allowance, and is
-    /// told `Uncovered`, while the tip stays unrecorded as paid until A comes
-    /// back. Nobody is paid twice; the record is merely late. And a retry past
-    /// [`TIP_PAYOUT_DEDUP_WINDOW_NS`] by anyone is the same open question.
+    /// What the stamp cannot cover alone: a transaction's identity also covers the
+    /// `to` account, so only a retry by the *same claimer* is recognised. That is
+    /// why a claim whose answer never came back passes to its own claimer only
+    /// ([`Self::is_claimable_by`]): if A's payout landed and its answer was lost,
+    /// A retrying is told it worked, and B is told `NotFound` instead of sending a
+    /// second transaction. A retry past [`TIP_PAYOUT_DEDUP_WINDOW_NS`] is the open
+    /// question that remains.
     ///
     /// Returns the stamp alongside the record so the caller never has to unwrap
     /// the `Option` it has just filled in.
@@ -628,8 +641,9 @@ mod tests {
         );
         assert!(tip.has_claim_in_flight(started + TIP_CLAIM_IN_FLIGHT_TIMEOUT_NS - 1));
 
-        // Past the window, a fresh claim may take over — otherwise a claim
-        // interrupted by an upgrade would strand the tip forever.
+        // Past the window the tip may be claimed again (by its own claimer, see
+        // `is_claimable_by`) — otherwise a claim interrupted by an upgrade would
+        // strand the tip forever.
         assert!(!tip.has_claim_in_flight(started + TIP_CLAIM_IN_FLIGHT_TIMEOUT_NS));
         assert!(tip.is_claimable(started + TIP_CLAIM_IN_FLIGHT_TIMEOUT_NS));
 
@@ -637,6 +651,39 @@ mod tests {
             tip.status(started),
             TipStatus::Reserved,
             "an attempt is not a payout: History still reads Reserved"
+        );
+    }
+
+    #[test]
+    fn a_claim_left_without_an_answer_passes_to_its_own_claimer_only() {
+        let claimer = principal(2);
+        let started = 1_000 * ONE_SEC;
+        let lapsed = started + TIP_CLAIM_IN_FLIGHT_TIMEOUT_NS;
+        let tip = record(
+            TipState::Claiming {
+                claimer,
+                started_at_ns: started,
+            },
+            started + MAX_TIP_EXPIRY_NS,
+        );
+
+        assert!(
+            !tip.is_claimable_by(claimer, started),
+            "not while it is still in flight"
+        );
+        assert!(
+            tip.is_claimable_by(claimer, lapsed),
+            "its claimer's retry is the same transfer to the ledger"
+        );
+        assert!(
+            !tip.is_claimable_by(principal(3), lapsed),
+            "anyone else's payout would be a second transfer"
+        );
+
+        let untouched = record(TipState::Reserved, started + MAX_TIP_EXPIRY_NS);
+        assert!(
+            untouched.is_claimable_by(principal(3), started),
+            "an untouched tip is open to whoever holds the link"
         );
     }
 
