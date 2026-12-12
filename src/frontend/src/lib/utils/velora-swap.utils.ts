@@ -8,20 +8,15 @@ import {
 	VELORA_DELTA_CAP_SURPLUS_FLAG,
 	VELORA_DELTA_FEE_BPS_MASK,
 	VELORA_DELTA_ORDER_KIND_SELL,
-	VELORA_DELTA_ORDER_TYPES,
 	VELORA_DELTA_PARTNER_TAKES_SURPLUS_FLAG
 } from '$eth/constants/velora.constants';
-import { isDefaultEthereumToken } from '$eth/utils/eth.utils';
 import { ZERO, ZERO_ETH_ADDRESS } from '$lib/constants/app.constants';
 import { SWAP_ETH_TOKEN_PLACEHOLDER } from '$lib/constants/swap.constants';
 import { VeloraSwapRejectedError } from '$lib/types/errors';
-import type { NetworkId } from '$lib/types/network';
-import type { Token } from '$lib/types/token';
 import { areAddressesEqual } from '$lib/utils/address.utils';
 import { isNullish, nonNullish } from '@dfinity/utils';
 import type { DeltaAuctionOrder, DeltaRoute, TransactionParams } from '@velora-dex/sdk';
 import { Interface, type Result } from 'ethers/abi';
-import { TypedDataEncoder } from 'ethers/hash';
 import { dataSlice, toBeHex, toBigInt } from 'ethers/utils';
 
 const BASIS_POINTS = 10_000n;
@@ -92,62 +87,12 @@ export const veloraMinimumAmount = ({
 	slippageBasisPoints: number;
 }): bigint => (amount * (BASIS_POINTS - BigInt(slippageBasisPoints))) / BASIS_POINTS;
 
-// `amount` of the order's token in the units of the token the bridge delivers: the settlement
-// scales it by ten to the power of `scalingFactor` on the destination network.
-const bridgeScaledAmount = ({
-	amount,
-	scalingFactor
-}: {
-	amount: bigint;
-	scalingFactor: number;
-}): bigint =>
-	scalingFactor >= 0
-		? amount * 10n ** BigInt(scalingFactor)
-		: amount / 10n ** BigInt(-scalingFactor);
-
-/**
- * The tokens a cross-chain Delta order may buy on the source network, as a swap names them. Delta
- * bridges the token it bought as the same asset on the destination network, so these are the
- * curated tokens OISY groups with the destination token there: ETH for ETH, USDC for USDC.
- */
-export const veloraBridgeableTokenAddresses = ({
-	tokens,
-	sourceNetworkId,
-	destinationToken
-}: {
-	tokens: Token[];
-	sourceNetworkId: NetworkId;
-	destinationToken: Token;
-}): string[] => {
-	const groupId = destinationToken.groupData?.id;
-
-	if (isNullish(groupId)) {
-		return [];
-	}
-
-	return tokens
-		.filter(
-			(token) =>
-				token.network.id === sourceNetworkId &&
-				token.category === 'default' &&
-				token.groupData?.id === groupId
-		)
-		.flatMap((token) =>
-			isDefaultEthereumToken(token)
-				? [SWAP_ETH_TOKEN_PLACEHOLDER]
-				: 'address' in token && typeof token.address === 'string'
-					? [token.address]
-					: []
-		);
-};
-
 /**
  * Refuses a Delta route that does not sell the reviewed amount of the source token for the
- * destination token, on their networks. The order settles the route's origin step while the review
- * shows its destination step, so a same-chain route, which needs no bridge, must make both the same,
- * and a cross-chain route must carry a bridge the order format can encode, bridge to the destination
- * token from one of `bridgeableTokenAddresses` on the source network and show no more than its
- * origin step comes to once the bridge scales it.
+ * destination token. The order settles the route's origin step while the review shows its
+ * destination step, so the route must make both the same and carry no bridge. A swap to another
+ * network is refused: its order would end in bridge settings that decide where the output goes and
+ * that only Velora's own answer vouches for.
  *
  * Run before the approval or permit, so that a refused route costs neither.
  */
@@ -157,7 +102,6 @@ export const assertVeloraDeltaRoute = ({
 	sourceChainId,
 	destinationTokenAddress,
 	destinationChainId,
-	bridgeableTokenAddresses,
 	amount
 }: {
 	route: DeltaRoute;
@@ -165,7 +109,6 @@ export const assertVeloraDeltaRoute = ({
 	sourceChainId: bigint;
 	destinationTokenAddress: string;
 	destinationChainId: bigint;
-	bridgeableTokenAddresses: string[];
 	amount: bigint;
 }) => {
 	if (
@@ -187,51 +130,7 @@ export const assertVeloraDeltaRoute = ({
 	}
 
 	if (sourceChainId !== destinationChainId) {
-		if (isNullish(bridge)) {
-			throw veloraRejectedError('the cross-chain route has no bridge');
-		}
-
-		// The order carrying this bridge is hashed only after the approval or permit, so a bridge
-		// the order format cannot encode is refused here, before either.
-		try {
-			TypedDataEncoder.hashStruct(
-				'Bridge',
-				{ Bridge: VELORA_DELTA_ORDER_TYPES.Bridge },
-				{ ...bridge.contractParams, destinationChainId }
-			);
-		} catch (_: unknown) {
-			throw veloraRejectedError('the bridge cannot be signed');
-		}
-
-		const {
-			contractParams: { outputToken, scalingFactor }
-		} = bridge;
-
-		if (!isSameAddress({ actual: outputToken, expected: destinationTokenAddress })) {
-			throw veloraRejectedError('the bridge does not deliver the reviewed token');
-		}
-
-		// The order's minimum is counted in the token it buys here, which the bridge then carries:
-		// any other token than the destination token's own on this network could be worth nothing.
-		if (
-			BigInt(origin.output.token.chainId) !== sourceChainId ||
-			!bridgeableTokenAddresses.some((address) =>
-				isSameAddress({ actual: origin.output.token.address, expected: address })
-			)
-		) {
-			throw veloraRejectedError(
-				'the route bridges a token OISY does not group with the reviewed one'
-			);
-		}
-
-		if (
-			BigInt(destination.output.amount) >
-			bridgeScaledAmount({ amount: BigInt(origin.output.amount), scalingFactor })
-		) {
-			throw veloraRejectedError('the cross-chain route shows more than its bridge delivers');
-		}
-
-		return;
+		throw veloraRejectedError('the swap goes to another network');
 	}
 
 	if (
@@ -250,19 +149,17 @@ export const assertVeloraDeltaRoute = ({
  * Refuses a built Delta order that is not the reviewed swap. It must be the wallet's sell order for
  * the route's origin step, paid to the wallet, carrying the permit OISY signed for it (or none), no
  * partner fee above the quoted one, the surplus terms Velora builds for OISY (no partner share, the
- * cap, measured from at least the route's origin output), and the route's own bridge, or none on a
- * same-chain route.
+ * cap, measured from at least the route's origin output), and no bridge.
  *
  * The order is then hashed with OISY's own EIP-712 domain and types, so this is what gets signed.
  */
 export const assertVeloraDeltaOrder = ({
 	order,
-	route: { origin, bridge },
+	route: { origin },
 	wallet,
 	amount,
 	permit,
-	feePercent,
-	destinationChainId
+	feePercent
 }: {
 	order: DeltaAuctionOrder;
 	route: DeltaRoute;
@@ -270,7 +167,6 @@ export const assertVeloraDeltaOrder = ({
 	amount: bigint;
 	permit: string;
 	feePercent: number;
-	destinationChainId: bigint;
 }) => {
 	if (
 		!isSameAddress({ actual: order.owner, expected: wallet }) ||
@@ -311,27 +207,14 @@ export const assertVeloraDeltaOrder = ({
 		throw veloraRejectedError('the order measures the surplus from less than its route');
 	}
 
-	const expectedBridge = isNullish(bridge)
-		? {
-				protocolSelector: '0x00000000',
-				destinationChainId: ZERO,
-				outputToken: ZERO_ETH_ADDRESS,
-				scalingFactor: 0,
-				protocolData: '0x'
-			}
-		: { ...bridge.contractParams, destinationChainId };
-
 	if (
-		!isSameHex({
-			actual: order.bridge.protocolSelector,
-			expected: expectedBridge.protocolSelector
-		}) ||
-		BigInt(order.bridge.destinationChainId) !== expectedBridge.destinationChainId ||
-		!isSameAddress({ actual: order.bridge.outputToken, expected: expectedBridge.outputToken }) ||
-		order.bridge.scalingFactor !== expectedBridge.scalingFactor ||
-		!isSameHex({ actual: order.bridge.protocolData, expected: expectedBridge.protocolData })
+		!isSameHex({ actual: order.bridge.protocolSelector, expected: '0x00000000' }) ||
+		BigInt(order.bridge.destinationChainId) !== ZERO ||
+		!isSameAddress({ actual: order.bridge.outputToken, expected: ZERO_ETH_ADDRESS }) ||
+		order.bridge.scalingFactor !== 0 ||
+		!isSameHex({ actual: order.bridge.protocolData, expected: '0x' })
 	) {
-		throw veloraRejectedError('the order bridges other than the route');
+		throw veloraRejectedError('the order carries a bridge');
 	}
 };
 

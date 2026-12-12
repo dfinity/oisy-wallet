@@ -43,6 +43,12 @@ export const fetchVeloraSwapAmount = async ({
 		network: { chainId: srcChainId }
 	} = sourceToken;
 
+	// Velora is asked only for swaps within one network. An order to another network ends in bridge
+	// settings that decide where its output goes and that only Velora's own answer vouches for.
+	if (srcChainId !== destChainId) {
+		return;
+	}
+
 	const sdk = constructSimpleSDK({
 		chainId: Number(srcChainId),
 		fetch: window.fetch
@@ -96,9 +102,7 @@ export const fetchVeloraSwapAmount = async ({
 
 	try {
 		onProviderParticipating?.(SwapProvider.VELORA);
-		const data = await sdk.quote.getQuote(
-			srcChainId !== destChainId ? { ...baseParams, destChainId: Number(destChainId) } : baseParams
-		);
+		const data = await sdk.quote.getQuote(baseParams);
 
 		const destinationUsdValue = get(exchanges)?.[destinationToken.id]?.usd;
 

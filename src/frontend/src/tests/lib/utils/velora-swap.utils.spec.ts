@@ -1,12 +1,4 @@
-import { BSC_MAINNET_NETWORK_ID } from '$env/networks/networks-evm/networks.evm.bsc.env';
-import { ETHEREUM_NETWORK_ID } from '$env/networks/networks.eth.env';
-import { USDC_TOKEN } from '$env/tokens/tokens-erc20/tokens.usdc.env';
-import { USDC_TOKEN as BASE_USDC_TOKEN } from '$env/tokens/tokens-evm/tokens-base/tokens-erc20/tokens.usdc.env';
-import { BASE_ETH_TOKEN } from '$env/tokens/tokens-evm/tokens-base/tokens.eth.env';
-import { USDC_TOKEN as BSC_USDC_TOKEN } from '$env/tokens/tokens-evm/tokens-bsc/tokens-bep20/tokens.usdc.env';
-import { ETHEREUM_TOKEN } from '$env/tokens/tokens.eth.env';
 import { VELORA_AUGUSTUS_SELL_ABI } from '$eth/constants/velora.constants';
-import type { Erc20Token } from '$eth/types/erc20';
 import { ZERO, ZERO_ETH_ADDRESS } from '$lib/constants/app.constants';
 import { SWAP_ETH_TOKEN_PLACEHOLDER } from '$lib/constants/swap.constants';
 import { VeloraSwapRejectedError } from '$lib/types/errors';
@@ -14,7 +6,6 @@ import {
 	assertVeloraDeltaOrder,
 	assertVeloraDeltaRoute,
 	assertVeloraMarketTransaction,
-	veloraBridgeableTokenAddresses,
 	veloraMinimumAmount
 } from '$lib/utils/velora-swap.utils';
 import type { DeltaAuctionOrder, DeltaRoute, TransactionParams } from '@velora-dex/sdk';
@@ -26,7 +17,6 @@ const USDC = '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48';
 const WETH = '0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2';
 const DAI = '0x6b175474e89094c44da98b954eedeac495271d0f';
 const USDC_BASE = '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913';
-const USDC_BSC = '0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d';
 const AUGUSTUS = '0x6a000f20005980200259b80c5102003040001068';
 const NO_METADATA = `0x${'00'.repeat(32)}`;
 
@@ -171,7 +161,6 @@ describe('velora-swap.utils', () => {
 				sourceChainId: 1n,
 				destinationTokenAddress: WETH,
 				destinationChainId: 1n,
-				bridgeableTokenAddresses: [] as string[],
 				amount: 100000000n
 			};
 
@@ -179,16 +168,18 @@ describe('velora-swap.utils', () => {
 				expect(() => assertVeloraDeltaRoute(params)).not.toThrow();
 			});
 
-			it('accepts a cross-chain route with its bridge', () => {
+			it.each([
+				{ case: 'the route Velora quoted, with its bridge', route: crossChainRoute },
+				{ case: 'a route without a bridge', route: { ...crossChainRoute, bridge: null } }
+			])('refuses a swap to another network: $case', ({ route }) => {
 				expect(() =>
 					assertVeloraDeltaRoute({
 						...params,
-						route: crossChainRoute,
+						route,
 						destinationTokenAddress: USDC_BASE,
-						destinationChainId: 8453n,
-						bridgeableTokenAddresses: [USDC]
+						destinationChainId: 8453n
 					})
-				).not.toThrow();
+				).toThrow('goes to another network');
 			});
 
 			it.each([
@@ -230,282 +221,9 @@ describe('velora-swap.utils', () => {
 					case: 'a same-chain route with a bridge',
 					change: { route: { ...sameChainRoute, bridge: crossChainRoute.bridge } },
 					reason: 'settles another amount'
-				},
-				{
-					case: 'a cross-chain route without a bridge',
-					change: {
-						route: { ...crossChainRoute, bridge: null },
-						destinationTokenAddress: USDC_BASE,
-						destinationChainId: 8453n
-					},
-					reason: 'has no bridge'
 				}
 			])('refuses $case', ({ change, reason }) => {
 				expect(() => assertVeloraDeltaRoute({ ...params, ...change })).toThrow(reason);
-			});
-
-			describe('bridged to the destination', () => {
-				const crossChainParams = {
-					...params,
-					route: crossChainRoute,
-					destinationTokenAddress: USDC_BASE,
-					destinationChainId: 8453n,
-					bridgeableTokenAddresses: [USDC]
-				};
-
-				const scaledBridge: NonNullable<DeltaRoute['bridge']> = {
-					...crossChainBridge,
-					contractParams: {
-						...crossChainBridge.contractParams,
-						scalingFactor: -12,
-						protocolData: `0x${'00'.repeat(57)}62d1bd6f2b9d5c`
-					}
-				};
-
-				// The route Velora returned on 2026-11-05 for 100 USDC on BSC (18 decimals) to USDC on
-				// Base (6 decimals): the bridge scales the origin output by 10^-12.
-				const scaledRoute: DeltaRoute = {
-					origin: {
-						input: {
-							token: { chainId: 56, address: USDC_BSC },
-							amount: '100000000000000000000',
-							amountUSD: '99.95'
-						},
-						output: {
-							token: { chainId: 56, address: USDC_BSC },
-							amount: '99990136018689438167',
-							amountUSD: '99.94'
-						}
-					},
-					destination: {
-						input: {
-							token: { chainId: 8453, address: USDC_BASE },
-							amount: '99976189',
-							amountUSD: '99.93'
-						},
-						output: {
-							token: { chainId: 8453, address: USDC_BASE },
-							amount: '99976189',
-							amountUSD: '99.93'
-						}
-					},
-					bridge: scaledBridge,
-					fees: {
-						gas: {
-							token: { chainId: 56, address: SWAP_ETH_TOKEN_PLACEHOLDER },
-							amount: '260000',
-							amountUSD: '0.01'
-						},
-						bridge: [
-							{
-								token: { chainId: 8453, address: USDC_BSC },
-								amount: '13907579630898862',
-								amountUSD: '0.01'
-							}
-						]
-					}
-				};
-
-				const scaledParams = {
-					...crossChainParams,
-					route: scaledRoute,
-					sourceTokenAddress: USDC_BSC,
-					sourceChainId: 56n,
-					bridgeableTokenAddresses: [USDC_BSC],
-					amount: 100000000000000000000n
-				};
-
-				const showing = ({ route, amount }: { route: DeltaRoute; amount: string }): DeltaRoute => ({
-					...route,
-					destination: {
-						input: { ...route.destination.input, amount },
-						output: { ...route.destination.output, amount }
-					}
-				});
-
-				const bridgingWith = ({
-					route,
-					bridge,
-					contractParams
-				}: {
-					route: DeltaRoute;
-					bridge: NonNullable<DeltaRoute['bridge']>;
-					contractParams: Partial<NonNullable<DeltaRoute['bridge']>['contractParams']>;
-				}): DeltaRoute => ({
-					...route,
-					bridge: { ...bridge, contractParams: { ...bridge.contractParams, ...contractParams } }
-				});
-
-				it('accepts the route Velora quoted from BSC to Base, scaled by the bridge', () => {
-					expect(() => assertVeloraDeltaRoute(scaledParams)).not.toThrow();
-				});
-
-				it('accepts an amount shown up to the origin output once scaled', () => {
-					// 99990136018689438167 at 10^-12, rounded down.
-					expect(() =>
-						assertVeloraDeltaRoute({
-							...scaledParams,
-							route: showing({ route: scaledRoute, amount: '99990136' })
-						})
-					).not.toThrow();
-				});
-
-				it.each([
-					{
-						// A route that buys another token on the source network, its minimum then counted
-						// in that token.
-						case: 'a bridge from a token OISY does not group with the reviewed one',
-						change: {
-							route: {
-								...crossChainRoute,
-								origin: {
-									...crossChainRoute.origin,
-									output: {
-										token: { chainId: 1, address: DAI },
-										amount: '999999999999999999999',
-										amountUSD: '0'
-									}
-								}
-							}
-						},
-						reason: 'bridges a token OISY does not group with the reviewed one'
-					},
-					{
-						case: 'a bridge from the grouped token on another network',
-						change: {
-							route: {
-								...crossChainRoute,
-								origin: {
-									...crossChainRoute.origin,
-									output: {
-										...crossChainRoute.origin.output,
-										token: { chainId: 8453, address: USDC }
-									}
-								}
-							}
-						},
-						reason: 'bridges a token OISY does not group with the reviewed one'
-					},
-					{
-						case: 'a bridge with a scaling factor outside int8',
-						change: {
-							route: bridgingWith({
-								route: crossChainRoute,
-								bridge: crossChainBridge,
-								contractParams: { scalingFactor: 200 }
-							})
-						},
-						reason: 'the bridge cannot be signed'
-					},
-					{
-						case: 'a bridge with a 2-byte protocol selector',
-						change: {
-							route: bridgingWith({
-								route: crossChainRoute,
-								bridge: crossChainBridge,
-								contractParams: { protocolSelector: '0x1234' }
-							})
-						},
-						reason: 'the bridge cannot be signed'
-					},
-					{
-						case: 'a bridge with protocol data that is not hex',
-						change: {
-							route: bridgingWith({
-								route: crossChainRoute,
-								bridge: crossChainBridge,
-								contractParams: { protocolData: 'xyz' }
-							})
-						},
-						reason: 'the bridge cannot be signed'
-					},
-					{
-						case: 'a bridge to another token',
-						change: {
-							route: bridgingWith({
-								route: crossChainRoute,
-								bridge: crossChainBridge,
-								contractParams: { outputToken: OTHER }
-							})
-						},
-						reason: 'does not deliver the reviewed token'
-					},
-					{
-						case: 'an amount shown above the origin output',
-						change: { route: showing({ route: crossChainRoute, amount: '99892994' }) },
-						reason: 'shows more than its bridge delivers'
-					},
-					{
-						case: 'an amount shown above the origin output once scaled',
-						change: { ...scaledParams, route: showing({ route: scaledRoute, amount: '99990137' }) },
-						reason: 'shows more than its bridge delivers'
-					},
-					{
-						case: 'a bridge that scales the origin output below the amount shown',
-						change: {
-							...scaledParams,
-							route: bridgingWith({
-								route: scaledRoute,
-								bridge: scaledBridge,
-								contractParams: { scalingFactor: -13 }
-							})
-						},
-						reason: 'shows more than its bridge delivers'
-					}
-				])('refuses $case', ({ change, reason }) => {
-					expect(() => assertVeloraDeltaRoute({ ...crossChainParams, ...change })).toThrow(reason);
-				});
-			});
-		});
-
-		describe('veloraBridgeableTokenAddresses', () => {
-			const tokens = [ETHEREUM_TOKEN, USDC_TOKEN, BSC_USDC_TOKEN, BASE_USDC_TOKEN, BASE_ETH_TOKEN];
-
-			it.each([
-				{
-					case: 'USDC on Ethereum for USDC on Base',
-					sourceNetworkId: ETHEREUM_NETWORK_ID,
-					destinationToken: BASE_USDC_TOKEN,
-					expected: [USDC_TOKEN.address]
-				},
-				{
-					case: 'USDC on BSC for USDC on Base',
-					sourceNetworkId: BSC_MAINNET_NETWORK_ID,
-					destinationToken: BASE_USDC_TOKEN,
-					expected: [BSC_USDC_TOKEN.address]
-				},
-				{
-					case: 'ETH on Ethereum, by the placeholder, for ETH on Base',
-					sourceNetworkId: ETHEREUM_NETWORK_ID,
-					destinationToken: BASE_ETH_TOKEN,
-					expected: [SWAP_ETH_TOKEN_PLACEHOLDER]
-				}
-			])('names $case', ({ sourceNetworkId, destinationToken, expected }) => {
-				expect(
-					veloraBridgeableTokenAddresses({ tokens, sourceNetworkId, destinationToken })
-				).toEqual(expected);
-			});
-
-			it('leaves out a custom token in the same group', () => {
-				const customUsdc: Erc20Token = { ...USDC_TOKEN, address: OTHER, category: 'custom' };
-
-				expect(
-					veloraBridgeableTokenAddresses({
-						tokens: [customUsdc],
-						sourceNetworkId: ETHEREUM_NETWORK_ID,
-						destinationToken: BASE_USDC_TOKEN
-					})
-				).toEqual([]);
-			});
-
-			it('names none for a destination token in no group', () => {
-				expect(
-					veloraBridgeableTokenAddresses({
-						tokens,
-						sourceNetworkId: ETHEREUM_NETWORK_ID,
-						destinationToken: { ...BASE_USDC_TOKEN, groupData: undefined }
-					})
-				).toEqual([]);
 			});
 		});
 
@@ -516,8 +234,7 @@ describe('velora-swap.utils', () => {
 				wallet: WALLET,
 				amount: 100000000n,
 				permit: '0x',
-				feePercent: 0,
-				destinationChainId: 1n
+				feePercent: 0
 			};
 
 			it('accepts the order Velora built, paid to its owner by a zero beneficiary', () => {
@@ -563,15 +280,10 @@ describe('velora-swap.utils', () => {
 				).toThrow('partner fee');
 			});
 
-			it('accepts a cross-chain order carrying the route bridge', () => {
+			it('refuses an order carrying the bridge of its cross-chain route', () => {
 				expect(() =>
-					assertVeloraDeltaOrder({
-						...params,
-						order: crossChainOrder,
-						route: crossChainRoute,
-						destinationChainId: 8453n
-					})
-				).not.toThrow();
+					assertVeloraDeltaOrder({ ...params, order: crossChainOrder, route: crossChainRoute })
+				).toThrow('carries a bridge');
 			});
 
 			it.each([
@@ -598,7 +310,7 @@ describe('velora-swap.utils', () => {
 				{
 					case: 'a bridge on a same-chain route',
 					order: { bridge: crossChainOrder.bridge },
-					reason: 'bridges other than the route'
+					reason: 'carries a bridge'
 				},
 				{
 					case: 'a partner taking the surplus',
@@ -625,18 +337,18 @@ describe('velora-swap.utils', () => {
 			});
 
 			it.each([
-				{ case: 'other protocol data', bridge: { protocolData: '0xbeef' } },
-				{ case: 'another destination network', bridge: { destinationChainId: 10 } },
-				{ case: 'another output token', bridge: { outputToken: OTHER } }
-			])('refuses a cross-chain order with $case than the route', ({ bridge }) => {
+				{ case: 'a protocol selector', bridge: { protocolSelector: '0x2e09f389' } },
+				{ case: 'a destination network', bridge: { destinationChainId: 8453 } },
+				{ case: 'an output token', bridge: { outputToken: USDC_BASE } },
+				{ case: 'a scaling factor', bridge: { scalingFactor: -12 } },
+				{ case: 'protocol data', bridge: { protocolData: '0xbeef' } }
+			])('refuses an order whose bridge sets $case', ({ bridge }) => {
 				expect(() =>
 					assertVeloraDeltaOrder({
 						...params,
-						order: { ...crossChainOrder, bridge: { ...crossChainOrder.bridge, ...bridge } },
-						route: crossChainRoute,
-						destinationChainId: 8453n
+						order: { ...sameChainOrder, bridge: { ...sameChainOrder.bridge, ...bridge } }
 					})
-				).toThrow('bridges other than the route');
+				).toThrow('carries a bridge');
 			});
 		});
 	});

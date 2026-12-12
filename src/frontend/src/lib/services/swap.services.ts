@@ -63,7 +63,6 @@ import {
 	VELORA_GAS_LIMIT_BUFFER_PERCENT
 } from '$lib/constants/swap.constants';
 import { exchanges } from '$lib/derived/exchange.derived';
-import { fungibleTokens } from '$lib/derived/tokens.derived';
 import {
 	PLAUSIBLE_EVENTS,
 	PLAUSIBLE_EVENT_CONTEXTS,
@@ -182,7 +181,6 @@ import {
 	assertVeloraDeltaOrder,
 	assertVeloraDeltaRoute,
 	assertVeloraMarketTransaction,
-	veloraBridgeableTokenAddresses,
 	veloraMinimumAmount,
 	veloraRejectedError
 } from '$lib/utils/velora-swap.utils';
@@ -2086,19 +2084,12 @@ export const fetchVeloraDeltaSwap = async ({
 		throw veloraRejectedError('no Delta contract is pinned for the network');
 	}
 
-	const destinationChainId = destinationToken.network.chainId;
-
 	assertVeloraDeltaRoute({
 		route: swapDetails.route,
 		sourceTokenAddress: sourceToken.address,
 		sourceChainId: sourceNetwork.chainId,
 		destinationTokenAddress: geSwapEthTokenAddress(destinationToken),
-		destinationChainId,
-		bridgeableTokenAddresses: veloraBridgeableTokenAddresses({
-			tokens: get(fungibleTokens),
-			sourceNetworkId: sourceNetwork.id,
-			destinationToken
-		}),
+		destinationChainId: destinationToken.network.chainId,
 		amount: parsedSwapAmount
 	});
 
@@ -2183,8 +2174,7 @@ export const fetchVeloraDeltaSwap = async ({
 		wallet: userAddress,
 		amount: parsedSwapAmount,
 		permit,
-		feePercent: swapDetails.partner.feePercent,
-		destinationChainId
+		feePercent: swapDetails.partner.feePercent
 	});
 
 	// Hashed with OISY's own domain and types: the API's would let it choose what is signed.
