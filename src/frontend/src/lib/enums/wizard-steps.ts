@@ -171,6 +171,14 @@ export enum WizardStepsLimitOrder {
 	PLACING = 'Placing'
 }
 
+export enum WizardStepsPrivateIcp {
+	OVERVIEW = 'Private ICP',
+	FORM = 'Private ICP Amount',
+	// Not 'Review': steps are found by name, and other wizards use 'Review'.
+	REVIEW = 'Private ICP Review',
+	PROGRESS = 'Private ICP Progress'
+}
+
 export enum WizardStepsCyclesMint {
 	MINT = 'Mint',
 	REVIEW = 'Review',

@@ -1352,6 +1352,41 @@
 			"enable_token": "Enable $token to pay with it"
 		}
 	},
+	"private_icp": {
+		"text": {
+			"private": "Private",
+			"title": "Private ICP",
+			"description": "ICP in your private balance is held on the Menese shielded ledger. Amounts, balances and who paid whom are not written to any ledger, and the proofs are made on this device.",
+			"opening": "Preparing your private balance. The first time on a device this takes a few seconds.",
+			"private_balance": "Private balance",
+			"icp_balance": "ICP balance",
+			"make_private": "Make private",
+			"move_out": "Move out",
+			"make_private_title": "Make ICP private",
+			"move_out_title": "Move ICP out",
+			"review_title": "Review",
+			"amount": "Amount",
+			"network_fees": "ICP network fees",
+			"private_fees": "Private ICP fees",
+			"you_receive": "You receive",
+			"first_deposit": "Your first deposit also adds a note of 0.00000001 ICP to your private balance, so it can be spent.",
+			"confirm": "Confirm",
+			"made_private": "$amount ICP is now private.",
+			"moved_out": "$amount ICP moved to your ICP balance.",
+			"step_initialization": "Preparing",
+			"step_keys": "Getting the proof keys (first time on this device, 8.9 MB)",
+			"step_prepare": "Preparing your private balance",
+			"step_approve": "Approving the ICP transfer",
+			"step_prove": "Making the proof on this device",
+			"step_submit": "Sending to the private ledger",
+			"step_confirm": "Updating your private balance"
+		},
+		"error": {
+			"open_failed": "Private ICP could not be opened. Please try again. Reason: $reason",
+			"not_possible": "This is not possible: $reason",
+			"failed": "It did not complete. Reason: $reason"
+		}
+	},
 	"active_user_transactions": {
 		"text": {
 			"button_label": "Active transactions",

@@ -1352,6 +1352,41 @@
 			"enable_token": "$token aktivieren, um damit zu bezahlen"
 		}
 	},
+	"private_icp": {
+		"text": {
+			"private": "",
+			"title": "",
+			"description": "",
+			"opening": "",
+			"private_balance": "",
+			"icp_balance": "",
+			"make_private": "",
+			"move_out": "",
+			"make_private_title": "",
+			"move_out_title": "",
+			"review_title": "",
+			"amount": "",
+			"network_fees": "",
+			"private_fees": "",
+			"you_receive": "",
+			"first_deposit": "",
+			"confirm": "",
+			"made_private": "",
+			"moved_out": "",
+			"step_initialization": "",
+			"step_keys": "",
+			"step_prepare": "",
+			"step_approve": "",
+			"step_prove": "",
+			"step_submit": "",
+			"step_confirm": ""
+		},
+		"error": {
+			"open_failed": "",
+			"not_possible": "",
+			"failed": ""
+		}
+	},
 	"active_user_transactions": {
 		"text": {
 			"button_label": "",
