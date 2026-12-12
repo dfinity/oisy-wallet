@@ -1490,7 +1490,7 @@
 			"icp_swap_pool_paused_info": "ICPSwap이 이 쌍의 풀을 일시 중지했습니다. 나중에 다시 시도해 주세요.",
 			"swap_amount_too_low": "",
 			"swap_amount_too_low_minimum": "",
-			"swap_amount_too_low_minimum_fiat": "",
+			"swap_minimum_amount_hint": "",
 			"executing_transaction": "트랜잭션 실행 중...",
 			"initializing": "트랜잭션 초기화 중...",
 			"swapping": "스왑 중...",

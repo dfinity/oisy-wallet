@@ -1490,7 +1490,7 @@
 			"icp_swap_pool_paused_info": "ICPSwap ने इस जोड़ी का पूल रोक दिया है। कृपया बाद में पुनः प्रयास करें।",
 			"swap_amount_too_low": "",
 			"swap_amount_too_low_minimum": "",
-			"swap_amount_too_low_minimum_fiat": "",
+			"swap_minimum_amount_hint": "",
 			"executing_transaction": "लेनदेन निष्पादित हो रहा है...",
 			"initializing": "लेनदेन प्रारंभ कर रहा है...",
 			"swapping": "स्वैप कर रहा है...",
