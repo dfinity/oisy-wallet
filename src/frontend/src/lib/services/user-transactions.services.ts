@@ -10,6 +10,7 @@ import type { NullishIdentity } from '$lib/types/identity';
 import type { Transaction as EthTransaction } from '$lib/types/transaction';
 import type { LoadUserTransactionsResult } from '$lib/types/user-transactions';
 import type { ResultSuccess } from '$lib/types/utils';
+import { splitByBackendArgBytes } from '$lib/utils/backend-arg-size.utils';
 import { consoleError } from '$lib/utils/console.utils';
 import { waitForMilliseconds } from '$lib/utils/timeout.utils';
 import type { SolTransactionUi } from '$sol/types/sol-transaction';
@@ -151,16 +152,24 @@ export const saveFinalizedTransactions = async <T>({
 	// Sequential rather than concurrent: each call is an update, and the canister merges into one
 	// entry per (user, token), so firing them together buys nothing and multiplies the load.
 	for (let index = 0; index < mapped.length; index += MAX_SAVE_USER_TRANSACTIONS_BATCH) {
-		const batch = mapped.slice(index, index + MAX_SAVE_USER_TRANSACTIONS_BATCH);
+		// A call also has to stay within the backend's limit on the size of its argument, which a
+		// full batch of long transactions can pass, so such a batch is split further.
+		const batches = splitByBackendArgBytes({
+			items: mapped.slice(index, index + MAX_SAVE_USER_TRANSACTIONS_BATCH),
+			method: 'save_user_transactions',
+			toArgs: (transactions) => [{ token_id: tokenId, transactions }]
+		});
 
-		// Keep going rather than abandoning the rest. The canister validates a batch as a unit and
-		// refuses all of it on the first transaction that breaches a field bound, so bailing here
-		// would let one unusual transaction cost the user every later batch too. Saves are
-		// deduplicated by id, so retrying the survivors on a future load stays cheap.
-		const saved = await saveBatch({ identity, tokenId, batch });
+		for (const batch of batches) {
+			// Keep going rather than abandoning the rest. The canister validates a batch as a unit and
+			// refuses all of it on the first transaction that breaches a field bound, so bailing here
+			// would let one unusual transaction cost the user every later batch too. Saves are
+			// deduplicated by id, so retrying the survivors on a future load stays cheap.
+			const saved = await saveBatch({ identity, tokenId, batch });
 
-		if (!saved) {
-			allSaved = false;
+			if (!saved) {
+				allSaved = false;
+			}
 		}
 	}
 

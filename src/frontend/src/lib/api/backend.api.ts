@@ -64,6 +64,7 @@ import type {
 } from '$lib/types/api';
 import type { CanisterApiFunctionParams } from '$lib/types/canister';
 import type { BackendExchangeRate } from '$lib/types/exchange';
+import { splitByBackendArgBytes } from '$lib/utils/backend-arg-size.utils';
 import { assertNonNullish, type QueryParams } from '@dfinity/utils';
 
 const backendApi = new CanisterApi<BackendCanister>();
@@ -84,7 +85,17 @@ export const setManyCustomTokens = async ({
 }>): Promise<void> => {
 	const { setManyCustomTokens } = await backendCanister({ identity });
 
-	return setManyCustomTokens({ tokens });
+	// A call has to stay within the backend's limit on the size of its argument, so a long list is
+	// saved in several calls, one after the other.
+	const batches = splitByBackendArgBytes({
+		items: tokens,
+		method: 'set_many_custom_tokens',
+		toArgs: (batchTokens) => [batchTokens]
+	});
+
+	for (const batch of batches) {
+		await setManyCustomTokens({ tokens: batch });
+	}
 };
 
 export const setCustomToken = async ({
