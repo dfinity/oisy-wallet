@@ -123,6 +123,9 @@
 	// signing for a multisig. `sign()` refuses it as it does an ambiguous message, so the review says
 	// so the same way.
 	let signsForMultisig = $state<boolean | undefined>();
+	// A payment the run makes into a token account of the user's that someone else can close.
+	// `sign()` refuses it as it does an ambiguous message, so the review says so the same way.
+	let paysAccountOthersCanClose = $state<boolean | undefined>();
 	// Whether the message names an account other than the wallet to pay its fee. A send goes out with
 	// the wallet as the fee payer instead, which the review never ran, so `sign()` refuses to send such
 	// a message and the review says so. Signing it without sending keeps the payer it names.
@@ -203,6 +206,7 @@
 				opensAccountBeyondRent,
 				keepsBatchWhole,
 				signsForMultisig,
+				paysAccountOthersCanClose,
 				feePaidByOthers
 			} = await decodeService({
 				base64EncodedTransactionMessage: data,
@@ -303,6 +307,7 @@
 			opensAccountBeyondRent: opensAccountBeyondRent ?? false,
 			keepsBatchWhole: keepsBatchWhole ?? false,
 			signsForMultisig: signsForMultisig ?? false,
+			paysAccountOthersCanClose: paysAccountOthersCanClose ?? false,
 			reassignsWallet
 		});
 
@@ -333,6 +338,7 @@
 					(opensAccountBeyondRent ?? false) ||
 					(keepsBatchWhole ?? false) ||
 					(signsForMultisig ?? false) ||
+					(paysAccountOthersCanClose ?? false) ||
 					reassignsWallet}
 				{application}
 				{approvalWithoutSimulation}
@@ -342,6 +348,7 @@
 					(opensAccountBeyondRent ?? false) ||
 					(keepsBatchWhole ?? false) ||
 					(signsForMultisig ?? false) ||
+					(paysAccountOthersCanClose ?? false) ||
 					reassignsWallet ||
 					closesPayOthers ||
 					approvalWithoutSimulation ||
