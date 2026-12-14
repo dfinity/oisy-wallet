@@ -79,6 +79,12 @@ in the same PR — that's the
   itself (HTTP outcall data, merged lists, server-set fields) must pass
   `Validate` before it is written. See `update_price` in
   [`exchange/mod.rs`](../../../src/backend/src/exchange/mod.rs).
+- **A stricter rule goes on the write path.** A tighter `Validate` on a type
+  that is read back from stable memory would make the values saved before it
+  unreadable. Check new values where they are saved instead:
+  `UpdateContactRequest::validate` for contact addresses,
+  `ErcTokenId::is_hex_address` in `set_custom_token` /
+  `set_many_custom_tokens` for EVM token addresses.
 - **Keys must decode cheaply.** A `StableBTreeMap` decodes every key it
   compares, so a lookup decodes a few keys in every node on its path.
   Write a key's bytes by hand, as `StoredTokenId` and
@@ -284,6 +290,12 @@ Worked example: `LEDGER_CALL_TIMEOUT_SECONDS`, `LedgerCallSlot` and
     `QUEUED_FOR_REFRESH`).
   - A refresh fetches the native tokens and the custom tokens as two groups
     and caches each as soon as its own lookups return.
+  - **Contract addresses** are looked up once each. An EVM address names the
+    same contract in any case, so the refresh asks for it in lower case and
+    gives its price to every token saved under it; a Solana mint is matched
+    exactly, since case is part of a base58 address. The addresses go into
+    the lookup URLs as they are, so the refresh leaves out an EVM address
+    that is not `0x` followed by 40 hex digits (`ErcTokenId::is_hex_address`).
   - `get_exchange_rate(TokenId)` is a legacy cache-only query for callers
     that already know the token ID and do not need activation or freshness.
 
