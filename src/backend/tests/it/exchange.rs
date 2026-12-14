@@ -446,6 +446,65 @@ fn native_prices_are_cached_while_a_custom_token_lookup_is_pending() {
     assert_eq!(eth.and_then(|rate| rate.usd.price), Some(3000.0));
 }
 
+#[test]
+fn every_saved_case_of_an_evm_address_shares_one_lookup_and_its_price() {
+    let pic_setup = setup();
+    // `init` starts a first refresh on a timer. Running it while the refresh is still off keeps it
+    // from holding the lock with a lookup nobody answers.
+    pic_setup.wait_for_startup_work();
+    enable_exchange_rate_refresh(&pic_setup);
+
+    let checksummed = "0x1f9840a85d5aF5bf1D1762F925BDADdC4201F984";
+    let lower_case = "0x1f9840a85d5af5bf1d1762f925bdaddc4201f984";
+    let holders: Vec<Principal> = [1u8, 2]
+        .into_iter()
+        .map(|seed| Principal::self_authenticating([seed; 8]))
+        .collect();
+    for (holder, address) in holders.iter().zip([checksummed, lower_case]) {
+        pic_setup.ensure_user_profile(*holder);
+        assert_eq!(
+            pic_setup.update::<()>(
+                *holder,
+                "set_custom_token",
+                erc20_custom_token(address.to_string())
+            ),
+            Ok(())
+        );
+    }
+
+    // The recurring refresh takes the tokens of both holders.
+    pic_setup.pic.advance_time(Duration::from_secs(60));
+
+    let urls = pending_outcall_urls(&pic_setup);
+    let lookup = urls
+        .iter()
+        .find(|url| url.contains("/simple/token_price/ethereum"))
+        .expect("the refresh should look up the holders' token");
+    assert_eq!(
+        lookup.to_lowercase().matches(lower_case).count(),
+        1,
+        "The lookup should name the address once"
+    );
+
+    let now_secs = pic_setup.pic.get_time().as_nanos_since_unix_epoch() / 1_000_000_000;
+    answer_pending_outcalls(
+        &pic_setup,
+        &format!(r#"{{"{lower_case}":{{"usd":5.0,"last_updated_at":{now_secs}}}}}"#),
+    );
+
+    for (holder, address) in holders.iter().zip([checksummed, lower_case]) {
+        let token_id = TokenId::Erc20(ErcTokenId(address.to_string()), 1);
+        assert_eq!(
+            pic_setup
+                .query::<Option<ExchangeRate>>(*holder, "get_exchange_rate", token_id)
+                .expect("get_exchange_rate should answer")
+                .and_then(|rate| rate.usd.price),
+            Some(5.0),
+            "The token saved as {address} should have the price"
+        );
+    }
+}
+
 /// Answers every pending HTTP outcall with `body`, then lets the canister process the replies.
 fn answer_pending_outcalls(pic_setup: &PicBackend, body: &str) {
     let mut requests = Vec::new();
@@ -651,63 +710,4 @@ fn a_caller_started_refresh_skips_queued_tokens_another_refresh_has_priced() {
         !urls.iter().any(|url| url.contains(QUEUED_ADDRESS)),
         "The queued token already has a fresh price"
     );
-}
-
-#[test]
-fn every_saved_case_of_an_evm_address_shares_one_lookup_and_its_price() {
-    let pic_setup = setup();
-    // `init` starts a first refresh on a timer. Running it while the refresh is still off keeps it
-    // from holding the lock with a lookup nobody answers.
-    pic_setup.wait_for_startup_work();
-    enable_exchange_rate_refresh(&pic_setup);
-
-    let checksummed = "0x1f9840a85d5aF5bf1D1762F925BDADdC4201F984";
-    let lower_case = "0x1f9840a85d5af5bf1d1762f925bdaddc4201f984";
-    let holders: Vec<Principal> = [1u8, 2]
-        .into_iter()
-        .map(|seed| Principal::self_authenticating([seed; 8]))
-        .collect();
-    for (holder, address) in holders.iter().zip([checksummed, lower_case]) {
-        pic_setup.ensure_user_profile(*holder);
-        assert_eq!(
-            pic_setup.update::<()>(
-                *holder,
-                "set_custom_token",
-                erc20_custom_token(address.to_string())
-            ),
-            Ok(())
-        );
-    }
-
-    // The recurring refresh takes the tokens of both holders.
-    pic_setup.pic.advance_time(Duration::from_secs(60));
-
-    let urls = pending_outcall_urls(&pic_setup);
-    let lookup = urls
-        .iter()
-        .find(|url| url.contains("/simple/token_price/ethereum"))
-        .expect("the refresh should look up the holders' token");
-    assert_eq!(
-        lookup.to_lowercase().matches(lower_case).count(),
-        1,
-        "The lookup should name the address once"
-    );
-
-    let now_secs = pic_setup.pic.get_time().as_nanos_since_unix_epoch() / 1_000_000_000;
-    answer_pending_outcalls(
-        &pic_setup,
-        &format!(r#"{{"{lower_case}":{{"usd":5.0,"last_updated_at":{now_secs}}}}}"#),
-    );
-
-    for (holder, address) in holders.iter().zip([checksummed, lower_case]) {
-        let token_id = TokenId::Erc20(ErcTokenId(address.to_string()), 1);
-        assert_eq!(
-            pic_setup
-                .query::<Option<ExchangeRate>>(*holder, "get_exchange_rate", token_id)
-                .expect("get_exchange_rate should answer")
-                .and_then(|rate| rate.usd.price),
-            Some(5.0),
-            "The token saved as {address} should have the price"
-        );
-    }
 }
