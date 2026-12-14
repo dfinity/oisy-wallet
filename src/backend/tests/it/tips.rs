@@ -19,9 +19,10 @@ use shared::types::{
     result_types::{CancelTipResult, GetTipSecretResult, SetTipSecretResult},
     signer::RateLimitError,
     tip::{
-        CreateTipRequest, MyTip, PublicTip, SetTipSecretRequest, TipClaim, TipClaimRequest,
-        TipDetails, TipError, TipStatus, MAX_OPEN_CALLS_PER_TIP_LEDGER, MAX_OPEN_TIP_LEDGER_CALLS,
-        TIP_CLAIM_IN_FLIGHT_TIMEOUT_NS, TIP_PAYOUT_DEDUP_WINDOW_NS,
+        CreateTipRequest, MyTip, PublicTip, SetTipSecretRequest, TipClaim, TipClaimFailureReason,
+        TipClaimRequest, TipDetails, TipError, TipStatus, MAX_FAILED_TIP_PAYOUTS,
+        MAX_OPEN_CALLS_PER_TIP_LEDGER, MAX_OPEN_TIP_LEDGER_CALLS, TIP_CLAIM_IN_FLIGHT_TIMEOUT_NS,
+        TIP_PAYOUT_DEDUP_WINDOW_NS,
     },
 };
 
@@ -490,6 +491,118 @@ fn a_revoked_allowance_tells_the_claimer_and_leaves_the_tip_recoverable() {
         "re-covering the tip makes the same link work again"
     );
     assert_eq!(env.balance(claimer), Nat::from(TIP_AMOUNT));
+}
+
+#[test]
+fn a_tip_ends_at_its_third_refused_payout() {
+    let env = setup_tips();
+    let tip_id = "tip-refused";
+    let code = "code-refused";
+    let expires_at_ns = env.reserve(tip_id, code, TIP_AMOUNT);
+    env.approve(tip_id, 0, None);
+    let claimer = Principal::self_authenticating("refused-claimer");
+
+    for refusal in 1..=MAX_FAILED_TIP_PAYOUTS {
+        assert_eq!(
+            env.claim(claimer, tip_id, code),
+            Err(TipError::Uncovered),
+            "refusal {refusal} tells the claimer why"
+        );
+        if refusal < MAX_FAILED_TIP_PAYOUTS {
+            assert!(
+                env.public_tip(claimer, tip_id).is_ok(),
+                "the link still works after refusal {refusal}"
+            );
+        }
+    }
+
+    // Covered again, the link still no longer pays.
+    env.approve(tip_id, TIP_AMOUNT + TRANSFER_FEE, Some(expires_at_ns));
+    assert_eq!(env.public_tip(claimer, tip_id), Err(TipError::NotFound));
+    assert_eq!(env.claim(claimer, tip_id, code), Err(TipError::NotFound));
+    assert_eq!(env.balance(claimer), Nat::from(0u8));
+    assert_eq!(
+        env.cancel(env.sender, tip_id),
+        Err(TipError::NotCancellable),
+        "it ended the way an expired tip does"
+    );
+
+    let row = env
+        .my_tips(env.sender)
+        .into_iter()
+        .find(|tip| tip.tip_id == tip_id)
+        .expect("the tip stays in History");
+    assert_eq!(row.status, TipStatus::Expired);
+    assert!(
+        row.expires_at_ns < expires_at_ns,
+        "it ended before its deadline"
+    );
+    assert_eq!(
+        row.last_claim_failure.map(|failure| failure.reason),
+        Some(TipClaimFailureReason::Uncovered),
+        "History keeps why"
+    );
+}
+
+#[test]
+fn a_payout_with_no_answer_does_not_count_toward_ending_a_tip() {
+    let env = setup_tips();
+    let tip_id = "tip-refused-then-unanswered";
+    let code = "code-refused-then-unanswered";
+    let expires_at_ns = env.reserve(tip_id, code, TIP_AMOUNT);
+    let claimer = Principal::self_authenticating("refused-then-unanswered-claimer");
+
+    env.approve(tip_id, 0, None);
+    for _ in 1..MAX_FAILED_TIP_PAYOUTS {
+        assert_eq!(env.claim(claimer, tip_id, code), Err(TipError::Uncovered));
+    }
+    env.approve(tip_id, TIP_AMOUNT + TRANSFER_FEE, Some(expires_at_ns));
+
+    // The next payout lands, but its answer misses the deadline, as in
+    // `a_payout_past_its_deadline_holds_the_claim_and_pays_exactly_once`.
+    let request = encode_one(TipClaimRequest {
+        tip_id: tip_id.to_string(),
+        claim_code: code.to_string(),
+    })
+    .expect("the claim request encodes");
+    let claim = env
+        .pic_setup
+        .pic
+        .submit_call(env.pic_setup.canister_id(), claimer, "claim_tip", request)
+        .expect("claim_tip should be accepted");
+    env.pic_setup.pic.tick();
+    env.pic_setup.pic.advance_time(Duration::from_secs(31));
+    let reply = env
+        .pic_setup
+        .pic
+        .await_call(claim)
+        .expect("claim_tip should return rather than trap");
+    let result: Result<TipClaim, TipError> = decode_one(&reply).expect("the claim result decodes");
+    assert!(
+        matches!(result, Err(TipError::TransferFailed { .. })),
+        "the outcome is unknown: {result:?}"
+    );
+    assert_eq!(env.balance(claimer), Nat::from(TIP_AMOUNT));
+
+    // Had it counted, the tip would have ended and this retry would find nothing.
+    env.pic_setup
+        .pic
+        .advance_time(Duration::from_secs(5 * 60 + 1));
+    assert!(
+        env.claim(claimer, tip_id, code).is_ok(),
+        "the retry is told the payout happened"
+    );
+    assert_eq!(
+        env.balance(claimer),
+        Nat::from(TIP_AMOUNT),
+        "paid exactly once"
+    );
+    let row = env
+        .my_tips(env.sender)
+        .into_iter()
+        .find(|tip| tip.tip_id == tip_id)
+        .expect("the tip is on record");
+    assert_eq!(row.status, TipStatus::Claimed);
 }
 
 #[test]
