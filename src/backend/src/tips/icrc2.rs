@@ -137,25 +137,75 @@ fn classify(response: Result<Nat, TransferFromError>) -> Result<Nat, TransferFro
     }
 }
 
-thread_local! {
-    /// Places in use among the [`MAX_OPEN_TIP_LEDGER_CALLS`]. On the heap, so an
-    /// upgrade starts again at zero. The count can then only be low, never high:
-    /// a call still open across an upgrade loses its callback and goes
-    /// uncounted until it reaches its deadline, so no place is ever lost. In
-    /// production there is none, as Orbit stops the canister before installing
-    /// and a canister stops only once every call it made has returned.
-    static OPEN_LEDGER_CALLS: Cell<u32> = const { Cell::new(0) };
+/// The ledgers whose calls take places in the listed share of
+/// [`MAX_OPEN_TIP_LEDGER_CALLS`]: ICP and the main ck tokens, the standard
+/// ledgers most tips are sent in. Calls to any other ledger take places in the
+/// other share, so they can never use up the places these need.
+///
+/// A ledger missing from here still works, in the other share.
+const LISTED_TIP_LEDGERS: [&str; 6] = [
+    "ryjl3-tyaaa-aaaaa-aaaba-cai", // ICP
+    "mxzaz-hqaaa-aaaar-qaada-cai", // ckBTC
+    "ss2fx-dyaaa-aaaar-qacoq-cai", // ckETH
+    "xevnm-gaaaa-aaaar-qafnq-cai", // ckUSDC
+    "cngnf-vqaaa-aaaar-qag4q-cai", // ckUSDT
+    "ls5lp-lqaaa-aaaar-qb5oa-cai", // ckSOL
+];
 
-    /// Places in use per ledger, among the [`MAX_OPEN_CALLS_PER_TIP_LEDGER`]
-    /// each one has; a ledger with none in use has no entry. On the heap for the
-    /// same reason as [`OPEN_LEDGER_CALLS`].
+/// Which share of the [`MAX_OPEN_TIP_LEDGER_CALLS`] places a ledger's calls take.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Share {
+    /// One of [`LISTED_TIP_LEDGERS`]. No cap per ledger: that cap bounds what
+    /// oversized replies cost, and these standard ledgers send small ones, so it
+    /// would only hold back tips on the tokens used most.
+    Listed,
+    /// Any other ledger, held to [`MAX_OPEN_CALLS_PER_TIP_LEDGER`] each.
+    Unlisted,
+}
+
+impl Share {
+    fn of(ledger: &Principal) -> Self {
+        let id = ledger.to_text();
+        if LISTED_TIP_LEDGERS.contains(&id.as_str()) {
+            Self::Listed
+        } else {
+            Self::Unlisted
+        }
+    }
+
+    fn open_calls(self) -> &'static std::thread::LocalKey<Cell<u32>> {
+        match self {
+            Self::Listed => &OPEN_LISTED_LEDGER_CALLS,
+            Self::Unlisted => &OPEN_UNLISTED_LEDGER_CALLS,
+        }
+    }
+}
+
+thread_local! {
+    /// Places in use in the listed share of the [`MAX_OPEN_TIP_LEDGER_CALLS`].
+    /// On the heap, so an upgrade starts again at zero. The count can then only
+    /// be low, never high: a call still open across an upgrade loses its
+    /// callback and goes uncounted until it reaches its deadline, so no place is
+    /// ever lost. In production there is none, as Orbit stops the canister
+    /// before installing and a canister stops only once every call it made has
+    /// returned.
+    static OPEN_LISTED_LEDGER_CALLS: Cell<u32> = const { Cell::new(0) };
+
+    /// Places in use in the other share, on the heap for the same reason as
+    /// [`OPEN_LISTED_LEDGER_CALLS`].
+    static OPEN_UNLISTED_LEDGER_CALLS: Cell<u32> = const { Cell::new(0) };
+
+    /// Places in use per unlisted ledger, among the
+    /// [`MAX_OPEN_CALLS_PER_TIP_LEDGER`] each one has; a ledger with none in use
+    /// has no entry. On the heap for the same reason as
+    /// [`OPEN_LISTED_LEDGER_CALLS`].
     static OPEN_CALLS_PER_LEDGER: RefCell<BTreeMap<Principal, u32>> =
         const { RefCell::new(BTreeMap::new()) };
 }
 
-/// One of the [`MAX_OPEN_TIP_LEDGER_CALLS`] places for calls to a sender's
-/// ledger, and one of the [`MAX_OPEN_CALLS_PER_TIP_LEDGER`] places for that
-/// ledger, held for as long as the value lives.
+/// One of the [`MAX_OPEN_TIP_LEDGER_CALLS`] places in its ledger's [`Share`],
+/// and for an unlisted ledger one of the [`MAX_OPEN_CALLS_PER_TIP_LEDGER`]
+/// places for that ledger, held for as long as the value lives.
 ///
 /// The deadline bounds how long one call holds its reply reservation; this
 /// bounds how many calls hold one at the same time, which no deadline can,
@@ -169,53 +219,62 @@ thread_local! {
 #[must_use = "the place is given back as soon as this value is dropped"]
 pub struct LedgerCallSlot {
     ledger: Principal,
+    share: Share,
 }
 
 impl LedgerCallSlot {
     /// Takes a place for `caller`'s request to `ledger`.
     ///
     /// # Errors
-    /// A [`RateLimitError`] when every place is taken, or every place for
-    /// `ledger`, naming that cap and, as the window, the longest a place can
-    /// stay taken: two call deadlines, because a create keeps its place across
-    /// its fee and allowance reads.
+    /// A [`RateLimitError`] when every place in `ledger`'s share is taken, or
+    /// every place for `ledger`, naming that cap and, as the window, the longest
+    /// a place can stay taken: two call deadlines, because a create keeps its
+    /// place across its fee and allowance reads.
     pub fn acquire(caller: Principal, ledger: Principal) -> Result<Self, RateLimitError> {
         let turned_away = |max_calls| RateLimitError {
             max_calls,
             window_ns: 2 * u64::from(LEDGER_CALL_TIMEOUT_SECONDS) * 1_000_000_000,
             caller,
         };
-        OPEN_LEDGER_CALLS.with(|open| {
-            OPEN_CALLS_PER_LEDGER.with(|per_ledger| {
-                let mut per_ledger = per_ledger.borrow_mut();
-                let taken = open.get();
-                if taken >= MAX_OPEN_TIP_LEDGER_CALLS {
-                    return Err(turned_away(MAX_OPEN_TIP_LEDGER_CALLS));
-                }
-                let taken_for_ledger = per_ledger.get(&ledger).copied().unwrap_or(0);
-                if taken_for_ledger >= MAX_OPEN_CALLS_PER_TIP_LEDGER {
-                    return Err(turned_away(MAX_OPEN_CALLS_PER_TIP_LEDGER));
-                }
-                open.set(taken + 1);
-                per_ledger.insert(ledger, taken_for_ledger + 1);
-                Ok(Self { ledger })
-            })
+        let share = Share::of(&ledger);
+        share.open_calls().with(|open| {
+            let taken = open.get();
+            if taken >= MAX_OPEN_TIP_LEDGER_CALLS {
+                return Err(turned_away(MAX_OPEN_TIP_LEDGER_CALLS));
+            }
+            if share == Share::Unlisted {
+                OPEN_CALLS_PER_LEDGER.with(|per_ledger| {
+                    let mut per_ledger = per_ledger.borrow_mut();
+                    let taken_for_ledger = per_ledger.get(&ledger).copied().unwrap_or(0);
+                    if taken_for_ledger >= MAX_OPEN_CALLS_PER_TIP_LEDGER {
+                        return Err(turned_away(MAX_OPEN_CALLS_PER_TIP_LEDGER));
+                    }
+                    per_ledger.insert(ledger, taken_for_ledger + 1);
+                    Ok(())
+                })?;
+            }
+            open.set(taken + 1);
+            Ok(Self { ledger, share })
         })
     }
 }
 
 impl Drop for LedgerCallSlot {
     fn drop(&mut self) {
-        OPEN_LEDGER_CALLS.with(|open| open.set(open.get().saturating_sub(1)));
-        OPEN_CALLS_PER_LEDGER.with(|per_ledger| {
-            let mut per_ledger = per_ledger.borrow_mut();
-            if let Some(taken) = per_ledger.get_mut(&self.ledger) {
-                *taken = taken.saturating_sub(1);
-                if *taken == 0 {
-                    per_ledger.remove(&self.ledger);
+        self.share
+            .open_calls()
+            .with(|open| open.set(open.get().saturating_sub(1)));
+        if self.share == Share::Unlisted {
+            OPEN_CALLS_PER_LEDGER.with(|per_ledger| {
+                let mut per_ledger = per_ledger.borrow_mut();
+                if let Some(taken) = per_ledger.get_mut(&self.ledger) {
+                    *taken = taken.saturating_sub(1);
+                    if *taken == 0 {
+                        per_ledger.remove(&self.ledger);
+                    }
                 }
-            }
-        });
+            });
+        }
     }
 }
 
@@ -607,6 +666,57 @@ mod tests {
         assert!(
             OPEN_CALLS_PER_LEDGER.with(|per_ledger| per_ledger.borrow().is_empty()),
             "a ledger with no place in use keeps no entry"
+        );
+    }
+
+    /// Every listed id parses, so none of them falls into the other share
+    /// unnoticed.
+    #[test]
+    fn the_listed_ledgers_are_valid_ids() {
+        for id in LISTED_TIP_LEDGERS {
+            let ledger = Principal::from_text(id).expect("a listed ledger's id parses");
+            assert_eq!(Share::of(&ledger), Share::Listed, "{id}");
+        }
+        assert_eq!(Share::of(&Principal::from_slice(&[9])), Share::Unlisted);
+    }
+
+    /// The listed share stays open while every other place is taken, and one
+    /// listed ledger may use all of it, far past the cap an unlisted ledger has.
+    #[test]
+    fn a_listed_ledger_keeps_its_share_and_has_no_cap_of_its_own() {
+        let caller = Principal::from_slice(&[11]);
+        let unlisted = |i: u32| Principal::from_slice(&(1_000 + i).to_be_bytes());
+        let listed = Principal::from_text(LISTED_TIP_LEDGERS[0]).unwrap();
+
+        let _unlisted_places: Vec<LedgerCallSlot> = (0..MAX_OPEN_TIP_LEDGER_CALLS)
+            .map(|i| LedgerCallSlot::acquire(caller, unlisted(i)).expect("a place below the cap"))
+            .collect();
+        assert!(
+            LedgerCallSlot::acquire(caller, unlisted(MAX_OPEN_TIP_LEDGER_CALLS)).is_err(),
+            "the other share is full"
+        );
+
+        let mut listed_places: Vec<LedgerCallSlot> = (0..MAX_OPEN_TIP_LEDGER_CALLS)
+            .map(|_| LedgerCallSlot::acquire(caller, listed).expect("a place in the listed share"))
+            .collect();
+        assert_eq!(
+            LedgerCallSlot::acquire(caller, listed).err(),
+            Some(RateLimitError {
+                max_calls: MAX_OPEN_TIP_LEDGER_CALLS,
+                window_ns: 60_000_000_000,
+                caller,
+            }),
+            "the listed share has a cap of its own"
+        );
+
+        listed_places.pop();
+        assert!(
+            LedgerCallSlot::acquire(caller, listed).is_ok(),
+            "a place handed back is free again"
+        );
+        assert!(
+            OPEN_CALLS_PER_LEDGER.with(|per_ledger| !per_ledger.borrow().contains_key(&listed)),
+            "a listed ledger keeps no count of its own"
         );
     }
 
