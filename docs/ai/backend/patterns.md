@@ -206,11 +206,14 @@ answers when it likes and with what it likes, so:
   arrives (up to 2 MiB, over 5B cycles on a 34-node subnet), so turning the
   reply down saves nothing; not calling that canister again does. Calls already
   open to it by then still pay, so also cap the calls open to any one canister.
+- Decode the reply with a decoding and a skipping quota (a `DecoderConfig` for
+  `decode_one_with_config`), not with `Response::candid`, which sets neither.
+  The size check bounds the bytes; the quotas bound the work of reading them.
 
-Worked example: `LEDGER_CALL_TIMEOUT_SECONDS`, `LedgerCallSlot` and
-`MAX_LEDGER_REPLY_BYTES` with `check_reply_size` in
-[`tips/icrc2.rs`](../../../src/backend/src/tips/icrc2.rs), with the caps
-`MAX_OPEN_TIP_LEDGER_CALLS` and `MAX_OPEN_CALLS_PER_TIP_LEDGER` in
+Worked example: `LEDGER_CALL_TIMEOUT_SECONDS`, `LedgerCallSlot`,
+`MAX_LEDGER_REPLY_BYTES` with `check_reply_size`, and `decode_reply` with its
+two quotas in [`tips/icrc2.rs`](../../../src/backend/src/tips/icrc2.rs), with
+the caps `MAX_OPEN_TIP_LEDGER_CALLS` and `MAX_OPEN_CALLS_PER_TIP_LEDGER` in
 [`shared::types::tip`](../../../src/shared/src/types/tip.rs).
 
 ## Threshold signatures — chain-fusion signer only
