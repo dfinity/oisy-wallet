@@ -24,10 +24,29 @@ const LEDGER_CYCLES: u128 = 2_000_000_000_000;
 
 const WASM_PAGE_BYTES: u32 = 64 * 1024;
 
-/// Deploys a ledger whose `icrc1_fee`, `icrc2_allowance` and
-/// `icrc2_transfer_from` answer `fee`, `allowance` and `transfer_from`.
-pub fn deploy(pic: &PocketIc, fee: Answer, allowance: Answer, transfer_from: Answer) -> Principal {
-    let ledger = pic.create_canister();
+/// Deploys the same ledger as [`deploy`] at `ledger`, an id the test picks, such
+/// as one the backend treats differently. The id must belong to a subnet the
+/// `PocketIc` instance has.
+pub fn deploy_at(
+    pic: &PocketIc,
+    ledger: Principal,
+    fee: Answer,
+    allowance: Answer,
+    transfer_from: Answer,
+) -> Principal {
+    pic.create_canister_with_id(None, None, ledger)
+        .expect("the id belongs to a subnet of this instance and is free");
+    install(pic, ledger, fee, allowance, transfer_from);
+    ledger
+}
+
+fn install(
+    pic: &PocketIc,
+    ledger: Principal,
+    fee: Answer,
+    allowance: Answer,
+    transfer_from: Answer,
+) {
     pic.add_cycles(ledger, LEDGER_CYCLES);
     pic.install_canister(
         ledger,
@@ -39,6 +58,13 @@ pub fn deploy(pic: &PocketIc, fee: Answer, allowance: Answer, transfer_from: Ans
         vec![],
         None,
     );
+}
+
+/// Deploys a ledger whose `icrc1_fee`, `icrc2_allowance` and
+/// `icrc2_transfer_from` answer `fee`, `allowance` and `transfer_from`.
+pub fn deploy(pic: &PocketIc, fee: Answer, allowance: Answer, transfer_from: Answer) -> Principal {
+    let ledger = pic.create_canister();
+    install(pic, ledger, fee, allowance, transfer_from);
     ledger
 }
 

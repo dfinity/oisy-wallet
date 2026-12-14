@@ -219,20 +219,16 @@ impl TipEnv {
     fn deploy_uncovered_ledgers(&self, count: usize) -> Vec<Principal> {
         (0..count)
             .map(|_| {
-                scripted_ledger::deploy(
-                    &self.pic_setup.pic,
-                    Answer::Bytes(encode_one(Nat::from(TRANSFER_FEE)).unwrap()),
-                    Answer::Bytes(
-                        encode_one(Allowance {
-                            allowance: Nat::from(0u64),
-                            expires_at: None,
-                        })
-                        .unwrap(),
-                    ),
-                    Answer::Zeros(0),
-                )
+                let [fee, allowance, transfer_from] = uncovered_answers();
+                scripted_ledger::deploy(&self.pic_setup.pic, fee, allowance, transfer_from)
             })
             .collect()
+    }
+
+    /// The same ledger at `ledger`, an id the test picks.
+    fn deploy_uncovered_ledger_at(&self, ledger: Principal) -> Principal {
+        let [fee, allowance, transfer_from] = uncovered_answers();
+        scripted_ledger::deploy_at(&self.pic_setup.pic, ledger, fee, allowance, transfer_from)
     }
 
     /// Submits `count` creates together, taking `senders` and `ledgers` in
@@ -301,6 +297,23 @@ impl TipEnv {
         )
         .allowance
     }
+}
+
+/// What a ledger answers to `icrc1_fee`, `icrc2_allowance` and
+/// `icrc2_transfer_from` when it holds no allowance for anyone: a create on it
+/// reads both and comes back `Uncovered`.
+fn uncovered_answers() -> [Answer; 3] {
+    [
+        Answer::Bytes(encode_one(Nat::from(TRANSFER_FEE)).unwrap()),
+        Answer::Bytes(
+            encode_one(Allowance {
+                allowance: Nat::from(0u64),
+                expires_at: None,
+            })
+            .unwrap(),
+        ),
+        Answer::Zeros(0),
+    ]
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -1380,6 +1393,10 @@ fn ledger_calls_open_at_once_are_capped_for_creates_and_claims_together() {
     // ledger call before any ledger answers, so exactly one of them finds every
     // place taken, whichever one that is. The creates are spread over ledgers
     // that answer with no allowance, so none of them reaches the cap per ledger.
+    //
+    // A ledger the backend lists has places of its own: creates on one, more of
+    // them than an unlisted ledger may have open, all get a place while every
+    // other place is taken.
     let env = setup_tips();
     let tip_id = "tip-cap";
     let claim_code = "code-cap";
@@ -1390,21 +1407,28 @@ fn ledger_calls_open_at_once_are_capped_for_creates_and_claims_together() {
     // open calls, so the system would turn the last ones away for lack of cycles before the cap.
     env.pic_setup
         .pic
-        .add_cycles(env.pic_setup.canister_id(), 20_000_000_000_000);
+        .add_cycles(env.pic_setup.canister_id(), 80_000_000_000_000);
 
-    // Spread over fresh senders to stay inside the per-caller limit of 20 a minute.
-    let senders: Vec<Principal> = (0..3)
+    let places = usize::try_from(MAX_OPEN_TIP_LEDGER_CALLS).unwrap();
+    let places_per_ledger = usize::try_from(MAX_OPEN_CALLS_PER_TIP_LEDGER).unwrap();
+    // Spread over fresh senders to stay well inside the per-caller limit of 20 a minute.
+    let senders: Vec<Principal> = (0..places.div_ceil(15))
         .map(|i| {
             let sender = Principal::self_authenticating(format!("tip-cap-sender-{i}"));
             env.pic_setup.ensure_user_profile(sender);
             sender
         })
         .collect();
-    let places = usize::try_from(MAX_OPEN_TIP_LEDGER_CALLS).unwrap();
-    let places_per_ledger = usize::try_from(MAX_OPEN_CALLS_PER_TIP_LEDGER).unwrap();
     let ledgers = env.deploy_uncovered_ledgers(places.div_ceil(places_per_ledger));
+    // The ckBTC ledger's id, which the backend lists.
+    let listed = env.deploy_uncovered_ledger_at(
+        Principal::from_text("mxzaz-hqaaa-aaaar-qaada-cai").expect("the ckBTC ledger's id"),
+    );
 
     let creates = env.submit_creates_spread(&senders, &ledgers, places, "tip-cap");
+    let listed_creates: Vec<RawMessageId> = (0..=places_per_ledger)
+        .map(|i| env.submit_create_on(listed, env.sender, &format!("tip-cap-listed-{i}")))
+        .collect();
     let claim = env
         .pic_setup
         .pic
@@ -1434,6 +1458,14 @@ fn ledger_calls_open_at_once_are_capped_for_creates_and_claims_together() {
         Ok(_) => {}
         Err(TipError::RateLimited(limit)) => turned_away.push((claimer, limit)),
         other => panic!("a claim with a place pays: {other:?}"),
+    }
+    for message in listed_creates {
+        let reply = env.pic_setup.pic.await_call(message).unwrap();
+        assert_eq!(
+            decode_one::<Result<(), TipError>>(&reply).unwrap(),
+            Err(TipError::Uncovered),
+            "every create on the listed ledger got a place"
+        );
     }
 
     let [(caller, limit)] = turned_away.as_slice() else {
