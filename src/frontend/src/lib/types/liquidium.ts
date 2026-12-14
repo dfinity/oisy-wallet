@@ -55,6 +55,12 @@ export interface LiquidiumPortfolio {
 	healthFactorPercent: number;
 }
 
+// Lamports; see `getLiquidiumSolNativeOutflow`.
+export interface LiquidiumSolNativeOutflow {
+	minimum: bigint;
+	fee: bigint;
+}
+
 export interface LiquidiumStoreData {
 	markets: LiquidiumMarket[];
 	// null when the user has no profile / no positions yet.
@@ -62,3 +68,6 @@ export interface LiquidiumStoreData {
 	// SDK USD prices for the borrow form's USD math. Empty until loaded.
 	assetPrices: AssetPrices;
 }
+
+// A rail minimum Review waits for: still loading, or it could not be read.
+export type LiquidiumRailMinimumState = 'loading' | 'unavailable';

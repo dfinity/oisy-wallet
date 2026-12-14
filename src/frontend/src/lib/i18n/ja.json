@@ -2,7 +2,7 @@
 	"borrow": {
 		"text": {
 			"header_title": "借りるへようこそ！",
-			"header_description": "売却せずに流動性を得られます。BTCやICPなどを担保にステーブルコインを借り入れましょう。",
+			"header_description": "売却せずに流動性を得られます。BTC、ICP、SOLなどを担保にステーブルコインを借り入れましょう。",
 			"borrowing_options": "借入オプション",
 			"borrowing_potential": "借入可能額",
 			"borrowing_power_hint": "資産を担保として提供した場合に、最良の金利でどれくらい借り入れできるかの見積もりです。",
@@ -2985,6 +2985,8 @@
 			"minimum_borrow": "最低借入額",
 			"provider": "プロバイダー",
 			"funds_delivered_to": "資金の送付先",
+			"payout_fee": "ネットワーク手数料",
+			"you_receive": "受取額",
 			"your_oisy_address": "あなたの$oisy_shortアドレス",
 			"borrow_risk_info": "借入するとヘルスファクターが下がります。下がりすぎると担保が清算される可能性があります。",
 			"borrow_activation_fee_info": "Liquidiumは借入額に$fee%のアクティベーション手数料を上乗せします。",
@@ -3009,6 +3011,7 @@
 			"withdraw_exceeds_free_collateral": "負債が残っている間は、自由担保額を超えて引き出すことはできません。",
 			"withdraw_exceeds_supplied": "金額が供給残高を超えています。",
 			"withdraw_prices_unavailable": "価格は一時的に利用できません。読み込まれるまで引き出しは無効になっています。",
+			"rail_minimum_unavailable": "このネットワークの最低金額を読み込めませんでした。しばらくしてからもう一度お試しください。",
 			"withdraw_risk_info": "担保を引き出すとヘルスファクターが下がります。下がりすぎると残りの担保が清算される可能性があります。",
 			"withdraw_at_risk_warning": "この引き出しによりヘルスファクターが大きく下がります。",
 			"withdraw_high_risk_warning": "この引き出しによりポジションが清算に近づきます。",
@@ -3031,8 +3034,8 @@
 		"info": {
 			"title": "Liquidiumとは",
 			"description": "Liquidiumは分散型かつノンカストディアルなレンディングプロトコルで、複数のブロックチェーンネットワークをまたいで供給または借入ができます。Internet Computer上に構築されており、中央集権的なブリッジやラップドトークンなしでクロスチェーンレンディングを実現します。",
-			"fact_1_title": "BTCで収益を得る",
-			"fact_1_description": "Bitcoinを貸し出して、担保過剰型ローンから利回りを得られます。",
+			"fact_1_title": "BTCとSOLで収益を得る",
+			"fact_1_description": "BitcoinやSolanaを貸し出して、担保過剰型ローンから利回りを得られます。",
 			"fact_2_title": "ノンカストディアル",
 			"fact_2_description": "預け入れはオンチェーンのスマートコントラクトによって保護されており、中央集権的な管理はありません。",
 			"fact_3_title": "ネイティブ、クロスチェーン",

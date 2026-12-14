@@ -2,7 +2,7 @@
 	"borrow": {
 		"text": {
 			"header_title": "Bienvenue dans Emprunter !",
-			"header_description": "Accédez à des liquidités sans vendre. Empruntez des stablecoins contre vos BTC, ICP et plus encore.",
+			"header_description": "Accédez à des liquidités sans vendre. Empruntez des stablecoins contre vos BTC, ICP, SOL et plus encore.",
 			"borrowing_options": "Options d'emprunt",
 			"borrowing_potential": "Potentiel d'emprunt",
 			"borrowing_power_hint": "Une estimation du montant que vous pourriez emprunter si vous fournissiez vos actifs en garantie, au meilleur taux disponible.",
@@ -2985,6 +2985,8 @@
 			"minimum_borrow": "Emprunt minimum",
 			"provider": "Fournisseur",
 			"funds_delivered_to": "Fonds envoyés à",
+			"payout_fee": "Frais de réseau",
+			"you_receive": "Vous recevez",
 			"your_oisy_address": "Votre adresse $oisy_short",
 			"borrow_risk_info": "Emprunter réduit votre facteur de santé. S'il descend trop bas, votre garantie peut être liquidée.",
 			"borrow_activation_fee_info": "Liquidium ajoute des frais d'activation de $fee % en plus du montant emprunté.",
@@ -3009,6 +3011,7 @@
 			"withdraw_exceeds_free_collateral": "Vous ne pouvez pas retirer plus que votre garantie libre tant qu'une dette est ouverte.",
 			"withdraw_exceeds_supplied": "Le montant dépasse votre solde fourni.",
 			"withdraw_prices_unavailable": "Les prix sont temporairement indisponibles. Le retrait est désactivé jusqu'à leur chargement.",
+			"rail_minimum_unavailable": "Le montant minimum pour ce réseau n'a pas pu être chargé. Veuillez réessayer plus tard.",
 			"withdraw_risk_info": "Retirer une garantie réduit votre facteur de santé. S'il descend trop bas, votre garantie restante peut être liquidée.",
 			"withdraw_at_risk_warning": "Ce retrait réduit sensiblement votre facteur de santé.",
 			"withdraw_high_risk_warning": "Ce retrait rapproche votre position de la liquidation.",
@@ -3031,8 +3034,8 @@
 		"info": {
 			"title": "Qu'est-ce que Liquidium",
 			"description": "Liquidium est un protocole de prêt décentralisé et non custodial où vous pouvez fournir ou emprunter sur plusieurs réseaux blockchain. Construit sur Internet Computer, il permet des prêts cross-chain sans ponts centralisés ni tokens enveloppés.",
-			"fact_1_title": "Gagnez avec votre BTC",
-			"fact_1_description": "Prêtez votre Bitcoin pour obtenir un rendement sur des prêts surcollatéralisés.",
+			"fact_1_title": "Gagnez avec votre BTC et votre SOL",
+			"fact_1_description": "Prêtez votre Bitcoin ou votre Solana pour obtenir un rendement sur des prêts surcollatéralisés.",
 			"fact_2_title": "Non custodial",
 			"fact_2_description": "Les dépôts sont sécurisés par des smart contracts onchain, sans contrôle centralisé.",
 			"fact_3_title": "Natif, Cross-Chain",

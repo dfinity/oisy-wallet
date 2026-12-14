@@ -2,7 +2,7 @@
 	"borrow": {
 		"text": {
 			"header_title": "Chào mừng đến với Vay!",
-			"header_description": "Tiếp cận thanh khoản mà không cần bán. Vay stablecoin bằng cách thế chấp BTC, ICP và nhiều tài sản khác của bạn.",
+			"header_description": "Tiếp cận thanh khoản mà không cần bán. Vay stablecoin bằng cách thế chấp BTC, ICP, SOL và nhiều tài sản khác của bạn.",
 			"borrowing_options": "Tùy chọn vay",
 			"borrowing_potential": "Tiềm năng vay",
 			"borrowing_power_hint": "Ước tính số tiền bạn có thể vay nếu thế chấp tài sản của mình, theo mức lãi suất tốt nhất hiện có.",
@@ -2985,6 +2985,8 @@
 			"minimum_borrow": "Khoản vay tối thiểu",
 			"provider": "Nhà cung cấp",
 			"funds_delivered_to": "Tiền được gửi đến",
+			"payout_fee": "Phí mạng",
+			"you_receive": "Bạn nhận được",
 			"your_oisy_address": "Địa chỉ $oisy_short của bạn",
 			"borrow_risk_info": "Vay tiền làm giảm hệ số sức khỏe của bạn. Nếu giảm quá thấp, tài sản thế chấp của bạn có thể bị thanh lý.",
 			"borrow_activation_fee_info": "Liquidium cộng thêm phí kích hoạt $fee% vào số tiền vay.",
@@ -3009,6 +3011,7 @@
 			"withdraw_exceeds_free_collateral": "Bạn không thể rút nhiều hơn tài sản thế chấp tự do trong khi vẫn còn khoản nợ chưa thanh toán.",
 			"withdraw_exceeds_supplied": "Số tiền vượt quá số dư đã cung cấp của bạn.",
 			"withdraw_prices_unavailable": "Giá tạm thời không khả dụng. Việc rút tiền bị vô hiệu hóa cho đến khi giá được tải.",
+			"rail_minimum_unavailable": "Không thể tải số tiền tối thiểu cho mạng này. Vui lòng thử lại sau.",
 			"withdraw_risk_info": "Rút tài sản thế chấp làm giảm hệ số sức khỏe của bạn. Nếu giảm quá thấp, tài sản thế chấp còn lại của bạn có thể bị thanh lý.",
 			"withdraw_at_risk_warning": "Khoản rút này làm giảm đáng kể hệ số sức khỏe của bạn.",
 			"withdraw_high_risk_warning": "Khoản rút này đưa vị thế của bạn đến gần mức thanh lý.",
@@ -3031,8 +3034,8 @@
 		"info": {
 			"title": "Liquidium là gì",
 			"description": "Liquidium là một giao thức cho vay phi tập trung, không lưu ký, cho phép bạn cung cấp hoặc vay trên nhiều mạng blockchain. Được xây dựng trên Internet Computer, nó cho phép cho vay xuyên chuỗi mà không cần cầu nối tập trung hay token bọc (wrapped).",
-			"fact_1_title": "Kiếm lời từ BTC của bạn",
-			"fact_1_description": "Cho vay Bitcoin của bạn để kiếm lợi suất từ các khoản vay có thế chấp vượt mức.",
+			"fact_1_title": "Kiếm lời từ BTC và SOL của bạn",
+			"fact_1_description": "Cho vay Bitcoin hoặc Solana của bạn để kiếm lợi suất từ các khoản vay có thế chấp vượt mức.",
 			"fact_2_title": "Không lưu ký",
 			"fact_2_description": "Khoản tiền gửi được bảo vệ bởi hợp đồng thông minh on-chain, không có sự kiểm soát tập trung.",
 			"fact_3_title": "Bản địa, xuyên chuỗi",
