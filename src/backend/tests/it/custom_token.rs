@@ -293,6 +293,69 @@ fn test_set_custom_token_accepts_allowed_external_content_source_urls_at_limit()
     assert_eq!(result, Ok(()));
 }
 
+/// 42 characters, as decoding requires, but not hex.
+fn evm_address_that_is_not_hex() -> ErcTokenId {
+    ErcTokenId(format!("0x{}", "g".repeat(40)))
+}
+
+#[test]
+fn test_set_custom_token_rejects_an_evm_address_that_is_not_hex() {
+    let pic_setup = setup();
+
+    let caller = Principal::from_text(CALLER).unwrap();
+    pic_setup.ensure_user_profile(caller);
+
+    let token = CustomToken {
+        token: Token::Erc20(ErcToken {
+            token_address: evm_address_that_is_not_hex(),
+            chain_id: *ERC20_CHAIN_ID,
+        }),
+        ..ERC20_TOKEN.clone()
+    };
+
+    let result = pic_setup.update::<()>(caller, "set_custom_token", token);
+
+    assert!(result.is_err());
+    assert!(result
+        .unwrap_err()
+        .contains("token_address should be 0x followed by 40 hex digits"));
+    assert_eq!(
+        pic_setup.update::<Vec<CustomToken>>(caller, "list_custom_tokens", ()),
+        Ok(Vec::new())
+    );
+}
+
+#[test]
+fn test_set_many_custom_tokens_rejects_an_evm_address_that_is_not_hex() {
+    let pic_setup = setup();
+
+    let caller = Principal::from_text(CALLER).unwrap();
+    pic_setup.ensure_user_profile(caller);
+
+    let tokens = vec![
+        USER_TOKEN.clone(),
+        CustomToken {
+            token: Token::Erc721(ErcToken {
+                token_address: evm_address_that_is_not_hex(),
+                chain_id: *ERC721_CHAIN_ID,
+            }),
+            ..ERC721_TOKEN.clone()
+        },
+    ];
+
+    let result = pic_setup.update::<()>(caller, "set_many_custom_tokens", tokens);
+
+    assert!(result.is_err());
+    assert!(result
+        .unwrap_err()
+        .contains("token_address should be 0x followed by 40 hex digits"));
+    assert_eq!(
+        pic_setup.update::<Vec<CustomToken>>(caller, "list_custom_tokens", ()),
+        Ok(Vec::new()),
+        "Nothing of the list should be saved."
+    );
+}
+
 fn test_add_custom_token(user_token: &CustomToken) {
     let pic_setup = setup();
 
