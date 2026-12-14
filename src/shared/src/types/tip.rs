@@ -41,6 +41,16 @@ pub const MAX_OPEN_TIP_LEDGER_CALLS: u32 = 50;
 /// canister.
 pub const MAX_OPEN_CALLS_PER_TIP_LEDGER: u32 = 5;
 
+/// Most payouts of one sender's tips that may fail within an hour.
+///
+/// A refused payout puts the tip back, so its code can call the ledger again
+/// from any principal, and whether a payout pays is up to the sender. Each
+/// payout that does not pay out is therefore charged to the tip's sender, and a
+/// claim of one of their tips over this is answered with
+/// [`TipError::RateLimited`] before anything leaves the canister. `u32` because
+/// [`RateLimitError::max_calls`] carries it.
+pub const MAX_FAILED_TIP_PAYOUTS_PER_SENDER: u32 = 20;
+
 /// Upper bound on the stored `tip_id`, in bytes. The client generates a
 /// 128-bit random id, base64url-encoded (22 ASCII characters); this is
 /// generous headroom rather than a protocol-locked length. `u32` because it

@@ -5,7 +5,7 @@ use std::{
 
 use candid::Principal;
 use ic_cdk::api::msg_caller;
-use shared::types::signer::RateLimitError;
+use shared::types::{signer::RateLimitError, tip::MAX_FAILED_TIP_PAYOUTS_PER_SENDER};
 
 thread_local! {
     /// High-frequency guard rate limiter checked **before** any inter-canister
@@ -134,12 +134,25 @@ thread_local! {
     ///
     /// No shared tier. A wrong code is turned down from state alone, before any
     /// ledger call, and a claim code carries 128 random bits, so no number of
-    /// principals can guess one. The ledger calls of a claim with the right code
-    /// are bounded by the open-call places in `tips::icrc2`. A shared tier would
-    /// add no bound, only a budget that principals made for nothing could use up
-    /// for every claimer.
+    /// principals can guess one. A claim with the right code either pays out,
+    /// which ends the tip, or is charged to the tip's sender in
+    /// [`FAILED_TIP_PAYOUT_RATE_LIMITER`]. A shared tier would add no bound,
+    /// only a budget that principals made for nothing could use up for every
+    /// claimer.
     pub(crate) static CLAIM_TIP_RATE_LIMITER: TieredRateLimiter =
         TieredRateLimiter::without_shared_tiers(20, 200);
+
+    /// Rate-limits the tip payouts that do not pay out:
+    /// [`MAX_FAILED_TIP_PAYOUTS_PER_SENDER`] an hour, keyed by the tip's sender
+    /// rather than by the claimer.
+    ///
+    /// `claim_tip` checks it once the code has matched and before the ledger
+    /// call, and charges it for every payout that does not come back paid,
+    /// refused or unanswered alike. Keyed by sender, the failures of one
+    /// sender's tips hold back the claims of that sender's tips only; a budget
+    /// shared by every claim would let them hold back every claimer.
+    pub(crate) static FAILED_TIP_PAYOUT_RATE_LIMITER: RateLimiter =
+        RateLimiter::new(MAX_FAILED_TIP_PAYOUTS_PER_SENDER, 60 * 60 * 1_000_000_000);
 
     /// Rate-limits `cancel_tip`, per caller only. Cheap state-only work on the
     /// caller's own tips, so the tiers exist to keep a loop from writing to

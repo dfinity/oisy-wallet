@@ -132,6 +132,11 @@ principals, and principals cost nothing to make, so:
   only (`TieredRateLimiter::without_shared_tiers`): a shared tier there bounds
   no cost and only lets one person with many principals turn every other caller
   away. Examples: `claim_tip`, `cancel_tip`, `set_tip_secret`.
+- When someone other than the caller decides whether paid work fails and can
+  be tried again, key its limit by that party. A refused tip payout puts the
+  tip back for its code to be claimed again from any principal, so `claim_tip`
+  charges each payout that does not pay out to the tip's sender
+  (`FAILED_TIP_PAYOUT_RATE_LIMITER`), not to the claimer.
 - A value that is the same for every caller is cached after the first call and
   gets an ordinary per-caller `RateLimiter`: `get_personal_notes_vetkey_public_key`,
   `get_tip_vetkey_public_key`.

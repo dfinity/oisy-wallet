@@ -22,13 +22,14 @@ use shared::types::{
     signer::RateLimitError,
     tip::{
         CreateTipRequest, MyTip, PublicTip, SetTipSecretRequest, TipClaim, TipClaimRequest,
-        TipDetails, TipError, TipStatus, MAX_OPEN_CALLS_PER_TIP_LEDGER, MAX_OPEN_TIP_LEDGER_CALLS,
-        TIP_CLAIM_IN_FLIGHT_TIMEOUT_NS, TIP_PAYOUT_DEDUP_WINDOW_NS,
+        TipDetails, TipError, TipStatus, MAX_FAILED_TIP_PAYOUTS_PER_SENDER,
+        MAX_OPEN_CALLS_PER_TIP_LEDGER, MAX_OPEN_TIP_LEDGER_CALLS, TIP_CLAIM_IN_FLIGHT_TIMEOUT_NS,
+        TIP_PAYOUT_DEDUP_WINDOW_NS,
     },
 };
 
 use crate::utils::{
-    icrc1_ledger::{self, Allowance, TRANSFER_FEE},
+    icrc1_ledger::{self, Allowance, TransferFromError, TRANSFER_FEE},
     ii::IICanister,
     pocketic::{controller, setup_with_ii, PicBackend, PicCanisterTrait},
     scripted_ledger::{self, Answer},
@@ -986,6 +987,88 @@ fn wrong_codes_from_many_principals_leave_the_claim_open() {
     let claimer = Principal::self_authenticating("holds-the-right-code");
     env.claim(claimer, tip_id, claim_code)
         .expect("the claim is paid");
+    assert_eq!(env.balance(claimer), Nat::from(TIP_AMOUNT));
+}
+
+#[test]
+fn a_senders_failed_payouts_stop_reaching_the_ledger_once_their_budget_is_used() {
+    // A refused payout puts the tip back, so its code could keep the ledger
+    // called from any number of principals. Each payout that does not pay out is
+    // charged to the tip's sender instead: once that budget is used up, claims of
+    // the sender's tips stop before the ledger, while another sender's tip still
+    // pays, and an hour on the budget is back.
+    let env = setup_tips();
+    let tip_id = "tip-failing-payouts";
+    let claim_code = "claim-code-failing-payouts";
+    // Live past the hour the budget runs for.
+    let expires_at_ns = now_ns(&env.pic_setup) + 2 * ONE_HOUR_NS;
+    env.approve(tip_id, TIP_AMOUNT + TRANSFER_FEE, Some(expires_at_ns));
+    assert_eq!(
+        env.create(tip_id, claim_code, TIP_AMOUNT, expires_at_ns),
+        Ok(())
+    );
+    env.approve(tip_id, 0, None);
+
+    // Each from a principal of its own, so no claimer's own limit holds them back.
+    for i in 0..MAX_FAILED_TIP_PAYOUTS_PER_SENDER {
+        let claimer = Principal::self_authenticating(format!("failing-payout-{i}"));
+        assert_eq!(
+            env.claim(claimer, tip_id, claim_code),
+            Err(TipError::Uncovered),
+            "a payout within the sender's budget reaches the ledger"
+        );
+    }
+
+    // Covered again, the tip would pay at once, so a claim turned away now made
+    // no ledger call.
+    env.approve(tip_id, TIP_AMOUNT + TRANSFER_FEE, Some(expires_at_ns));
+    let claimer = Principal::self_authenticating("claims-past-the-budget");
+    assert_eq!(
+        env.claim(claimer, tip_id, claim_code),
+        Err(TipError::RateLimited(RateLimitError {
+            max_calls: MAX_FAILED_TIP_PAYOUTS_PER_SENDER,
+            window_ns: ONE_HOUR_NS,
+            caller: claimer,
+        })),
+        "the sender's budget is used up, and the claimer is the one named"
+    );
+    assert_eq!(env.balance(claimer), Nat::from(0u8));
+
+    // Another sender's tip is not held back.
+    let other_sender = env.ii_sender("tip-sender-whose-payouts-pay");
+    let paying_ledger = scripted_ledger::deploy(
+        &env.pic_setup.pic,
+        Answer::Bytes(encode_one(Nat::from(TRANSFER_FEE)).unwrap()),
+        Answer::Bytes(
+            encode_one(Allowance {
+                allowance: Nat::from(TIP_AMOUNT + TRANSFER_FEE),
+                expires_at: None,
+            })
+            .unwrap(),
+        ),
+        Answer::Bytes(encode_one(Ok::<Nat, TransferFromError>(Nat::from(7u64))).unwrap()),
+    );
+    let other_tip = "tip-of-a-sender-whose-payouts-pay";
+    let created = env
+        .pic_setup
+        .pic
+        .await_call(env.submit_create_on(paying_ledger, other_sender, other_tip))
+        .unwrap();
+    assert_eq!(
+        decode_one::<Result<(), TipError>>(&created).unwrap(),
+        Ok(())
+    );
+    let paid = env
+        .claim(claimer, other_tip, other_tip)
+        .expect("a tip of another sender still pays");
+    assert_eq!(paid.block_index, Nat::from(7u64));
+
+    // An hour on, the sender's budget is back and the tip pays.
+    env.pic_setup
+        .pic
+        .advance_time(Duration::from_nanos(ONE_HOUR_NS + 1));
+    env.claim(claimer, tip_id, claim_code)
+        .expect("the budget is back an hour on");
     assert_eq!(env.balance(claimer), Nat::from(TIP_AMOUNT));
 }
 
