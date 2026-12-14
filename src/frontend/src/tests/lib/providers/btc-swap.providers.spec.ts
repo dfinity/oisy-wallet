@@ -183,30 +183,26 @@ describe('btc-swap.providers', () => {
 			expect(keys(btcSwapProviders)).not.toContain(SwapProvider.RIFT);
 		});
 
-		it('should register Rift last once its flag is on and BTC is sent through the backend', async () => {
-			btcSendViaBackend.enabled = true;
+		// The deposit goes through the Chain Fusion Signer, as any BTC send, so the backend send path
+		// plays no part.
+		it.each([false, true])(
+			'should register Rift last once its flag is on, the backend send path on: %s',
+			async (viaBackend) => {
+				btcSendViaBackend.enabled = viaBackend;
 
-			const providers = await loadProviders({ rift: true });
+				const providers = await loadProviders({ rift: true });
 
-			expect(keys(providers).at(-1)).toBe(SwapProvider.RIFT);
-			expect(providers.every(({ isEnabled }) => isEnabled)).toBeTruthy();
-		});
-
-		// The row is created between signing and broadcasting, which only the backend path allows.
-		it('should leave Rift out while BTC is not sent through the backend', async () => {
-			expect(keys(await loadProviders({ rift: true }))).not.toContain(SwapProvider.RIFT);
-		});
+				expect(keys(providers).at(-1)).toBe(SwapProvider.RIFT);
+				expect(providers.every(({ isEnabled }) => isEnabled)).toBeTruthy();
+			}
+		);
 
 		it('should leave Rift out while its flag is off', async () => {
-			btcSendViaBackend.enabled = true;
-
 			expect(keys(await loadProviders({ rift: false }))).not.toContain(SwapProvider.RIFT);
 		});
 
 		// The destinations themselves are `riftBtcSupportedDestinations`'s, tested with its service.
 		it('should list native BTC, and every EVM destination', async () => {
-			btcSendViaBackend.enabled = true;
-
 			const rift = (await loadProviders({ rift: true })).find(
 				({ key }) => key === SwapProvider.RIFT
 			);

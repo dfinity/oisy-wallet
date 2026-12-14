@@ -168,9 +168,9 @@ New `src/frontend/src/env/rest/rift.env.ts`:
 - The flag gates **new** quotes and orders only. Rift rows that already exist are polled, refreshed
   and shown whatever its value, as LI.FI's are: turning it off while a deposit settles must not
   strand the row or skip its balance refresh.
-- The BTC → EVM entry is enabled only while `BTC_SEND_VIA_BACKEND_ENABLED` is on too (as
-  `LIFI_BTC_PROVIDER_ENABLED` is): only the backend path signs before broadcasting, which the row
-  needs (see [Active User Transactions](#active-user-transactions)).
+- The BTC → EVM entry needs nothing more: its deposit goes through the Chain Fusion Signer, as every
+  plain BTC send does since the backend's BTC send endpoints were disabled (#14906). PR 4 times the
+  row to that path (see [Active User Transactions](#active-user-transactions)).
 - `RIFT_API_URL = 'https://api.rift.trade'`.
 - `RIFT_API_KEY: string | undefined = import.meta.env.VITE_RIFT_API_KEY`: one key per environment,
   shipped in the bundle as LI.FI's is. Request an origin restriction from Rift if it offers one.
@@ -555,10 +555,9 @@ Each PR is atomic and updates `docs/ai/PRODUCT.md` when it changes behaviour.
 2. **Frontend foundation:** `SwapProvider.RIFT`, `rift.env.ts` (`RIFT_SWAP_ENABLED = false`),
    `rift.rest.ts` and `rift.ts` types, `rift.utils.ts` asset ids (native ids pinned from a live call),
    the `swapService` stub, `swapProvidersDetails` entry and placeholder logo. No behaviour change.
-3. **BTC → EVM quoting and presentation:** the `btcSwapProviders` entry (which also requires
-   `BTC_SEND_VIA_BACKEND_ENABLED`), quote checks, offer mapping, cadence, `SwapDetailsRift`,
-   `SwapRiftEstimateWarning`, the BTC fee row, their three [i18n keys](#i18n) and the widened gates.
-   The flag is still `false`.
+3. **BTC → EVM quoting and presentation:** the `btcSwapProviders` entry, quote checks, offer
+   mapping, cadence, `SwapDetailsRift`, `SwapRiftEstimateWarning`, the BTC fee row, their three
+   [i18n keys](#i18n) and the widened gates. The flag is still `false`.
 4. **BTC → EVM execution and tracking:** pre-send checks, `fetchRiftBtcSwap`, `SwapBtcWizard`
    dispatch, the poller and utils, loader and item branches, analytics and the error
    [i18n keys](#i18n). The flag becomes `LOCAL || STAGING`.

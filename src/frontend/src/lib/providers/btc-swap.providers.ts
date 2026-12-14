@@ -32,10 +32,6 @@ import { buildNearIntentsSupportedDestinations } from '$lib/utils/near-intents-s
 const LIFI_BTC_PROVIDER_ENABLED =
 	LIFI_SWAP_ENABLED && LIFI_BTC_SWAP_ENABLED && BTC_SEND_VIA_BACKEND_ENABLED;
 
-// Native BTC through the backend's send path only, as for LI.FI: a Rift deposit is tracked by a row
-// created between signing and broadcasting, which only that path allows.
-const RIFT_BTC_PROVIDER_ENABLED = RIFT_SWAP_ENABLED && BTC_SEND_VIA_BACKEND_ENABLED;
-
 /**
  * Providers that quote a swap whose *source* is a Bitcoin token.
  *
@@ -87,14 +83,15 @@ export const btcSwapProviders: BtcSwapProviderConfig[] = [
 				} satisfies BtcSwapProviderConfig
 			]
 		: []),
-	...(RIFT_BTC_PROVIDER_ENABLED
+	// A plain transfer to the order's deposit address, through the Chain Fusion Signer as any BTC send.
+	...(RIFT_SWAP_ENABLED
 		? [
 				{
 					key: SwapProvider.RIFT,
 					// Read when called, as LI.FI's are: Rift's execution, in the same service, will need
 					// `swap.services`, which imports this registry.
 					getQuote: (params: BtcQuoteParams) => fetchRiftBtcSwapQuote(params),
-					isEnabled: RIFT_BTC_PROVIDER_ENABLED,
+					isEnabled: RIFT_SWAP_ENABLED,
 					getSupportedTokens: () => riftBtcSupportedTokens(),
 					getSupportedDestinations: (params) => riftBtcSupportedDestinations(params)
 				} satisfies BtcSwapProviderConfig
