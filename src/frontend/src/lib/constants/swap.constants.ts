@@ -161,16 +161,18 @@ export const RIFT_MIN_REQUEST_INTERVAL_MS = 1_000;
 // How long Rift is left alone after a 429 that carries no usable `Retry-After`.
 export const RIFT_DEFAULT_RETRY_AFTER_MS = 5_000;
 
-// The deadline of a single Rift request, once the limiter has let it start. The active-transaction
-// tick awaits each provider's poller in turn, so a stalled request would stall every other row.
+// The deadline of a single Rift request, once the limiter has let it start. The poller reads its rows
+// one after another, and the next round waits for this one, so a stalled request would stall every
+// other Rift row.
 export const RIFT_REQUEST_TIMEOUT_MS = 10_000;
 
 // Rift is re-quoted at most this often for unchanged inputs, as LI.FI is, rather than on every
 // periodic tick: the whole session shares one request per second with the active-transaction poller.
 export const RIFT_QUOTE_REFRESH_INTERVAL_MS = 30_000;
 
-// Rift orders read per active-transaction tick, least recently read first. Every request starts at
-// least a second after the last, and the other providers' pollers run in the same tick.
+// Rift orders read per round, least recently read first, with at most one round a tick. Every request
+// starts at least a second after the last, so polling never takes all of Rift's budget of one request
+// a second.
 export const RIFT_MAX_ORDER_READS_PER_TICK = 3;
 
 // LI.FI's recommended `/status` cadence: every 10 s for the first minute after the row is created,

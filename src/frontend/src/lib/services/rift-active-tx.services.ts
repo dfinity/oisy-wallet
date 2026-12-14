@@ -81,8 +81,8 @@ const pollRiftActiveUserTransaction = async ({
  * Advances the pending Rift rows from `GET /order/{id}`, one read after another through the client's
  * limiter, whatever `RIFT_SWAP_ENABLED` says: a row can outlive the flag.
  *
- * A round reads at most `RIFT_MAX_ORDER_READS_PER_TICK` rows, least recently read first, since the
- * other providers' pollers share the tick. A 429 ends the round, and the row that got it counts as
+ * A round reads at most `RIFT_MAX_ORDER_READS_PER_TICK` rows, least recently read first, so that
+ * polling never takes all of Rift's budget. A 429 ends the round, and the row that got it counts as
  * read, so the next round starts with the rows this one did not reach. While Rift holds requests
  * back after a 429, a round reads nothing. Any other failure, a 404 or an unreadable answer
  * included, leaves the row as it is.
@@ -99,8 +99,8 @@ export const pollRiftActiveUserTransactions = async ({
 		.slice(0, RIFT_MAX_ORDER_READS_PER_TICK);
 
 	for (const tx of round) {
-		// A read now would wait out the rest of a 429's `Retry-After`, and with it the tick every
-		// provider's poller shares: the rest of the round waits for a later tick instead.
+		// A read now would wait out the rest of a 429's `Retry-After`, and the next round would wait for
+		// this one: the rest of the round waits for a later tick instead.
 		if (isRiftRateLimited()) {
 			return;
 		}

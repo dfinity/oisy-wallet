@@ -1,5 +1,9 @@
 import { sendBtc } from '$btc/services/btc-send.services';
-import { isDefinitiveBtcSendRefusal } from '$btc/utils/btc-send.utils';
+import { BtcBroadcastUnconfirmedError } from '$btc/types/btc-send';
+import {
+	isDefinitiveBtcSendRefusal,
+	isUnclearBtcBroadcastOutcome
+} from '$btc/utils/btc-send.utils';
 import type { ActiveUserTransactionData } from '$declarations/backend/backend.did';
 import { RIFT_BTC_ASSET_ID, RIFT_INTEGRATOR_ID } from '$env/rest/rift.env';
 import { BTC_MAINNET_TOKEN } from '$env/tokens/tokens.btc.env';
@@ -279,7 +283,8 @@ const assertRiftOrderAwaitsDeposit = async ({ orderId }: { orderId: string }): P
  * The deposit's txid is added to the row once broadcast. A row whose deposit was not sent is deleted:
  * after a refused re-check, and after a send a canister refused outright. After any other failure the
  * deposit may have gone out, so the row stays for the poller, which fails it once the order expires,
- * and the destination token is enabled as after a sent deposit.
+ * the destination token is enabled as after a sent deposit, and the swap fails as an unclear
+ * broadcast (`BtcBroadcastUnconfirmedError`).
  *
  * Whatever the outcome, the reviewed quote is dropped: a quote is ordered once, and a new swap, even
  * one with the same inputs, starts from a fresh quote, and so a new order.
@@ -372,13 +377,20 @@ export const fetchRiftBtcSwap = async ({
 			} else {
 				if (isDefinitiveBtcSendRefusal(err)) {
 					await deleteUnbroadcastActiveUserTransaction({ identity, id: rowId });
-				} else {
-					// The deposit may have gone out, so the destination is enabled as after a sent one: the
-					// swapped asset must not land in a token the user cannot see.
-					await enableSwapDestinationToken({ destinationToken, identity });
+
+					throw err;
 				}
 
-				throw err;
+				// The deposit may have gone out, so the destination is enabled as after a sent one: the
+				// swapped asset must not land in a token the user cannot see.
+				await enableSwapDestinationToken({ destinationToken, identity });
+
+				// A lost answer from the signer is no typed error, yet as unclear as the backend's open
+				// answers: the wizard then warns and closes rather than offer the form, whose fresh quote
+				// would be a new order the row's guard cannot stop, and could pay a second deposit.
+				throw isUnclearBtcBroadcastOutcome(err)
+					? err
+					: new BtcBroadcastUnconfirmedError({ cause: err });
 			}
 		}
 	} finally {

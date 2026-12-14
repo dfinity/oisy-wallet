@@ -1,4 +1,5 @@
 import { sendBtc } from '$btc/services/btc-send.services';
+import { BtcBroadcastUnconfirmedError } from '$btc/types/btc-send';
 import { BNB_MAINNET_TOKEN } from '$env/tokens/tokens-evm/tokens-bsc/tokens.bnb.env';
 import { BTC_MAINNET_TOKEN, BTC_TESTNET_TOKEN } from '$env/tokens/tokens.btc.env';
 import { ETHEREUM_TOKEN } from '$env/tokens/tokens.eth.env';
@@ -546,18 +547,31 @@ describe('rift-swap.services', () => {
 				expect(enableSwapDestinationToken).not.toHaveBeenCalled();
 			});
 
-			it('keeps the row and enables the destination when the deposit may have gone out', async () => {
+			// A lost answer: the wizard must read it as an unclear broadcast, warn and close.
+			it('keeps the row, enables the destination and fails as unconfirmed when the deposit may have gone out', async () => {
 				const err = new Error('timeout');
+
+				send({ outcome: err });
+
+				const failure = await fetchRiftBtcSwap(params()).catch((e: unknown) => e);
+
+				expect(failure).toBeInstanceOf(BtcBroadcastUnconfirmedError);
+				expect((failure as BtcBroadcastUnconfirmedError).cause).toBe(err);
+				expect(deleteUnbroadcastActiveUserTransaction).not.toHaveBeenCalled();
+				expect(enableSwapDestinationToken).toHaveBeenCalledExactlyOnceWith({
+					destinationToken: USDC_ETHEREUM,
+					identity: mockIdentity
+				});
+			});
+
+			it('keeps an unconfirmed broadcast as it is', async () => {
+				const err = new BtcBroadcastUnconfirmedError({ cause: new Error('timeout') });
 
 				send({ outcome: err });
 
 				await expect(fetchRiftBtcSwap(params())).rejects.toBe(err);
 
 				expect(deleteUnbroadcastActiveUserTransaction).not.toHaveBeenCalled();
-				expect(enableSwapDestinationToken).toHaveBeenCalledExactlyOnceWith({
-					destinationToken: USDC_ETHEREUM,
-					identity: mockIdentity
-				});
 			});
 
 			// A canister error there is no refusal: the deposit is out.

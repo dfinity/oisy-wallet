@@ -498,9 +498,9 @@ The poller runs for every non-terminal Rift row, whatever `RIFT_SWAP_ENABLED` sa
   [limiter](#rest-client-no-sdk-no-new-dependency), one after another. An answer about another
   order is ignored. The last status seen is stored as `rift_status`, in the same write as any
   status change, so a terminal row is never written again.
-- A tick (every 5 s, `ACTIVE_USER_TRANSACTIONS_POLL_INTERVAL_MILLIS`) reads at most
-  `RIFT_MAX_ORDER_READS_PER_TICK` (3) rows, **least recently read first**. The other providers'
-  pollers run in the same tick, so one provider's round must stay short.
+- A round, at most one per tick (every 5 s, `ACTIVE_USER_TRANSACTIONS_POLL_INTERVAL_MILLIS`), reads
+  at most `RIFT_MAX_ORDER_READS_PER_TICK` (3) rows, **least recently read first**, so that polling
+  never takes all of Rift's budget of one request a second.
 - A 429 ends the round. The row that got it counts as read, so the next round starts with the rows
   this one did not reach, and no row keeps the others waiting, whether for its deposit or for Rift's
   rate limit.

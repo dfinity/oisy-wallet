@@ -188,8 +188,8 @@ export const getRiftOrder = ({
 
 /**
  * Whether Rift is holding every request back after a 429. A request made now would wait out the rest
- * of its `Retry-After`, so a caller that must not wait that long, such as the poller sharing the
- * active-transaction tick with every provider, tries again later instead.
+ * of its `Retry-After`, so a caller that must not wait that long, such as the poller's round, tries
+ * again later instead.
  */
 export const isRiftRateLimited = (): boolean => Date.now() < cooldownUntil;
 

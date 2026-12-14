@@ -989,6 +989,24 @@ describe('SwapBtcWizard', () => {
 			expect(onClose).not.toHaveBeenCalled();
 		});
 
+		// Its row stays for the poller. The form's fresh quote would be a new order, which the row's
+		// guard cannot stop, so another swap could pay a second deposit.
+		it('warns and closes, not offering the form again, when the deposit may have gone out', async () => {
+			const err = new BtcBroadcastUnconfirmedError({ cause: new Error('timeout') });
+			vi.mocked(fetchRiftBtcSwap).mockRejectedValue(err);
+
+			const { getByText, onBack, onClose } = renderExecution();
+
+			await confirm(getByText);
+
+			expect(toasts.toastsError).toHaveBeenCalledWith({
+				msg: { text: en.send.error.btc_transaction_unconfirmed },
+				err
+			});
+			expect(onClose).toHaveBeenCalledOnce();
+			expect(onBack).not.toHaveBeenCalled();
+		});
+
 		// Rift's answers can carry the user's addresses, and its refusals wrap them.
 		it("reports a refusal as an allow-listed category, never Rift's text", async () => {
 			vi.mocked(fetchRiftBtcSwap).mockRejectedValue(
