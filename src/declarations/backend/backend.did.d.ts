@@ -1289,6 +1289,7 @@ export interface ExtV2Token {
  */
 export interface FrontendApiKeys {
 	etherscan_api_key: [] | [string];
+	coingecko_api_key: [] | [string];
 }
 export interface GetActiveUserTransactionsResponse {
 	/**
