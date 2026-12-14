@@ -712,6 +712,16 @@ impl Validate for SplTokenId {
 impl ErcTokenId {
     pub const MAX_LENGTH: usize = 42;
     pub const MIN_LENGTH: usize = 42;
+
+    /// Whether the address is `0x` followed by 40 hex digits, in any case.
+    ///
+    /// [`Validate`] checks only the length: it also runs on every address read back from stable
+    /// memory, so a stricter rule there would make addresses saved before it unreadable. Check this
+    /// where an address is saved or used instead.
+    #[must_use]
+    pub fn is_hex_address(&self) -> bool {
+        self.0.parse::<EthAddress>().is_ok()
+    }
 }
 
 impl Validate for ErcTokenId {
