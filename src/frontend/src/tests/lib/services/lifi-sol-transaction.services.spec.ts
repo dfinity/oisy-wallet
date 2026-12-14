@@ -731,6 +731,27 @@ describe('lifi-sol-transaction.services', () => {
 				await expect(assertFixture({ fixture: mockLifiSolSolToUsdc })).resolves.toBeDefined();
 			});
 
+			it("should hold what the run receives to the user's derived account for the destination token", async () => {
+				const preview = await solToUsdcPreview();
+
+				vi.mocked(simulateSolTransaction).mockResolvedValue({
+					preview: {
+						...preview,
+						tokenDeltas: preview.tokenDeltas.map((delta) => ({
+							...delta,
+							account: mockSolAddress2
+						}))
+					},
+					parties: { sources: [], destinations: [], partial: false },
+					unreadPrograms: [],
+					innerInstructions: solToUsdcRecord
+				});
+
+				await expect(assertFixture({ fixture: mockLifiSolSolToUsdc })).rejects.toThrow(
+					LifiQuoteRejectedError
+				);
+			});
+
 			// What the first leg pays in, the second could take back once the transaction lands.
 			it('should hold the run to legs that do not sell the destination token', async () => {
 				vi.mocked(simulateSolTransaction).mockResolvedValue({

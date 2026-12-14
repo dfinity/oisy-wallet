@@ -2053,14 +2053,19 @@ describe('lifi-sol-transaction.utils', () => {
 			mockJupiterEventInstructions({ data: mockJupiterSwapsEventData(legs) });
 
 		// Unless a case says otherwise, Jupiter records one leg selling the source token for the
-		// destination token.
+		// destination token, and the user's account for the destination token is the wrapped SOL one
+		// for native SOL, the USDC one otherwise.
 		const assertWith = ({
 			result,
 			binding = solToUsdc,
+			destinationTokenAccounts = [
+				binding.toToken === SYSTEM_PROGRAM_ADDRESS ? wrappedSolAccount : usdcAccount
+			],
 			routePlanLength = 1
 		}: {
 			result: SolSimulationResult | undefined;
 			binding?: LifiSolBinding;
+			destinationTokenAccounts?: SolAddress[];
 			routePlanLength?: number;
 		}) =>
 			assertLifiSolSimulation({
@@ -2078,6 +2083,7 @@ describe('lifi-sol-transaction.utils', () => {
 						: result,
 				binding,
 				wrappedSolAccount,
+				destinationTokenAccounts,
 				ceiling,
 				routePlanLength
 			});
@@ -2609,7 +2615,8 @@ describe('lifi-sol-transaction.utils', () => {
 								controlChanges: []
 							}
 						}),
-						binding: { ...usdcToSol, toToken: PYUSD, displayedToAmountMin: 1n }
+						binding: { ...usdcToSol, toToken: PYUSD, displayedToAmountMin: 1n },
+						destinationTokenAccounts: [otherAccount]
 					})
 				).toThrow(LifiQuoteRejectedError);
 			});
@@ -2627,7 +2634,8 @@ describe('lifi-sol-transaction.utils', () => {
 								controlChanges: []
 							}
 						}),
-						binding: { ...usdcToSol, toToken: PYUSD, displayedToAmountMin: 1n }
+						binding: { ...usdcToSol, toToken: PYUSD, displayedToAmountMin: 1n },
+						destinationTokenAccounts: [otherAccount]
 					})
 				).not.toThrow();
 			});
@@ -2650,6 +2658,64 @@ describe('lifi-sol-transaction.utils', () => {
 						result: resultWith({
 							preview: { ...solToUsdcPreview, tokenDeltas: [] }
 						})
+					})
+				).toThrow(LifiQuoteRejectedError);
+			});
+
+			it("should refuse the destination token paid into another account of the user's", () => {
+				expect(() =>
+					assertWith({
+						result: resultWith({
+							preview: {
+								...solToUsdcPreview,
+								tokenDeltas: [{ ...usdcDelta(toAmountMin), account: otherAccount }]
+							}
+						})
+					})
+				).toThrow(LifiQuoteRejectedError);
+			});
+
+			it("should refuse part of the destination token paid into another account of the user's", () => {
+				expect(() =>
+					assertWith({
+						result: resultWith({
+							preview: {
+								...solToUsdcPreview,
+								tokenDeltas: [usdcDelta(toAmountMin), { ...usdcDelta(1n), account: otherAccount }]
+							}
+						})
+					})
+				).toThrow(LifiQuoteRejectedError);
+			});
+
+			it("should accept the destination token in any of the user's own accounts for it", () => {
+				expect(() =>
+					assertWith({
+						result: resultWith({ preview: solToUsdcPreview }),
+						destinationTokenAccounts: [otherAccount, usdcAccount]
+					})
+				).not.toThrow();
+			});
+
+			it("should refuse wrapped SOL paid into another account of the user's for native SOL", () => {
+				expect(() =>
+					assertWith({
+						result: resultWith({
+							preview: {
+								solDelta: usdcToSol.displayedToAmountMin - ceiling,
+								tokenDeltas: [
+									usdcDelta(-usdcToSol.amount),
+									{
+										account: otherAccount,
+										tokenAddress: WSOL_TOKEN.address,
+										decimals: 9,
+										delta: 1n
+									}
+								],
+								controlChanges: []
+							}
+						}),
+						binding: usdcToSol
 					})
 				).toThrow(LifiQuoteRejectedError);
 			});
