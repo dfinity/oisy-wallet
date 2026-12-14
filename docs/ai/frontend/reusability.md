@@ -235,7 +235,7 @@ in another one (LI.FI's EVM → Solana). `computeReceiveSupportedTokens` in
 | `kongswap.rest`, `icpswap.rest`, `near-intents.rest`, `harvest.rest`, `open-crypto-pay.rest` | `$lib/rest/`     | Swap providers + harvest.                                     |
 | `lifi.rest`                                                                                  | `$lib/rest/`     | LI.FI quotes (SDK-based).                                     |
 | `relay.rest`                                                                                 | `$lib/rest/`     | Relay request status.                                         |
-| `frontend-api-keys.services` (`frontendApiKey`)                                              | `$lib/services/` | A provider's API key from the backend, else the built-in one. |
+| `frontend-api-keys.services` (`frontendApiKey`)                                              | `$lib/services/` | A provider's backend API key, else built-in; also in workers. |
 | `exchange.worker`, `auth.worker`                                                             | `$lib/workers/`  | Background polling.                                           |
 
 ### Per-provider swap quote cache
