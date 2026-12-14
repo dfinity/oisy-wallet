@@ -21,6 +21,7 @@ import {
 	selectSolSimulationAddresses,
 	solClosedAccountsReachWallet,
 	solOpenAppAccountsLostLamports,
+	solPaysAccountOthersCanClose,
 	solSimulationReassignsWallet,
 	solUnreviewedNotDescribed,
 	sortSolProgramsByRun
@@ -719,6 +720,122 @@ describe('sol-simulation.utils', () => {
 			expect(
 				solSimulationReassignsWallet({ preview: diffed, userAddress: mockSolAddress })
 			).toBeTruthy();
+		});
+	});
+
+	// The run reads every account as it stands, so a payment into an account somebody else can close
+	// reads as one arriving with the user, whoever holds the account by the time the message runs.
+	describe('solPaysAccountOthersCanClose', () => {
+		it('should say so when the run pays into an account of the user that someone else can close', () => {
+			expect(
+				solPaysAccountOthersCanClose({
+					preAccounts: [
+						systemAccount({ lamports: 1_000_000n }),
+						tokenAccount({ amount: 100n, owner: mockSolAddress }),
+						tokenAccount({ amount: ZERO, owner: mockSolAddress, closeAuthority: mockSolAddress2 })
+					],
+					postAccounts: [
+						systemAccount({ lamports: 1_000_000n }),
+						tokenAccount({ amount: ZERO, owner: mockSolAddress }),
+						tokenAccount({ amount: 100n, owner: mockSolAddress, closeAuthority: mockSolAddress2 })
+					],
+					userAddress: mockSolAddress
+				})
+			).toBeTruthy();
+		});
+
+		it('should say so when that account already holds tokens', () => {
+			expect(
+				solPaysAccountOthersCanClose({
+					preAccounts: [
+						tokenAccount({ amount: 5n, owner: mockSolAddress, closeAuthority: mockSolAddress2 })
+					],
+					postAccounts: [
+						tokenAccount({ amount: 105n, owner: mockSolAddress, closeAuthority: mockSolAddress2 })
+					],
+					userAddress: mockSolAddress
+				})
+			).toBeTruthy();
+		});
+
+		it('should say nothing when the user is the close authority', () => {
+			expect(
+				solPaysAccountOthersCanClose({
+					preAccounts: [
+						tokenAccount({ amount: ZERO, owner: mockSolAddress, closeAuthority: mockSolAddress })
+					],
+					postAccounts: [
+						tokenAccount({ amount: 100n, owner: mockSolAddress, closeAuthority: mockSolAddress })
+					],
+					userAddress: mockSolAddress
+				})
+			).toBeFalsy();
+		});
+
+		it('should say nothing when the account names no close authority', () => {
+			expect(
+				solPaysAccountOthersCanClose({
+					preAccounts: [tokenAccount({ amount: ZERO, owner: mockSolAddress })],
+					postAccounts: [tokenAccount({ amount: 100n, owner: mockSolAddress })],
+					userAddress: mockSolAddress
+				})
+			).toBeFalsy();
+		});
+
+		// The review already names somebody else's account as a destination of its own.
+		it('should say nothing when the account is somebody else', () => {
+			expect(
+				solPaysAccountOthersCanClose({
+					preAccounts: [
+						tokenAccount({ amount: ZERO, owner: mockSolAddress2, closeAuthority: mockSolAddress3 })
+					],
+					postAccounts: [
+						tokenAccount({ amount: 100n, owner: mockSolAddress2, closeAuthority: mockSolAddress3 })
+					],
+					userAddress: mockSolAddress
+				})
+			).toBeFalsy();
+		});
+
+		it('should say nothing for an account the run opens', () => {
+			expect(
+				solPaysAccountOthersCanClose({
+					preAccounts: [null],
+					postAccounts: [
+						tokenAccount({ amount: 100n, owner: mockSolAddress, closeAuthority: mockSolAddress2 })
+					],
+					userAddress: mockSolAddress
+				})
+			).toBeFalsy();
+		});
+
+		it.each([
+			{ name: 'takes tokens out of it', after: ZERO },
+			{ name: 'leaves its balance as it is', after: 100n }
+		])('should say nothing when the run $name', ({ after }) => {
+			expect(
+				solPaysAccountOthersCanClose({
+					preAccounts: [
+						tokenAccount({ amount: 100n, owner: mockSolAddress, closeAuthority: mockSolAddress2 })
+					],
+					postAccounts: [
+						tokenAccount({ amount: after, owner: mockSolAddress, closeAuthority: mockSolAddress2 })
+					],
+					userAddress: mockSolAddress
+				})
+			).toBeFalsy();
+		});
+
+		it('should say nothing when the run closes it', () => {
+			expect(
+				solPaysAccountOthersCanClose({
+					preAccounts: [
+						tokenAccount({ amount: ZERO, owner: mockSolAddress, closeAuthority: mockSolAddress2 })
+					],
+					postAccounts: [null],
+					userAddress: mockSolAddress
+				})
+			).toBeFalsy();
 		});
 	});
 
