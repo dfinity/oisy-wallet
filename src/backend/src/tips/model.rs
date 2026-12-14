@@ -6,9 +6,9 @@ use serde_bytes::ByteBuf;
 use sha2::{Digest, Sha256};
 use shared::types::tip::{
     MyTip, PublicTip, TipClaimFailure, TipClaimFailureReason, TipDetails, TipError, TipStatus,
-    MAX_TIPS_PER_USER, MAX_TIP_AMOUNT_BITS, MAX_TIP_EXPIRY_NS, MAX_TIP_ID_BYTES,
-    MAX_TIP_MESSAGE_CHARS, TIP_CLAIM_CODE_HASH_BYTES, TIP_CLAIM_IN_FLIGHT_TIMEOUT_NS,
-    TIP_PAYOUT_DEDUP_WINDOW_NS,
+    MAX_FAILED_TIP_PAYOUTS, MAX_TIPS_PER_USER, MAX_TIP_AMOUNT_BITS, MAX_TIP_EXPIRY_NS,
+    MAX_TIP_ID_BYTES, MAX_TIP_MESSAGE_CHARS, TIP_CLAIM_CODE_HASH_BYTES,
+    TIP_CLAIM_IN_FLIGHT_TIMEOUT_NS, TIP_PAYOUT_DEDUP_WINDOW_NS,
 };
 
 /// Where a tip is in its lifecycle, as stored.
@@ -80,6 +80,11 @@ pub struct TipRecord {
     /// stamp the ledger has stopped recognising can be retired — see
     /// [`TIP_PAYOUT_DEDUP_WINDOW_NS`].
     pub payout_created_at_ns: Option<u64>,
+    /// How many payouts the ledger has refused, which is what ends the tip at
+    /// [`MAX_FAILED_TIP_PAYOUTS`]. Kept apart from `last_claim_failure`, which
+    /// holds only the latest. `Option` so records already in stable memory keep
+    /// decoding; `None` reads as no refusal yet.
+    pub failed_payouts: Option<u8>,
 }
 
 impl TipRecord {
@@ -182,20 +187,32 @@ impl TipRecord {
     /// the tip would be unclaimable for the rest of its life. Dropping it costs
     /// the one thing the stamp bought — from here on the ledger cannot say
     /// whether the previous attempt landed — which is why no other failure does.
+    ///
+    /// The [`MAX_FAILED_TIP_PAYOUTS`]th refusal ends the tip by moving its
+    /// deadline to `at_ns`, never later than it was. An ended tip is then an
+    /// expired one everywhere: the link is no longer claimable, History shows
+    /// it as expired with this failure, and the sender's live-tip slot is free.
     pub fn released_after_failure(
         self,
         reason: TipClaimFailureReason,
         at_ns: u64,
         retire_payout_stamp: bool,
     ) -> Self {
+        let failed_payouts = self.failed_payouts.unwrap_or(0).saturating_add(1);
         Self {
             state: TipState::Reserved,
+            expires_at_ns: if failed_payouts >= MAX_FAILED_TIP_PAYOUTS {
+                self.expires_at_ns.min(at_ns)
+            } else {
+                self.expires_at_ns
+            },
             last_claim_failure: Some(TipClaimFailure { at_ns, reason }),
             payout_created_at_ns: if retire_payout_stamp {
                 None
             } else {
                 self.payout_created_at_ns
             },
+            failed_payouts: Some(failed_payouts),
             ..self
         }
     }
@@ -376,6 +393,7 @@ mod tests {
             terminal_at_ns: None,
             last_claim_failure: None,
             payout_created_at_ns: None,
+            failed_payouts: None,
         }
     }
 
@@ -775,6 +793,72 @@ mod tests {
         assert!(matches!(retired.state, TipState::Reserved));
     }
 
+    #[test]
+    fn a_tip_ends_at_its_third_refused_payout() {
+        let claimer = principal(2);
+        let deadline = 1_000 * ONE_SEC;
+        let mut tip = record(TipState::Reserved, deadline);
+
+        for refusal in 1..MAX_FAILED_TIP_PAYOUTS {
+            let at = u64::from(refusal) * ONE_SEC;
+            tip = tip.start_claim(claimer, at).0.released_after_failure(
+                TipClaimFailureReason::Uncovered,
+                at,
+                false,
+            );
+            assert_eq!(tip.failed_payouts, Some(refusal));
+            assert_eq!(
+                tip.expires_at_ns, deadline,
+                "refusal {refusal} leaves the deadline alone"
+            );
+            assert!(tip.is_claimable(at));
+            assert_eq!(tip.status(at), TipStatus::Failed);
+        }
+
+        let last = u64::from(MAX_FAILED_TIP_PAYOUTS) * ONE_SEC;
+        let ended = tip.start_claim(claimer, last).0.released_after_failure(
+            TipClaimFailureReason::InsufficientFunds,
+            last,
+            false,
+        );
+        assert_eq!(ended.failed_payouts, Some(MAX_FAILED_TIP_PAYOUTS));
+        assert_eq!(
+            ended.expires_at_ns, last,
+            "the deadline moves to the refusal"
+        );
+        assert!(!ended.is_claimable(last));
+        assert!(!ended.has_claim_in_flight(last));
+        assert_eq!(ended.status(last), TipStatus::Expired);
+        assert_eq!(
+            ended.last_claim_failure,
+            Some(TipClaimFailure {
+                at_ns: last,
+                reason: TipClaimFailureReason::InsufficientFunds
+            }),
+            "History keeps why it ended"
+        );
+    }
+
+    /// A refusal can come back after the deadline, since the ledger answers up
+    /// to a call's timeout later. Ending the tip must not move it later.
+    #[test]
+    fn ending_a_tip_never_moves_its_deadline_later() {
+        let tip = TipRecord {
+            failed_payouts: Some(MAX_FAILED_TIP_PAYOUTS - 1),
+            ..record(
+                TipState::Claiming {
+                    claimer: principal(2),
+                    started_at_ns: 5,
+                },
+                100,
+            )
+        };
+
+        let ended = tip.released_after_failure(TipClaimFailureReason::TransferFailed, 150, false);
+        assert_eq!(ended.failed_payouts, Some(MAX_FAILED_TIP_PAYOUTS));
+        assert_eq!(ended.expires_at_ns, 100);
+    }
+
     /// The shape a row had before the payout stamp existed. Rows like this are in
     /// stable memory on every canister already running tips, and must keep
     /// decoding — candid reads the missing trailing `opt` as `None`, which this
@@ -824,6 +908,55 @@ mod tests {
         let reread: TipRecord = candid::decode_one(&candid::encode_one(&stamped).unwrap())
             .expect("a stamped row decodes");
         assert_eq!(reread.payout_created_at_ns, Some(1_234));
+    }
+
+    /// The shape every stored row has before the count of refused payouts
+    /// exists. It must keep decoding, with the count read as none.
+    #[derive(CandidType, Deserialize)]
+    struct RecordBeforeTheFailedPayoutCount {
+        sender: Principal,
+        ledger_canister_id: Principal,
+        amount: Nat,
+        expires_at_ns: u64,
+        created_at_ns: u64,
+        message: Option<String>,
+        claim_code_hash: ByteBuf,
+        state: TipState,
+        terminal_at_ns: Option<u64>,
+        last_claim_failure: Option<TipClaimFailure>,
+        payout_created_at_ns: Option<u64>,
+    }
+
+    #[test]
+    fn a_row_written_before_the_failed_payout_count_still_decodes_and_counts_from_none() {
+        let old = RecordBeforeTheFailedPayoutCount {
+            sender: principal(1),
+            ledger_canister_id: principal(9),
+            amount: Nat::from(1_000u64),
+            expires_at_ns: 100,
+            created_at_ns: 7,
+            message: Some("thanks!".to_string()),
+            claim_code_hash: ByteBuf::from(sha256(b"code").to_vec()),
+            state: TipState::Claiming {
+                claimer: principal(2),
+                started_at_ns: 5,
+            },
+            terminal_at_ns: None,
+            last_claim_failure: None,
+            payout_created_at_ns: Some(5),
+        };
+
+        let decoded: TipRecord =
+            candid::decode_one(&candid::encode_one(&old).unwrap()).expect("an old row decodes");
+        assert_eq!(decoded.failed_payouts, None);
+        assert_eq!(decoded.payout_created_at_ns, Some(5));
+        assert_eq!(decoded.expires_at_ns, 100);
+
+        let released = decoded.released_after_failure(TipClaimFailureReason::Uncovered, 9, false);
+        assert_eq!(released.failed_payouts, Some(1));
+        let reread: TipRecord = candid::decode_one(&candid::encode_one(&released).unwrap())
+            .expect("a counted row decodes");
+        assert_eq!(reread.failed_payouts, Some(1));
     }
 
     #[test]

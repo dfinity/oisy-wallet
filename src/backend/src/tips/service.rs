@@ -298,6 +298,7 @@ pub async fn create_tip(request: CreateTipRequest) -> Result<(), TipError> {
                 terminal_at_ns: None,
                 last_claim_failure: None,
                 payout_created_at_ns: None,
+                failed_payouts: None,
             },
         );
         Ok(())
@@ -817,6 +818,7 @@ mod tests {
             terminal_at_ns: None,
             last_claim_failure: None,
             payout_created_at_ns: None,
+            failed_payouts: None,
         }
     }
 
