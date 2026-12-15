@@ -757,7 +757,8 @@ export const idlFactory = ({ IDL }) => {
 	});
 	const ExchangeRate = IDL.Record({ usd: ExchangeData });
 	const FrontendApiKeys = IDL.Record({
-		etherscan_api_key: IDL.Opt(IDL.Text)
+		etherscan_api_key: IDL.Opt(IDL.Text),
+		coingecko_api_key: IDL.Opt(IDL.Text)
 	});
 	const GetFrontendApiKeysError = IDL.Variant({
 		InvalidDelegationChain: IDL.Record({ msg: IDL.Text }),

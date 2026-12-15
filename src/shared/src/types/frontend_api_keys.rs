@@ -56,6 +56,7 @@ pub enum GetFrontendApiKeysError {
 #[derive(CandidType, Deserialize, Clone, Default, Eq, PartialEq)]
 pub struct FrontendApiKeys {
     pub etherscan_api_key: Option<String>,
+    pub coingecko_api_key: Option<String>,
 }
 
 impl Debug for FrontendApiKeys {
@@ -64,6 +65,7 @@ impl Debug for FrontendApiKeys {
 
         f.debug_struct("FrontendApiKeys")
             .field("etherscan_api_key", &redact(&self.etherscan_api_key))
+            .field("coingecko_api_key", &redact(&self.coingecko_api_key))
             .finish()
     }
 }
@@ -78,11 +80,13 @@ pub struct StoredFrontendApiKeys {
 /// The keys `set_frontend_api_keys` replaces. A key left as `None` keeps its stored value.
 ///
 /// Each key is 1 to [`MAX_FRONTEND_API_KEY_LENGTH`] characters that need no escaping in a URL
-/// (ASCII letters, digits, `-`, `.`, `_` and `~`), because the frontend puts it in request URLs.
+/// (ASCII letters, digits, `-`, `.`, `_` and `~`), because the frontend puts it in request URLs
+/// and headers.
 #[derive(CandidType, Deserialize, Clone, Eq, PartialEq)]
 #[serde(remote = "Self")]
 pub struct SetFrontendApiKeysRequest {
     pub etherscan_api_key: Option<String>,
+    pub coingecko_api_key: Option<String>,
 }
 
 impl Debug for SetFrontendApiKeysRequest {
@@ -91,6 +95,7 @@ impl Debug for SetFrontendApiKeysRequest {
 
         f.debug_struct("SetFrontendApiKeysRequest")
             .field("etherscan_api_key", &redact(&self.etherscan_api_key))
+            .field("coingecko_api_key", &redact(&self.coingecko_api_key))
             .finish()
     }
 }
