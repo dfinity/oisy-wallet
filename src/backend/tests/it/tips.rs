@@ -1567,6 +1567,92 @@ fn an_unanswered_payout_passes_to_its_own_claimer_and_nobody_else() {
 }
 
 #[test]
+fn a_failed_retry_keeps_an_unanswered_payout_with_its_claimer() {
+    let env = setup_tips();
+    let tip_id = "tip-unanswered-failed-retry";
+    let claim_code = "unanswered-failed-retry-code";
+    let first = Principal::self_authenticating("failed-retry-first-claimer");
+    let second = Principal::self_authenticating("failed-retry-second-claimer");
+
+    // An allowance for two payouts, so only the backend can keep a second one
+    // from happening.
+    let expires_at_ns = env.reserve(tip_id, claim_code, TIP_AMOUNT);
+    env.approve(tip_id, 2 * (TIP_AMOUNT + TRANSFER_FEE), Some(expires_at_ns));
+
+    // The first payout lands, but its answer misses the deadline.
+    let request = encode_one(TipClaimRequest {
+        tip_id: tip_id.to_string(),
+        claim_code: claim_code.to_string(),
+    })
+    .expect("the claim request encodes");
+    let claim = env
+        .pic_setup
+        .pic
+        .submit_call(env.pic_setup.canister_id(), first, "claim_tip", request)
+        .expect("claim_tip should be accepted");
+    env.pic_setup.pic.tick();
+    env.pic_setup.pic.advance_time(Duration::from_secs(31));
+    let reply = env
+        .pic_setup
+        .pic
+        .await_call(claim)
+        .expect("claim_tip should return rather than trap");
+    let result: Result<TipClaim, TipError> =
+        candid::decode_one(&reply).expect("the claim result decodes");
+    assert!(
+        matches!(result, Err(TipError::TransferFailed { .. })),
+        "the first claimer is told the outcome is unknown: {result:?}"
+    );
+    assert_eq!(env.balance(first), Nat::from(TIP_AMOUNT));
+
+    // Past the in-flight window the first claimer retries while the ledger is
+    // stopped, so the retry fails before the ledger can say anything.
+    env.pic_setup
+        .pic
+        .advance_time(Duration::from_secs(5 * 60 + 1));
+    env.pic_setup
+        .pic
+        .stop_canister(env.ledger, None)
+        .expect("the ledger stops");
+    assert!(
+        matches!(
+            env.claim(first, tip_id, claim_code),
+            Err(TipError::TransferFailed { .. })
+        ),
+        "the retry fails"
+    );
+    env.pic_setup
+        .pic
+        .start_canister(env.ledger, None)
+        .expect("the ledger starts again");
+
+    // The tip stays with the first claimer: another account cannot start a
+    // second payout.
+    let blocks_before = icrc1_ledger::chain_length(&env.pic_setup.pic, env.ledger);
+    assert_eq!(
+        env.claim(second, tip_id, claim_code),
+        Err(TipError::NotFound)
+    );
+    assert_eq!(env.balance(second), Nat::from(0u8));
+    assert_eq!(
+        icrc1_ledger::chain_length(&env.pic_setup.pic, env.ledger),
+        blocks_before,
+        "nothing reaches the ledger"
+    );
+
+    // The first claimer's next retry gets the block the first payout wrote.
+    let retry = env
+        .claim(first, tip_id, claim_code)
+        .expect("the retry is told the payout happened");
+    assert_eq!(retry.block_index, Nat::from(blocks_before - 1));
+    assert_eq!(
+        env.balance(first),
+        Nat::from(TIP_AMOUNT),
+        "paid exactly once"
+    );
+}
+
+#[test]
 fn a_ledger_read_past_its_deadline_fails_that_create_alone() {
     let env = setup_tips();
     let tip_id = "tip-read-deadline";
