@@ -528,18 +528,11 @@ impl TieredRateLimiter {
     pub fn check_at(&self, caller: Principal, now_ns: u64) -> Result<(), RateLimitError> {
         let global_bucket = Principal::anonymous();
 
-        // Peek every tier without recording. The global tiers bucket under a
-        // fixed key, so remap a global rejection's `caller` back to the real
-        // caller (otherwise it reports as anonymous).
+        // Peek every tier without recording.
         for tier in self.caller_tiers() {
             tier.check_only(caller, now_ns)?;
         }
-        for global in self.global_tiers() {
-            global.check_only(global_bucket, now_ns).map_err(|mut e| {
-                e.caller = caller;
-                e
-            })?;
-        }
+        self.check_shared_only(caller, now_ns)?;
 
         // Every tier is within limits — record the call.
         for tier in self.caller_tiers() {
@@ -547,6 +540,21 @@ impl TieredRateLimiter {
         }
         for global in self.global_tiers() {
             global.record(global_bucket, now_ns);
+        }
+        Ok(())
+    }
+
+    /// Peeks the shared tiers without recording. They bucket every caller under
+    /// one fixed key, so a rejection's `caller` is mapped back to the real caller
+    /// (otherwise it reports as anonymous).
+    fn check_shared_only(&self, caller: Principal, now_ns: u64) -> Result<(), RateLimitError> {
+        for global in self.global_tiers() {
+            global
+                .check_only(Principal::anonymous(), now_ns)
+                .map_err(|mut e| {
+                    e.caller = caller;
+                    e
+                })?;
         }
         Ok(())
     }
@@ -559,12 +567,13 @@ impl TieredRateLimiter {
         self.check_verified_at(msg_caller(), ic_cdk::api::time(), verify)
     }
 
-    /// Checks the caller's own tiers, then `verify`, then the shared tiers, for an
+    /// Checks the caller's own tiers, then the shared tiers, then `verify`, for an
     /// endpoint whose shared tiers cap paid work: only a caller that passes `verify`
-    /// (the Internet Identity check) reaches them, so keys made by a script cannot
-    /// use them up for every other caller.
+    /// (the Internet Identity check) is recorded in them, so keys made by a script
+    /// cannot use them up for every other caller.
     ///
-    /// - A full tier records nothing, as in [`Self::check_at`].
+    /// - A full tier records nothing, as in [`Self::check_at`]. A full shared tier turns the call
+    ///   away before `verify` runs, so no check is paid for while one is full.
     /// - A caller `verify` refuses is charged one call on its own tiers and none on the shared
     ///   ones. Charged, because a check can cost more than the call it guards: a chain that fails
     ///   it is checked in full every time it is sent.
@@ -581,6 +590,8 @@ impl TieredRateLimiter {
             tier.check_only(caller, now_ns)
                 .map_err(VerifiedCallRefusal::RateLimited)?;
         }
+        self.check_shared_only(caller, now_ns)
+            .map_err(VerifiedCallRefusal::RateLimited)?;
 
         if let Err(msg) = verify(caller, now_ns) {
             for tier in self.caller_tiers() {
@@ -1387,13 +1398,19 @@ mod tests {
             );
         }
 
-        // Turned away by the full shared tier, which leaves the caller's own budget
-        // as it was: a minute later both of its calls pass.
+        // Turned away by the full shared tier before the check runs, which leaves
+        // the caller's own budget as it was: a minute later both of its calls pass.
         let caller = test_principal(21);
+        let checks = Cell::new(0);
+        let counted_pass = |caller, now_ns| {
+            checks.set(checks.get() + 1);
+            passes(caller, now_ns)
+        };
         assert!(matches!(
-            rl.check_verified_at(caller, ONE_SEC, passes),
+            rl.check_verified_at(caller, ONE_SEC, counted_pass),
             Err(VerifiedCallRefusal::RateLimited(_))
         ));
+        assert_eq!(checks.get(), 0, "a full shared tier costs no check");
         let later = 61 * ONE_SEC;
         assert!(rl.check_verified_at(caller, later, passes).is_ok());
         assert!(rl.check_verified_at(caller, later, passes).is_ok());
