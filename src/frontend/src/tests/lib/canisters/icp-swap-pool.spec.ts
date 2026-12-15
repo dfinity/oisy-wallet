@@ -236,6 +236,23 @@ describe('icp_swap_pool.canister', () => {
 		});
 	});
 
+	describe('getAvailabilityState', () => {
+		it('returns the availability state', async () => {
+			const state = { available: false, whiteList: [principal] };
+			service.getAvailabilityState.mockResolvedValue(state);
+			const { getAvailabilityState } = await createPool({ serviceOverride: service });
+
+			await expect(getAvailabilityState()).resolves.toEqual(state);
+		});
+
+		it('throws raw error if getAvailabilityState throws', async () => {
+			service.getAvailabilityState.mockRejectedValue(mockResponseError);
+			const { getAvailabilityState } = await createPool({ serviceOverride: service });
+
+			await expect(getAvailabilityState()).rejects.toThrow(mockResponseError);
+		});
+	});
+
 	describe('getPoolMetadata', () => {
 		it('returns pool metadata successfully', async () => {
 			const mockPoolMetadata = {

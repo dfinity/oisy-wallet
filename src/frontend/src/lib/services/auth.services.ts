@@ -19,6 +19,7 @@ import {
 	TRACK_SIGN_OUT_WITH_WARNING
 } from '$lib/constants/analytics.constants';
 import { PARAM_DELETE_IDB_CACHE, PARAM_LEVEL, PARAM_MSG } from '$lib/constants/routes.constants';
+import { WALLET_CONNECT_SESSIONS_OWNER_KEY } from '$lib/constants/wallet-connect.constants';
 import { trackEvent } from '$lib/services/analytics.services';
 import {
 	authLoggedInAnotherTabStore,
@@ -27,7 +28,7 @@ import {
 } from '$lib/stores/auth.store';
 import { busy } from '$lib/stores/busy.store';
 import { i18n } from '$lib/stores/i18n.store';
-import { AUTH_LOCK_KEY } from '$lib/stores/locked.store';
+import { AUTH_LOCK_KEY, authLocked, type AuthLockStoreData } from '$lib/stores/locked.store';
 import { toastsClean, toastsError, toastsShow } from '$lib/stores/toasts.store';
 import { InternetIdentityDomain } from '$lib/types/auth';
 import { AuthClientNotInitializedError } from '$lib/types/errors';
@@ -36,9 +37,10 @@ import { consoleError, consoleWarn } from '$lib/utils/console.utils';
 import { emit } from '$lib/utils/events.utils';
 import { gotoReplaceRoot } from '$lib/utils/nav.utils';
 import { replaceHistory } from '$lib/utils/route.utils';
-import { delByPrefix, get as getStorage } from '$lib/utils/storage.utils';
+import { delByPrefix, del as delStorage, get as getStorage } from '$lib/utils/storage.utils';
 import { forgetSwapSlippage } from '$lib/utils/swap-slippage-storage.utils';
 import { randomWait } from '$lib/utils/time.utils';
+import { withDeadline } from '$lib/utils/timeout.utils';
 import { clearIdbSolTransactionDetails } from '$sol/api/idb-sol-transaction-details.api';
 import { nonNullish } from '@dfinity/utils';
 import { get } from 'svelte/store';
@@ -178,35 +180,72 @@ export const warnSignOut = (text: string): Promise<void> => {
 export const nullishSignOut = (): Promise<void> =>
 	warnSignOut(get(i18n).auth.warning.not_signed_in);
 
-export const idleSignOut = (): Promise<void> => {
-	const locked = getStorage({ key: AUTH_LOCK_KEY });
+// A logout ends by reloading the page. If the session expires while a sign-out still waits for the dApps to
+// disconnect, locking would reload the page first, before the sign-out forgets their owner and clears the cache.
+// So the idle sign-out leaves the session to a logout under way, and ends it only if that logout fails.
+let loggingOut: Promise<void> | undefined;
 
-	const level: ToastLevel = locked ? 'info' : 'warn';
+export const idleSignOut = async ({
+	delegationExpired
+}: {
+	delegationExpired: boolean;
+}): Promise<void> => {
+	if (nonNullish(loggingOut)) {
+		try {
+			await loggingOut;
 
-	const text = locked
-		? get(i18n).auth.message.session_locked
-		: get(i18n).auth.warning.session_expired;
+			return;
+		} catch (_: unknown) {
+			// It failed, so the session ends below.
+		}
+	}
 
-	const reason = locked ? 'session_locked' : 'session_expired';
+	const locked = getStorage<AuthLockStoreData>({ key: AUTH_LOCK_KEY });
 
-	trackEvent({
-		name: TRACK_SIGN_OUT_WITH_WARNING,
-		metadata: { level, text, reason, clearStorages: 'false' }
-	});
+	// Locked by hand in another tab.
+	if (nonNullish(locked) && locked !== false && locked !== 'expired') {
+		const level: ToastLevel = 'info';
 
-	return logout({
-		msg: {
-			text,
-			level
-		},
-		clearIdbStorages: false
-	});
+		const text = get(i18n).auth.message.session_locked;
+
+		trackEvent({
+			name: TRACK_SIGN_OUT_WITH_WARNING,
+			metadata: { level, text, reason: 'session_locked', clearStorages: 'false' }
+		});
+
+		return logout({
+			msg: {
+				text,
+				level
+			},
+			clearIdbStorages: false,
+			keepDappConnections: true
+		});
+	}
+
+	// Gone without a lock: another tab signed out, which already cleared the cache, or loaded with an expired session, which keeps it.
+	// A sign-out forgets the owner of the saved dApp connections before it ends the session. While the owner is still
+	// recorded, no tab signed out, so the session expired and the connections are kept, as on expiry.
+	if (!delegationExpired && locked !== 'expired') {
+		return logout({
+			clearIdbStorages: false,
+			keepDappConnections: nonNullish(
+				getStorage<string>({ key: WALLET_CONNECT_SESSIONS_OWNER_KEY })
+			)
+		});
+	}
+
+	// The cache is kept, so the session ends on the lock page: it says so and offers to log out.
+	authLocked.lock({ source: 'session expired', reason: 'expired' });
+
+	return logout({ clearIdbStorages: false, keepDappConnections: true });
 };
 
 export const lockSession = ({ resetUrl = false }: { resetUrl?: boolean }): Promise<void> =>
 	logout({
 		resetUrl,
-		clearIdbStorages: false
+		clearIdbStorages: false,
+		keepDappConnections: true
 	});
 
 const clearIdbStore = async (clearIdbStore: () => Promise<void>) => {
@@ -256,10 +295,42 @@ const disconnectWalletConnect = async () => {
 	}
 };
 
-const logout = async ({
+// Without WalletConnect in the page, as on the lock page, nothing handles the event above, so the saved
+// sessions are ended by a WalletKit started only for that, within the same 10 s limit. If that fails,
+// signing out goes on: without an owner, the next start drops them.
+const disconnectSavedWalletConnectSessions = async () => {
+	try {
+		const { disconnectSavedSessions } = await import('$lib/providers/wallet-connect.providers');
+
+		await withDeadline({
+			operation: disconnectSavedSessions(),
+			fallback: undefined,
+			milliseconds: 10_000
+		});
+	} catch (err: unknown) {
+		consoleWarn('Error ending the saved WalletConnect sessions on logout', err);
+	}
+};
+
+type LogoutParams = { clearIdbStorages?: boolean; keepDappConnections?: boolean } & (
+	{ msg?: ToastMsg } | { resetUrl?: boolean }
+);
+
+const logout = async (params: LogoutParams): Promise<void> => {
+	loggingOut = endSession(params);
+
+	try {
+		await loggingOut;
+	} finally {
+		loggingOut = undefined;
+	}
+};
+
+const endSession = async ({
 	clearIdbStorages = true,
+	keepDappConnections = false,
 	...params
-}: { clearIdbStorages?: boolean } & ({ msg?: ToastMsg } | { resetUrl?: boolean })) => {
+}: LogoutParams) => {
 	const { msg, resetUrl } = {
 		msg: undefined,
 		resetUrl: false,
@@ -269,7 +340,13 @@ const logout = async ({
 	// To mask not operational UI (a side effect of sometimes slow JS loading after window.reload because of service worker and no cache).
 	busy.start();
 
-	await disconnectWalletConnect();
+	// Locking, by hand or when the session expires, keeps the dApp connections without telling the
+	// dApps, so the same identity finds them connected after unlocking.
+	if (!keepDappConnections) {
+		await disconnectWalletConnect();
+
+		await disconnectSavedWalletConnectSessions();
+	}
 
 	if (clearIdbStorages) {
 		await Promise.all(clearIdbStoreList.map(clearIdbStore));
@@ -277,6 +354,10 @@ const logout = async ({
 		// Delete all possible OISY-related indexedDB
 		// We should clear them first, since the deletion may not be supported in the current browser
 		await clearIdbStore(deleteIdbAllOisyRelated);
+
+		// Signing out also ends the dApp connections saved in this browser, even when the dApps could not
+		// be told. Without a recorded owner, the next WalletConnect start deletes them before loading them.
+		delStorage({ key: WALLET_CONNECT_SESSIONS_OWNER_KEY });
 	}
 
 	try {

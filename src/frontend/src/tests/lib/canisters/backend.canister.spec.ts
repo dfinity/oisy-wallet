@@ -7,6 +7,7 @@ import type {
 	BtcGetPendingTransactionsResult,
 	BtcGetSpendableUtxosResult,
 	CustomToken,
+	FrontendApiKeys,
 	IcrcToken,
 	SignOnramperWidgetUrlResult,
 	UserProfile
@@ -14,6 +15,7 @@ import type {
 import { BackendCanister } from '$lib/canisters/backend.canister';
 import {
 	BtcBroadcastTransactionCanisterError,
+	BtcSpendableUtxosRateLimitedError,
 	CanisterInternalError,
 	OnramperRateLimitedError,
 	OnramperSecretNotConfiguredError
@@ -735,7 +737,7 @@ describe('backend.canister', () => {
 			// Unlike the pending transactions, there is nothing to fall back on.
 			{
 				Err: { RateLimited: { max_calls: 15, window_ns: 60_000_000_000n, caller: mockPrincipal } },
-				error: new CanisterInternalError(
+				error: new BtcSpendableUtxosRateLimitedError(
 					'Rate limit exceeded. Maximum of 15 calls allowed every 60 seconds.'
 				)
 			}
@@ -746,7 +748,10 @@ describe('backend.canister', () => {
 				serviceOverride: service
 			});
 
-			await expect(btcGetSpendableUtxos(btcGetPendingTransactionParams)).rejects.toThrow(error);
+			const call = btcGetSpendableUtxos(btcGetPendingTransactionParams);
+
+			await expect(call).rejects.toThrow(error);
+			await expect(call).rejects.toBeInstanceOf(error.constructor);
 		});
 
 		it('should throw if btc_get_spendable_utxos throws', async () => {
@@ -2177,6 +2182,50 @@ describe('backend.canister', () => {
 			const { getExchangeRates } = await createBackendCanister({ serviceOverride: service });
 
 			await expect(getExchangeRates()).rejects.toThrow(mockResponseError);
+		});
+	});
+
+	describe('getFrontendApiKeys', () => {
+		const keys: FrontendApiKeys = {
+			etherscan_api_key: ['ETHERSCANKEY'],
+			coingecko_api_key: ['COINGECKOKEY']
+		};
+		const params = { iiDelegationChain: mockIIDelegationChain };
+
+		it('should send the delegation chain and return the keys the backend holds', async () => {
+			service.get_frontend_api_keys.mockResolvedValue({ Ok: keys });
+
+			const { getFrontendApiKeys } = await createBackendCanister({ serviceOverride: service });
+
+			const result = await getFrontendApiKeys(params);
+
+			expect(result).toEqual(keys);
+			expect(service.get_frontend_api_keys).toHaveBeenCalledExactlyOnceWith({
+				ii_delegation_chain: mockIIDelegationChain
+			});
+		});
+
+		it('should throw when the backend refuses the delegation chain', async () => {
+			service.get_frontend_api_keys.mockResolvedValue({
+				Err: { InvalidDelegationChain: { msg: 'II delegation chain is required' } }
+			});
+
+			const { getFrontendApiKeys } = await createBackendCanister({ serviceOverride: service });
+
+			await expect(getFrontendApiKeys(params)).rejects.toThrow(
+				'II delegation chain verification failed: II delegation chain is required'
+			);
+		});
+
+		it('should throw an error if the service throws', async () => {
+			service.get_frontend_api_keys.mockImplementation(async () => {
+				await Promise.resolve();
+				throw mockResponseError;
+			});
+
+			const { getFrontendApiKeys } = await createBackendCanister({ serviceOverride: service });
+
+			await expect(getFrontendApiKeys(params)).rejects.toThrow(mockResponseError);
 		});
 	});
 

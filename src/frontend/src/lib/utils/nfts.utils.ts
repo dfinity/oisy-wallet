@@ -440,9 +440,20 @@ export const getMediaStatus = async (mediaUrl?: string): Promise<MediaStatusEnum
 // Unfortunately, the CORS errors cannot be removed from the browser: https://stackoverflow.com/questions/52807184/how-to-hide-console-status-error-message-while-fetching-in-react-js
 const mediaStatusCache = new SvelteMap<string, MediaStatusEnum>();
 
-export const getMediaStatusOrCache = async (mediaUrl?: string): Promise<MediaStatusEnum> => {
+export const getMediaStatusOrCache = async ({
+	mediaUrl,
+	allowExternalContentSource
+}: {
+	mediaUrl?: string;
+	allowExternalContentSource: boolean | undefined;
+}): Promise<MediaStatusEnum> => {
 	if (isNullish(mediaUrl)) {
 		return MediaStatusEnum.INVALID_DATA;
+	}
+
+	// The check sends a request to the media's host, so it waits until the user has enabled media for the collection.
+	if (allowExternalContentSource !== true) {
+		return MediaStatusEnum.NOT_CHECKED;
 	}
 
 	const cachedStatus = mediaStatusCache.get(mediaUrl);

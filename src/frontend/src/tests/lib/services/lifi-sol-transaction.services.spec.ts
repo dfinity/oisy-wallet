@@ -25,12 +25,16 @@ import {
 } from '$sol/constants/sol.constants';
 import { simulateSolTransaction } from '$sol/services/sol-simulation.services';
 import { calculateAssociatedTokenAddress } from '$sol/services/spl-accounts.services';
+import type { SolAddress } from '$sol/types/address';
 import type { SolInstruction } from '$sol/types/sol-instructions';
 import type { SolanaParsedAccountInfo } from '$sol/types/sol-rpc';
 import type { SolSimulationPreview } from '$sol/types/sol-simulation';
 import type { CompilableTransactionMessage } from '$sol/types/sol-transaction-message';
+import { selectSolSimulationAddresses } from '$sol/utils/sol-simulation.utils';
 import { parseSolBase64TransactionMessage } from '$sol/utils/sol-transactions.utils';
 import {
+	mockJupiterEventInstructions,
+	mockJupiterSwapsEventData,
 	mockLifiSolSolToPyusd,
 	mockLifiSolSolToUsdc,
 	mockLifiSolSolToUsdcWithWsolAccount,
@@ -42,6 +46,7 @@ import {
 	type LifiSolTransactionFixture
 } from '$tests/mocks/lifi-sol-transaction.mock';
 import { mockSolAddress2 } from '$tests/mocks/sol.mock';
+import { assertNonNullish } from '@dfinity/utils';
 import type { LiFiStep } from '@lifi/sdk';
 import { getMintDecoder, type Extension, type Mint } from '@solana-program/token-2022';
 import {
@@ -85,6 +90,7 @@ describe('lifi-sol-transaction.services', () => {
 	const rentExemptMinimum = 1_488_440n;
 
 	const USDC = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
+	const USDT = 'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB';
 	const PYUSD = '2b1kV6DkPAnxd5ixfnxCpjxmKwqjjaYmCZfHsFu24GXo';
 
 	// PYUSD's extensions on chain (2026-10-23), whose accounts are 187 bytes.
@@ -160,6 +166,67 @@ describe('lifi-sol-transaction.services', () => {
 			.mocked(parseSolBase64TransactionMessage)
 			.mockResolvedValue(mockLifiSolTransactionMessage(fixture));
 
+	// What the chain holds at each address; any other account does not exist.
+	const mockAccounts = (accounts: Partial<Record<SolAddress, SolanaParsedAccountInfo>>) =>
+		vi
+			.mocked(getMultipleAccountsInfo)
+			.mockImplementation(({ addresses }) =>
+				Promise.resolve(addresses.map((address) => accounts[address] ?? null))
+			);
+
+	// A token account as the RPC parses it, holding `amount`.
+	const tokenAccountHolding = ({
+		mint,
+		owner,
+		amount
+	}: {
+		mint: SolAddress;
+		owner: SolAddress;
+		amount: bigint;
+	}): NonNullable<SolanaParsedAccountInfo> => ({
+		executable: false,
+		lamports: lamports(rentExemptMinimum + amount),
+		owner: address(TOKEN_PROGRAM_ADDRESS),
+		space: 165n,
+		data: {
+			program: 'spl-token',
+			space: 165n,
+			parsed: {
+				type: 'account',
+				info: { mint, owner, tokenAmount: { amount: `${amount}`, decimals: 9 } }
+			}
+		}
+	});
+
+	const WHIRLPOOL = 'whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc';
+
+	// Jupiter's record of a route with legs selling `inputMint` for `outputMint`, made by the route at
+	// top-level `index`.
+	const recordOf = ({
+		legs,
+		index
+	}: {
+		legs: { inputMint: string; outputMint: string }[];
+		index: number;
+	}) =>
+		mockJupiterEventInstructions({
+			data: mockJupiterSwapsEventData(
+				legs.map((leg) => ({ ...leg, inputAmount: 1_000n, outputAmount: 1_000n, amm: WHIRLPOOL }))
+			),
+			index
+		});
+
+	// The fixtures' one-leg routes, at the index each transaction calls Jupiter.
+	const solToUsdcRecord = recordOf({
+		legs: [{ inputMint: WSOL_TOKEN.address, outputMint: USDC }],
+		index: 8
+	});
+
+	const usdcToSolRecord = recordOf({
+		legs: [{ inputMint: USDC, outputMint: WSOL_TOKEN.address }],
+		index: 5
+	});
+
 	beforeAll(() => {
 		// The derivation of associated token accounts hashes, which the kit refuses outside a secure
 		// context.
@@ -171,10 +238,12 @@ describe('lifi-sol-transaction.services', () => {
 
 		vi.mocked(getSolCreateAccountFee).mockResolvedValue(lamports(rentExemptMinimum));
 		mockFixture(mockLifiSolSolToUsdc);
+		mockAccounts({});
 		vi.mocked(simulateSolTransaction).mockResolvedValue({
 			preview: await solToUsdcPreview(),
 			parties: { sources: [], destinations: [], partial: false },
-			unreadPrograms: []
+			unreadPrograms: [],
+			innerInstructions: solToUsdcRecord
 		});
 	});
 
@@ -294,6 +363,7 @@ describe('lifi-sol-transaction.services', () => {
 				preview: await solToUsdcPreview(),
 				parties: { sources: [], destinations: [], partial: false },
 				unreadPrograms: [],
+				innerInstructions: solToUsdcRecord,
 				slot: 461_778_178n
 			});
 
@@ -438,6 +508,70 @@ describe('lifi-sol-transaction.services', () => {
 			expect(simulateSolTransaction).not.toHaveBeenCalled();
 		});
 
+		describe("the user's token accounts it names", () => {
+			const message = () => mockLifiSolTransactionMessage(mockLifiSolSolToUsdc);
+
+			// A writable account of the transaction that is neither the user's wallet nor one of the
+			// accounts the binding derives: a pool's, say.
+			const otherWritableAccount = async (): Promise<SolAddress> => {
+				const derived = [mockLifiSolUser, await ataOf(WSOL_TOKEN.address), await ataOf(USDC)];
+				const account = selectSolSimulationAddresses(message()).find(
+					(writable) => !derived.includes(writable)
+				);
+
+				assertNonNullish(account);
+
+				return account;
+			};
+
+			it('should read the writable accounts of the transaction, on Solana mainnet', async () => {
+				await assertFixture({ fixture: mockLifiSolSolToUsdc });
+
+				expect(getMultipleAccountsInfo).toHaveBeenCalledExactlyOnceWith({
+					addresses: selectSolSimulationAddresses(message()),
+					network: 'mainnet'
+				});
+			});
+
+			it("should refuse one more token account of the user's holding a balance, before simulating", async () => {
+				mockAccounts({
+					[await otherWritableAccount()]: tokenAccountHolding({
+						mint: PYUSD,
+						owner: mockLifiSolUser,
+						amount: 1n
+					})
+				});
+
+				await expect(assertFixture({ fixture: mockLifiSolSolToUsdc })).rejects.toThrow(
+					LifiQuoteRejectedError
+				);
+
+				expect(simulateSolTransaction).not.toHaveBeenCalled();
+			});
+
+			it('should accept the destination account holding a balance', async () => {
+				mockAccounts({
+					[await ataOf(USDC)]: tokenAccountHolding({
+						mint: USDC,
+						owner: mockLifiSolUser,
+						amount: 1_000_000n
+					})
+				});
+
+				await expect(assertFixture({ fixture: mockLifiSolSolToUsdc })).resolves.toBeDefined();
+			});
+
+			// A failure of the chain, not of the route.
+			it('should reject as it is when the accounts cannot be read', async () => {
+				const failure = new Error('accounts unavailable');
+				vi.mocked(getMultipleAccountsInfo).mockRejectedValue(failure);
+
+				await expect(assertFixture({ fixture: mockLifiSolSolToUsdc })).rejects.toBe(failure);
+
+				expect(simulateSolTransaction).not.toHaveBeenCalled();
+			});
+		});
+
 		// The fee wallet's USDC account is derived, so the fixture's transfer to it binds.
 		it('should bind the fee of an SPL source to the derived fee account', async () => {
 			mockFixture(mockLifiSolUsdcToSol);
@@ -455,7 +589,8 @@ describe('lifi-sol-transaction.services', () => {
 					controlChanges: []
 				},
 				parties: { sources: [], destinations: [], partial: false },
-				unreadPrograms: []
+				unreadPrograms: [],
+				innerInstructions: usdcToSolRecord
 			});
 
 			await expect(assertFixture({ fixture: mockLifiSolUsdcToSol })).resolves.toBeDefined();
@@ -493,7 +628,8 @@ describe('lifi-sol-transaction.services', () => {
 					controlChanges: []
 				},
 				parties: { sources: [], destinations: [], partial: false },
-				unreadPrograms: []
+				unreadPrograms: [],
+				innerInstructions: usdcToSolRecord
 			});
 
 			await expect(assertFixture({ fixture: mockLifiSolUsdcToSol })).resolves.toBeDefined();
@@ -568,7 +704,8 @@ describe('lifi-sol-transaction.services', () => {
 				vi.mocked(simulateSolTransaction).mockResolvedValue({
 					preview: { ...preview, solDelta: -100_000_000n - solToUsdcCeiling - 1n },
 					parties: { sources: [], destinations: [], partial: false },
-					unreadPrograms: []
+					unreadPrograms: [],
+					innerInstructions: solToUsdcRecord
 				});
 
 				await expect(
@@ -587,10 +724,45 @@ describe('lifi-sol-transaction.services', () => {
 						closedAccounts: [{ account: wrappedSolAccount, lamports: rentExemptMinimum }]
 					},
 					parties: { sources: [], destinations: [], partial: false },
-					unreadPrograms: []
+					unreadPrograms: [],
+					innerInstructions: solToUsdcRecord
 				});
 
 				await expect(assertFixture({ fixture: mockLifiSolSolToUsdc })).resolves.toBeDefined();
+			});
+
+			// What the first leg pays in, the second could take back once the transaction lands.
+			it('should hold the run to legs that do not sell the destination token', async () => {
+				vi.mocked(simulateSolTransaction).mockResolvedValue({
+					preview: await solToUsdcPreview(),
+					parties: { sources: [], destinations: [], partial: false },
+					unreadPrograms: [],
+					innerInstructions: recordOf({ legs: [{ inputMint: USDC, outputMint: USDC }], index: 8 })
+				});
+
+				await expect(assertFixture({ fixture: mockLifiSolSolToUsdc })).rejects.toThrow(
+					LifiQuoteRejectedError
+				);
+			});
+
+			// The fixture's route plan has one step.
+			it("should hold the run's record to the route plan's steps", async () => {
+				vi.mocked(simulateSolTransaction).mockResolvedValue({
+					preview: await solToUsdcPreview(),
+					parties: { sources: [], destinations: [], partial: false },
+					unreadPrograms: [],
+					innerInstructions: recordOf({
+						legs: [
+							{ inputMint: WSOL_TOKEN.address, outputMint: USDC },
+							{ inputMint: WSOL_TOKEN.address, outputMint: USDC }
+						],
+						index: 8
+					})
+				});
+
+				await expect(assertFixture({ fixture: mockLifiSolSolToUsdc })).rejects.toThrow(
+					LifiQuoteRejectedError
+				);
 			});
 		});
 	});
@@ -600,29 +772,8 @@ describe('lifi-sol-transaction.services', () => {
 			loadLifiSolQuoteCeiling({ quote, request });
 
 		// The user's wrapped SOL account as the RPC parses it, holding `amount` of wrapped SOL.
-		const wrappedSolAccountHolding = (amount: bigint): NonNullable<SolanaParsedAccountInfo> => ({
-			executable: false,
-			lamports: lamports(rentExemptMinimum + amount),
-			owner: address(TOKEN_PROGRAM_ADDRESS),
-			space: 165n,
-			data: {
-				program: 'spl-token',
-				space: 165n,
-				parsed: {
-					type: 'account',
-					info: {
-						mint: WSOL_TOKEN.address,
-						owner: mockLifiSolWrappedSolUser,
-						tokenAmount: { amount: `${amount}`, decimals: 9 }
-					}
-				}
-			}
-		});
-
-		beforeEach(() => {
-			// No wrapped SOL account, unless a case says otherwise.
-			vi.mocked(getMultipleAccountsInfo).mockResolvedValue([null]);
-		});
+		const wrappedSolAccountHolding = (amount: bigint): NonNullable<SolanaParsedAccountInfo> =>
+			tokenAccountHolding({ mint: WSOL_TOKEN.address, owner: mockLifiSolWrappedSolUser, amount });
 
 		// The network fee doubled, the rent as it is.
 		it("should give the ceiling of the quote's own transaction with headroom on its network fee, without simulating it", async () => {
@@ -637,16 +788,19 @@ describe('lifi-sol-transaction.services', () => {
 		it('should read the wrapped SOL account a route creates before closing it', async () => {
 			await loadFixture(mockLifiSolSolToUsdc);
 
-			expect(getMultipleAccountsInfo).toHaveBeenCalledExactlyOnceWith({
+			expect(getMultipleAccountsInfo).toHaveBeenCalledWith({
 				addresses: [await ataOf(WSOL_TOKEN.address)],
 				network: 'mainnet'
 			});
 		});
 
 		it('should not offer a route that creates and closes a wrapped SOL account already holding wrapped SOL', async () => {
-			vi.mocked(getMultipleAccountsInfo).mockResolvedValue([wrappedSolAccountHolding(1n)]);
+			mockAccounts({ [await ataOf(WSOL_TOKEN.address)]: wrappedSolAccountHolding(1n) });
 
-			await expect(loadFixture(mockLifiSolSolToUsdc)).rejects.toThrow(LifiRouteUnsupportedError);
+			const err = await loadFixture(mockLifiSolSolToUsdc).catch((error: unknown) => error);
+
+			expect(err).toBeInstanceOf(LifiRouteUnsupportedError);
+			expect(err).toHaveProperty('cause', undefined);
 		});
 
 		it('should not read a wrapped SOL account a route does not touch', async () => {
@@ -654,48 +808,50 @@ describe('lifi-sol-transaction.services', () => {
 
 			await expect(loadFixture(mockLifiSolUsdcToUsdt)).resolves.toBeGreaterThan(ZERO);
 
-			expect(getMultipleAccountsInfo).not.toHaveBeenCalled();
+			expect(getMultipleAccountsInfo).not.toHaveBeenCalledWith({
+				addresses: [await ataOf(WSOL_TOKEN.address)],
+				network: 'mainnet'
+			});
 		});
 
 		describe("a route closing the user's existing wrapped SOL account", () => {
 			const fixture = mockLifiSolSolToUsdcWithWsolAccount;
+
+			const wrappedSolAccount = () =>
+				calculateAssociatedTokenAddress({
+					owner: mockLifiSolWrappedSolUser,
+					tokenAddress: WSOL_TOKEN.address,
+					tokenOwnerAddress: TOKEN_PROGRAM_ADDRESS
+				});
 
 			beforeEach(() => {
 				mockFixture(fixture);
 			});
 
 			it('should read that account, on Solana mainnet', async () => {
-				vi.mocked(getMultipleAccountsInfo).mockResolvedValue([wrappedSolAccountHolding(ZERO)]);
+				mockAccounts({ [await wrappedSolAccount()]: wrappedSolAccountHolding(ZERO) });
 
 				await loadFixture(fixture);
 
-				expect(getMultipleAccountsInfo).toHaveBeenCalledExactlyOnceWith({
-					addresses: [
-						await calculateAssociatedTokenAddress({
-							owner: mockLifiSolWrappedSolUser,
-							tokenAddress: WSOL_TOKEN.address,
-							tokenOwnerAddress: TOKEN_PROGRAM_ADDRESS
-						})
-					],
+				expect(getMultipleAccountsInfo).toHaveBeenCalledWith({
+					addresses: [await wrappedSolAccount()],
 					network: 'mainnet'
 				});
 			});
 
 			it('should be offered while the account holds no wrapped SOL', async () => {
-				vi.mocked(getMultipleAccountsInfo).mockResolvedValue([wrappedSolAccountHolding(ZERO)]);
+				mockAccounts({ [await wrappedSolAccount()]: wrappedSolAccountHolding(ZERO) });
 
 				await expect(loadFixture(fixture)).resolves.toBeGreaterThan(ZERO);
 			});
 
 			it('should be offered when the account is gone', async () => {
-				vi.mocked(getMultipleAccountsInfo).mockResolvedValue([null]);
-
 				await expect(loadFixture(fixture)).resolves.toBeGreaterThan(ZERO);
 			});
 
 			// A route OISY cannot take, not a forged one: no cause, tracked as no route.
 			it('should not be offered while the account holds wrapped SOL, which closing it would unwrap', async () => {
-				vi.mocked(getMultipleAccountsInfo).mockResolvedValue([wrappedSolAccountHolding(1n)]);
+				mockAccounts({ [await wrappedSolAccount()]: wrappedSolAccountHolding(1n) });
 
 				const err = await loadFixture(fixture).catch((error: unknown) => error);
 
@@ -704,15 +860,35 @@ describe('lifi-sol-transaction.services', () => {
 			});
 
 			it('should not be offered when the account does not read as a token account', async () => {
-				vi.mocked(getMultipleAccountsInfo).mockResolvedValue([
-					{
+				mockAccounts({
+					[await wrappedSolAccount()]: {
 						...wrappedSolAccountHolding(ZERO),
 						data: { program: 'spl-token', space: 82n, parsed: { type: 'mint', info: {} } }
 					}
-				]);
+				});
 
 				await expect(loadFixture(fixture)).rejects.toThrow(LifiRouteUnsupportedError);
 			});
+		});
+
+		it("should not offer a route naming one more token account of the user's holding a balance, the binding's refusal the cause", async () => {
+			mockFixture(mockLifiSolUsdcToUsdt);
+
+			const derived = [mockLifiSolUser, await ataOf(USDC), await ataOf(USDT)];
+			const account = selectSolSimulationAddresses(
+				mockLifiSolTransactionMessage(mockLifiSolUsdcToUsdt)
+			).find((writable) => !derived.includes(writable));
+
+			assertNonNullish(account);
+
+			mockAccounts({
+				[account]: tokenAccountHolding({ mint: PYUSD, owner: mockLifiSolUser, amount: 1n })
+			});
+
+			const err = await loadFixture(mockLifiSolUsdcToUsdt).catch((error: unknown) => error);
+
+			expect(err).toBeInstanceOf(LifiRouteUnsupportedError);
+			expect(err).toHaveProperty('cause', expect.any(LifiQuoteRejectedError));
 		});
 
 		// The pinned instructions are the only check of what the transaction does when the quote is

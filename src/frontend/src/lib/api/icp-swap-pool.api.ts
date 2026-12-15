@@ -32,6 +32,17 @@ export const getQuote = async ({
 	return quote(restParams);
 };
 
+export const getAvailabilityState = async ({
+	identity,
+	canisterId
+}: CanisterApiFunctionParamsWithCanisterId): Promise<{
+	available: boolean;
+	whiteList: Principal[];
+}> => {
+	const { getAvailabilityState } = await getPoolCanister({ identity, canisterId });
+	return getAvailabilityState();
+};
+
 export const swap = async ({
 	identity,
 	canisterId,

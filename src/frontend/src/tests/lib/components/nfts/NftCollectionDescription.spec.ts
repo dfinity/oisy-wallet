@@ -4,6 +4,7 @@ import {
 	NFT_COLLECTION_ACTION_HIDE,
 	NFT_COLLECTION_ACTION_SPAM
 } from '$lib/constants/test-ids.constants';
+import { MediaStatusEnum } from '$lib/enums/media-status';
 import { i18n } from '$lib/stores/i18n.store';
 import { nftsUrl } from '$lib/utils/nav.utils';
 import * as nftsUtils from '$lib/utils/nfts.utils';
@@ -33,6 +34,26 @@ describe('NftCollectionDescription', () => {
 
 		expect(desc).toBeInTheDocument();
 		expect(desc.innerHTML).toEqual('Test description');
+	});
+
+	it('should contain the painting of the banner within its box', () => {
+		const { container } = render(NftCollectionDescription, {
+			props: {
+				collection: {
+					...mockValidErc1155Nft.collection,
+					bannerImageUrl: 'https://example.com/banner.png',
+					bannerMediaStatus: MediaStatusEnum.OK,
+					allowExternalContentSource: true
+				}
+			}
+		});
+
+		const banner: HTMLDivElement | null = container.querySelector('div[style]');
+
+		assertNonNullish(banner);
+
+		expect(banner.getAttribute('style')).toContain('https://example.com/banner.png');
+		expect(banner.parentElement).toHaveClass('contain-paint');
 	});
 
 	it('should not render anything if no collection data is available', () => {

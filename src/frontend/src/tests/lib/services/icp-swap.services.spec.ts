@@ -19,6 +19,7 @@ import { ZERO } from '$lib/constants/app.constants';
 import { ICP_SWAP_POOL_FEE } from '$lib/constants/swap.constants';
 import { icpSwapAmounts, icpSwapSupportedTokens } from '$lib/services/icp-swap.services';
 import { fetchIcpSwap } from '$lib/services/swap.services';
+import { IcpSwapPoolPausedError } from '$lib/types/errors';
 import { SwapErrorCodes, SwapProvider } from '$lib/types/swap';
 import * as swapUtils from '$lib/utils/swap.utils';
 import { isSwapError } from '$lib/utils/swap.utils';
@@ -49,6 +50,34 @@ describe('icp-swap.services', () => {
 		beforeEach(() => {
 			vi.clearAllMocks();
 			vi.restoreAllMocks();
+
+			vi.spyOn(poolApi, 'getAvailabilityState').mockResolvedValue({
+				available: true,
+				whiteList: []
+			});
+		});
+
+		it('names the pause instead of offering when the pool is paused', async () => {
+			vi.spyOn(factoryApi, 'getPoolCanister').mockResolvedValue(mockPool);
+			vi.spyOn(poolApi, 'getQuote').mockResolvedValue(999n);
+			const getAvailabilityStateSpy = vi
+				.spyOn(poolApi, 'getAvailabilityState')
+				.mockResolvedValue({ available: false, whiteList: [] });
+
+			await expect(icpSwapAmounts(params)).rejects.toBeInstanceOf(IcpSwapPoolPausedError);
+
+			expect(getAvailabilityStateSpy).toHaveBeenCalledExactlyOnceWith({
+				identity: mockIdentity,
+				canisterId: 'aaaaa-aa'
+			});
+		});
+
+		it('fails the quote when the availability check fails', async () => {
+			vi.spyOn(factoryApi, 'getPoolCanister').mockResolvedValue(mockPool);
+			vi.spyOn(poolApi, 'getQuote').mockResolvedValue(999n);
+			vi.spyOn(poolApi, 'getAvailabilityState').mockRejectedValue(new Error('no state'));
+
+			await expect(icpSwapAmounts(params)).rejects.toThrow('no state');
 		});
 
 		it('reports pricing only after resolving a pool', async () => {

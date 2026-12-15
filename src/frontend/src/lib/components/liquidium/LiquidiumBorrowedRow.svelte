@@ -91,7 +91,7 @@
 
 	{#snippet descriptionEnd()}
 		<EarningYearlyAmount showAsError showMinusSign showWithShortenedLabel value={currentlyPaying}>
-			{formatStakeApyNumber(reserve.borrowApy)}% {$i18n.borrow.text.apr} ·
+			{formatStakeApyNumber(reserve.borrowApy)}% {$i18n.liquidium.text.apy_suffix} ·
 		</EarningYearlyAmount>
 	{/snippet}
 </LogoButton>

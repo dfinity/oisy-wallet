@@ -19,7 +19,7 @@
 	import { i18n } from '$lib/stores/i18n.store';
 	import type { SwapProvider } from '$lib/types/swap';
 	import { resolveText } from '$lib/utils/i18n.utils';
-	import { findSwapProvider } from '$lib/utils/swap.utils';
+	import { findSwapProvider } from '$lib/utils/swap-provider-details.utils';
 
 	interface Props {
 		providers: SwapProvider[];
