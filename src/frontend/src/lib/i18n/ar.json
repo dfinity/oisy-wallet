@@ -11,8 +11,7 @@
 			"active_loans": "",
 			"no_active_loans": "",
 			"amount_borrowed": "",
-			"apr": "",
-			"borrow_apr_from": ""
+			"borrow_apy_from": ""
 		},
 		"cards": {
 			"liquidium": {
@@ -1488,6 +1487,7 @@
 			"max_slippage_error": "",
 			"swap_button": "تبديل الآن",
 			"swap_is_not_offered": "هذا التبديل غير متاح حاليًا.",
+			"icp_swap_pool_paused_info": "",
 			"swap_amount_too_low": "",
 			"swap_amount_too_low_minimum": "",
 			"executing_transaction": "جاري تنفيذ المعاملة...",
@@ -1992,6 +1992,7 @@
 			"events": "الأحداث",
 			"message": "الرسالة",
 			"expiration": "",
+			"expiration_never": "",
 			"token": "",
 			"network": "",
 			"networks": "",
@@ -2815,7 +2816,9 @@
 		"text": {
 			"next_slide": "الشريحة التالية",
 			"prev_slide": "الشريحة السابقة",
-			"indicator": "انتقل إلى الشريحة $index"
+			"indicator": "انتقل إلى الشريحة $index",
+			"liquidium_top_rate_title": "",
+			"liquidium_top_rate_cta": ""
 		}
 	},
 	"agreements": {
@@ -2889,6 +2892,8 @@
 			"tab_title": "",
 			"tab_title_short": "",
 			"earning_opportunities": "",
+			"top_rates": "",
+			"top_rate_tag": "",
 			"header_title": "",
 			"header_description": "",
 			"go_to_earn": ""
@@ -2934,6 +2939,7 @@
 			"health_at_risk": "",
 			"health_critical": "",
 			"net_value": "",
+			"top_earn_rates": "",
 			"markets": "",
 			"total_supplied": "",
 			"no_assets_supplied": "",
@@ -2979,6 +2985,8 @@
 			"minimum_borrow": "",
 			"provider": "",
 			"funds_delivered_to": "",
+			"payout_fee": "",
+			"you_receive": "",
 			"your_oisy_address": "",
 			"borrow_risk_info": "",
 			"borrow_activation_fee_info": "",
@@ -3003,6 +3011,7 @@
 			"withdraw_exceeds_free_collateral": "",
 			"withdraw_exceeds_supplied": "",
 			"withdraw_prices_unavailable": "",
+			"rail_minimum_unavailable": "",
 			"withdraw_risk_info": "",
 			"withdraw_at_risk_warning": "",
 			"withdraw_high_risk_warning": "",
@@ -3076,6 +3085,7 @@
 			"active_earning": "",
 			"active_earning_per_year": "",
 			"active_earning_per_year_short": "",
+			"potential_earning_per_year_short": "",
 			"unproductive_assets": "",
 			"invested_assets": "",
 			"visit_provider": "",
@@ -3349,6 +3359,8 @@
 			"open_or_create": "",
 			"open_or_create_hint": "",
 			"claimer_disclosure": "",
+			"token_not_listed": "",
+			"token_copies_listed": "",
 			"claimed_title": "",
 			"claimed_description": "",
 			"claiming_title": "",
@@ -3356,6 +3368,9 @@
 			"claim_retry": "",
 			"received_title": "",
 			"received_description": "",
+			"added_token_not_listed": "",
+			"added_token_copies": "",
+			"dont_add_token": "",
 			"network": "",
 			"status_completed": "",
 			"take_me_to_wallet": "",

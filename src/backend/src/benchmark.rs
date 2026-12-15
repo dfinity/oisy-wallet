@@ -2,15 +2,6 @@
 
 use std::{collections::BTreeMap, sync::OnceLock};
 
-use bitcoin::{
-    absolute::LockTime,
-    consensus, ecdsa,
-    hashes::Hash,
-    secp256k1::{Message, Secp256k1, SecretKey},
-    sighash::{EcdsaSighashType, SighashCache},
-    transaction::Version,
-    Amount, CompressedPublicKey, ScriptBuf, Sequence, Transaction, TxIn, TxOut, Witness,
-};
 use canbench_rs::{bench, bench_fn, bench_scope, BenchResult};
 use candid::{Nat, Principal};
 use ic_cdk_bitcoin_canister::{OutPoint, Txid, Utxo};
@@ -40,7 +31,11 @@ use shared::{
         tip::{MAX_TIP_MESSAGE_CHARS, TIP_RETENTION_AFTER_TERMINAL_NS},
         token_id::TokenId,
         user_profile::{StoredUserProfile, UserProfile},
-        user_transaction::{EvmTransactionData, NetworkTransactionData, UserTransaction},
+        user_transaction::{
+            EvmTransactionData, NetworkTransactionData, UserTransaction,
+            MAX_GET_USER_TRANSACTIONS_RESULTS, MAX_SAVE_USER_TRANSACTIONS_BATCH,
+            MAX_USER_TRANSACTIONS_PER_TOKEN,
+        },
         Stats,
     },
 };
@@ -48,7 +43,7 @@ use shared::{
 use crate::{
     active_user_transactions::model as active_user_transactions_model,
     api::admin::http_request,
-    bitcoin::{pending_tx_model::BtcUserPendingTransactionsModel, tx_validator},
+    bitcoin::pending_tx_model::{BtcUserPendingTransactionsModel, TipUtxos},
     personal_notes::{
         service as personal_notes_service,
         share::{model::PersonalNoteShareRecord, service::prune_expired_shares},
@@ -574,8 +569,7 @@ fn bench_get_contacts_with_count(count: u64) -> BenchResult {
         std::hint::black_box(read_state(|s| {
             s.contact
                 .get(&sp)
-                .map(|c| c.contacts.values().cloned().collect::<Vec<_>>())
-                .unwrap_or_default()
+                .map_or_default(|c| c.contacts.values().cloned().collect::<Vec<_>>())
         }));
     })
 }
@@ -687,6 +681,7 @@ fn bench_btc_add_pending_transaction_with_count(existing_count: u8) -> BenchResu
                     principal,
                     &address,
                     &current_utxos,
+                    &TipUtxos::Unread,
                     now_ns,
                     now_ns,
                 );
@@ -747,7 +742,14 @@ fn bench_btc_get_pending_transactions_with_count(count: u8) -> BenchResult {
     bench_fn(|| {
         let stored = mutate_state(|state| {
             with_btc_pending_model(state, |model| {
-                model.prune_pending_transactions(principal, &address, &utxos, now_ns, now_ns);
+                model.prune_pending_transactions(
+                    principal,
+                    &address,
+                    &utxos,
+                    &TipUtxos::Unread,
+                    now_ns,
+                    now_ns,
+                );
                 model.get_pending_transactions(&principal, &address)
             })
         });
@@ -772,86 +774,6 @@ fn bench_btc_get_pending_transactions_5() -> BenchResult {
 #[bench(raw)]
 fn bench_btc_get_pending_transactions_200() -> BenchResult {
     bench_btc_get_pending_transactions_with_count(200)
-}
-
-/// A transaction in CFS's layout spending `input_count` of one key's P2WPKH UTXOs to one output,
-/// with that key and the UTXOs. Signing happens here, outside the measured closure.
-fn signed_btc_transaction(input_count: u8) -> (Vec<u8>, CompressedPublicKey, Vec<Utxo>) {
-    let secp = Secp256k1::signing_only();
-    let secret_key = SecretKey::from_slice(&[0x11; 32]).expect("valid secret key");
-    let public_key = CompressedPublicKey(secret_key.public_key(&secp));
-    let script_pubkey = ScriptBuf::new_p2wpkh(&public_key.wpubkey_hash());
-
-    let utxos: Vec<Utxo> = (0..input_count).map(|i| make_utxo(i, 0, 10_000)).collect();
-    let mut tx = Transaction {
-        version: Version::TWO,
-        lock_time: LockTime::ZERO,
-        input: utxos
-            .iter()
-            .map(|utxo| TxIn {
-                previous_output: bitcoin::OutPoint {
-                    txid: bitcoin::Txid::from_byte_array(utxo.outpoint.txid.into()),
-                    vout: utxo.outpoint.vout,
-                },
-                script_sig: ScriptBuf::new(),
-                sequence: Sequence::MAX,
-                witness: Witness::new(),
-            })
-            .collect(),
-        output: vec![TxOut {
-            value: Amount::from_sat(u64::from(input_count) * 9_000),
-            script_pubkey: script_pubkey.clone(),
-        }],
-    };
-
-    let unsigned = tx.clone();
-    let mut sighash_cache = SighashCache::new(&unsigned);
-    for (index, utxo) in utxos.iter().enumerate() {
-        let sighash = sighash_cache
-            .p2wpkh_signature_hash(
-                index,
-                &script_pubkey,
-                Amount::from_sat(utxo.value),
-                EcdsaSighashType::All,
-            )
-            .expect("valid input index");
-        let signature = ecdsa::Signature {
-            signature: secp.sign_ecdsa(&Message::from(sighash), &secret_key),
-            sighash_type: EcdsaSighashType::All,
-        };
-        tx.input[index].witness = Witness::p2wpkh(&signature, &public_key.0);
-    }
-
-    (consensus::serialize(&tx), public_key, utxos)
-}
-
-/// The validation `btc_broadcast_transaction` runs before it pays for a broadcast. The `verify`
-/// scope grows with the inputs: one BIP143 sighash and one signature verification each.
-fn bench_btc_validate_signed_transaction_with_inputs(input_count: u8) -> BenchResult {
-    let (bytes, public_key, utxos) = signed_btc_transaction(input_count);
-
-    bench_fn(|| {
-        let tx = {
-            let _scope = bench_scope("decode");
-            tx_validator::decode_transaction(&bytes).expect("valid transaction")
-        };
-        {
-            let _scope = bench_scope("policy");
-            tx_validator::check_transaction_policy(&tx).expect("standard transaction");
-        }
-        let _scope = bench_scope("verify");
-        tx_validator::verify_transaction_spend(&tx, &public_key, &utxos).expect("valid spend");
-    })
-}
-
-#[bench(raw)]
-fn bench_btc_validate_signed_transaction_1_input() -> BenchResult {
-    bench_btc_validate_signed_transaction_with_inputs(1)
-}
-
-#[bench(raw)]
-fn bench_btc_validate_signed_transaction_100_inputs() -> BenchResult {
-    bench_btc_validate_signed_transaction_with_inputs(100)
 }
 
 // ---------------------------------------------------------------------------
@@ -1200,6 +1122,7 @@ fn store_reserved_tip(n: u64, amount: Nat, expires_at_ns: u64) {
         terminal_at_ns: None,
         last_claim_failure: None,
         payout_created_at_ns: None,
+        failed_payouts: None,
     };
 
     mutate_state(|s| {
@@ -1346,10 +1269,11 @@ fn bench_user_transactions_in_5000_keys() -> BenchResult {
             let principal = Principal::from_slice(&user.to_be_bytes());
             for token in 0..TOKENS {
                 user_transactions_model::save_transactions(
-                    &mut s.user_transactions,
+                    &mut s.user_transaction_store,
                     principal,
                     &erc20_token_id(token),
                     &[bench_user_transaction(token)],
+                    TS0_NS,
                 )
                 .expect("bench: seeding user transactions failed");
             }
@@ -1364,7 +1288,7 @@ fn bench_user_transactions_in_5000_keys() -> BenchResult {
             let _scope = bench_scope("get");
             std::hint::black_box(read_state(|s| {
                 user_transactions_model::get_transactions(
-                    &s.user_transactions,
+                    &s.user_transaction_store,
                     principal,
                     &token_id,
                     None,
@@ -1376,12 +1300,136 @@ fn bench_user_transactions_in_5000_keys() -> BenchResult {
             let _scope = bench_scope("save");
             std::hint::black_box(mutate_state(|s| {
                 user_transactions_model::save_transactions(
-                    &mut s.user_transactions,
+                    &mut s.user_transaction_store,
                     principal,
                     &token_id,
                     &[bench_user_transaction(TOKENS)],
+                    TS0_NS,
                 )
             }));
         }
+    })
+}
+
+/// Saves into a history that holds `MAX_USER_TRANSACTIONS_PER_TOKEN` transactions, so every save
+/// also drops the oldest ones, then reads its newest and its oldest page. A save costs what it
+/// adds, however long the history; the oldest page also walks past the keys of every newer row.
+#[bench(raw)]
+fn bench_user_transactions_full_history() -> BenchResult {
+    let principal = Principal::from_slice(&[42; 29]);
+    let token_id = TokenId::EvmNative(1);
+    let full = u64::try_from(MAX_USER_TRANSACTIONS_PER_TOKEN).expect("bench: history size");
+    let batch = u64::try_from(MAX_SAVE_USER_TRANSACTIONS_BATCH).expect("bench: batch size");
+
+    mutate_state(|s| {
+        for first in (0..full).step_by(MAX_SAVE_USER_TRANSACTIONS_BATCH) {
+            let transactions: Vec<UserTransaction> =
+                (first..first + batch).map(bench_user_transaction).collect();
+            user_transactions_model::save_transactions(
+                &mut s.user_transaction_store,
+                principal,
+                &token_id,
+                &transactions,
+                TS0_NS,
+            )
+            .expect("bench: seeding user transactions failed");
+        }
+    });
+
+    bench_fn(|| {
+        {
+            let _scope = bench_scope("save_1");
+            std::hint::black_box(mutate_state(|s| {
+                user_transactions_model::save_transactions(
+                    &mut s.user_transaction_store,
+                    principal,
+                    &token_id,
+                    &[bench_user_transaction(full)],
+                    TS0_NS,
+                )
+            }));
+        }
+        {
+            let _scope = bench_scope("save_500");
+            let transactions: Vec<UserTransaction> = (full + 1..=full + batch)
+                .map(bench_user_transaction)
+                .collect();
+            std::hint::black_box(mutate_state(|s| {
+                user_transactions_model::save_transactions(
+                    &mut s.user_transaction_store,
+                    principal,
+                    &token_id,
+                    &transactions,
+                    TS0_NS,
+                )
+            }));
+        }
+        {
+            let _scope = bench_scope("get_newest_page");
+            std::hint::black_box(read_state(|s| {
+                user_transactions_model::get_transactions(
+                    &s.user_transaction_store,
+                    principal,
+                    &token_id,
+                    None,
+                    MAX_GET_USER_TRANSACTIONS_RESULTS,
+                )
+            }));
+        }
+        {
+            let _scope = bench_scope("get_oldest_page");
+            std::hint::black_box(read_state(|s| {
+                user_transactions_model::get_transactions(
+                    &s.user_transaction_store,
+                    principal,
+                    &token_id,
+                    Some(MAX_GET_USER_TRANSACTIONS_RESULTS),
+                    MAX_GET_USER_TRANSACTIONS_RESULTS,
+                )
+            }));
+        }
+    })
+}
+
+/// Drops the least recently saved history, one of `MAX_USER_TRANSACTIONS_PER_TOKEN` transactions,
+/// from a store just over its limit: the most one history adds to an eviction batch.
+#[bench(raw)]
+fn bench_evict_full_user_transaction_history() -> BenchResult {
+    let token_id = TokenId::EvmNative(1);
+    let full = u64::try_from(MAX_USER_TRANSACTIONS_PER_TOKEN).expect("bench: history size");
+    let batch = u64::try_from(MAX_SAVE_USER_TRANSACTIONS_BATCH).expect("bench: batch size");
+
+    mutate_state(|s| {
+        // The full history is saved first, so it is the least recently saved.
+        for first in (0..full).step_by(MAX_SAVE_USER_TRANSACTIONS_BATCH) {
+            let transactions: Vec<UserTransaction> =
+                (first..first + batch).map(bench_user_transaction).collect();
+            user_transactions_model::save_transactions(
+                &mut s.user_transaction_store,
+                Principal::from_slice(&[42; 29]),
+                &token_id,
+                &transactions,
+                TS0_NS,
+            )
+            .expect("bench: seeding user transactions failed");
+        }
+        user_transactions_model::save_transactions(
+            &mut s.user_transaction_store,
+            Principal::from_slice(&[43; 29]),
+            &token_id,
+            &[bench_user_transaction(0)],
+            TS0_NS + 1,
+        )
+        .expect("bench: seeding user transactions failed");
+    });
+
+    bench_fn(|| {
+        std::hint::black_box(mutate_state(|s| {
+            user_transactions_model::evict_least_recently_saved(
+                &mut s.user_transaction_store,
+                1,
+                || true,
+            )
+        }));
     })
 }

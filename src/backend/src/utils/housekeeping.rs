@@ -2,7 +2,9 @@ use std::{cell::RefCell, time::Duration};
 
 use ic_cdk::api::time;
 use ic_cdk_timers::{set_timer, set_timer_interval};
-use shared::types::signer::topup::TopUpCyclesLedgerResult;
+use shared::types::{
+    signer::topup::TopUpCyclesLedgerResult, user_transaction::MAX_STORED_USER_TRANSACTIONS,
+};
 
 use crate::{
     api,
@@ -10,6 +12,7 @@ use crate::{
     state::mutate_state,
     tips::service::prune_expired_tips,
     token::evict_inactive_tokens,
+    transactions::model::evict_least_recently_saved,
     types::{
         storable::{PersonalNoteShareCreatorKey, TipSenderKey},
         StoredTokenId,
@@ -61,6 +64,18 @@ const SHARE_PRUNE_BATCH_INSTRUCTION_BUDGET: u64 = 2_000_000_000;
 
 /// Pause between share prune batches, so that the prune leaves room for other messages.
 const SHARE_PRUNE_BATCH_INTERVAL: Duration = Duration::from_secs(1);
+
+/// Instructions a saved-history eviction batch may use before the remaining histories wait for the
+/// next batch.
+///
+/// A timer message may use 40B instructions. A batch stops after the history that crosses this
+/// budget, and dropping even a full history of `MAX_USER_TRANSACTIONS_PER_TOKEN` transactions
+/// takes about 4.5B (`bench_evict_full_user_transaction_history`), well inside the headroom above
+/// it.
+const USER_TRANSACTION_EVICTION_BATCH_INSTRUCTION_BUDGET: u64 = 2_000_000_000;
+
+/// Pause between saved-history eviction batches, so that eviction leaves room for other messages.
+const USER_TRANSACTION_EVICTION_BATCH_INTERVAL: Duration = Duration::from_secs(1);
 
 /// Returns `true` if a housekeeping run is currently in flight and has not
 /// timed out.  If the lock has been held longer than `HOUSEKEEPING_TIMEOUT_NS`,
@@ -119,6 +134,8 @@ pub(crate) fn start_periodic_housekeeping_timers() {
 /// - Start evicting `token_activity` entries inactive for over 30 minutes, in timer batches.
 /// - Start pruning expired `personal_note_shares` entries, in timer batches.
 /// - Start a sweep of tips past their retention window.
+/// - Start dropping the least recently saved transaction histories while more than
+///   `MAX_STORED_USER_TRANSACTIONS` transactions are stored, in timer batches.
 async fn hourly_housekeeping_tasks() {
     // Tops up the account on the cycles ledger
     {
@@ -137,6 +154,43 @@ async fn hourly_housekeeping_tasks() {
     // Only tips past their retention window; a lapsed tip stays visible in the
     // sender's History until then.
     schedule_tip_sweep_batch(None, 0);
+
+    schedule_user_transaction_eviction_batch(Duration::ZERO, 0);
+}
+
+/// Runs a batch of saved-history eviction on a timer after `delay`, and schedules the next batch
+/// while more than `MAX_STORED_USER_TRANSACTIONS` transactions are stored.
+///
+/// Each batch is a message of its own, within
+/// [`USER_TRANSACTION_EVICTION_BATCH_INSTRUCTION_BUDGET`], so eviction's cost does not depend on
+/// how much is stored, and a batch that fails rolls back nothing but itself; the next hourly run
+/// starts again. Every batch takes the least recently saved history left, so a run still going
+/// then only shares the work with the new one.
+fn schedule_user_transaction_eviction_batch(delay: Duration, evicted_so_far: u64) {
+    set_timer(delay, async move {
+        let (over, evicted) = mutate_state(|s| {
+            evict_least_recently_saved(
+                &mut s.user_transaction_store,
+                MAX_STORED_USER_TRANSACTIONS,
+                || {
+                    ic_cdk::api::instruction_counter()
+                        < USER_TRANSACTION_EVICTION_BATCH_INSTRUCTION_BUDGET
+                },
+            )
+        });
+        let evicted_so_far = evicted_so_far + evicted;
+
+        if over {
+            schedule_user_transaction_eviction_batch(
+                USER_TRANSACTION_EVICTION_BATCH_INTERVAL,
+                evicted_so_far,
+            );
+        } else if evicted_so_far > 0 {
+            ic_cdk::println!(
+                "Evicted {evicted_so_far} saved transaction histories, least recently saved first"
+            );
+        }
+    });
 }
 
 /// Runs a batch of the tip sweep on a timer, from the entry after `after`, and

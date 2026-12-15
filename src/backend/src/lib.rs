@@ -22,8 +22,12 @@ use shared::{
         contact::{CreateContactRequest, GetContactImagesRequest, UpdateContactRequest},
         custom_token::CustomToken,
         dapp::AddHiddenDappIdRequest,
+        delegation::IIDelegationChain,
         exchange::ExchangeRate,
         experimental_feature::UpdateExperimentalFeaturesSettingsRequest,
+        frontend_api_keys::{
+            GetFrontendApiKeysRequest, SetFrontendApiKeyRotatorsRequest, SetFrontendApiKeysRequest,
+        },
         network::{SaveNetworksSettingsRequest, SetShowTestnetsRequest},
         notification::AddDismissedNotificationRequest,
         onramper::SignOnramperWidgetUrlRequest,
@@ -39,15 +43,16 @@ use shared::{
             DeleteActiveUserTransactionResult, DeleteContactResult, DeletePersonalNoteResult,
             GetActiveUserTransactionsResult, GetAgreementHistoryResult, GetAllowedCyclesResult,
             GetContactImagesResult, GetContactResult, GetContactsPageResult, GetContactsResult,
-            GetMyTipsResult, GetPersonalNoteShareResult, GetPersonalNoteSharesCountResult,
-            GetPersonalNotesCountResult, GetPersonalNotesResult, GetTipDetailsResult, GetTipResult,
-            GetTipSecretResult, GetUserProfileResult, GetUserTransactionsResult,
-            MarkActiveUserTransactionsSeenResult, PersonalNotesVetkeyResult,
-            SaveUserTransactionsResult, SetPersonalNoteResult, SetTipSecretResult,
-            SetUserShowTestnetsResult, SignOnramperWidgetUrlResult, TipVetkeyResult,
-            UpdateContactResult, UpdateExperimentalFeaturesSettingsResult,
-            UpdateProviderAgreementsResult, UpdateTransactionFilterSettingsResult,
-            UpdateUserAgreementsResult, UpdateUserNetworkSettingsResult,
+            GetFrontendApiKeysResult, GetMyTipsResult, GetPersonalNoteShareResult,
+            GetPersonalNoteSharesCountResult, GetPersonalNotesCountResult, GetPersonalNotesResult,
+            GetTipDetailsResult, GetTipResult, GetTipSecretResult, GetUserProfileResult,
+            GetUserTransactionsResult, MarkActiveUserTransactionsSeenResult,
+            PersonalNotesVetkeyResult, SaveUserTransactionsResult, SetFrontendApiKeysResult,
+            SetPersonalNoteResult, SetTipSecretResult, SetUserShowTestnetsResult,
+            SignOnramperWidgetUrlResult, TipVetkeyResult, UpdateContactResult,
+            UpdateExperimentalFeaturesSettingsResult, UpdateProviderAgreementsResult,
+            UpdateTransactionFilterSettingsResult, UpdateUserAgreementsResult,
+            UpdateUserNetworkSettingsResult,
         },
         signer::{
             topup::{TopUpCyclesLedgerRequest, TopUpCyclesLedgerResult},
@@ -62,7 +67,7 @@ use shared::{
     },
 };
 
-use crate::state::{ensure_personal_notes, read_state, set_config};
+use crate::state::{ensure_personal_notes, mutate_state, read_state, set_config};
 
 mod active_user_transactions;
 mod api;
@@ -121,6 +126,18 @@ pub fn post_upgrade(arg: Option<Arg>) {
     // TODO: remove once every canister has been upgraded past the release that ships it; see
     // `state::token_id_keys`. Runs before the timers that write to these stores are started.
     state::token_id_keys::clear_stores_with_candid_token_id_keys();
+
+    // TODO: remove before the next release; until then every upgrade empties the store again.
+    // Empties the saved transaction history so that it refills with successful EVM transactions
+    // only. Nothing is lost: the frontend saves a user's transactions again when the backend
+    // holds none for a token.
+    mutate_state(|s| {
+        ic_cdk::println!(
+            "clearing {} saved transaction histories",
+            s.user_transaction_store.history_count()
+        );
+        s.user_transaction_store.clear();
+    });
 
     // Attach the personal-notes store eagerly so `stats()` (a query, which
     // cannot run the lazy init) reports the persisted count after an upgrade.

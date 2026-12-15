@@ -1,8 +1,9 @@
 import type { SolAddress } from '$sol/types/address';
 import type { SolInstructionSummary } from '$sol/types/sol-instruction-summary';
+import type { SolanaSimulatedInnerInstructions } from '$sol/types/sol-rpc';
 import type { SolTransferParties } from '$sol/types/sol-transaction';
 import type { SolTransactionSummary } from '$sol/types/sol-transaction-summary';
-import type { SplTokenAddress } from '$sol/types/spl';
+import type { SplScaledUiAmountConfig, SplTokenAddress } from '$sol/types/spl';
 
 /**
  * Which control field of an account the user owns changed.
@@ -138,7 +139,18 @@ export interface SolSimulationResult {
 	// known ones. Such a call can act on what the user holds in an application, which neither the
 	// preview nor the instructions describe. Empty when every nested call reaches a known program.
 	unreadPrograms: SolAddress[];
+	// The run's nested calls as the RPC returns them, grouped by the top-level instruction that made
+	// each: parsed where the RPC can, otherwise with their raw data. What a program records of its own
+	// run by calling itself, as Anchor emits events, is only there.
+	innerInstructions?: SolanaSimulatedInnerInstructions;
 	// The slot the run read the chain at: where a transaction simulated with its own blockhash found
 	// that blockhash valid.
 	slot?: bigint;
+	// The scaled UI amount of each mint the run creates, `null` for one without the extension, read
+	// from its state after the run: the network has no account of such a mint to read until the
+	// request runs. For the review of this request alone, since the request may never run.
+	createdMints?: Partial<Record<SplTokenAddress, SplScaledUiAmountConfig | null>>;
+	// The mints whose scaled UI amount the run changes: a mint before and after it, with another
+	// configuration after. Only the mint's multiplier authority can sign for that.
+	rescaledMints?: SplTokenAddress[];
 }

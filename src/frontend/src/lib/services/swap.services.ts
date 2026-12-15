@@ -100,7 +100,11 @@ import {
 } from '$lib/stores/kong-swap-tokens.store';
 import type { CoingeckoSimpleTokenPriceResponse } from '$lib/types/coingecko';
 import type { SaveCustomTokenWithKey } from '$lib/types/custom-token';
-import { SwapAmountTooLowError, SwapViaIntermediateTokenError } from '$lib/types/errors';
+import {
+	IcpSwapPoolPausedError,
+	SwapAmountTooLowError,
+	SwapViaIntermediateTokenError
+} from '$lib/types/errors';
 import {
 	NEAR_INTENTS_EXTERNAL_REF_KEYS,
 	type NearIntentsQuoteResponse
@@ -769,6 +773,20 @@ const fetchSwapAmountsICP = async ({
 		},
 		[]
 	);
+
+	// Nothing is offered, and ICPSwap would have offered but its pool for the pair is paused:
+	// rethrow the pause, so the form names it instead of the generic "swap is not offered".
+	// ICPSwap offers nothing for a source without ICRC-2, so the pause is no reason there.
+	if (mappedProvidersResults.length === 0 && isSourceTokenIcrc2) {
+		const icpSwapPoolPaused = settledResults.find(
+			(result): result is PromiseRejectedResult =>
+				result.status === 'rejected' && result.reason instanceof IcpSwapPoolPausedError
+		);
+
+		if (nonNullish(icpSwapPoolPaused)) {
+			throw icpSwapPoolPaused.reason;
+		}
+	}
 
 	return mappedProvidersResults.sort((a, b) =>
 		a.receiveAmount === b.receiveAmount ? 0 : a.receiveAmount > b.receiveAmount ? -1 : 1

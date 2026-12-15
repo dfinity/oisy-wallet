@@ -1,12 +1,26 @@
+import type { JupiterRouteLeg } from '$lib/utils/lifi-sol-transaction.utils';
+import {
+	ANCHOR_EVENT_IX_TAG,
+	JUPITER_SWAPS_EVENT_DISCRIMINATOR,
+	JUPITER_V6_PROGRAM
+} from '$sol/constants/lifi.constants';
 import type { SolAddress } from '$sol/types/address';
+import type { SolanaSimulatedInnerInstructions } from '$sol/types/sol-rpc';
 import type { CompilableTransactionMessage } from '$sol/types/sol-transaction-message';
 import { decodeTransactionMessage } from '$sol/utils/sol-transactions.utils';
 import { ChainId, type LiFiStep, type QuoteRequestFromAmount } from '@lifi/sdk';
 import {
 	address,
 	decompileTransactionMessage,
+	getAddressEncoder,
+	getArrayEncoder,
+	getBase16Encoder,
+	getBase58Decoder,
 	getCompiledTransactionMessageDecoder,
-	type Address
+	getStructEncoder,
+	getU64Encoder,
+	type Address,
+	type Base58EncodedBytes
 } from '@solana/kit';
 
 // Real `li.quest/v1/quote` Solana → Solana responses with `allowExchanges=jupiter`, captured on
@@ -291,3 +305,66 @@ export const mockLifiSolTransactionMessage = ({
 		addressesByLookupTableAddress
 	});
 };
+
+// Jupiter's event authority: the one account of the instruction by which the program records an
+// event, signing for itself.
+const JUPITER_EVENT_AUTHORITY = 'D8cy77BBepLMngZx6ZukaTff5hCt1HrWyKk3Hnd9oitf';
+
+// Jupiter's record of a two-leg LI.FI route, USDT → SOL → JitoSOL, made by the route at top-level
+// index 6, as a mainnet simulation returned it on 2026-12-01.
+export const mockJupiterSwapsEventUsdtToJitoSol =
+	'3Bfod5tLUmSaLwHcPySVvTPYQNmJ2UgT6iZ5Ur8xDLL1v57y3v45fatmrgTxpfMFPuEmg1ghr7SsKZjtNkpfpaiY6YCA64DyLZrskJ2p1sKBXTKfADEAgEoGy7R6N1BPj73dBzJrBXurxymgp7AR1vxei8UAM8ewdfaNJUuLgAtmNHHVZBx2y6n3h7aj6bfgxgrbs1RCEbn5vD12u4Apf36WRnBMJEBcYXCsyeeSFYnmNFJVw8WvP5qoSLcaHMFkdjMMcTPu986yhaH2NGD5SdF54iMeNKbU6hzmmJfhV1B7uM9NeHXTjKYKvHGwFi7LpKAVZVnEuvCPry';
+
+const jupiterSwapsEventEncoder = getArrayEncoder(
+	getStructEncoder([
+		['inputMint', getAddressEncoder()],
+		['inputAmount', getU64Encoder()],
+		['outputMint', getAddressEncoder()],
+		['outputAmount', getU64Encoder()],
+		['amm', getAddressEncoder()]
+	])
+);
+
+/**
+ * The data of Jupiter's record of a route with these legs: Anchor's event tag, the `SwapsEvent`
+ * discriminator, then the legs.
+ */
+export const mockJupiterSwapsEventData = (legs: JupiterRouteLeg[]): string =>
+	getBase58Decoder().decode(
+		new Uint8Array([
+			...getBase16Encoder().encode(`${ANCHOR_EVENT_IX_TAG}${JUPITER_SWAPS_EVENT_DISCRIMINATOR}`),
+			...jupiterSwapsEventEncoder.encode(
+				legs.map(({ inputMint, outputMint, amm, ...amounts }) => ({
+					...amounts,
+					inputMint: address(inputMint),
+					outputMint: address(outputMint),
+					amm: address(amm)
+				}))
+			)
+		])
+	);
+
+/**
+ * A run's nested calls holding one instruction of Jupiter to itself with `data`, made from the
+ * top-level instruction at `index`, as the RPC returns an instruction it cannot parse.
+ */
+export const mockJupiterEventInstructions = ({
+	data,
+	index = 0
+}: {
+	data: string;
+	index?: number;
+}) =>
+	[
+		{
+			index,
+			instructions: [
+				{
+					programId: address(JUPITER_V6_PROGRAM),
+					accounts: [address(JUPITER_EVENT_AUTHORITY)],
+					data: data as Base58EncodedBytes,
+					stackHeight: 2
+				}
+			]
+		}
+	] satisfies SolanaSimulatedInnerInstructions;

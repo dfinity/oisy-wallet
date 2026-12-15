@@ -207,11 +207,17 @@ export const validateBtcSend = async ({
 
 	// 2. Check if UTXOs are still unspent (not locked by pending transactions)
 	// It is very important that the pending transactions are updated before validating the UTXOs
-	await loadBtcPendingSentTransactions({
+	const { rateLimited } = await loadBtcPendingSentTransactions({
 		identity,
 		networkId: mapBitcoinNetworkToNetworkId(network), // we want to avoid having to pass redundant data to the function
 		address: source
 	});
+
+	// A rate limit leaves the pending transactions as they were, so they do not tell what is reserved
+	// now. The send stops, and the form stays as it was for another try.
+	if (rateLimited === true) {
+		throw new BtcValidationError(BtcSendValidationError.PendingTransactionsNotAvailable);
+	}
 
 	const pendingUtxoOutpoints = getPendingTransactionUtxoOutpoints(source);
 

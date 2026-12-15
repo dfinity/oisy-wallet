@@ -26,11 +26,15 @@ const loadCustomTokensFromBackend = async ({
 		nullishIdentityErrorMessage: get(i18n).auth.error.no_internet_identity
 	});
 
-	backendCustomTokens.set(tokens);
-
-	// Caching the custom tokens in the IDB if update call
-	if (certified && tokens.length > 0) {
-		await setIdbAllCustomTokens({ identity, tokens });
+	try {
+		// Caching the custom tokens in the IDB if update call
+		if (certified && tokens.length > 0) {
+			await setIdbAllCustomTokens({ identity, tokens });
+		}
+	} finally {
+		// Published as the request settles, also when the write fails: until then `queryAndUpdate`
+		// still accepts a cached answer, which would replace rows published before that point.
+		backendCustomTokens.set(tokens);
 	}
 
 	return tokens;
