@@ -224,6 +224,12 @@ pub async fn create_tip(request: CreateTipRequest) -> Result<(), TipError> {
         .map_err(|msg| TipError::TransferFailed { msg })?;
     validate_amount(&request.amount, &fee)?;
 
+    // The ledger may have been paused while the fee read was waiting, and a
+    // paused ledger is not called: the create is turned away as if it had come
+    // later.
+    slot.check_not_paused(sender, time())
+        .map_err(TipError::RateLimited)?;
+
     let allowance = icrc2::allowance(
         &slot,
         AllowanceArgs {

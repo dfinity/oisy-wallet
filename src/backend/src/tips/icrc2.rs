@@ -241,15 +241,7 @@ impl LedgerCallSlot {
         ledger: Principal,
         now_ns: u64,
     ) -> Result<Self, RateLimitError> {
-        if let Some(window_ns) =
-            LEDGER_PAUSES.with(|pauses| pauses.borrow().remaining_ns(&ledger, now_ns))
-        {
-            return Err(RateLimitError {
-                max_calls: 0,
-                window_ns,
-                caller,
-            });
-        }
+        refuse_while_paused(&ledger, caller, now_ns)?;
         let turned_away = |max_calls| RateLimitError {
             max_calls,
             window_ns: 2 * u64::from(LEDGER_CALL_TIMEOUT_SECONDS) * 1_000_000_000,
@@ -277,6 +269,16 @@ impl LedgerCallSlot {
         })
     }
 
+    /// Checks again that this place's ledger is not paused, before a call that
+    /// follows an await: the ledger may have been paused in between. Every call
+    /// goes out in the same execution as the check that allows it.
+    ///
+    /// # Errors
+    /// The [`RateLimitError`] [`Self::acquire`] gives for a paused ledger.
+    pub fn check_not_paused(&self, caller: Principal, now_ns: u64) -> Result<(), RateLimitError> {
+        refuse_while_paused(&self.ledger, caller, now_ns)
+    }
+
     /// How long a call sent now on this place waits for its answer, set by how
     /// many places its share holds at this moment.
     fn timeout_seconds(&self) -> u32 {
@@ -300,6 +302,23 @@ impl Drop for LedgerCallSlot {
                 }
             });
         }
+    }
+}
+
+/// A [`RateLimitError`] that allows no call, for as long as `ledger` stays paused
+/// at `now_ns`.
+fn refuse_while_paused(
+    ledger: &Principal,
+    caller: Principal,
+    now_ns: u64,
+) -> Result<(), RateLimitError> {
+    match LEDGER_PAUSES.with(|pauses| pauses.borrow().remaining_ns(ledger, now_ns)) {
+        Some(window_ns) => Err(RateLimitError {
+            max_calls: 0,
+            window_ns,
+            caller,
+        }),
+        None => Ok(()),
     }
 }
 
@@ -1222,7 +1241,13 @@ mod tests {
     fn a_paused_ledger_is_turned_away_before_a_place_is_taken() {
         let caller = Principal::from_slice(&[7]);
         let ledger = Principal::from_slice(&[21]);
+        let taken_before = take(caller, ledger).expect("a place before the pause");
         LEDGER_PAUSES.with(|pauses| pauses.borrow_mut().missed(ledger, 0, 0));
+        assert!(
+            taken_before.check_not_paused(caller, 20 * ONE_SEC).is_err(),
+            "a place taken before the pause allows no further call during it"
+        );
+        drop(taken_before);
 
         assert_eq!(
             LedgerCallSlot::acquire(caller, ledger, 20 * ONE_SEC).err(),
