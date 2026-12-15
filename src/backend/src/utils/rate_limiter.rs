@@ -115,9 +115,14 @@ thread_local! {
 
     /// Rate-limits `create_tip`. The sender is an authenticated principal, so the
     /// per-caller tiers (20/min, 200/hour) carry most of the weight; the global
-    /// tiers (300/min, 3000/hour) are what a per-caller limit cannot see, namely
+    /// tiers (150/min, 1500/hour) are what a per-caller limit cannot see, namely
     /// a flood spread across many principals. A call reaches them only after the
     /// Internet Identity check, see [`TieredRateLimiter::check_caller_verified`].
+    ///
+    /// Creates on the ledgers the backend lists count in a [`SharedPool`] of
+    /// their own, so the global tiers hold twice these numbers in total and
+    /// creates on other ledgers can never use up what tips on listed ledgers
+    /// need. The per-caller tiers are one budget across both.
     ///
     /// The global numbers are generous on purpose. Each call makes two ledger
     /// *queries* — a few million cycles when the ledger's reply is small, three
@@ -127,7 +132,7 @@ thread_local! {
     /// calling it. Any value is stricter than what this had before, which was no
     /// global ceiling at all.
     pub(crate) static CREATE_TIP_RATE_LIMITER: TieredRateLimiter =
-        TieredRateLimiter::with_tiers(20, 200, 300, 3000);
+        TieredRateLimiter::with_tiers(20, 200, 150, 1500);
 
     /// Rate-limits `claim_tip`, per caller only (20/min, 200/hour), and unlike
     /// `consume_personal_note_share` a claim always has a real principal to
@@ -437,6 +442,30 @@ impl RateLimiter {
     }
 }
 
+/// Which budget of a [`TieredRateLimiter`]'s shared tiers a call counts against.
+///
+/// Each pool has the full shared tiers. Every endpoint uses `Common`;
+/// `create_tip` counts creates on the ledgers the backend lists in
+/// `ListedLedgers`, so creates on other ledgers can never use up the budget that
+/// tips on listed ledgers need.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SharedPool {
+    Common,
+    ListedLedgers,
+}
+
+impl SharedPool {
+    /// The fixed key the shared tiers count this pool's calls under. Only these
+    /// keys ever reach the shared tiers, so they need only differ from each
+    /// other.
+    fn bucket(self) -> Principal {
+        match self {
+            Self::Common => Principal::anonymous(),
+            Self::ListedLedgers => Principal::management_canister(),
+        }
+    }
+}
+
 /// Tiered rate limiter: per-caller minute and hour tiers, plus shared global
 /// minute and hour tiers unless built with [`Self::without_shared_tiers`].
 ///
@@ -458,8 +487,8 @@ impl RateLimiter {
 /// with [`Self::check_caller_verified`]: the Internet Identity check runs between
 /// the caller's own tiers and the global ones.
 ///
-/// **Requires an authenticated caller.** That fixed key is
-/// `Principal::anonymous()`, so on an endpoint the anonymous principal can reach
+/// **Requires an authenticated caller.** The fixed key of the [`SharedPool::Common`]
+/// pool is `Principal::anonymous()`, so on an endpoint the anonymous principal can reach
 /// the per-caller and global tiers become the same bucket: they consume each
 /// other, and one unauthenticated client exhausts the global budget on its own.
 /// Every caller today is behind `caller_is_registered_user` or
@@ -547,51 +576,84 @@ impl TieredRateLimiter {
     /// never touches the global counters. Exposed for testability (inject the
     /// caller and timestamp).
     pub fn check_at(&self, caller: Principal, now_ns: u64) -> Result<(), RateLimitError> {
-        let global_bucket = Principal::anonymous();
+        self.check_in(caller, now_ns, SharedPool::Common)
+    }
 
+    /// [`Self::check_at`], with the call counted in `pool` of the shared tiers.
+    fn check_in(
+        &self,
+        caller: Principal,
+        now_ns: u64,
+        pool: SharedPool,
+    ) -> Result<(), RateLimitError> {
         // Peek every tier without recording.
         for tier in self.caller_tiers() {
             tier.check_only(caller, now_ns)?;
         }
-        self.check_shared_only(caller, now_ns)?;
+        self.check_shared_only(caller, now_ns, pool)?;
 
         // Every tier is within limits — record the call.
         for tier in self.caller_tiers() {
             tier.record(caller, now_ns);
         }
         for global in self.global_tiers() {
-            global.record(global_bucket, now_ns);
+            global.record(pool.bucket(), now_ns);
         }
         Ok(())
     }
 
-    /// Peeks the shared tiers without recording. They bucket every caller under
-    /// one fixed key, so a rejection's `caller` is mapped back to the real caller
-    /// (otherwise it reports as anonymous).
-    fn check_shared_only(&self, caller: Principal, now_ns: u64) -> Result<(), RateLimitError> {
+    /// Peeks `pool` of the shared tiers without recording. They bucket every
+    /// caller under one fixed key per pool, so a rejection's `caller` is mapped
+    /// back to the real caller (otherwise it would name the pool's key).
+    fn check_shared_only(
+        &self,
+        caller: Principal,
+        now_ns: u64,
+        pool: SharedPool,
+    ) -> Result<(), RateLimitError> {
         for global in self.global_tiers() {
-            global
-                .check_only(Principal::anonymous(), now_ns)
-                .map_err(|mut e| {
-                    e.caller = caller;
-                    e
-                })?;
+            global.check_only(pool.bucket(), now_ns).map_err(|mut e| {
+                e.caller = caller;
+                e
+            })?;
         }
         Ok(())
     }
 
-    /// [`Self::check_verified_at`] for the current IC caller at the current IC time.
+    /// [`Self::check_verified_in`] in the common pool, for the current IC caller
+    /// at the current IC time.
     pub fn check_caller_verified(
         &self,
         verify: impl FnOnce(Principal, u64) -> Result<(), String>,
     ) -> Result<(), VerifiedCallRefusal> {
-        self.check_verified_at(msg_caller(), ic_cdk::api::time(), verify)
+        self.check_caller_verified_in(SharedPool::Common, verify)
     }
 
-    /// Checks the caller's own tiers, then the shared tiers, then `verify`, for an
-    /// endpoint whose shared tiers cap paid work: only a caller that passes `verify`
-    /// (the Internet Identity check) is recorded in them, so keys made by a script
-    /// cannot use them up for every other caller.
+    /// [`Self::check_verified_in`] for the current IC caller at the current IC
+    /// time.
+    pub fn check_caller_verified_in(
+        &self,
+        pool: SharedPool,
+        verify: impl FnOnce(Principal, u64) -> Result<(), String>,
+    ) -> Result<(), VerifiedCallRefusal> {
+        self.check_verified_in(msg_caller(), ic_cdk::api::time(), pool, verify)
+    }
+
+    /// [`Self::check_verified_in`] in the common pool.
+    #[cfg(test)]
+    pub fn check_verified_at(
+        &self,
+        caller: Principal,
+        now_ns: u64,
+        verify: impl FnOnce(Principal, u64) -> Result<(), String>,
+    ) -> Result<(), VerifiedCallRefusal> {
+        self.check_verified_in(caller, now_ns, SharedPool::Common, verify)
+    }
+
+    /// Checks the caller's own tiers, then `pool` of the shared tiers, then
+    /// `verify`, for an endpoint whose shared tiers cap paid work: only a caller
+    /// that passes `verify` (the Internet Identity check) is recorded in them, so
+    /// keys made by a script cannot use them up for every other caller.
     ///
     /// - A full tier records nothing, as in [`Self::check_at`]. A full shared tier turns the call
     ///   away before `verify` runs, so no check is paid for while one is full.
@@ -601,17 +663,18 @@ impl TieredRateLimiter {
     /// - A call that passes is recorded in every tier.
     ///
     /// Exposed for testability (inject the caller and timestamp).
-    pub fn check_verified_at(
+    pub fn check_verified_in(
         &self,
         caller: Principal,
         now_ns: u64,
+        pool: SharedPool,
         verify: impl FnOnce(Principal, u64) -> Result<(), String>,
     ) -> Result<(), VerifiedCallRefusal> {
         for tier in self.caller_tiers() {
             tier.check_only(caller, now_ns)
                 .map_err(VerifiedCallRefusal::RateLimited)?;
         }
-        self.check_shared_only(caller, now_ns)
+        self.check_shared_only(caller, now_ns, pool)
             .map_err(VerifiedCallRefusal::RateLimited)?;
 
         if let Err(msg) = verify(caller, now_ns) {
@@ -621,7 +684,7 @@ impl TieredRateLimiter {
             return Err(VerifiedCallRefusal::Unverified(msg));
         }
 
-        self.check_at(caller, now_ns)
+        self.check_in(caller, now_ns, pool)
             .map_err(VerifiedCallRefusal::RateLimited)
     }
 
@@ -663,9 +726,10 @@ mod tests {
     };
 
     use super::{
-        RateLimiter, TieredRateLimiter, VerifiedCallRefusal, BTC_UTXO_PAGES_RATE_LIMITER,
-        BTC_UTXO_TIP_PAGES_RATE_LIMITER, CANCEL_TIP_RATE_LIMITER, CLAIM_TIP_RATE_LIMITER,
-        GET_PERSONAL_NOTES_VETKEY_PUBLIC_KEY_RATE_LIMITER, SET_TIP_SECRET_RATE_LIMITER,
+        RateLimiter, SharedPool, TieredRateLimiter, VerifiedCallRefusal,
+        BTC_UTXO_PAGES_RATE_LIMITER, BTC_UTXO_TIP_PAGES_RATE_LIMITER, CANCEL_TIP_RATE_LIMITER,
+        CLAIM_TIP_RATE_LIMITER, GET_PERSONAL_NOTES_VETKEY_PUBLIC_KEY_RATE_LIMITER,
+        SET_TIP_SECRET_RATE_LIMITER,
     };
 
     fn test_principal(id: u8) -> Principal {
@@ -1464,5 +1528,49 @@ mod tests {
         let later = 61 * ONE_SEC;
         assert!(rl.check_verified_at(caller, later, passes).is_ok());
         assert!(rl.check_verified_at(caller, later, passes).is_ok());
+    }
+
+    /// A full pool of the shared tiers leaves the other pool's budget whole.
+    #[test]
+    fn one_shared_pool_cannot_use_up_another() {
+        let rl = TieredRateLimiter::with_tiers(10, 100, 2, 100);
+        let in_pool = |id, pool| rl.check_verified_in(test_principal(id), ONE_SEC, pool, passes);
+
+        assert!(in_pool(1, SharedPool::Common).is_ok());
+        assert!(in_pool(2, SharedPool::Common).is_ok());
+        let Err(VerifiedCallRefusal::RateLimited(err)) = in_pool(3, SharedPool::Common) else {
+            panic!("the common pool's minute tier is full");
+        };
+        assert_eq!((err.max_calls, err.caller), (2, test_principal(3)));
+
+        assert!(in_pool(3, SharedPool::ListedLedgers).is_ok());
+        assert!(in_pool(4, SharedPool::ListedLedgers).is_ok());
+        assert!(
+            matches!(
+                in_pool(5, SharedPool::ListedLedgers),
+                Err(VerifiedCallRefusal::RateLimited(_))
+            ),
+            "and the listed one has the same cap of its own"
+        );
+    }
+
+    /// A caller's own tiers count their calls in every pool together.
+    #[test]
+    fn a_callers_own_tiers_are_one_budget_across_pools() {
+        let rl = TieredRateLimiter::with_tiers(2, 100, 50, 100);
+        let caller = test_principal(1);
+
+        assert!(rl
+            .check_verified_in(caller, ONE_SEC, SharedPool::Common, passes)
+            .is_ok());
+        assert!(rl
+            .check_verified_in(caller, ONE_SEC, SharedPool::ListedLedgers, passes)
+            .is_ok());
+        let Err(VerifiedCallRefusal::RateLimited(err)) =
+            rl.check_verified_in(caller, ONE_SEC, SharedPool::ListedLedgers, passes)
+        else {
+            panic!("the caller's own minute tier is full");
+        };
+        assert_eq!(err.max_calls, 2);
     }
 }
