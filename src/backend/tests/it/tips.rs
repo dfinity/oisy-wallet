@@ -2069,6 +2069,77 @@ fn a_ledger_that_sent_an_oversized_reply_is_not_called_again() {
     );
 }
 
+/// A ledger's reply is decoded with a limit on the work that takes. One that
+/// holds more than the answer is turned down at that limit, so it costs about
+/// what an ordinary answer costs, for a fee read at creation and for a payout at
+/// claim time alike.
+#[test]
+fn a_ledger_reply_is_decoded_within_a_limit_on_the_work() {
+    let env = setup_tips();
+    let ordinary = env.deploy_uncovered_ledgers(1)[0];
+    // The first create in a fresh canister costs more than later ones, so the
+    // one compared against is the second.
+    assert_eq!(
+        env.create_on(ordinary, "tip-ordinary-answers-1"),
+        Err(TipError::Uncovered)
+    );
+    let (ordinary_create, ordinary_cost) =
+        env.cycles_spent(|| env.create_on(ordinary, "tip-ordinary-answers-2"));
+    assert_eq!(ordinary_create, Err(TipError::Uncovered));
+
+    // At creation: the fee read's reply holds more than the fee.
+    let ledger = scripted_ledger::deploy(
+        &env.pic_setup.pic,
+        Answer::Bytes(scripted_ledger::followed_by_long_empty_vector(Nat::from(
+            TRANSFER_FEE,
+        ))),
+        Answer::Zeros(0),
+        Answer::Zeros(0),
+    );
+    let (create, create_cost) = env.cycles_spent(|| env.create_on(ledger, "tip-long-fee-answer"));
+    assert!(
+        matches!(&create, Err(TipError::TransferFailed { msg }) if msg.starts_with("icrc1_fee decode failed")),
+        "the reply is turned down: {create:?}"
+    );
+    assert!(
+        create_cost < 2 * ordinary_cost,
+        "for about what an ordinary create costs: {create_cost} against {ordinary_cost} cycles"
+    );
+
+    // At claim time: ordinary answers at creation store the tip, then the
+    // payout's reply holds more than the block index.
+    let ledger = scripted_ledger::deploy(
+        &env.pic_setup.pic,
+        Answer::Bytes(encode_one(Nat::from(TRANSFER_FEE)).unwrap()),
+        Answer::Bytes(
+            encode_one(Allowance {
+                allowance: Nat::from(TIP_AMOUNT + TRANSFER_FEE),
+                expires_at: None,
+            })
+            .unwrap(),
+        ),
+        Answer::Bytes(scripted_ledger::followed_by_long_empty_vector(Ok::<
+            Nat,
+            icrc1_ledger::TransferFromError,
+        >(
+            Nat::from(1u64),
+        ))),
+    );
+    let tip_id = "tip-long-payout-answer";
+    assert_eq!(env.create_on(ledger, tip_id), Ok(()));
+    let claimer = Principal::self_authenticating("long-payout-answer-claimer");
+
+    let (claim, claim_cost) = env.cycles_spent(|| env.claim(claimer, tip_id, tip_id));
+    assert!(
+        matches!(&claim, Err(TipError::TransferFailed { msg }) if msg.starts_with("icrc2_transfer_from decode failed")),
+        "the payout's reply is turned down: {claim:?}"
+    );
+    assert!(
+        claim_cost < 2 * ordinary_cost,
+        "for about what an ordinary create costs: {claim_cost} against {ordinary_cost} cycles"
+    );
+}
+
 /// A ledger is refused once an oversized reply from it arrives, but every call
 /// already open to it by then still pays for one. The cap per ledger bounds how
 /// many those are: of more creates submitted together than that cap, only the
