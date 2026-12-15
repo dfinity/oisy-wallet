@@ -120,14 +120,21 @@ tier shared by all callers is what bounds a flood spread over many
 principals, and principals cost nothing to make, so:
 
 - Give a shared tier only to paid work (a vetKD derivation, ledger or HTTP
-  calls), and check it with `TieredRateLimiter::check_caller_verified`, which
-  runs the Internet Identity check (`delegation::require_caller_ii_delegation`)
-  between the caller's own tiers and the shared ones. A caller the check
-  refuses spends one call of its own budget and none of the shared one, so keys
-  made by a script cannot use the shared tier up for every other caller. The
-  frontend sends `extractIIDelegationChain(identity)` with these calls.
-  Examples: `create_tip`, `get_personal_notes_encrypted_vetkey`,
-  `get_tip_encrypted_vetkey`.
+  calls), and check it with `TieredRateLimiter::check_caller_verified`. It
+  checks the caller's own tiers, then the shared ones, then runs the Internet
+  Identity check (`delegation::require_caller_ii_delegation`), and records the
+  call in the shared tiers only once that passes. A full shared tier turns a
+  call away before the check runs. A caller the check refuses spends one call
+  of its own budget and none of the shared one, so keys made by a script cannot
+  use the shared tier up for every other caller. The frontend sends
+  `extractIIDelegationChain(identity)` with these calls. Examples: `create_tip`,
+  `get_personal_notes_encrypted_vetkey`, `get_tip_encrypted_vetkey`.
+- When one group of calls must not use up another group's shared budget, give
+  each group a `SharedPool` of its own with
+  `TieredRateLimiter::check_caller_verified_in`. Each pool has the full shared
+  tiers, and the caller's own tiers stay one budget across all pools. Example:
+  `create_tip` counts creates on the ledgers in `LISTED_TIP_LEDGERS` in
+  `SharedPool::ListedLedgers` and every other create in `SharedPool::Common`.
 - Cheap work, or work only on the caller's own records, gets per-caller tiers
   only (`TieredRateLimiter::without_shared_tiers`): a shared tier there bounds
   no cost and only lets one person with many principals turn every other caller
