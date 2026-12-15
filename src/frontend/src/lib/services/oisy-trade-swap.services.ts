@@ -51,7 +51,7 @@ import {
 import {
 	findOisyTradePair,
 	oisyTradeAmountObjection,
-	oisyTradeLotMinimum,
+	oisyTradeObjectionMinimum,
 	oisyTradeSupportedSourceTokens,
 	resolveOisyTradeOrder,
 	toOisyTradeCandidSide,
@@ -120,7 +120,8 @@ const takerFeeAmount = ({ gross, takerFeeBps }: { gross: bigint; takerFeeBps: nu
  * independently, so it costs no sibling its offer.
  *
  * The book is fetched last, after every disqualification that does not need it, so
- * neither an unquotable pair nor an unorderable amount costs a canister call.
+ * an unquotable pair costs no canister call. An amount the pair alone refuses still
+ * fetches it: only the book can tell whether any amount would get an offer.
  */
 export const fetchOisyTradeQuote = async ({
 	identity,
@@ -149,15 +150,9 @@ export const fetchOisyTradeQuote = async ({
 	}
 
 	// The two objections the pair settles on its own — a Sell below one lot on a pair
-	// with no floor, a Buy spending less than `min_notional`. Both are certain, and the
-	// same function answers the form's empty-offer-list message, which is why the two
-	// cannot come to disagree. The Sell needs nothing more, so asking before the fetch
-	// spares a canister query on every keystroke and every 5s re-quote tick.
+	// with no floor, a Buy spending less than `min_notional`. Both are certain, so the
+	// walk is skipped; the book still says what to name.
 	const objection = oisyTradeAmountObjection({ sourceToken, amount: sourceAmount, pair });
-
-	if (objection === 'lot') {
-		return { ok: false };
-	}
 
 	// `limit` unset takes the canister's 100 levels per side. A walk that runs out
 	// of levels reports a book too thin, which is pessimistic rather than wrong on a
@@ -170,11 +165,11 @@ export const fetchOisyTradeQuote = async ({
 		nullishIdentityErrorMessage: get(i18n).auth.error.no_internet_identity
 	});
 
-	// A Buy under the floor cannot fill, and the floor is the minimum the form names —
-	// unless one lot costs more than the floor, which only the book can tell. Then that
-	// cost is the minimum.
-	if (objection === 'min_notional') {
-		const minSourceAmount = oisyTradeLotMinimum({ sourceToken, depth, pair });
+	// The walk would refuse the amount anyway, but what to name still depends on the book:
+	// the floor or the lot, one lot's cost where that is above a Buy's floor, or nothing
+	// where no order would fill at all.
+	if (nonNullish(objection)) {
+		const minSourceAmount = oisyTradeObjectionMinimum({ sourceToken, depth, pair });
 
 		return { ok: false, ...(nonNullish(minSourceAmount) && { minSourceAmount }) };
 	}

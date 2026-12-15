@@ -130,6 +130,7 @@ const buildPair = ({
 	halted = false,
 	lotSize = 1_000_000n,
 	minNotional = 1_000n,
+	maxNotional = [] as [] | [bigint],
 	takerFeeBps = 10
 }: {
 	base: IcToken;
@@ -137,6 +138,7 @@ const buildPair = ({
 	halted?: boolean;
 	lotSize?: bigint;
 	minNotional?: bigint;
+	maxNotional?: [] | [bigint];
 	takerFeeBps?: number;
 }): TradingPairInfo =>
 	({
@@ -152,7 +154,7 @@ const buildPair = ({
 		lot_size: lotSize,
 		tick_size: 1_000n,
 		min_notional: minNotional,
-		max_notional: [],
+		max_notional: maxNotional,
 		maker_fee_bps: 5,
 		taker_fee_bps: takerFeeBps
 	}) as unknown as TradingPairInfo;
@@ -237,7 +239,7 @@ describe('oisy-trade-swap.services', () => {
 			mockDepth();
 		});
 
-		it('reports order-book pricing after rejecting unpaired and unorderable inputs', async () => {
+		it('reports order-book pricing when it asks the book, and not for an unpaired token', async () => {
 			const onProviderParticipating = vi.fn();
 			const spy = mockDepth();
 			await quote({
@@ -254,15 +256,6 @@ describe('oisy-trade-swap.services', () => {
 				sourceToken: ICP,
 				destinationToken: CKBTC,
 				sourceAmount: 200_000_000n,
-				onProviderParticipating
-			});
-			// A sell below one lot on a pair with no floor: unorderable at any price, and
-			// one lot is the whole minimum, so there is nothing to look up.
-			oisyTradeStore.setPairs([buildPair({ base: ICP, quote: CKUSDC, minNotional: ZERO })]);
-			await quote({
-				sourceToken: ICP,
-				destinationToken: CKUSDC,
-				sourceAmount: 100_000n,
 				onProviderParticipating
 			});
 
@@ -513,19 +506,35 @@ describe('oisy-trade-swap.services', () => {
 			expect(spy).not.toHaveBeenCalled();
 		});
 
-		// Nor for an amount the pair alone already refuses: no book could rescue a Sell
-		// that floors to zero quantity, or a Buy that cannot reach `min_notional`.
-		it('does not fetch the book for a sell below one lot on a pair with no floor', async () => {
+		// An amount the pair alone refuses still asks the book: no book could rescue a
+		// Sell that floors to zero quantity, but only the book can tell whether any amount
+		// would get an offer, and so whether the lot is worth naming.
+		it('names one lot for a sell below one lot on a pair with no floor', async () => {
 			oisyTradeStore.setPairs([buildPair({ base: ICP, quote: CKUSDC, minNotional: ZERO })]);
 			const spy = mockDepth();
 
-			await quote({
-				sourceToken: ICP,
-				destinationToken: CKUSDC,
-				sourceAmount: 100_000n
-			});
+			await expect(
+				quote({
+					sourceToken: ICP,
+					destinationToken: CKUSDC,
+					sourceAmount: 100_000n
+				})
+			).resolves.toEqual({ ok: false, minSourceAmount: 1_000_000n });
 
-			expect(spy).not.toHaveBeenCalled();
+			expect(spy).toHaveBeenCalledOnce();
+		});
+
+		it('names no lot for a sell below one lot when no bid could take it', async () => {
+			oisyTradeStore.setPairs([buildPair({ base: ICP, quote: CKUSDC, minNotional: ZERO })]);
+			vi.spyOn(oisyTradeApi, 'getOrderBookDepth').mockResolvedValue({ bids: [], asks: [] });
+
+			await expect(
+				quote({
+					sourceToken: ICP,
+					destinationToken: CKUSDC,
+					sourceAmount: 100_000n
+				})
+			).resolves.toEqual({ ok: false });
 		});
 
 		// With a floor, only the bids' prices tell whether one lot or more is the minimum.
@@ -544,9 +553,8 @@ describe('oisy-trade-swap.services', () => {
 		// A spend under `min_notional` cannot clear the floor at any price: the order's
 		// notional is its reserve, and the reserve never exceeds the spend. Only the book
 		// can tell whether one lot costs more than the floor.
-		it('asks the book for a buy under the pair floor, and names no amount when the floor is the minimum', async () => {
-			// One 0.01 ICP lot at 10 ckUSDC costs 0.1 ckUSDC, far under the 5 ckUSDC floor:
-			// the floor sets the minimum, which the form names from the pair.
+		it('asks the book for a buy under the pair floor, and names the floor when it is the minimum', async () => {
+			// One 0.01 ICP lot at 10 ckUSDC costs 0.1 ckUSDC, far under the 5 ckUSDC floor.
 			oisyTradeStore.setPairs([buildPair({ base: ICP, quote: CKUSDC, minNotional: 5_000_000n })]);
 			const spy = mockDepth();
 
@@ -556,9 +564,38 @@ describe('oisy-trade-swap.services', () => {
 					destinationToken: ICP,
 					sourceAmount: 3_000_000n
 				})
-			).resolves.toEqual({ ok: false });
+			).resolves.toEqual({ ok: false, minSourceAmount: 5_000_000n });
 
 			expect(spy).toHaveBeenCalledOnce();
+		});
+
+		// Naming the floor would promise an offer that no amount gets.
+		it('names no floor for a buy under it when the book could fill no order', async () => {
+			// No asks at all.
+			oisyTradeStore.setPairs([buildPair({ base: ICP, quote: CKUSDC, minNotional: 5_000_000n })]);
+			vi.spyOn(oisyTradeApi, 'getOrderBookDepth').mockResolvedValue({ bids: [], asks: [] });
+
+			await expect(
+				quote({ sourceToken: CKUSDC, destinationToken: ICP, sourceAmount: 3_000_000n })
+			).resolves.toEqual({ ok: false });
+
+			// One 0.01 ICP lot at 1,000 ckUSDC/ICP costs 10 ckUSDC, over the 6 ckUSDC ceiling.
+			oisyTradeStore.setPairs([
+				buildPair({
+					base: ICP,
+					quote: CKUSDC,
+					minNotional: 5_000_000n,
+					maxNotional: [6_000_000n]
+				})
+			]);
+			vi.spyOn(oisyTradeApi, 'getOrderBookDepth').mockResolvedValue({
+				bids: [],
+				asks: [{ price: 1_000_000_000n, quantity: 100_000_000_000n }]
+			});
+
+			await expect(
+				quote({ sourceToken: CKUSDC, destinationToken: ICP, sourceAmount: 3_000_000n })
+			).resolves.toEqual({ ok: false });
 		});
 
 		it('names what one lot costs for a buy under the floor when a lot costs more', async () => {
