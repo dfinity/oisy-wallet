@@ -12,7 +12,7 @@ provider gets its own file so the docs scale as more integrations are added.
 | [CoinGecko](./coingecko.md) | `fetch` REST (Pro API)                                              | —            | USD prices of native coins and of ERC-20 and SPL tokens                                                          |
 | [QuickNode](./quicknode.md) | `@solana/kit` WSS + HTTP JSON-RPC                                   | Solana       | Solana WS tx confirmation (mainnet) + SPL token metadata (`getAsset`)                                            |
 | [XRP Ledger](./xrpl.md)     | `fetch` HTTP JSON-RPC                                               | XRP Ledger   | Native XRP balance (`account_info`) and signed-transaction submission (`submit`); disabled in user-facing builds |
-| [OnRamper](./onramper.md)   | Backend HMAC signing + `fetch` REST                                 | —            | Buy-widget URL signing (backend runbook), lists of supported tokens for the ids of ERC-20 and SPL tokens         |
+| [OnRamper](./onramper.md)   | Backend Ed25519 signing + `fetch` REST                              | —            | Buy-widget URL signing (backend runbook), lists of supported tokens for the ids of ERC-20 and SPL tokens         |
 
 ## Future work
 
