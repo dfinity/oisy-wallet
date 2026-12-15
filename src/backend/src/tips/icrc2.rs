@@ -353,8 +353,10 @@ fn ledger_call_timeout_seconds(open: u32) -> u32 {
 /// How long a ledger is not called after its first missed deadline.
 const FIRST_LEDGER_PAUSE_NS: u64 = 60 * 1_000_000_000;
 
-/// The longest a ledger is not called, however often it missed.
-const MAX_LEDGER_PAUSE_NS: u64 = 24 * 60 * 60 * 1_000_000_000;
+/// The longest a ledger is not called, however often it missed. It stays well
+/// inside `TIP_PAYOUT_DEDUP_WINDOW_NS`, so a payout with no answer can still be
+/// retried several times inside its window once its ledger answers again.
+const MAX_LEDGER_PAUSE_NS: u64 = 4 * 60 * 60 * 1_000_000_000;
 
 /// An answer halves a ledger's pause once it has stood this long unchanged.
 const LEDGER_PAUSE_HALVING_AFTER_NS: u64 = 60 * 60 * 1_000_000_000;
@@ -706,6 +708,7 @@ mod tests {
     use candid::{encode_args, encode_one};
     use ic_cdk::call::{CallPerformFailed, CallRejected, InsufficientLiquidCycleBalance};
     use pretty_assertions::assert_eq;
+    use shared::types::tip::TIP_PAYOUT_DEDUP_WINDOW_NS;
 
     use super::*;
 
@@ -1209,7 +1212,7 @@ mod tests {
     }
 
     #[test]
-    fn a_pause_stops_growing_at_a_day() {
+    fn a_pause_stops_growing_at_the_cap() {
         let ledger = Principal::from_slice(&[21]);
         let mut pauses = LedgerPauses::new();
         let mut now = 0;
@@ -1221,6 +1224,40 @@ mod tests {
             pauses.by_ledger.get(&ledger).map(|p| p.length_ns),
             Some(MAX_LEDGER_PAUSE_NS)
         );
+    }
+
+    /// A payout with no answer can be retried only inside
+    /// `TIP_PAYOUT_DEDUP_WINDOW_NS`. A ledger paused at the cap, whose every call
+    /// misses, is still called at least once a cap until that window closes, so a
+    /// retry gets through once the ledger answers again.
+    #[test]
+    fn a_ledger_paused_at_the_cap_leaves_room_to_retry_a_payout_in_doubt() {
+        let ledger = Principal::from_slice(&[21]);
+        let mut pauses = LedgerPauses::new();
+        let mut now = 0;
+        while pauses.by_ledger.get(&ledger).map(|p| p.length_ns) != Some(MAX_LEDGER_PAUSE_NS) {
+            pauses.missed(ledger, now, now);
+            now += 2 * MAX_LEDGER_PAUSE_NS;
+        }
+
+        let paid_at = now;
+        let window_closes_at = paid_at + TIP_PAYOUT_DEDUP_WINDOW_NS;
+        pauses.missed(ledger, paid_at, paid_at);
+        let mut last_call = paid_at;
+        let mut calls = 0;
+        loop {
+            let next_call = last_call + pauses.remaining_ns(&ledger, last_call).unwrap_or(0);
+            if next_call >= window_closes_at {
+                break;
+            }
+            assert!(next_call - last_call <= MAX_LEDGER_PAUSE_NS);
+            calls += 1;
+            pauses.missed(ledger, next_call, next_call);
+            last_call = next_call;
+        }
+
+        assert!(calls >= 4, "{calls} calls inside the window");
+        assert!(window_closes_at - last_call <= MAX_LEDGER_PAUSE_NS);
     }
 
     #[test]
