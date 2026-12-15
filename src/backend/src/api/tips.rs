@@ -11,11 +11,11 @@ use shared::types::{
 
 use crate::{
     delegation,
-    tips::{secrets, service},
+    tips::{icrc2, secrets, service},
     utils::{
         guards::{called_as_query, caller_is_not_anonymous, caller_is_registered_user},
         rate_limiter::{
-            self, TieredRateLimiter, VerifiedCallRefusal, CANCEL_TIP_RATE_LIMITER,
+            self, SharedPool, TieredRateLimiter, VerifiedCallRefusal, CANCEL_TIP_RATE_LIMITER,
             CLAIM_TIP_RATE_LIMITER, CREATE_TIP_RATE_LIMITER, GET_TIP_ENCRYPTED_VETKEY_RATE_LIMITER,
             GET_TIP_VETKEY_PUBLIC_KEY_RATE_LIMITER, SET_TIP_SECRET_RATE_LIMITER,
         },
@@ -40,8 +40,14 @@ use crate::{
 #[update(guard = "caller_is_registered_user")]
 #[must_use]
 pub async fn create_tip(request: CreateTipRequest) -> CreateTipResult {
+    // Creates on the ledgers the backend lists have a shared budget of their own.
+    let pool = if icrc2::is_listed_tip_ledger(&request.ledger_canister_id) {
+        SharedPool::ListedLedgers
+    } else {
+        SharedPool::Common
+    };
     if let Err(refusal) = CREATE_TIP_RATE_LIMITER.with(|limiter| {
-        limiter.check_caller_verified(|caller, now_ns| {
+        limiter.check_caller_verified_in(pool, |caller, now_ns| {
             delegation::require_caller_ii_delegation(
                 request.ii_delegation_chain.as_ref(),
                 caller,
