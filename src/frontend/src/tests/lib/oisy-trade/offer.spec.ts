@@ -490,6 +490,61 @@ describe('calculateOisyTradeMinimum', () => {
 		).toBeUndefined();
 	});
 
+	describe('with a ceiling one lot can exceed', () => {
+		// A 6 USDT ceiling: one lot at 1,000 USDT is worth 10 USDT, over it.
+		const capped = { ...pair, max_notional: toNullable(6_000_000n) };
+
+		it('names nothing when the smallest order on every level is over the ceiling', () => {
+			expect(
+				calculateOisyTradeMinimum({
+					pair: capped,
+					side: toSide('buy'),
+					depth: { bids: [], asks: level(1_000_000_000n) }
+				})
+			).toBeUndefined();
+			expect(
+				calculateOisyTradeMinimum({
+					pair: capped,
+					side: toSide('sell'),
+					depth: { bids: level(1_000_000_000n), asks: [] }
+				})
+			).toBeUndefined();
+		});
+
+		it('moves on to a lower bid where the smallest sell fits under the ceiling', () => {
+			// One lot at 1,000 USDT is over the ceiling; past it, two lots at 300 USDT are worth
+			// exactly 6 USDT.
+			const bids = [
+				{ price: 1_000_000_000n, quantity: 1_000_000n },
+				{ price: 300_000_000n, quantity: 100_000_000_000n }
+			];
+
+			expect(
+				calculateOisyTradeMinimum({ pair: capped, side: toSide('sell'), depth: { bids, asks: [] } })
+			).toEqual({ sourceAmount: 2_000_000n, oneLot: false });
+
+			assert(
+				calculateOisyTradeOffer({
+					pair: capped,
+					side: toSide('sell'),
+					sourceAmount: 2_000_000n,
+					depth: { bids, asks: [] }
+				}).ok
+			);
+		});
+
+		it('names no amount when refusing a buy as too small, rather than one over the ceiling', () => {
+			expect(
+				calculateOisyTradeOffer({
+					pair: capped,
+					side: toSide('buy'),
+					sourceAmount: 3_000_000n,
+					depth: { bids: [], asks: level(1_000_000_000n) }
+				})
+			).toEqual({ ok: false, reason: 'below_lot' });
+		});
+	});
+
 	it('throws on a non-positive lot size', () => {
 		expect(() =>
 			calculateOisyTradeMinimum({
