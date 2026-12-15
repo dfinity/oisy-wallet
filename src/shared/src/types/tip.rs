@@ -110,6 +110,15 @@ pub const TIP_CLAIM_IN_FLIGHT_TIMEOUT_NS: u64 = 5 * 60 * 1_000_000_000;
 /// an answer is therefore not retried past it.
 pub const TIP_PAYOUT_DEDUP_WINDOW_NS: u64 = 23 * 60 * 60 * 1_000_000_000;
 
+/// How many payouts the ledger may refuse before the tip ends.
+///
+/// Every claim of a live tip is a ledger call, and a refused payout leaves the
+/// tip claimable. Ending it at this count caps the payouts one tip can ask its
+/// ledger for, so the ledger calls a tip can cause are bounded once it is
+/// created. A payout with no answer does not count: it may have gone through,
+/// and its claimer's retry has to stay possible.
+pub const MAX_FAILED_TIP_PAYOUTS: u8 = 3;
+
 /// How long a terminal tip (claimed, cancelled, or lapsed) is kept before the
 /// housekeeping sweep removes it.
 ///
