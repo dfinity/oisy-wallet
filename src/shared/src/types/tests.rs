@@ -1650,3 +1650,47 @@ mod frontend_api_keys {
         );
     }
 }
+
+mod api_keys {
+    use candid::CandidType;
+    use pretty_assertions::assert_eq;
+
+    use crate::types::api_keys::ApiKeys;
+
+    #[test]
+    fn keys_stored_with_the_onramper_v1_secret_still_decode() {
+        // The shape of the stable cell before the `OnRamper` V1 secret was removed.
+        #[derive(CandidType)]
+        struct OldApiKeys {
+            etherscan_api_key: Option<String>,
+            infura_api_key: Option<String>,
+            alchemy_api_key: Option<String>,
+            coingecko_api_key: Option<String>,
+            exchange_rate_enabled: Option<bool>,
+            exchange_rate_replicated: Option<bool>,
+            onramper_signing_secret: Option<String>,
+        }
+        let bytes = candid::encode_one(OldApiKeys {
+            etherscan_api_key: None,
+            infura_api_key: None,
+            alchemy_api_key: None,
+            coingecko_api_key: Some("COINGECKOKEY".to_string()),
+            exchange_rate_enabled: Some(true),
+            exchange_rate_replicated: None,
+            onramper_signing_secret: Some("V1SECRET".to_string()),
+        })
+        .expect("the old shape should encode");
+
+        let keys: ApiKeys =
+            candid::decode_one(&bytes).expect("the old shape should decode into the new one");
+
+        assert_eq!(
+            keys,
+            ApiKeys {
+                coingecko_api_key: Some("COINGECKOKEY".to_string()),
+                exchange_rate_enabled: Some(true),
+                ..ApiKeys::default()
+            }
+        );
+    }
+}

@@ -314,13 +314,6 @@ export interface ApiKeys {
 	 */
 	exchange_rate_replicated: [] | [boolean];
 	coingecko_api_key: [] | [string];
-	/**
-	 * HMAC-SHA256 secret used to sign `OnRamper` widget URLs. Provided by `OnRamper` support and
-	 * provisioned/rotated via the dedicated `set_onramper_signing_secret` endpoint (which
-	 * preserves the other keys). When `None`, the signing endpoint reports the secret as
-	 * missing and the `OnRamper` widget cannot be loaded.
-	 */
-	onramper_signing_secret: [] | [string];
 	infura_api_key: [] | [string];
 }
 export type ApproveError =
@@ -1859,12 +1852,10 @@ export interface OneSecIcpToEvmData {
 	dest_token: TokenId;
 }
 /**
- * A `(key, value)` entry of an `OnRamper` signed parameter — e.g. `(btc, <address>)` inside
- * `wallets`, or `(ethereum, <address>)` inside `networkWallets`. The canister normalizes the
- * `key` to lowercase before signing.
- *
- * In `SignOnramperWidgetUrlV2Request::params`, an entry is a whole widget parameter instead: its
- * name and its value as it goes into the URL before encoding, e.g. `(onlyCryptos, btc,eth)`.
+ * A `(key, value)` entry: in `SignOnramperWidgetUrlV2Request::params`, a widget parameter's name
+ * and its value as it goes into the URL before encoding, e.g. `(onlyCryptos, btc,eth)`; in
+ * `network_wallets`, a network id and an address, e.g. `(ethereum, <address>)`. The canister
+ * normalizes a network id to lowercase before signing.
  */
 export interface OnramperSignedEntry {
 	key: string;
@@ -2175,86 +2166,6 @@ export interface Settings {
 	transactions: [] | [TransactionSettings];
 }
 /**
- * Errors returned by `sign_onramper_widget_url`.
- */
-export type SignOnramperWidgetUrlError =
-	| {
-			/**
-			 * A wallet address supplied by the caller did not match the address the backend derives for
-			 * that network from the caller's principal. The backend signs only addresses the caller
-			 * provably owns, so a mismatch (a derivation-parity bug or a tampering attempt) fails the
-			 * whole request rather than signing an address the caller may not control.
-			 */
-			AddressMismatch: null;
-	  }
-	| {
-			/**
-			 * The caller exceeded the per-principal rate limit for signing requests. The endpoint signs
-			 * arbitrary caller-supplied parameters with a shared secret, so the limit bounds its use as a
-			 * signing oracle.
-			 */
-			RateLimited: RateLimitError;
-	  }
-	| {
-			/**
-			 * The backend could not derive one of the caller's addresses (e.g. a threshold public-key
-			 * read failed), so the supplied address could not be verified. The request is rejected
-			 * rather than signing an unverified address.
-			 */
-			AddressDerivationFailed: null;
-	  }
-	| {
-			/**
-			 * Controllers have not yet provisioned the `OnRamper` signing secret via `set_api_keys`. The
-			 * frontend should treat this the same as a hard failure: the widget cannot be opened until
-			 * the secret is configured.
-			 */
-			SecretNotConfigured: null;
-	  };
-/**
- * Request body for `sign_onramper_widget_url`. Each field maps directly to one of `OnRamper`'s
- * signed query parameters. Empty fields are omitted from the canonicalized sign-content.
- */
-export interface SignOnramperWidgetUrlRequest {
-	/**
-	 * `<networkId>:<address>` pairs that map to the `networkWallets=` query parameter.
-	 */
-	network_wallets: Array<OnramperSignedEntry>;
-	/**
-	 * `<cryptoId>:<address>` pairs that map to the `wallets=` query parameter.
-	 */
-	wallets: Array<OnramperSignedEntry>;
-	/**
-	 * `<cryptoId>:<tag>` pairs that map to the `walletAddressTags=` query parameter.
-	 */
-	wallet_address_tags: Array<OnramperSignedEntry>;
-}
-/**
- * Successful response of `sign_onramper_widget_url`. Returns both the signature and the exact
- * canonical query fragment that was signed, so the frontend appends the latter verbatim instead of
- * re-deriving it (which risks diverging from what was HMAC'd and silently breaking the signature).
- */
-export interface SignOnramperWidgetUrlResponse {
-	/**
-	 * Hex-encoded HMAC-SHA256 over `signed_query`, appended to the widget URL as `&signature=…`.
-	 */
-	signature: string;
-	/**
-	 * The canonical signed parameter string (e.g. `networkWallets=bitcoin:bc1…&wallets=btc:…`).
-	 * This is a valid un-encoded URL query fragment; the frontend appends it as `&<signed_query>`
-	 * when non-empty. Empty when no sensitive parameters were supplied.
-	 */
-	signed_query: string;
-}
-export type SignOnramperWidgetUrlResult =
-	| {
-			/**
-			 * The signature plus the exact canonical query fragment that was signed.
-			 */
-			Ok: SignOnramperWidgetUrlResponse;
-	  }
-	| { Err: SignOnramperWidgetUrlError };
-/**
  * Errors returned by `sign_onramper_widget_url_v2`.
  */
 export type SignOnramperWidgetUrlV2Error =
@@ -2267,20 +2178,22 @@ export type SignOnramperWidgetUrlV2Error =
 	  }
 	| {
 			/**
-			 * As for `sign_onramper_widget_url`: a supplied address is not the caller's.
+			 * A wallet address supplied by the caller did not match the address the backend derives for
+			 * that network from the caller's principal. The backend signs only addresses the caller
+			 * provably owns, so a mismatch fails the whole request.
 			 */
 			AddressMismatch: null;
 	  }
 	| {
 			/**
-			 * The caller exceeded the per-principal rate limit, which this endpoint shares with
-			 * `sign_onramper_widget_url`.
+			 * The caller exceeded the per-principal rate limit for signing requests, which bounds the
+			 * endpoint's use as a signing oracle.
 			 */
 			RateLimited: RateLimitError;
 	  }
 	| {
 			/**
-			 * The backend holds neither a V2 key nor a V1 secret, so the widget cannot open.
+			 * The backend holds no V2 key, so the widget cannot open.
 			 */
 			NotConfigured: null;
 	  }
@@ -2292,8 +2205,8 @@ export type SignOnramperWidgetUrlV2Error =
 	  }
 	| {
 			/**
-			 * As for `sign_onramper_widget_url`: an address could not be derived, so it could not be
-			 * verified.
+			 * The backend could not derive one of the caller's addresses (e.g. a threshold public-key
+			 * read failed), so the supplied address could not be verified.
 			 */
 			AddressDerivationFailed: null;
 	  };
@@ -2308,27 +2221,20 @@ export interface SignOnramperWidgetUrlV2Request {
 	network_wallets: Array<OnramperSignedEntry>;
 	/**
 	 * The parameters to sign as `(name, value)` entries, `apiKey` included: every parameter of
-	 * the URL except `networkWallets` and display-only ones such as `themeName`. Signed only with
-	 * Signature V2; the V1 fallback signs `network_wallets` alone.
+	 * the URL except `networkWallets` and display-only ones such as `themeName`.
 	 */
 	params: Array<OnramperSignedEntry>;
 }
 /**
- * Successful response of `sign_onramper_widget_url_v2`.
+ * Successful response of `sign_onramper_widget_url_v2`. A variant, so that the V1 signature it
+ * used to carry could go without changing the type for callers.
  */
-export type SignOnramperWidgetUrlV2Response =
-	| {
-			/**
-			 * The backend holds no V2 key: the V1 signature, as `sign_onramper_widget_url` returns it.
-			 */
-			V1: SignOnramperWidgetUrlResponse;
-	  }
-	| {
-			/**
-			 * The backend holds a V2 key: the whole query, signed with V2.
-			 */
-			V2: OnramperSignedQueryV2;
-	  };
+export type SignOnramperWidgetUrlV2Response = {
+	/**
+	 * The whole query, signed with V2.
+	 */
+	V2: OnramperSignedQueryV2;
+};
 export type SignOnramperWidgetUrlV2Result =
 	| {
 			/**
@@ -3850,14 +3756,6 @@ export interface _SERVICE {
 	 */
 	set_onramper_signing_key: ActorMethod<[[] | [string]], SetOnramperSigningKeyResult>;
 	/**
-	 * Sets or clears the `OnRamper` signing secret used by [`sign_onramper_widget_url`].
-	 *
-	 * Restricted to canister controllers. Uses a single-field mutation, so it never overwrites the
-	 * other configured API keys the way a full `set_api_keys` call would — the safe way to provision
-	 * or rotate the secret per environment.
-	 */
-	set_onramper_signing_secret: ActorMethod<[[] | [string]], undefined>;
-	/**
 	 * Creates or updates one of the caller's personal notes (add and edit share the
 	 * same upsert, keyed by `note_id`). The value is opaque ciphertext.
 	 *
@@ -3891,32 +3789,17 @@ export interface _SERVICE {
 	 */
 	set_user_show_testnets: ActorMethod<[SetShowTestnetsRequest], SetUserShowTestnetsResult>;
 	/**
-	 * Sign the `OnRamper` widget's `networkWallets` with the controller-managed HMAC secret, after
-	 * verifying each supplied address matches the one the backend derives for the caller.
+	 * Sign the `OnRamper` widget URL with Signature V2, with the key set by
+	 * `set_onramper_signing_key`.
 	 *
-	 * Returns the hex-encoded HMAC-SHA256 the frontend appends to the widget URL as `&signature=…`.
-	 * The signed addresses are the backend-derived ones, and signing only happens when the caller's
-	 * supplied addresses match — so a caller can only ever obtain a signature over addresses they own.
-	 * Authenticated callers only: anonymous principals cannot extract signatures.
+	 * The backend signs `apiKey`, the caller's network wallets and the other widget parameters, but
+	 * only parameters on its fixed list, with values in the form OISY sends them, and only addresses
+	 * it derives for the caller. Each call gets a fresh nonce and timestamp, so a signed URL works
+	 * once. Authenticated callers only.
 	 *
 	 * This is an `update` (not a `query`) so the per-caller [`SIGN_ONRAMPER_WIDGET_URL_RATE_LIMITER`]
-	 * can persist its sliding window, and because address derivation makes inter-canister
-	 * (management-canister public-key) calls. The frontend already invokes it as a certified call.
-	 */
-	sign_onramper_widget_url: ActorMethod<
-		[SignOnramperWidgetUrlRequest],
-		SignOnramperWidgetUrlResult
-	>;
-	/**
-	 * Sign the `OnRamper` widget URL with Signature V2 when this backend holds a V2 key
-	 * (`set_onramper_signing_key`), and with V1 until then, exactly as [`sign_onramper_widget_url`].
-	 *
-	 * With V2, the backend signs `apiKey`, the caller's verified network wallets and the other
-	 * widget parameters, but only parameters on its fixed list, with values in the form OISY sends
-	 * them. Each call gets a fresh nonce and timestamp, so a signed URL works once.
-	 *
-	 * Same guard and rate limit as [`sign_onramper_widget_url`]: both endpoints count against
-	 * [`SIGN_ONRAMPER_WIDGET_URL_RATE_LIMITER`].
+	 * can persist its sliding window, and because it makes inter-canister calls (`raw_rand`, and the
+	 * signer's public keys for address derivation).
 	 */
 	sign_onramper_widget_url_v2: ActorMethod<
 		[SignOnramperWidgetUrlV2Request],

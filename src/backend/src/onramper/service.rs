@@ -1,6 +1,6 @@
-//! State-aware wiring for `OnRamper` widget URL signing. Reads the secret from the controller-
-//! managed `ApiKeys` cell, verifies the caller-supplied wallet addresses against the ones the
-//! backend derives from the caller's principal, and delegates the canonicalization + MAC to
+//! State-aware wiring for `OnRamper` widget URL signing. Reads the Ed25519 key from its own stable
+//! cell, verifies the caller-supplied wallet addresses against the ones the backend derives from
+//! the caller's principal, and delegates the parameter checks and the signing to
 //! [`super::model`].
 //!
 //! The frontend supplies the addresses it derived, but the backend signs only after confirming each
@@ -8,9 +8,6 @@
 //! value. So a caller can only ever obtain a signature over addresses they provably own (closing
 //! the signing oracle), and a frontend/backend derivation mismatch fails loudly instead of
 //! producing a URL that pays an unspendable address.
-//!
-//! Signature V2 keeps that wallet rule. It reads its Ed25519 key from its own stable cell, signs
-//! only the parameters [`super::model`] lets through, and falls back to V1 while no key is set.
 
 use std::collections::HashMap;
 
@@ -20,17 +17,16 @@ use ic_ed25519::PrivateKey;
 use serde_bytes::ByteBuf;
 use shared::types::onramper::{
     OnramperSignedEntry, OnramperSignedQueryV2, SetOnramperSigningKeyError,
-    SignOnramperWidgetUrlError, SignOnramperWidgetUrlRequest, SignOnramperWidgetUrlResponse,
     SignOnramperWidgetUrlV2Error, SignOnramperWidgetUrlV2Request, SignOnramperWidgetUrlV2Response,
 };
 
 use super::model::{
-    check_widget_params, network_wallets_value, sign_widget_url, sign_widget_url_v2,
-    sorted_network_wallets, NETWORK_WALLETS_PARAM,
+    check_widget_params, network_wallets_value, sign_widget_url_v2, sorted_network_wallets,
+    NETWORK_WALLETS_PARAM,
 };
 use crate::{
     signer,
-    state::{mutate_api_keys, mutate_state, read_state, with_api_keys},
+    state::{mutate_state, read_state},
     types::storable::Candid,
     utils::random,
 };
@@ -42,31 +38,6 @@ const ONRAMPER_NETWORK_ETHEREUM: &str = "ethereum";
 const ONRAMPER_NETWORK_ICP: &str = "icp";
 const ONRAMPER_NETWORK_SOLANA: &str = "solana";
 
-/// Verify the caller-supplied `networkWallets` against the caller's own derived addresses, then
-/// sign the verified (backend-derived) values. Returns the hex HMAC-SHA256 and the exact canonical
-/// query fragment that was signed, so the frontend appends the latter verbatim.
-///
-/// Errors:
-/// - [`SignOnramperWidgetUrlError::SecretNotConfigured`] — controllers have not set the secret.
-/// - [`SignOnramperWidgetUrlError::AddressMismatch`] — a supplied address did not match the
-///   caller's derived address for that network.
-/// - [`SignOnramperWidgetUrlError::AddressDerivationFailed`] — the backend could not derive an
-///   address (unknown network or signer read failure), so the supplied one could not be verified.
-///
-/// `wallets` and `wallet_address_tags` are never signed: the frontend leaves them empty, and
-/// signing unverified client-supplied values would reopen the signing oracle.
-pub async fn sign_onramper_widget_url(
-    principal: Principal,
-    req: SignOnramperWidgetUrlRequest,
-) -> Result<SignOnramperWidgetUrlResponse, SignOnramperWidgetUrlError> {
-    let secret = with_api_keys(|keys| keys.onramper_signing_secret.clone())
-        .ok_or(SignOnramperWidgetUrlError::SecretNotConfigured)?;
-
-    let verified = verify_caller_network_wallets(&principal, &req.network_wallets).await?;
-
-    Ok(sign_widget_url(&secret, &[], &verified, &[]))
-}
-
 /// Verifies each supplied network wallet against the caller's derived address and returns the
 /// backend-derived entries. Rejects the whole request on the first mismatch or any address that
 /// cannot be derived — a discrepancy should never happen in correct operation, so failing the whole
@@ -74,7 +45,7 @@ pub async fn sign_onramper_widget_url(
 async fn verify_caller_network_wallets(
     principal: &Principal,
     provided: &[OnramperSignedEntry],
-) -> Result<Vec<OnramperSignedEntry>, SignOnramperWidgetUrlError> {
+) -> Result<Vec<OnramperSignedEntry>, SignOnramperWidgetUrlV2Error> {
     // Memoize each network's derivation for the duration of the request. `provided` is an
     // unbounded, un-deduplicated caller-supplied vector, and deriving a BTC/ETH/SOL address costs
     // an elliptic-curve key derivation. Without this cache an authenticated caller could repeat
@@ -94,9 +65,9 @@ async fn verify_caller_network_wallets(
             derived_cache.insert(network_id, freshly_derived.clone());
             freshly_derived
         }
-        .ok_or(SignOnramperWidgetUrlError::AddressDerivationFailed)?;
+        .ok_or(SignOnramperWidgetUrlV2Error::AddressDerivationFailed)?;
         if derived != entry.value {
-            return Err(SignOnramperWidgetUrlError::AddressMismatch);
+            return Err(SignOnramperWidgetUrlV2Error::AddressMismatch);
         }
         verified.push(OnramperSignedEntry {
             key: entry.key.clone(),
@@ -125,47 +96,26 @@ async fn derive_network_address(id: &str, principal: &Principal) -> Option<Strin
     }
 }
 
-/// Sets (or clears, with `None`) the `OnRamper` signing secret without touching the other API keys.
+/// Signs the widget URL with Signature V2.
 ///
-/// Mirrors `set_exchange_rate_enabled`: uses [`mutate_api_keys`] so provisioning the secret never
-/// clobbers the configured `CoinGecko` key or `exchange_rate_enabled` flag, unlike a full
-/// `set_api_keys` call.
-pub fn set_signing_secret(secret: Option<String>) {
-    mutate_api_keys(|keys| keys.onramper_signing_secret = secret);
-}
-
-/// Signs the widget URL with Signature V2 when the backend holds a V2 key, and otherwise with V1,
-/// exactly as [`sign_onramper_widget_url`] does. So each environment switches to V2 when its key
-/// is set, and back to V1 when it is cleared.
-///
-/// With V2, the parameters are checked against the list in [`super::model`] before anything else,
-/// then the network wallets are verified as for V1. The signature gets a fresh nonce from
-/// `raw_rand` and the canister's time.
+/// The parameters are checked against the list in [`super::model`] before anything else, then the
+/// network wallets are verified against the caller's own addresses. The signature gets a fresh
+/// nonce from `raw_rand` and the canister's time.
 ///
 /// Errors:
-/// - [`SignOnramperWidgetUrlV2Error::NotConfigured`] — neither a V2 key nor a V1 secret is set.
-/// - [`SignOnramperWidgetUrlV2Error::InvalidParam`] — V2 only: a parameter outside the list or its
-///   form, a network that comes twice, or no `apiKey`.
-/// - [`SignOnramperWidgetUrlV2Error::AddressMismatch`] and
-///   [`SignOnramperWidgetUrlV2Error::AddressDerivationFailed`] — as for V1.
+/// - [`SignOnramperWidgetUrlV2Error::NotConfigured`] — no V2 key is set.
+/// - [`SignOnramperWidgetUrlV2Error::InvalidParam`] — a parameter outside the list or its form, a
+///   network that comes twice, or no `apiKey`.
+/// - [`SignOnramperWidgetUrlV2Error::AddressMismatch`] — a supplied address did not match the
+///   caller's derived address for that network.
+/// - [`SignOnramperWidgetUrlV2Error::AddressDerivationFailed`] — the backend could not derive an
+///   address (unknown network or signer read failure), so the supplied one could not be verified.
 /// - [`SignOnramperWidgetUrlV2Error::NonceUnavailable`] — `raw_rand` failed.
 pub async fn sign_onramper_widget_url_v2(
     principal: Principal,
     req: SignOnramperWidgetUrlV2Request,
 ) -> Result<SignOnramperWidgetUrlV2Response, SignOnramperWidgetUrlV2Error> {
-    let Some(private_key) = read_signing_key() else {
-        // V1 signs only the network wallets; the other parameters are not signed, so they are
-        // not checked either. Checking them here would let a parameter V2 refuses break Buy on an
-        // environment that V1 still serves.
-        let v1_request = SignOnramperWidgetUrlRequest {
-            network_wallets: req.network_wallets,
-            ..SignOnramperWidgetUrlRequest::default()
-        };
-        return sign_onramper_widget_url(principal, v1_request)
-            .await
-            .map(SignOnramperWidgetUrlV2Response::V1)
-            .map_err(SignOnramperWidgetUrlV2Error::from);
-    };
+    let private_key = read_signing_key().ok_or(SignOnramperWidgetUrlV2Error::NotConfigured)?;
 
     let mut params = check_widget_params(&req.params)?;
     let network_wallets = sorted_network_wallets(&req.network_wallets)?;

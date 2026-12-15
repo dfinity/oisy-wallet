@@ -1,19 +1,14 @@
 //! `OnRamper` widget URL signing.
 //!
-//! The frontend opens `OnRamper`'s buy/sell widget by constructing a query-string URL with
-//! sensitive parameters (recipient wallet addresses, address tags, per-network wallets). As of
-//! April 2025 `OnRamper` rejects unsigned URLs with `Invalid Signature`. The signing secret is
-//! held by this canister (controller-managed via `set_api_keys`) so it never reaches the
-//! frontend bundle.
+//! The frontend opens `OnRamper`'s buy/sell widget with a URL that carries the user's wallet
+//! addresses and the widget's settings, and `OnRamper` only accepts it signed. This canister signs
+//! it with `OnRamper`'s Signature V2: an Ed25519 key pair whose private key controllers set here,
+//! so it never reaches the frontend bundle, and whose public key `OnRamper` holds.
 //!
-//! `OnRamper` is replacing that HMAC (V1) by Signature V2: an Ed25519 key pair whose private key
-//! controllers set on this canister and whose public key `OnRamper` holds. While a backend holds
-//! a V2 key it signs with V2, otherwise with V1.
-//!
-//! - [`model`] holds the pure HMAC-SHA256 and signed-content canonicalization, and V2's parameter
-//!   list, canonical string and encodings. State-free, fully covered by RFC 4231, canonicalization
-//!   and `OnRamper` example unit tests.
-//! - [`service`] reads the secret or key from canister state and dispatches into [`model`].
+//! - [`model`] holds the parameter list and its checks, the canonical string and the encodings.
+//!   State-free, covered by unit tests against `OnRamper`'s own example.
+//! - [`service`] reads the key from canister state, verifies the caller's wallet addresses and
+//!   dispatches into [`model`].
 //!
 //! The Candid endpoints live in [`crate::api::onramper`].
 

@@ -44,7 +44,6 @@ serde_cbor = "0.11"
 serde_json = "1"
 getrandom = { version = "0.2", features = ["custom"] }
 hex = "0.4"
-hmac = "0.13"
 sha2 = "0.11"
 lazy_static = "1.5"
 # The pocket-ic library requires a matching major version of the pocket-ic server, which
