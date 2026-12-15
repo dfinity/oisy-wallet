@@ -361,8 +361,10 @@ const MAX_LEDGER_PAUSE_NS: u64 = 4 * 60 * 60 * 1_000_000_000;
 /// An answer halves a ledger's pause once it has stood this long unchanged.
 const LEDGER_PAUSE_HALVING_AFTER_NS: u64 = 60 * 60 * 1_000_000_000;
 
-/// How many ledgers [`LedgerPauses`] keeps before it drops the oldest, for the
-/// same reason as [`MAX_REFUSED_LEDGERS`].
+/// How many ledgers outside [`LISTED_TIP_LEDGERS`] [`LedgerPauses`] keeps
+/// before it drops the oldest, for the same reason as [`MAX_REFUSED_LEDGERS`].
+/// A listed ledger's pause is never dropped this way, so no number of other
+/// ledgers can cut it short.
 const MAX_PAUSED_LEDGERS: usize = 50_000;
 
 /// A ledger's pause: the last one, and what the next one would be.
@@ -402,6 +404,7 @@ thread_local! {
 /// to a short pause.
 struct LedgerPauses {
     by_ledger: BTreeMap<Principal, LedgerPause>,
+    /// The paused ledgers outside [`LISTED_TIP_LEDGERS`], oldest first.
     oldest_first: VecDeque<Principal>,
 }
 
@@ -431,7 +434,8 @@ impl LedgerPauses {
             }
             return;
         }
-        if self.by_ledger.len() >= MAX_PAUSED_LEDGERS {
+        let listed = Share::of(&ledger) == Share::Listed;
+        if !listed && self.oldest_first.len() >= MAX_PAUSED_LEDGERS {
             if let Some(oldest) = self.oldest_first.pop_front() {
                 self.by_ledger.remove(&oldest);
             }
@@ -444,7 +448,9 @@ impl LedgerPauses {
                 changed_at_ns: now_ns,
             },
         );
-        self.oldest_first.push_back(ledger);
+        if !listed {
+            self.oldest_first.push_back(ledger);
+        }
     }
 
     /// A call to `ledger` was answered at `now_ns`.
@@ -1272,6 +1278,28 @@ mod tests {
         assert!(pauses
             .remaining_ns(&ledger(MAX_PAUSED_LEDGERS), 0)
             .is_some());
+    }
+
+    #[test]
+    fn a_listed_ledgers_pause_is_never_dropped_for_other_ledgers() {
+        let ledger = |i: usize| Principal::from_slice(&(i as u64).to_be_bytes());
+        let listed = Principal::from_text(LISTED_TIP_LEDGERS[0]).unwrap();
+        let mut pauses = LedgerPauses::new();
+        pauses.missed(listed, 0, 0);
+        for i in 0..=MAX_PAUSED_LEDGERS {
+            pauses.missed(ledger(i), 0, 0);
+        }
+        assert!(
+            pauses.remaining_ns(&listed, 0).is_some(),
+            "the listed ledger is still paused"
+        );
+        assert_eq!(pauses.oldest_first.len(), MAX_PAUSED_LEDGERS);
+        assert_eq!(pauses.by_ledger.len(), MAX_PAUSED_LEDGERS + 1);
+        assert_eq!(
+            pauses.remaining_ns(&ledger(0), 0),
+            None,
+            "the oldest other ledger went"
+        );
     }
 
     #[test]
