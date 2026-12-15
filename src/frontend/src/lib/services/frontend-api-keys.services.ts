@@ -1,11 +1,9 @@
 import type { FrontendApiKeys } from '$declarations/backend/backend.did';
 import { getFrontendApiKeys } from '$lib/api/backend.api';
-import { authIdentity } from '$lib/derived/auth.derived';
+import { AuthClientProvider } from '$lib/providers/auth-client.providers';
 import { consoleWarn } from '$lib/utils/console.utils';
 import { extractIIDelegationChain } from '$lib/utils/delegation.utils';
 import { fromNullable, isNullish, nonNullish } from '@dfinity/utils';
-import type { Identity } from '@icp-sdk/core/agent';
-import { get } from 'svelte/store';
 
 // How long one read of the keys is used before the backend is asked again. A rotated key reaches
 // a session on its first successful read after this time; a failed read keeps the last keys for
@@ -15,8 +13,16 @@ export const FRONTEND_API_KEYS_TTL_MS = 5 * 60 * 1_000;
 let loaded: { keys: FrontendApiKeys | undefined; loadedAt: number } | undefined;
 let loading: Promise<FrontendApiKeys | undefined> | undefined;
 
-const fetchFrontendApiKeys = async (identity: Identity): Promise<FrontendApiKeys | undefined> => {
+const fetchFrontendApiKeys = async (): Promise<FrontendApiKeys | undefined> => {
 	try {
+		// Read from IndexedDB rather than the auth store, which a web worker does not have: the
+		// exchange worker reads the CoinGecko key from here too.
+		const identity = await AuthClientProvider.getInstance().loadIdentity();
+
+		if (isNullish(identity)) {
+			return undefined;
+		}
+
 		// The backend gives the keys only to a caller signed in with Internet Identity.
 		const keys = await getFrontendApiKeys({
 			identity,
@@ -36,17 +42,11 @@ const fetchFrontendApiKeys = async (identity: Identity): Promise<FrontendApiKeys
 };
 
 const loadFrontendApiKeys = async (): Promise<FrontendApiKeys | undefined> => {
-	const identity = get(authIdentity);
-
-	if (isNullish(identity)) {
-		return undefined;
-	}
-
 	if (nonNullish(loaded) && Date.now() - loaded.loadedAt < FRONTEND_API_KEYS_TTL_MS) {
 		return loaded.keys;
 	}
 
-	loading ??= fetchFrontendApiKeys(identity).finally(() => {
+	loading ??= fetchFrontendApiKeys().finally(() => {
 		loading = undefined;
 	});
 
