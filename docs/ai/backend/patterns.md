@@ -242,7 +242,9 @@ answers when it likes and with what it likes, so:
   each further miss, with misses by calls sent before the pause began counting
   as one. An answer an hour after the pause last changed halves it, so a
   canister that recovers, as after a subnet upgrade, is soon back to a short
-  pause.
+  pause. Cap the pause well inside any window in which a request must still be
+  retried, such as the ledger's window for recognising a payout it already
+  holds, or the pause alone can close it.
 - Cap how many such calls are open at once, and turn a request away before its
   call leaves the canister when the cap is reached. How many calls are open
   follows the request rate, so only a cap bounds what is held in total.
