@@ -425,6 +425,16 @@ fn a_tip_pays_a_brand_new_principal_exactly_once_and_takes_no_custody() {
         Some(claimer),
         "the sender learns who claimed, as the claim screen disclosed"
     );
+
+    let as_update =
+        env.pic_setup
+            .update::<Result<Vec<MyTip>, TipError>>(env.sender, "get_my_tips", ());
+    assert!(
+        as_update
+            .as_ref()
+            .is_err_and(|e| e.contains("This method can only be called as a query.")),
+        "History is read as a query only, got: {as_update:?}"
+    );
 }
 
 #[test]

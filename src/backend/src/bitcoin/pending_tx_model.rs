@@ -97,8 +97,7 @@ impl<'a> BtcUserPendingTransactionsModel<'a> {
         let mut address_map = self
             .pending_transactions_map
             .get(&stored_principal)
-            .map(|c| c.0)
-            .unwrap_or_default();
+            .map_or_default(|c| c.0);
 
         if let Some(list) = address_map.get_mut(&address) {
             if list.len() >= self.max_pending_transactions {
@@ -317,7 +316,7 @@ impl<'a> BtcUserPendingTransactionsModel<'a> {
     pub fn pending_txids(&self, principal: Principal) -> HashSet<Vec<u8>> {
         self.pending_transactions_map
             .get(&StoredPrincipal(principal))
-            .map(|address_map| {
+            .map_or_default(|address_map| {
                 address_map
                     .0
                     .values()
@@ -325,7 +324,6 @@ impl<'a> BtcUserPendingTransactionsModel<'a> {
                     .map(|tx| tx.txid.clone())
                     .collect()
             })
-            .unwrap_or_default()
     }
 
     /// Reserves `transaction` at `address`, as `btc_add_pending_transaction` does after the

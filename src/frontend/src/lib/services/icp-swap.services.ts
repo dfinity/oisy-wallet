@@ -36,7 +36,8 @@ export const icpSwapAmounts = async ({
 
 	// A paused pool still answers quotes but refuses the deposit, so its quote is no offer. The
 	// pause is thrown rather than returned empty, so the form can name it when nothing else is
-	// offered.
+	// offered. A pool in withdraw-only mode refuses the quote itself, and `quote` throws that as
+	// the same pause.
 	const [quote, { available }] = await Promise.all([
 		getQuote({
 			identity,

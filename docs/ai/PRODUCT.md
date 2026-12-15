@@ -1211,6 +1211,12 @@ What this deliberately does not do: it does not hide, disable or remove a token,
 
 The restriction is a code-level kill switch — `ONESEC_UNWRAP_ONLY` in `src/frontend/src/env/rest/onesec.env.ts`, in the same style as the price-provider flags. Setting it to `false` restores both directions unchanged.
 
+### ICPSwap pools that take no swaps
+
+ICPSwap can stop a pool from taking swaps by pausing it or by putting it in withdraw-only mode. Such a pool gives no offer. When no other provider offers the swap either, the form says "ICPSwap has paused the pool for this pair. Please try again later." in an info box instead of "This swap is currently not offered." When OISY Trade names a minimum for the amount, the form shows only that minimum: it says a swap is possible for a larger amount, while the pause says only that one pool takes none.
+
+OISY asks the pool whether it is paused. A pool in withdraw-only mode refuses every quote with "Pool is in withdraw-only mode", and OISY recognises the mode by that text, because the pool interface OISY pins has no call for the mode. If ICPSwap changes the text, the form falls back to "This swap is currently not offered."
+
 ### Cross-session settlement
 
 Every ck conversion outlives the modal. Once the user's funds have left their wallet the conversion becomes an **active user transaction**: a backend-persisted row that keeps settling with the modal closed, survives a tab close, a refresh and a logout, and resumes polling on next login from what it stored rather than from anything held in memory. This is a capability the Convert flow has never had — there, a conversion's progress dies with the modal.
