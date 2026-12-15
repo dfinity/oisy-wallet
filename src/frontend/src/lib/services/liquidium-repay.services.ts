@@ -14,7 +14,7 @@ import {
 	updateActiveUserTransaction
 } from '$lib/services/active-user-transactions.services';
 import { trackEvent } from '$lib/services/analytics.services';
-import { getOrCreateLiquidiumProfile } from '$lib/services/liquidium.services';
+import { loadLiquidiumSupplyFlow } from '$lib/services/liquidium.services';
 import { balancesStore, type BalancesData } from '$lib/stores/balances.store';
 import type { CertifiedStoreData } from '$lib/stores/certified.store';
 import {
@@ -317,12 +317,12 @@ export const executeLiquidiumRepay = async ({
 }): Promise<void> => {
 	progress?.(ProgressStepsLiquidiumRepay.INITIALIZATION);
 
-	const profileId = await getOrCreateLiquidiumProfile({ identity, ethAddress });
-
-	const flow = await liquidiumClient({ identity }).lending.supply({
-		profileId,
+	const { profileId, flow } = await loadLiquidiumSupplyFlow({
+		identity,
+		ethAddress,
 		poolId,
 		chain,
+		asset,
 		action: SupplyAction.repayment
 	});
 

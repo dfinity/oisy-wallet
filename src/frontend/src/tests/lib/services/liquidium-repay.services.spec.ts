@@ -42,7 +42,7 @@ import { get } from 'svelte/store';
 vi.mock('$eth/providers/alchemy.providers', () => ({ alchemyProviders: vi.fn() }));
 vi.mock('$eth/services/eth-balance.services', () => ({ reloadEthereumBalance: vi.fn() }));
 vi.mock('$lib/api/liquidium.api', () => ({ liquidiumClient: vi.fn() }));
-vi.mock('$lib/services/liquidium.services', () => ({ getOrCreateLiquidiumProfile: vi.fn() }));
+vi.mock('$lib/services/liquidium.services', () => ({ loadLiquidiumSupplyFlow: vi.fn() }));
 vi.mock('$lib/services/active-user-transactions.services', () => ({
 	createActiveUserTransaction: vi.fn(),
 	deleteActiveUserTransaction: vi.fn(),
@@ -290,7 +290,14 @@ describe('liquidium-repay.services', () => {
 			createActiveUserTransaction.mockReset();
 			updateActiveUserTransaction.mockReset();
 			deleteActiveUserTransaction.mockReset();
-			vi.mocked(liquidiumServices.getOrCreateLiquidiumProfile).mockResolvedValue(profileId);
+			// The certified reads before the flow are `loadLiquidiumSupplyFlow`'s own spec; here it hands
+			// over the client's flow for the profile.
+			vi.mocked(liquidiumServices.loadLiquidiumSupplyFlow).mockImplementation(
+				async ({ poolId, chain, action }) => ({
+					profileId,
+					flow: await supply({ profileId, poolId, chain, action })
+				})
+			);
 			vi.mocked(liquidiumApi.liquidiumClient).mockReturnValue({
 				lending: { supply }
 			} as unknown as ReturnType<typeof liquidiumApi.liquidiumClient>);
@@ -303,6 +310,14 @@ describe('liquidium-repay.services', () => {
 
 			await run();
 
+			expect(liquidiumServices.loadLiquidiumSupplyFlow).toHaveBeenCalledExactlyOnceWith({
+				identity: mockIdentity,
+				ethAddress,
+				poolId,
+				chain: 'BTC',
+				asset: 'BTC',
+				action: 'repayment'
+			});
 			expect(supply).toHaveBeenCalledExactlyOnceWith({
 				profileId,
 				poolId,

@@ -42,7 +42,7 @@ vi.mock('$lib/services/active-user-transactions.services', () => ({
 	reloadActiveUserTransaction: vi.fn(),
 	updateActiveUserTransaction: vi.fn()
 }));
-vi.mock('$lib/services/liquidium.services', () => ({ getOrCreateLiquidiumProfile: vi.fn() }));
+vi.mock('$lib/services/liquidium.services', () => ({ loadLiquidiumSupplyFlow: vi.fn() }));
 vi.mock('$lib/services/analytics.services', () => ({ trackEvent: vi.fn() }));
 vi.mock('$sol/services/sol-source-tx.services', () => ({ readSolSourceTxOutcome: vi.fn() }));
 
@@ -142,6 +142,12 @@ describe('liquidium-active-tx.services', () => {
 			getTransactionReceipt
 		});
 		isNeverLanded.mockResolvedValue(false);
+		vi.mocked(liquidiumServices.loadLiquidiumSupplyFlow).mockImplementation(
+			async ({ poolId, chain, action }) => ({
+				profileId,
+				flow: await supply({ profileId, poolId, chain, action })
+			})
+		);
 	});
 
 	it('does nothing for an empty transaction list (no client created)', async () => {
@@ -732,7 +738,6 @@ describe('liquidium-active-tx.services', () => {
 		beforeEach(() => {
 			list.mockResolvedValue([]);
 			supply.mockResolvedValue({ target: { address: 'bc1qexample' }, submit: vi.fn() });
-			vi.mocked(liquidiumServices.getOrCreateLiquidiumProfile).mockResolvedValue(profileId);
 		});
 
 		it.each<{ action: Action; unclearOutcome: boolean }>([
@@ -914,7 +919,6 @@ describe('liquidium-active-tx.services', () => {
 				target: { address: 'GXVewvv6HehcLFYCmwpqh5CrMjqN9zJ8rqzGq3HEt9Ax' },
 				submit: vi.fn()
 			});
-			vi.mocked(liquidiumServices.getOrCreateLiquidiumProfile).mockResolvedValue(profileId);
 			readSolOutcome.mockResolvedValue('pending');
 		});
 
