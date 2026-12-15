@@ -624,7 +624,8 @@ fn claim_is_ours(record: &TipRecord, claimer: Principal, started_at_ns: u64) -> 
 /// `unanswered` is the lapsed `Claiming` state this claim took over, if any.
 /// That earlier payout has no known outcome and this one failed without telling,
 /// so the tip goes back to it rather than to `Reserved`: only its claimer, whose
-/// retry the ledger can match, may claim the tip again.
+/// retry the ledger can match, may claim the tip again. Such a failure does not
+/// count toward ending the tip (see [`TipRecord::returned_to_unanswered_claim`]).
 fn release_claim(
     key: &TipId,
     claimer: Principal,
@@ -638,10 +639,11 @@ fn release_claim(
             return;
         };
         if claim_is_ours(&current, claimer, started_at_ns) {
-            let released = current.released_after_failure(reason, time(), retire_payout_stamp);
             let released = match unanswered {
-                Some(state) => TipRecord { state, ..released },
-                None => released,
+                Some(state) => {
+                    current.returned_to_unanswered_claim(state, reason, time(), retire_payout_stamp)
+                }
+                None => current.released_after_failure(reason, time(), retire_payout_stamp),
             };
             store_tip(s, key, released);
         }

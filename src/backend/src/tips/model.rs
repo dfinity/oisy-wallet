@@ -230,6 +230,31 @@ impl TipRecord {
         }
     }
 
+    /// Returns a tip whose retry of a payout with no answer failed to
+    /// `unanswered`, the lapsed claim the retry took over, and records why, as
+    /// [`Self::released_after_failure`] does.
+    ///
+    /// The failure does not count toward [`MAX_FAILED_TIP_PAYOUTS`]: the earlier
+    /// payout may have landed, and a tip that paid must not end as expired.
+    pub fn returned_to_unanswered_claim(
+        self,
+        unanswered: TipState,
+        reason: TipClaimFailureReason,
+        at_ns: u64,
+        retire_payout_stamp: bool,
+    ) -> Self {
+        Self {
+            state: unanswered,
+            last_claim_failure: Some(TipClaimFailure { at_ns, reason }),
+            payout_created_at_ns: if retire_payout_stamp {
+                None
+            } else {
+                self.payout_created_at_ns
+            },
+            ..self
+        }
+    }
+
     pub fn claimed_by(&self) -> Option<Principal> {
         match &self.state {
             TipState::Claimed { claimer, .. } => Some(*claimer),
@@ -904,6 +929,48 @@ mod tests {
         let ended = tip.released_after_failure(TipClaimFailureReason::TransferFailed, 150, false);
         assert_eq!(ended.failed_payouts, Some(MAX_FAILED_TIP_PAYOUTS));
         assert_eq!(ended.expires_at_ns, 100);
+    }
+
+    /// A failed retry of a payout with no answer goes back to that claim and
+    /// leaves the count, and so the deadline, as they were.
+    #[test]
+    fn a_failed_retry_of_a_payout_with_no_answer_does_not_count() {
+        let unanswered = TipState::Claiming {
+            claimer: principal(2),
+            started_at_ns: 5,
+        };
+        let retrying = TipRecord {
+            failed_payouts: Some(MAX_FAILED_TIP_PAYOUTS - 1),
+            payout_created_at_ns: Some(5),
+            ..record(
+                TipState::Claiming {
+                    claimer: principal(2),
+                    started_at_ns: 400,
+                },
+                1_000,
+            )
+        };
+
+        let back = retrying.returned_to_unanswered_claim(
+            unanswered,
+            TipClaimFailureReason::TransferFailed,
+            401,
+            false,
+        );
+        assert!(matches!(
+            back.state,
+            TipState::Claiming { claimer, started_at_ns: 5 } if claimer == principal(2)
+        ));
+        assert_eq!(back.failed_payouts, Some(MAX_FAILED_TIP_PAYOUTS - 1));
+        assert_eq!(back.expires_at_ns, 1_000, "the tip does not end");
+        assert_eq!(back.payout_created_at_ns, Some(5));
+        assert_eq!(
+            back.last_claim_failure,
+            Some(TipClaimFailure {
+                at_ns: 401,
+                reason: TipClaimFailureReason::TransferFailed
+            })
+        );
     }
 
     /// The shape a row had before the payout stamp existed. Rows like this are in
