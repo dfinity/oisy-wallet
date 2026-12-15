@@ -29,10 +29,10 @@ accounts. Users see no change: the same widget, tokens and wallets.
   ([imported-tokens spec](./2026-11-12-impr-onramper-imported-tokens.md)). A list still loading once
   the URL is signed gets one more second.
 - Without a secret, or when signing fails, Buy shows the "buy unavailable" notice.
-- Every OISY environment uses OnRamper's production widget (`buy.onramper.com`). Staging, audit and
-  the test environments use the API key in `VITE_ONRAMPER_API_KEY_PROD_STAGING`, from a separate
-  OnRamper account. Beta uses `VITE_ONRAMPER_API_KEY_PROD_BETA`, production the production
-  account's key.
+- Every OISY environment uses OnRamper's Production environment: its widget (`buy.onramper.com`)
+  and its one API key. The CI secrets `VITE_ONRAMPER_API_KEY_PROD_STAGING` and
+  `VITE_ONRAMPER_API_KEY_PROD_BETA` hold that same key. OnRamper's Testing environment has its own
+  API key, which OISY doesn't use.
 
 ### What OnRamper asked
 
@@ -98,11 +98,15 @@ This replaces "the lists load while the backend signs" from the imported-tokens 
 
 ### Keys
 
-- One key pair per OnRamper account: the production account and the staging account. Beta shares
-  the production pair if its API key belongs to the production account (open question 2).
-- The private key is in the backends of that account and in one stored copy, kept where the V1
-  secret is kept today. The copy is needed to set up a new environment or reinstall a backend. The
-  staging account's key goes into every backend its frontends call: staging, audit and `test_be_1`.
+- One key pair per OnRamper environment: Production and Testing. Only the Production private key
+  goes into backends, and it goes into all of them (`ic`, `beta`, staging, audit and `test_be_1`),
+  since they all use OnRamper's Production API key. The Testing pair is registered with OnRamper
+  in case OISY uses its Testing environment one day.
+- Each private key is also kept in one stored copy, where the V1 secret is kept today. The copy is
+  needed to set up a new environment or reinstall a backend.
+- Whoever controls a backend can install code that reads its key, so the controllers of the
+  staging and test backends could read the Production key. The V1 secret is shared the same way
+  today.
 - The private key never reaches the frontend, a log or the response of any endpoint, `get_api_keys`
   included. Controllers set, replace or clear it, and can read the public key back to send it to
   OnRamper and to check which key an environment holds.
@@ -166,13 +170,13 @@ This replaces "the lists load while the backend signs" from the imported-tokens 
 
 1. **PR 1 (this branch):** this spec and the backend: V2 signing next to V1, the key endpoints and
    the runbook. It ships with the next backend release.
-2. **Staging key:** create the staging account's pair, send the public key to OnRamper, and set the
-   private key on the staging, audit and `test_be_1` backends.
+2. **Key on staging:** create the Production and Testing pairs, send both public keys to OnRamper,
+   and set the Production private key on the staging, audit and `test_be_1` backends.
 3. **PR 2:** the frontend signs the whole URL, waits for the lists, and uses V2 when the backend
    returns it. `PRODUCT.md` is updated here. It merges once PR 1 is in production, so the
    production frontend never calls an endpoint the backend doesn't have yet.
-4. **Production key:** after the tests on staging, create the production pair, send the public key
-   to OnRamper, and set the private key on `ic` (and `beta`) through governance.
+4. **Key on production:** after the tests on staging, set the same Production private key on `ic`
+   and `beta` through governance.
 5. **Tell OnRamper** that production signs with V2, so they turn V1 off.
 6. **PR 3:** remove V1, once PR 2's frontend is in production. This is a breaking Candid change.
 
@@ -213,10 +217,10 @@ Agreed on 2026-11-16:
 
 Proposed in this spec:
 
-- **Keys made with OpenSSL, one pair per OnRamper account, set into every backend of that
-  account.** This is how the V1 secret works today. Not chosen for now:
+- **Keys made with OpenSSL, one pair per OnRamper environment, the Production one set into every
+  backend** (Stefan, 2026-12-15). This is how the V1 secret works today. Not chosen for now:
   - A key created inside each backend, so nobody ever sees it. Each backend would then have its own
-    public key, but the staging account's one API key serves three backends.
+    public key, but OnRamper's one Production API key serves every backend.
   - The IC's threshold Ed25519 signing, so no private key exists anywhere. Same problem of one key
     per backend, plus 26,153,846,153 cycles (about $0.036) and a call to the signing subnet for
     each opening.
@@ -262,7 +266,8 @@ Made while implementing PR 1, on 2026-11-16:
    `supportRecurringPayments` and `enableCountrySelector` in `sigV2Fields`, and do they still take
    effect? None of them is on OnRamper's list of core parameters. Tested on staging.
 2. Which OnRamper account does beta's API key belong to? It decides whether beta shares the
-   production key pair. (Stefan)
+   production key pair. (Stefan) _Resolved (Stefan, 2026-12-15):_ every OISY environment, beta
+   included, uses OnRamper's one Production API key.
 3. Can a widget session that stays open past the signature window still check out? OnRamper says an
    expired signature restricts the transaction at checkout, and a slow identity check could take
    longer than 15 minutes. Tested on staging, or asked to OnRamper.

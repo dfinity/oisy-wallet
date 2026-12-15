@@ -121,30 +121,33 @@ of 15 minutes; the backend sets no `sigV2Expiry`.
 A new parameter on the widget needs its name and form added to `SIGNED_PARAMS`, in the backend
 release before the frontend one; otherwise V2 signing refuses the request.
 
-### One key pair per OnRamper account
+### One key pair per OnRamper environment
 
-Each OnRamper account (API key) has its own key pair. The staging account's key goes into every
-backend its frontends call: staging, audit and `test_be_1`. Keep one copy of each private key where
-the V1 secret is kept, to set up a new environment or a reinstalled backend.
+OnRamper has two environments, Production and Testing, each with its own API key and key pair.
+Every OISY environment uses OnRamper's Production API key, so the Production private key goes into
+every backend: `ic`, `beta`, staging, audit and `test_be_1`. OISY doesn't use the Testing
+environment; its pair is registered with OnRamper in case it does one day, and no backend holds it.
+Keep one copy of each private key where the V1 secret is kept, to set up a new environment or a
+reinstalled backend.
 
 ### Create a pair and send the public key to OnRamper
 
 ```bash
-openssl genpkey -algorithm ED25519 -out private_key.pem
-openssl pkey -in private_key.pem -pubout -out public_key.pem
+openssl genpkey -algorithm ED25519 -out onramper-production-private.pem
+openssl pkey -in onramper-production-private.pem -pubout -out onramper-production-public.pem
 ```
 
-Send `public_key.pem` to OnRamper support, saying which API key it is for. They confirm when V2 is
-enabled for that account.
+The same for the Testing pair, with `testing` in the file names. Send each public key to OnRamper
+support, saying which API key it is for. They confirm when V2 is enabled for it.
 
 ### Set the key
 
 Use the helper script, with a controller identity. It reads the key from a file or a prompt, never
 from the command line, and prints the public key the backend then holds: compare it with
-`public_key.pem`.
+`onramper-production-public.pem`.
 
 ```bash
-./scripts/provision-onramper-signing-key.sh --network staging --key-file private_key.pem
+./scripts/provision-onramper-signing-key.sh --network staging --key-file onramper-production-private.pem
 
 # Or be prompted (non-echoed): paste the PEM, then press Ctrl-D.
 ./scripts/provision-onramper-signing-key.sh --network staging --identity <controller-identity>
@@ -166,8 +169,9 @@ key, as for the V1 secret.
 
 ### Rotate or clear
 
-To rotate, create a new pair, send the new public key to OnRamper and set the new private key once
-they confirm. To clear the key, so that the backend signs with V1 again:
+To rotate, create a new Production pair, send the new public key to OnRamper and, once they
+confirm, set the new private key on every backend. To clear the key, so that the backend signs with
+V1 again:
 
 ```bash
 ./scripts/provision-onramper-signing-key.sh --network staging --clear
