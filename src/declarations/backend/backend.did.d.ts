@@ -3177,13 +3177,15 @@ export interface _SERVICE {
 	config: ActorMethod<[], Config>;
 	/**
 	 * Returns a **single-use** share's content exactly once, atomically deleting
-	 * it on success. Callable anonymously; guarded only by a coarse global rate
-	 * limiter, since an anonymous update call has no distinguishing principal to
-	 * rate-limit per-caller — every anonymous caller shares one bucket.
+	 * it on success. Callable anonymously, and not rate-limited: every anonymous
+	 * caller is the same principal, so a limit here would be one budget for all
+	 * of them, which any caller could use up for everyone holding a link. There is
+	 * nothing for a limit to bound: a call looks up one length-checked token and
+	 * removes at most the share that token names.
 	 *
 	 * # Errors
 	 * Errors are enumerated by `PersonalNoteShareError` (`NotFound` for expired,
-	 * unknown, already-consumed, or reusable; `RateLimited` at the global cap).
+	 * unknown, already-consumed, or reusable).
 	 */
 	consume_personal_note_share: ActorMethod<[string], ConsumePersonalNoteShareResult>;
 	/**
@@ -3442,6 +3444,10 @@ export interface _SERVICE {
 	 * narrowly-scoped exception to notes endpoints normally requiring an
 	 * authenticated caller, since the recipient of a share link has no OISY
 	 * identity.
+	 *
+	 * Not rate-limited: state changes made during a query are not persisted, so a
+	 * limiter would do nothing on the non-certified query path. A call is one
+	 * lookup of a token that cannot be guessed.
 	 *
 	 * # Errors
 	 * Errors are enumerated by `PersonalNoteShareError` (`NotFound` for expired,
