@@ -1,10 +1,15 @@
 import { ARBITRUM_MAINNET_NETWORK } from '$env/networks/networks-evm/networks.evm.arbitrum.env';
 import { ETHEREUM_NETWORK } from '$env/networks/networks.eth.env';
 import WalletConnectSignReview from '$eth/components/wallet-connect/WalletConnectSignReview.svelte';
-import { SESSION_REQUEST_ETH_SIGN_V4 } from '$eth/constants/wallet-connect.constants';
+import {
+	SESSION_REQUEST_ETH_SIGN,
+	SESSION_REQUEST_ETH_SIGN_V4,
+	SESSION_REQUEST_PERSONAL_SIGN
+} from '$eth/constants/wallet-connect.constants';
 import en from '$tests/mocks/i18n.mock';
 import type { WalletKitTypes } from '@reown/walletkit';
 import { fireEvent, render } from '@testing-library/svelte';
+import { hexlify, toUtf8Bytes } from 'ethers/utils';
 
 describe('WalletConnectSignReview', () => {
 	const HOLDER = '0x96329840d29ab4ac4A324cA0B01F64EAE7aA7a6a';
@@ -471,6 +476,63 @@ describe('WalletConnectSignReview', () => {
 
 		expect(queryByTestId('wallet-connect-scam-warning')).not.toBeInTheDocument();
 		expect(getByRole('button', { name: en.core.text.approve })).toBeInTheDocument();
+	});
+
+	describe('raw message', () => {
+		const SIGN_IN = 'Sign in to Example\nNonce: 42';
+
+		const messageRequest = ({
+			method = SESSION_REQUEST_PERSONAL_SIGN,
+			params
+		}: {
+			method?: string;
+			params: string[];
+		}): WalletKitTypes.SessionRequest =>
+			({
+				id: 4,
+				topic: 'mock-topic',
+				params: {
+					request: { method, params },
+					chainId: `eip155:${ETHEREUM_NETWORK.chainId}`
+				},
+				verifyContext: {
+					verified: {
+						verifyUrl: 'https://verify.walletconnect.org',
+						validation: 'VALID',
+						origin: 'https://dapp.example',
+						isScam: false
+					}
+				}
+			}) as unknown as WalletKitTypes.SessionRequest;
+
+		// `eth_sign` takes [address, data] while `personal_sign` takes [data, address].
+		it.each([
+			{ method: SESSION_REQUEST_PERSONAL_SIGN, params: [hexlify(toUtf8Bytes(SIGN_IN)), HOLDER] },
+			{ method: SESSION_REQUEST_ETH_SIGN, params: [HOLDER, hexlify(toUtf8Bytes(SIGN_IN))] }
+		])('states a $method message on the screen Approve is on', ({ method, params }) => {
+			const { getByTestId, getByRole, queryByText } = render(WalletConnectSignReview, {
+				props: { ...props, request: messageRequest({ method, params }) }
+			});
+
+			expect(getByTestId('wallet-connect-message').textContent).toBe(SIGN_IN);
+			expect(queryByText(en.wallet_connect.text.invalid_sign_message)).not.toBeInTheDocument();
+			expect(getByRole('button', { name: en.core.text.approve })).not.toBeDisabled();
+		});
+
+		it.each([
+			{ form: 'hex without the 0x prefix', message: hexlify(toUtf8Bytes(SIGN_IN)).slice(2) },
+			{ form: 'plain text', message: SIGN_IN },
+			{ form: 'hex of half a byte', message: '0x123' },
+			{ form: 'hex with the prefix twice', message: `0x${hexlify(toUtf8Bytes(SIGN_IN))}` },
+			{ form: 'a payload that reads as an address', message: SPENDER }
+		])('warns and disables approval for a message sent as $form', ({ message }) => {
+			const { getByText, getByRole } = render(WalletConnectSignReview, {
+				props: { ...props, request: messageRequest({ params: [message, HOLDER] }) }
+			});
+
+			expect(getByText(en.wallet_connect.text.invalid_sign_message)).toBeInTheDocument();
+			expect(getByRole('button', { name: en.core.text.approve })).toBeDisabled();
+		});
 	});
 
 	// Verify states its verdict on every request, so a site flagged after it connected is caught here.

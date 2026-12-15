@@ -2035,6 +2035,7 @@
 			"dapp_gas_limit": "",
 			"high_gas_limit": "",
 			"invalid_typed_data": "",
+			"invalid_sign_message": "",
 			"unreviewable_typed_data": "",
 			"unreviewable_typed_data_witness": "",
 			"unsigned_typed_data_keys": "",
