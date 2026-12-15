@@ -59,8 +59,8 @@ type WalletConnectSignMessageParams = WalletConnectExecuteParams & {
 	listener: OptionWalletConnectListener;
 	modalNext: () => void;
 	progress: (step: ProgressStepsSign) => void;
-	// Whether the user ticked, on the review, that they sign typed data OISY can't describe.
-	unreviewableTypedDataAcknowledged: boolean;
+	// Whether the user ticked the confirmation the review asks for before Approve.
+	acknowledged: boolean;
 };
 
 export const send = ({
@@ -320,7 +320,7 @@ export const send = ({
 export const signMessage = ({
 	modalNext,
 	progress,
-	unreviewableTypedDataAcknowledged,
+	acknowledged,
 	...params
 }: WalletConnectSignMessageParams): Promise<ResultSuccess> =>
 	execute({
@@ -342,7 +342,7 @@ export const signMessage = ({
 			// understand that; this is the same condition, asked where the signature is made.
 			if (
 				hasUnreviewableTypedData({ method, params, sessionChainId: chainId }) &&
-				!unreviewableTypedDataAcknowledged
+				!acknowledged
 			) {
 				toastsError({
 					msg: { text: get(i18n).wallet_connect.error.unexplained_request_unconfirmed }

@@ -93,7 +93,7 @@
 
 	let signProgressStep = $state<ProgressStepsSign>(ProgressStepsSign.INITIALIZATION);
 
-	let unreviewableTypedDataAcknowledged = $state(false);
+	let acknowledged = $state(false);
 
 	/**
 	 * Reject a message
@@ -113,7 +113,7 @@
 		const { success } = await signMessage({
 			request,
 			listener,
-			unreviewableTypedDataAcknowledged,
+			acknowledged,
 			modalNext: modal.next,
 			progress: (step: ProgressStepsSign) => (signProgressStep = step)
 		});
@@ -139,7 +139,7 @@
 				onApprove={approve}
 				onReject={reject}
 				{request}
-				bind:unreviewableTypedDataAcknowledged
+				bind:acknowledged
 			/>
 		{/if}
 	{/key}

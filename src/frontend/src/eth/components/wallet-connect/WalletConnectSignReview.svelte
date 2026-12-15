@@ -9,17 +9,12 @@
 
 	interface Props {
 		request: WalletKitTypes.SessionRequest;
-		unreviewableTypedDataAcknowledged?: boolean;
+		acknowledged?: boolean;
 		onApprove: () => void;
 		onReject: () => void;
 	}
 
-	let {
-		request,
-		unreviewableTypedDataAcknowledged = $bindable(false),
-		onApprove,
-		onReject
-	}: Props = $props();
+	let { request, acknowledged = $bindable(false), onApprove, onReject }: Props = $props();
 
 	let flaggedAsScam = $derived(!acceptedContext(request.verifyContext));
 
@@ -50,18 +45,12 @@
 		<WalletConnectScamWarning />
 	{/if}
 
-	<EthWalletConnectMessage
-		{invalidTypedData}
-		{request}
-		{unreviewableTypedData}
-		bind:unreviewableTypedDataAcknowledged
-	/>
+	<EthWalletConnectMessage {invalidTypedData} {request} {unreviewableTypedData} bind:acknowledged />
 
 	{#snippet toolbar()}
 		<WalletConnectActions
 			approve={!flaggedAsScam}
-			approveDisabled={invalidTypedData ||
-				(unreviewableTypedData && !unreviewableTypedDataAcknowledged)}
+			approveDisabled={invalidTypedData || (unreviewableTypedData && !acknowledged)}
 			{onApprove}
 			{onReject}
 		/>

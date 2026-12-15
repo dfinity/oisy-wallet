@@ -124,7 +124,7 @@ describe('eth wallet-connect.services', () => {
 			listener: mockListener,
 			modalNext: vi.fn(),
 			progress: vi.fn(),
-			unreviewableTypedDataAcknowledged: false
+			acknowledged: false
 		});
 
 		beforeEach(() => {
@@ -180,7 +180,7 @@ describe('eth wallet-connect.services', () => {
 			it('signs it once the review confirmed it', async () => {
 				const result = await signMessage({
 					...buildParams(orderRequest()),
-					unreviewableTypedDataAcknowledged: true
+					acknowledged: true
 				});
 
 				expect(result).toStrictEqual({ success: true });

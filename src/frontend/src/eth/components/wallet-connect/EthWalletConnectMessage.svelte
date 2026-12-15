@@ -47,16 +47,16 @@
 		// so the two states deciding what this component renders are settled in one place. Deriving
 		// it here would parse the payload a third time to reach the same answer.
 		unreviewableTypedData?: boolean;
-		// Ticked by the user to confirm they sign typed data OISY can't describe. The review holds
-		// Approve until then, and signing checks it again.
-		unreviewableTypedDataAcknowledged?: boolean;
+		// Ticked by the user on the confirmation this review shows. The review holds Approve until
+		// then, and signing checks it again.
+		acknowledged?: boolean;
 	}
 
 	let {
 		request,
 		invalidTypedData = false,
 		unreviewableTypedData = false,
-		unreviewableTypedDataAcknowledged = $bindable(false)
+		acknowledged = $bindable(false)
 	}: Props = $props();
 
 	let application = $derived(request.verifyContext.verified.origin);
@@ -245,7 +245,7 @@
 	<WalletConnectAcknowledgement
 		testId="wallet-connect-unreviewable-typed-data"
 		text={unreviewableText}
-		bind:acknowledged={unreviewableTypedDataAcknowledged}
+		bind:acknowledged
 	/>
 {:else if hasUnsignedKeys}
 	<MessageBox level="info" testId="wallet-connect-unsigned-typed-data-info">
