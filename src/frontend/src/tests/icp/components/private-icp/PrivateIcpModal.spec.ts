@@ -1,21 +1,26 @@
 import PrivateIcpModal from '$icp/components/private-icp/PrivateIcpModal.svelte';
 import * as privateIcpServices from '$icp/services/private-icp.services';
 import { privateIcpStore } from '$icp/stores/private-icp.store';
+import { ZERO } from '$lib/constants/app.constants';
 import {
 	PRIVATE_ICP_BALANCE,
+	PRIVATE_ICP_CLAIM_BUTTON,
 	PRIVATE_ICP_FORM_REVIEW_BUTTON,
 	PRIVATE_ICP_MAKE_PRIVATE_BUTTON,
 	PRIVATE_ICP_MOVE_OUT_BUTTON,
 	PRIVATE_ICP_RECIPIENT_INPUT,
 	PRIVATE_ICP_REVIEW,
+	PRIVATE_ICP_REVIEW_BACK_BUTTON,
 	PRIVATE_ICP_REVIEW_CONFIRM_BUTTON,
 	PRIVATE_ICP_SEND_BUTTON,
+	PRIVATE_ICP_TAKE_BACK_BUTTON,
 	TOKEN_INPUT_CURRENCY_TOKEN
 } from '$lib/constants/test-ids.constants';
 import { ProgressStepsPrivateIcp } from '$lib/enums/progress-steps';
 import * as privateIcpAnalytics from '$lib/services/private-icp-analytics.services';
 import * as toastsStore from '$lib/stores/toasts.store';
 import { mockAuthStore } from '$tests/mocks/auth.mock';
+import en from '$tests/mocks/i18n.mock';
 import { mockIdentity, mockPrincipalText } from '$tests/mocks/identity.mock';
 import { mockPrivateIcpQuote, mockPrivateIcpSnapshot } from '$tests/mocks/private-icp.mock';
 import { assertNonNullish } from '@dfinity/utils';
@@ -284,7 +289,7 @@ describe('PrivateIcpModal', () => {
 				to: recipient
 			});
 
-			expect(result.container).toHaveTextContent('This principal has no private balance yet.');
+			expect(result.container).toHaveTextContent(en.private_icp.text.claimable_note);
 
 			await fireEvent.click(result.getByTestId(PRIVATE_ICP_REVIEW_CONFIRM_BUTTON));
 
@@ -350,6 +355,158 @@ describe('PrivateIcpModal', () => {
 			});
 
 			expect(result.getByTestId(PRIVATE_ICP_FORM_REVIEW_BUTTON)).toBeDisabled();
+		});
+	});
+
+	describe('claim and take back', () => {
+		let paymentQuoteSpy: MockInstance;
+		let claimSpy: MockInstance;
+		let takeBackSpy: MockInstance;
+
+		// Amounts as the engine reports them: what arrives, net of the 0.1 ICP fee.
+		const incoming = { id: 'otk-in', amountE8s: 40_000_000n, reference: '7-2-1', receivedAt: 1 };
+		const pendingSent = { id: 'otk-out', to: recipient, amountE8s: 30_000_000n };
+
+		beforeEach(() => {
+			loadSpy.mockImplementation(() => {
+				const snapshot = mockPrivateIcpSnapshot({
+					incoming: [incoming],
+					pendingSent: [pendingSent]
+				});
+				privateIcpStore.set({ [mockPrincipalText]: snapshot });
+				return Promise.resolve(snapshot);
+			});
+			paymentQuoteSpy = vi.spyOn(privateIcpServices, 'quotePrivateIcpPayment').mockResolvedValue(
+				mockPrivateIcpQuote({
+					privateFeesE8s: 10_000_000n,
+					publicFeesE8s: ZERO,
+					steps: ['prove', 'submit', 'confirm']
+				})
+			);
+			claimSpy = vi.spyOn(privateIcpServices, 'claimPrivateIcpPayment').mockResolvedValue();
+			takeBackSpy = vi.spyOn(privateIcpServices, 'takeBackPrivateIcpPayment').mockResolvedValue();
+		});
+
+		const toPaymentReview = async (button: string) => {
+			const result = render(PrivateIcpModal);
+
+			await waitFor(() => {
+				expect(result.getByTestId(button)).toBeInTheDocument();
+			});
+
+			await fireEvent.click(result.getByTestId(button));
+
+			await waitFor(() => {
+				expect(result.getByTestId(PRIVATE_ICP_REVIEW_CONFIRM_BUTTON)).toBeEnabled();
+			});
+
+			return result;
+		};
+
+		it('claims a payment to the user, less the fee shown on Review', async () => {
+			const result = await toPaymentReview(PRIVATE_ICP_CLAIM_BUTTON);
+
+			expect(paymentQuoteSpy).toHaveBeenCalledWith({ identity: mockIdentity });
+			expect(quoteSpy).not.toHaveBeenCalled();
+
+			const review = result.getByTestId(PRIVATE_ICP_REVIEW);
+
+			expect(review).toHaveTextContent(`${en.private_icp.text.payment} 0.5 ICP`);
+			expect(review).toHaveTextContent(`${en.private_icp.text.private_fees} 0.1 ICP`);
+			expect(review).toHaveTextContent(`${en.private_icp.text.you_receive} 0.4 ICP`);
+
+			await fireEvent.click(result.getByTestId(PRIVATE_ICP_REVIEW_CONFIRM_BUTTON));
+
+			await waitFor(() => {
+				expect(claimSpy).toHaveBeenCalledWith(
+					expect.objectContaining({ identity: mockIdentity, paymentId: 'otk-in' })
+				);
+			});
+			await waitFor(() => {
+				expect(toastsShowSpy).toHaveBeenCalledWith(
+					expect.objectContaining({ text: '0.4 ICP is now in your private balance.' })
+				);
+			});
+
+			expect(takeBackSpy).not.toHaveBeenCalled();
+		});
+
+		it('takes back an unclaimed send', async () => {
+			const result = await toPaymentReview(PRIVATE_ICP_TAKE_BACK_BUTTON);
+
+			expect(result.getByTestId(PRIVATE_ICP_REVIEW)).toHaveTextContent(
+				`${en.private_icp.text.you_receive} 0.3 ICP`
+			);
+
+			await fireEvent.click(result.getByTestId(PRIVATE_ICP_REVIEW_CONFIRM_BUTTON));
+
+			await waitFor(() => {
+				expect(takeBackSpy).toHaveBeenCalledWith(
+					expect.objectContaining({ identity: mockIdentity, paymentId: 'otk-out' })
+				);
+			});
+			await waitFor(() => {
+				expect(toastsShowSpy).toHaveBeenCalledWith(
+					expect.objectContaining({ text: '0.3 ICP is back in your private balance.' })
+				);
+			});
+
+			expect(claimSpy).not.toHaveBeenCalled();
+		});
+
+		it("returns to the overview from a payment's Review", async () => {
+			const result = await toPaymentReview(PRIVATE_ICP_CLAIM_BUTTON);
+
+			await fireEvent.click(result.getByTestId(PRIVATE_ICP_REVIEW_BACK_BUTTON));
+
+			await waitFor(() => {
+				expect(result.getByTestId(PRIVATE_ICP_BALANCE)).toBeInTheDocument();
+			});
+		});
+
+		it('returns to Review with the reason when the ledger refuses a claim', async () => {
+			claimSpy.mockRejectedValueOnce(new Error('The ledger refused the claim. Nothing was moved.'));
+
+			const result = await toPaymentReview(PRIVATE_ICP_CLAIM_BUTTON);
+
+			await fireEvent.click(result.getByTestId(PRIVATE_ICP_REVIEW_CONFIRM_BUTTON));
+
+			await waitFor(() => {
+				expect(result.getByTestId(PRIVATE_ICP_REVIEW)).toBeInTheDocument();
+			});
+
+			expect(toastsErrorSpy).toHaveBeenCalledWith(
+				expect.objectContaining({
+					msg: { text: expect.stringContaining('Nothing was moved.') }
+				})
+			);
+		});
+
+		it('never tracks a claim or a take-back, whether it succeeds or fails', async () => {
+			const claimed = await toPaymentReview(PRIVATE_ICP_CLAIM_BUTTON);
+
+			await fireEvent.click(claimed.getByTestId(PRIVATE_ICP_REVIEW_CONFIRM_BUTTON));
+
+			await waitFor(() => {
+				expect(claimSpy).toHaveBeenCalledOnce();
+			});
+
+			claimed.unmount();
+			takeBackSpy.mockRejectedValueOnce(new Error('Nothing was moved.'));
+
+			const failed = await toPaymentReview(PRIVATE_ICP_TAKE_BACK_BUTTON);
+
+			await fireEvent.click(failed.getByTestId(PRIVATE_ICP_REVIEW_CONFIRM_BUTTON));
+
+			await waitFor(() => {
+				expect(failed.getByTestId(PRIVATE_ICP_REVIEW)).toBeInTheDocument();
+			});
+
+			expect(takeBackSpy).toHaveBeenCalledOnce();
+			expect(trackSpy.mock.calls.map(([params]) => params)).toEqual([
+				{ step: 'open' },
+				{ step: 'open' }
+			]);
 		});
 	});
 });

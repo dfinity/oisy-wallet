@@ -1385,9 +1385,20 @@
 			"recipient": "Recipient",
 			"recipient_placeholder": "Recipient principal",
 			"they_receive": "They receive",
-			"claimable_note": "This principal has no private balance yet. The payment waits as a claimable payment, which they pick up the next time they open Private ICP. Until then you can take it back.",
+			"claimable_note": "This principal has no private balance yet, so the payment goes as a claimable payment. They claim it in Private ICP, and until they do, you can take it back.",
 			"sent": "Sent $amount ICP privately. Payment reference: $reference",
-			"sent_claimable": "Sent $amount ICP as a claimable payment. Payment reference: $reference"
+			"sent_claimable": "Sent $amount ICP as a claimable payment. Payment reference: $reference",
+			"payments_to_you": "Payments to you",
+			"your_unclaimed_sends": "Your unclaimed sends",
+			"reference": "Reference: $reference",
+			"sent_to": "To $principal",
+			"claim": "Claim",
+			"take_back": "Take back",
+			"claim_title": "Claim a payment",
+			"take_back_title": "Take a payment back",
+			"payment": "Payment",
+			"claimed": "$amount ICP is now in your private balance.",
+			"taken_back": "$amount ICP is back in your private balance."
 		},
 		"error": {
 			"open_failed": "Private ICP could not be opened. Please try again. Reason: $reason",

@@ -1,4 +1,5 @@
 import PrivateIcpReview from '$icp/components/private-icp/PrivateIcpReview.svelte';
+import { ZERO } from '$lib/constants/app.constants';
 import { PRIVATE_ICP_REVIEW_CONFIRM_BUTTON } from '$lib/constants/test-ids.constants';
 import en from '$tests/mocks/i18n.mock';
 import { mockPrivateIcpQuote } from '$tests/mocks/private-icp.mock';
@@ -73,5 +74,36 @@ describe('PrivateIcpReview', () => {
 		expect(container).toHaveTextContent(recipient);
 		expect(container).toHaveTextContent(en.private_icp.text.they_receive);
 		expect(container).toHaveTextContent(en.private_icp.text.claimable_note);
+	});
+
+	describe('claiming or taking back a payment', () => {
+		// What arrives, as the engine reports a payment: net of the fee.
+		const net = 40_000_000n;
+
+		it('shows the whole payment, the fee it pays, and what arrives', () => {
+			const { container } = render(PrivateIcpReview, {
+				props: {
+					amount: net,
+					quote: mockPrivateIcpQuote({ privateFeesE8s: 10_000_000n, publicFeesE8s: ZERO }),
+					feeFromAmount: true,
+					onBack,
+					onConfirm
+				}
+			});
+
+			expect(container).toHaveTextContent(`${en.private_icp.text.payment} 0.5 ICP`);
+			expect(container).toHaveTextContent(`${en.private_icp.text.private_fees} 0.1 ICP`);
+			expect(container).toHaveTextContent(`${en.private_icp.text.you_receive} 0.4 ICP`);
+			expect(container).not.toHaveTextContent(en.private_icp.text.network_fees);
+		});
+
+		it('shows no payment amount until the quote gives its fee', () => {
+			const { container } = render(PrivateIcpReview, {
+				props: { amount: net, feeFromAmount: true, onBack, onConfirm }
+			});
+
+			expect(container).not.toHaveTextContent(en.private_icp.text.payment);
+			expect(container).not.toHaveTextContent('0.4 ICP');
+		});
 	});
 });
