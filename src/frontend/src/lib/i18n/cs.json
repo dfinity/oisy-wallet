@@ -2049,6 +2049,8 @@
 			"invalid_typed_data": "Tento požadavek obsahuje hodnotu, jejíž typ neodpovídá schématu deklarovanému aplikací. Zobrazený obsah se může lišit od toho, co by bylo skutečně podepsáno, proto je podepsání zakázáno.",
 			"unreviewable_typed_data": "OISY nerozpoznává obsah, který vás tato aplikace žádá podepsat, takže souhrn ho nedokáže popsat. Ujistěte se, že aplikaci důvěřujete, a před podpisem zkontrolujte její surová data.",
 			"unreviewable_typed_data_witness": "OISY dokáže popsat tokeny, které si díky tomuto podpisu může vzít příjemce, ale nerozpoznává zbytek obsahu, který vás tato aplikace žádá podepsat. Ujistěte se, že aplikaci důvěřujete, a před podpisem zkontrolujte její surová data.",
+			"liquidium_message": "",
+			"liquidium_message_acknowledge": "",
 			"unsigned_typed_data_keys": "Tato aplikace odeslala další data, která její schéma nedeklaruje. Tato data nejsou pokryta podpisem, takže jsou zobrazena pouze níže uvedená pole.",
 			"tab_summary": "Souhrn",
 			"tab_raw_data": "Surová data",
@@ -2177,6 +2179,7 @@
 			"unreviewed_not_described_by_simulation": "OISY nedokázala přečíst část této transakce a ani její simulace neukázala, co by tato část udělala. Z důvodu vaší bezpečnosti nebyla podepsána.",
 			"unread_programs_unconfirmed": "Tato transakce volá program, který OISY nedokáže přečíst, a při kontrole nebyla potvrzena. Z důvodu vaší bezpečnosti nebyla podepsána.",
 			"unexplained_request_unconfirmed": "OISY nedokáže zobrazit, co tento požadavek dělá, a při kontrole nebyl potvrzen. Z důvodu vaší bezpečnosti nebyl podepsán.",
+			"liquidium_message_unconfirmed": "",
 			"sol_transaction_as_message": "Tato zpráva je solanská transakce, kterou lze schválit pouze prostřednictvím kontroly transakce. Z bezpečnostních důvodů nebyla podepsána.",
 			"request_not_defined": "Neočekávaná chyba: Požadavek není definován, proto jej nelze zpracovat.",
 			"unexpected_processing_request": "Neočekávaná chyba při zpracování požadavku pomocí WalletConnect."

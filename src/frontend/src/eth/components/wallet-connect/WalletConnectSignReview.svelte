@@ -1,7 +1,11 @@
 <script lang="ts">
 	import type { WalletKitTypes } from '@reown/walletkit';
 	import EthWalletConnectMessage from '$eth/components/wallet-connect/EthWalletConnectMessage.svelte';
-	import { hasInvalidTypedData, hasUnreviewableTypedData } from '$eth/utils/wallet-connect.utils';
+	import {
+		hasInvalidTypedData,
+		hasUnreviewableTypedData,
+		isLiquidiumAccountMessage
+	} from '$eth/utils/wallet-connect.utils';
 	import ContentWithToolbar from '$lib/components/ui/ContentWithToolbar.svelte';
 	import WalletConnectActions from '$lib/components/wallet-connect/WalletConnectActions.svelte';
 	import WalletConnectScamWarning from '$lib/components/wallet-connect/WalletConnectScamWarning.svelte';
@@ -38,6 +42,15 @@
 			sessionChainId: request.params.chainId
 		})
 	);
+
+	// One of Liquidium's account instructions: signing it acts on the account that holds what the user
+	// lends through Earn, whatever the app asking for it says it is for.
+	let liquidiumMessage = $derived(
+		isLiquidiumAccountMessage({
+			method: request.params.request.method,
+			params: request.params.request.params
+		})
+	);
 </script>
 
 <ContentWithToolbar>
@@ -45,12 +58,19 @@
 		<WalletConnectScamWarning />
 	{/if}
 
-	<EthWalletConnectMessage {invalidTypedData} {request} {unreviewableTypedData} bind:acknowledged />
+	<EthWalletConnectMessage
+		{invalidTypedData}
+		{liquidiumMessage}
+		{request}
+		{unreviewableTypedData}
+		bind:acknowledged
+	/>
 
 	{#snippet toolbar()}
 		<WalletConnectActions
 			approve={!flaggedAsScam}
-			approveDisabled={invalidTypedData || (unreviewableTypedData && !acknowledged)}
+			approveDisabled={invalidTypedData ||
+				((unreviewableTypedData || liquidiumMessage) && !acknowledged)}
 			{onApprove}
 			{onReject}
 		/>

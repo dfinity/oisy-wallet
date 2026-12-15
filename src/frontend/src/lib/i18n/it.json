@@ -2049,6 +2049,8 @@
 			"invalid_typed_data": "Questa richiesta contiene un valore il cui tipo non corrisponde allo schema dichiarato dall'app. Quanto visualizzato potrebbe differire da ciò che verrebbe effettivamente firmato, pertanto la firma è disabilitata.",
 			"unreviewable_typed_data": "OISY non riconosce il contenuto che questa app ti chiede di firmare, quindi il riepilogo non può descriverlo. Assicurati di fidarti dell'applicazione e controlla i suoi dati grezzi prima di firmare.",
 			"unreviewable_typed_data_witness": "OISY può descrivere i token che questa firma consente al delegato di prelevare, ma non riconosce il resto del contenuto che questa app ti chiede di firmare. Assicurati di fidarti dell'applicazione e controlla i suoi dati grezzi prima di firmare.",
+			"liquidium_message": "",
+			"liquidium_message_acknowledge": "",
 			"unsigned_typed_data_keys": "Questa app ha inviato dati aggiuntivi che il suo schema non dichiara. Tali dati non sono coperti dalla firma, quindi vengono mostrati solo i campi sottostanti.",
 			"tab_summary": "Riepilogo",
 			"tab_raw_data": "Dati grezzi",
@@ -2177,6 +2179,7 @@
 			"unreviewed_not_described_by_simulation": "OISY non ha potuto leggere una parte di questa transazione e nemmeno la sua simulazione ha mostrato cosa farebbe quella parte. Per la tua sicurezza, non è stata firmata.",
 			"unread_programs_unconfirmed": "Questa transazione chiama un programma che OISY non riesce a leggere e non è stata confermata nella revisione. Per la tua sicurezza, non è stata firmata.",
 			"unexplained_request_unconfirmed": "OISY non può mostrare cosa fa questa richiesta e non è stata confermata nella revisione. Per la tua sicurezza, non è stata firmata.",
+			"liquidium_message_unconfirmed": "",
 			"sol_transaction_as_message": "Questo messaggio è una transazione Solana, che può essere approvata solo tramite una revisione della transazione. Per la tua sicurezza, non è stata firmata.",
 			"request_not_defined": "Errore inaspettato: la richiesta non è definita, pertanto non può essere elaborata.",
 			"unexpected_processing_request": "Errore inaspettato durante l'elaborazione della richiesta con WalletConnect."

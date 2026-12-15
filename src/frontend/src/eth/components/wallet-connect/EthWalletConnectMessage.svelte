@@ -47,6 +47,9 @@
 		// so the two states deciding what this component renders are settled in one place. Deriving
 		// it here would parse the payload a third time to reach the same answer.
 		unreviewableTypedData?: boolean;
+		// A raw message that is one of Liquidium's account instructions, resolved in the review for the
+		// same reason.
+		liquidiumMessage?: boolean;
 		// Ticked by the user on the confirmation this review shows. The review holds Approve until
 		// then, and signing checks it again.
 		acknowledged?: boolean;
@@ -56,6 +59,7 @@
 		request,
 		invalidTypedData = false,
 		unreviewableTypedData = false,
+		liquidiumMessage = false,
 		acknowledged = $bindable(false)
 	}: Props = $props();
 
@@ -245,6 +249,13 @@
 	<WalletConnectAcknowledgement
 		testId="wallet-connect-unreviewable-typed-data"
 		text={unreviewableText}
+		bind:acknowledged
+	/>
+{:else if liquidiumMessage}
+	<WalletConnectAcknowledgement
+		label={$i18n.wallet_connect.text.liquidium_message_acknowledge}
+		testId="wallet-connect-liquidium-message"
+		text={$i18n.wallet_connect.text.liquidium_message}
 		bind:acknowledged
 	/>
 {:else if hasUnsignedKeys}

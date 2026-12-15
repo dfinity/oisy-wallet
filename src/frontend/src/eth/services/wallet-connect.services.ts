@@ -14,6 +14,7 @@ import {
 	getWalletConnectEthCkEthDeposit,
 	hasUnreviewableTypedData,
 	isEthSignTypedDataMethod,
+	isLiquidiumAccountMessage,
 	isWalletConnectEthTokenCallWithValue,
 	WalletConnectEthCkEthHelperUnconfirmedError
 } from '$eth/utils/wallet-connect.utils';
@@ -340,12 +341,20 @@ export const signMessage = ({
 
 			// The review holds Approve on typed data OISY can't describe until the user confirms they
 			// understand that; this is the same condition, asked where the signature is made.
-			if (
-				hasUnreviewableTypedData({ method, params, sessionChainId: chainId }) &&
-				!acknowledged
-			) {
+			if (hasUnreviewableTypedData({ method, params, sessionChainId: chainId }) && !acknowledged) {
 				toastsError({
 					msg: { text: get(i18n).wallet_connect.error.unexplained_request_unconfirmed }
+				});
+
+				await listener.rejectRequest({ topic, id, error: UNEXPECTED_ERROR });
+
+				return { success: false };
+			}
+
+			// The same for a message that is one of Liquidium's account instructions.
+			if (isLiquidiumAccountMessage({ method, params }) && !acknowledged) {
+				toastsError({
+					msg: { text: get(i18n).wallet_connect.error.liquidium_message_unconfirmed }
 				});
 
 				await listener.rejectRequest({ topic, id, error: UNEXPECTED_ERROR });
