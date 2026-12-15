@@ -10,7 +10,9 @@ import { idlFactory as certifiedPoolIdlFactory } from '$declarations/icp_swap_po
 import { idlFactory as poolIdlFactory } from '$declarations/icp_swap_pool/icp_swap_pool.factory.did';
 import { getAgent } from '$lib/actors/agents.ic';
 import { mapIcpSwapFactoryError } from '$lib/canisters/icp-swap.errors';
+import { ICP_SWAP_POOL_WITHDRAW_ONLY_ERROR } from '$lib/constants/swap.constants';
 import type { CreateCanisterOptions } from '$lib/types/canister';
+import { IcpSwapPoolPausedError } from '$lib/types/errors';
 import { Canister, createServices } from '@dfinity/utils';
 import type { Principal } from '@icp-sdk/core/principal';
 
@@ -32,6 +34,7 @@ export class ICPSwapPoolCanister extends Canister<SwapPoolService> {
 	 *
 	 * @param args - Swap quote parameters: amountIn, zeroForOne, amountOutMinimum.
 	 * @returns Estimated output amount (bigint).
+	 * @throws IcpSwapPoolPausedError if the pool is in withdraw-only mode.
 	 * @throws CanisterInternalError if fetching quote fails.
 	 */
 	quote = async (args: SwapArgs): Promise<bigint> => {
@@ -40,6 +43,13 @@ export class ICPSwapPoolCanister extends Canister<SwapPoolService> {
 
 		if ('ok' in result) {
 			return result.ok;
+		}
+
+		if (
+			'InternalError' in result.err &&
+			result.err.InternalError === ICP_SWAP_POOL_WITHDRAW_ONLY_ERROR
+		) {
+			throw new IcpSwapPoolPausedError();
 		}
 
 		throw mapIcpSwapFactoryError(result.err);

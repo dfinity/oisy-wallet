@@ -81,8 +81,8 @@ export class SwapViaIntermediateTokenError extends Error {
 }
 
 /**
- * The ICPSwap pool for the pair is paused: it still answers quotes, but refuses deposits and
- * swaps.
+ * The ICPSwap pool for the pair takes no swaps. Either it is paused, and still answers quotes but
+ * refuses deposits and swaps, or it is in withdraw-only mode, and refuses quotes too.
  */
 export class IcpSwapPoolPausedError extends Error {
 	constructor() {
