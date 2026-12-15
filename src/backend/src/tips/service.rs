@@ -10,10 +10,13 @@ use std::{cmp::Reverse, ops::Bound};
 
 use candid::Principal;
 use ic_cdk::api::{canister_self, msg_caller, time};
-use shared::types::tip::{
-    CreateTipRequest, MyTip, PublicTip, TipClaim, TipClaimFailureReason, TipClaimRequest,
-    TipDetails, TipError, MAX_STORED_TIPS_PER_USER, MAX_TIPS_RETURNED,
-    TIP_RETENTION_AFTER_TERMINAL_NS,
+use shared::types::{
+    signer::RateLimitError,
+    tip::{
+        CreateTipRequest, MyTip, PublicTip, TipClaim, TipClaimFailureReason, TipClaimRequest,
+        TipDetails, TipError, MAX_STORED_TIPS_PER_USER, MAX_TIPS_RETURNED,
+        TIP_RETENTION_AFTER_TERMINAL_NS,
+    },
 };
 
 use super::{
@@ -33,6 +36,7 @@ use crate::{
         maps::{TipMap, TipsBySenderMap},
         storable::{Candid, StoredPrincipal, TipId, TipSenderKey},
     },
+    utils::rate_limiter::FAILED_TIP_PAYOUT_RATE_LIMITER,
 };
 
 /// The value stored in the by-sender index: the instant a tip stopped, or will
@@ -379,6 +383,14 @@ pub fn get_tip_details(request: TipClaimRequest) -> Result<TipDetails, TipError>
 /// `create_tip` only checks a lower bound on. So "exactly once" remains a
 /// property of the allowance, and this code's job is not to weaken it.
 ///
+/// **A payout that does not pay out is charged to the sender.** Putting the tip
+/// back after a refusal means its code can call the ledger again from any
+/// principal, so the claimer's own limit bounds nothing here. Each such payout
+/// counts against the tip's sender in [`FAILED_TIP_PAYOUT_RATE_LIMITER`], and
+/// once a sender has used that up, claims of their tips stop before a ledger
+/// place is taken. Every payout is charged before its ledger call and given back
+/// if it pays, so payouts in flight together cannot pass the limit.
+///
 /// # Errors
 /// Errors are enumerated by [`TipError`].
 pub async fn claim_tip(request: TipClaimRequest) -> Result<TipClaim, TipError> {
@@ -405,11 +417,28 @@ pub async fn claim_tip(request: TipClaimRequest) -> Result<TipClaim, TipError> {
             return Err(TipError::NotFound);
         }
 
+        // After the code, so only a holder of the code learns of the sender's
+        // budget, and before a place is taken. The claimer is the one told, so
+        // the error names them rather than the sender.
+        FAILED_TIP_PAYOUT_RATE_LIMITER
+            .with(|limiter| limiter.check_only(record.sender, now))
+            .map_err(|limit| {
+                TipError::RateLimited(RateLimitError {
+                    caller: claimer,
+                    ..limit
+                })
+            })?;
+
         // Taken once the tip's ledger is known, and before the claim is
         // reserved, so a claim turned away here leaves the tip exactly as it
         // was. Kept until the payout has answered.
         let slot = LedgerCallSlot::acquire(claimer, record.ledger_canister_id)
             .map_err(TipError::RateLimited)?;
+
+        // Charged now and given back if the payout pays, so payouts in flight at
+        // the same time count against the sender's budget too. In the same
+        // borrow as the check above, so no other claim comes between them.
+        FAILED_TIP_PAYOUT_RATE_LIMITER.with(|limiter| limiter.record(record.sender, now));
 
         // Pinned here rather than at the call below, and committed with the
         // reservation: a stamp the retry cannot read back is no stamp at all.
@@ -447,6 +476,12 @@ pub async fn claim_tip(request: TipClaimRequest) -> Result<TipClaim, TipError> {
         },
     )
     .await;
+
+    // A payout that paid gives its charge back. One that did not, refused or
+    // unanswered alike, keeps it.
+    if transfer.is_ok() {
+        FAILED_TIP_PAYOUT_RATE_LIMITER.with(|limiter| limiter.forget(record.sender, now));
+    }
 
     match transfer {
         Ok(block_index) => {

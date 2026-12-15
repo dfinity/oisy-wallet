@@ -1,4 +1,5 @@
 import { COINGECKO_API_KEY, COINGECKO_API_URL } from '$env/rest/coingecko.env';
+import { frontendApiKey } from '$lib/services/frontend-api-keys.services';
 import type {
 	CoingeckoResponse,
 	CoingeckoSimpleParams,
@@ -59,9 +60,13 @@ const fetchCoingecko = async <T extends CoingeckoSimplePrice | CoingeckoSimpleTo
 	endpointPath: string;
 	queryParams: string;
 }): Promise<CoingeckoResponse<T>> => {
+	// The key the backend holds, so that it can be rotated without a release, or the one built into
+	// the frontend while the backend has none.
+	const apiKey = await frontendApiKey({ name: 'coingecko_api_key', fallback: COINGECKO_API_KEY });
+
 	const response = await fetch(`${COINGECKO_API_URL}${endpointPath}?${queryParams}`, {
 		headers: {
-			...(nonNullish(COINGECKO_API_KEY) && { ['x-cg-pro-api-key']: COINGECKO_API_KEY })
+			...(nonNullish(apiKey) && { ['x-cg-pro-api-key']: apiKey })
 		}
 	});
 
