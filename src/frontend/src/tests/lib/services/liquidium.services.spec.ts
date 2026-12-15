@@ -220,13 +220,39 @@ describe('liquidium.services', () => {
 
 		beforeEach(() => {
 			listPools.mockResolvedValue([pool]);
-			getProfileId.mockResolvedValue(mockLiquidiumProfileId.toText());
+			vi.mocked(liquidiumApi.listLiquidiumPools).mockResolvedValue([
+				{ principal: Principal.fromText(mockLiquidiumUsdtPoolId), asset: [{ USDT: null }] }
+			]);
+			vi.mocked(liquidiumApi.getLiquidiumWalletProfile).mockResolvedValue(mockLiquidiumProfileId);
 		});
 
 		it('returns the pool for the subaccount that credits the profile of the user', async () => {
 			await expect(loadLiquidiumInflowPool(params)).resolves.toEqual(pool);
 
-			expect(getProfileId).toHaveBeenCalledExactlyOnceWith(ethAddress);
+			expect(liquidiumApi.listLiquidiumPools).toHaveBeenCalledExactlyOnceWith({
+				identity: mockIdentity
+			});
+			expect(liquidiumApi.getLiquidiumWalletProfile).toHaveBeenCalledExactlyOnceWith({
+				identity: mockIdentity,
+				ethAddress
+			});
+			expect(getProfileId).not.toHaveBeenCalled();
+		});
+
+		it('returns undefined when the certified pools do not list the pool', async () => {
+			vi.mocked(liquidiumApi.listLiquidiumPools).mockResolvedValue([
+				{ principal: Principal.fromText('ryjl3-tyaaa-aaaaa-aaaba-cai'), asset: [{ USDT: null }] }
+			]);
+
+			await expect(loadLiquidiumInflowPool(params)).resolves.toBeUndefined();
+		});
+
+		it('returns undefined when the certified pools list the pool for another asset', async () => {
+			vi.mocked(liquidiumApi.listLiquidiumPools).mockResolvedValue([
+				{ principal: Principal.fromText(mockLiquidiumUsdtPoolId), asset: [{ USDC: null }] }
+			]);
+
+			await expect(loadLiquidiumInflowPool(params)).resolves.toBeUndefined();
 		});
 
 		it('returns undefined for an account that is not a Liquidium pool, without reading the profile', async () => {
@@ -237,7 +263,8 @@ describe('liquidium.services', () => {
 				})
 			).resolves.toBeUndefined();
 
-			expect(getProfileId).not.toHaveBeenCalled();
+			expect(liquidiumApi.listLiquidiumPools).not.toHaveBeenCalled();
+			expect(liquidiumApi.getLiquidiumWalletProfile).not.toHaveBeenCalled();
 		});
 
 		it('returns undefined for a deposit of another ck token than the pool holds', async () => {
@@ -245,23 +272,32 @@ describe('liquidium.services', () => {
 				loadLiquidiumInflowPool({ ...params, ckTokenSymbol: 'ckUSDC' })
 			).resolves.toBeUndefined();
 
-			expect(getProfileId).not.toHaveBeenCalled();
+			expect(liquidiumApi.listLiquidiumPools).not.toHaveBeenCalled();
+			expect(liquidiumApi.getLiquidiumWalletProfile).not.toHaveBeenCalled();
 		});
 
 		it('returns undefined when the address has no Liquidium profile', async () => {
-			getProfileId.mockResolvedValue(null);
+			vi.mocked(liquidiumApi.getLiquidiumWalletProfile).mockResolvedValue(undefined);
 
 			await expect(loadLiquidiumInflowPool(params)).resolves.toBeUndefined();
 		});
 
 		it('returns undefined for the subaccount of another profile', async () => {
-			getProfileId.mockResolvedValue('ryjl3-tyaaa-aaaaa-aaaba-cai');
+			vi.mocked(liquidiumApi.getLiquidiumWalletProfile).mockResolvedValue(
+				Principal.fromText('ryjl3-tyaaa-aaaaa-aaaba-cai')
+			);
 
 			await expect(loadLiquidiumInflowPool(params)).resolves.toBeUndefined();
 		});
 
 		it('rejects when Liquidium does not answer', async () => {
 			listPools.mockRejectedValue(new Error('unavailable'));
+
+			await expect(loadLiquidiumInflowPool(params)).rejects.toThrow('unavailable');
+		});
+
+		it('rejects when a certified read fails', async () => {
+			vi.mocked(liquidiumApi.listLiquidiumPools).mockRejectedValue(new Error('unavailable'));
 
 			await expect(loadLiquidiumInflowPool(params)).rejects.toThrow('unavailable');
 		});

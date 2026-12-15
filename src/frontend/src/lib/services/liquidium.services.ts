@@ -229,9 +229,11 @@ export const loadLiquidium = async ({
  * credits it to the user's own Liquidium profile.
  *
  * Read from Liquidium the way OISY's own supply reads the pool and the profile it supplies to: the
- * pools Liquidium lists and the profile linked to the user's Ethereum address. `undefined` when the
- * owner is not the Liquidium pool of that ck token's asset (a pool holds the ck token of its own
- * asset, as ckUSDT for USDT), the address has no profile, or the subaccount credits another.
+ * pools Liquidium lists and the profile linked to the user's Ethereum address, both certified. The
+ * listed pools are first looked up with a query, so a deposit to any other account is told apart
+ * without waiting for the certified reads. `undefined` when the owner is not the Liquidium pool of
+ * that ck token's asset (a pool holds the ck token of its own asset, as ckUSDT for USDT), the address
+ * has no profile, or the subaccount credits another.
  */
 export const loadLiquidiumInflowPool = async ({
 	identity,
@@ -246,7 +248,7 @@ export const loadLiquidiumInflowPool = async ({
 	subaccount: Uint8Array;
 	ckTokenSymbol: string;
 }): Promise<Pool | undefined> => {
-	const { market, accounts } = liquidiumClient({ identity });
+	const { market } = liquidiumClient({ identity });
 
 	const pool = (await market.listPools()).find(
 		({ id, asset }) => id === owner.toText() && `ck${asset}` === ckTokenSymbol
@@ -256,13 +258,17 @@ export const loadLiquidiumInflowPool = async ({
 		return;
 	}
 
-	const profileId = await accounts.getProfileId(ethAddress);
+	const [pools, profileId] = await Promise.all([
+		listLiquidiumPools({ identity }),
+		getLiquidiumWalletProfile({ identity, ethAddress })
+	]);
 
-	if (isNullish(profileId)) {
+	if (
+		!isListedLiquidiumPool({ pools, poolId: pool.id, asset: pool.asset }) ||
+		isNullish(profileId)
+	) {
 		return;
 	}
 
-	return isLiquidiumInflowSubaccount({ subaccount, profileId: Principal.fromText(profileId) })
-		? pool
-		: undefined;
+	return isLiquidiumInflowSubaccount({ subaccount, profileId }) ? pool : undefined;
 };
