@@ -610,6 +610,79 @@ fn a_payout_with_no_answer_does_not_count_toward_ending_a_tip() {
 }
 
 #[test]
+fn failed_retries_of_a_payout_with_no_answer_do_not_end_the_tip() {
+    let env = setup_tips();
+    let tip_id = "tip-unanswered-retries";
+    let code = "code-unanswered-retries";
+    let claimer = Principal::self_authenticating("unanswered-retries-claimer");
+    env.reserve(tip_id, code, TIP_AMOUNT);
+
+    // A payout lands, but its answer misses the deadline.
+    let claim = env
+        .pic_setup
+        .pic
+        .submit_call(
+            env.pic_setup.canister_id(),
+            claimer,
+            "claim_tip",
+            encode_one(TipClaimRequest {
+                tip_id: tip_id.to_string(),
+                claim_code: code.to_string(),
+            })
+            .unwrap(),
+        )
+        .expect("claim_tip should be accepted");
+    env.pic_setup.pic.tick();
+    env.pic_setup.pic.advance_time(Duration::from_secs(31));
+    let result: Result<TipClaim, TipError> =
+        decode_one(&env.pic_setup.pic.await_call(claim).unwrap()).unwrap();
+    assert!(
+        matches!(result, Err(TipError::TransferFailed { .. })),
+        "the outcome is unknown: {result:?}"
+    );
+
+    // Past the in-flight window, as many retries as would end a tip fail while
+    // the ledger is stopped.
+    env.pic_setup
+        .pic
+        .advance_time(Duration::from_secs(5 * 60 + 1));
+    env.pic_setup
+        .pic
+        .stop_canister(env.ledger, None)
+        .expect("the ledger stops");
+    for retry in 1..=MAX_FAILED_TIP_PAYOUTS {
+        assert!(
+            matches!(
+                env.claim(claimer, tip_id, code),
+                Err(TipError::TransferFailed { .. })
+            ),
+            "retry {retry} fails"
+        );
+    }
+    env.pic_setup
+        .pic
+        .start_canister(env.ledger, None)
+        .expect("the ledger starts again");
+
+    // The tip did not end, so the next retry gets the payout that landed.
+    assert!(
+        env.claim(claimer, tip_id, code).is_ok(),
+        "the retry is told the payout happened"
+    );
+    assert_eq!(
+        env.balance(claimer),
+        Nat::from(TIP_AMOUNT),
+        "paid exactly once"
+    );
+    let row = env
+        .my_tips(env.sender)
+        .into_iter()
+        .find(|tip| tip.tip_id == tip_id)
+        .expect("the tip is on record");
+    assert_eq!(row.status, TipStatus::Claimed);
+}
+
+#[test]
 fn only_the_sender_can_cancel_and_only_a_principal_can_claim() {
     let env = setup_tips();
     let tip_id = "tip-guards";
