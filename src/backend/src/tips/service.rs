@@ -215,17 +215,17 @@ pub async fn create_tip(request: CreateTipRequest) -> Result<(), TipError> {
 
     let ledger = request.ledger_canister_id;
 
-    // Named rather than `_`, which would give the place back at once: it has to
-    // stay taken until both reads below have answered.
-    let _slot = LedgerCallSlot::acquire(sender, ledger).map_err(TipError::RateLimited)?;
+    // Held until both reads below have answered, which also take their wait from
+    // it.
+    let slot = LedgerCallSlot::acquire(sender, ledger, now).map_err(TipError::RateLimited)?;
 
-    let fee = icrc2::fee(ledger)
+    let fee = icrc2::fee(&slot)
         .await
         .map_err(|msg| TipError::TransferFailed { msg })?;
     validate_amount(&request.amount, &fee)?;
 
     let allowance = icrc2::allowance(
-        ledger,
+        &slot,
         AllowanceArgs {
             account: Account {
                 owner: sender,
@@ -403,7 +403,7 @@ pub async fn claim_tip(request: TipClaimRequest) -> Result<TipClaim, TipError> {
     let key = TipId(tip_id.clone());
 
     // Reserve the claim, then release the state borrow before awaiting.
-    let (record, payout_created_at_ns, _slot, unanswered) = mutate_state(|s| {
+    let (record, payout_created_at_ns, slot, unanswered) = mutate_state(|s| {
         let Some(Candid(record)) = s.tips.get(&key) else {
             return Err(TipError::NotFound);
         };
@@ -433,8 +433,9 @@ pub async fn claim_tip(request: TipClaimRequest) -> Result<TipClaim, TipError> {
 
         // Taken once the tip's ledger is known, and before the claim is
         // reserved, so a claim turned away here leaves the tip exactly as it
-        // was. Kept until the payout has answered.
-        let slot = LedgerCallSlot::acquire(claimer, record.ledger_canister_id)
+        // was, also when its ledger is paused: that is not a failed payout and
+        // charges nobody. Kept until the payout has answered.
+        let slot = LedgerCallSlot::acquire(claimer, record.ledger_canister_id, now)
             .map_err(TipError::RateLimited)?;
 
         // A lapsed claim's payout has no known outcome. If this retry of it
@@ -457,7 +458,7 @@ pub async fn claim_tip(request: TipClaimRequest) -> Result<TipClaim, TipError> {
     })?;
 
     let transfer = icrc2::transfer_from(
-        record.ledger_canister_id,
+        &slot,
         TransferFromArgs {
             // The subaccount of *this canister* the allowance was granted to.
             // Omitting it would address the bare-principal allowance, which for
