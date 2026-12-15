@@ -7,6 +7,7 @@ import type {
 	BtcGetPendingTransactionsResult,
 	BtcGetSpendableUtxosResult,
 	CustomToken,
+	FrontendApiKeys,
 	IcrcToken,
 	SignOnramperWidgetUrlResult,
 	UserProfile
@@ -2185,7 +2186,10 @@ describe('backend.canister', () => {
 	});
 
 	describe('getFrontendApiKeys', () => {
-		const keys = { etherscan_api_key: ['ETHERSCANKEY'] as [string] };
+		const keys: FrontendApiKeys = {
+			etherscan_api_key: ['ETHERSCANKEY'],
+			coingecko_api_key: ['COINGECKOKEY']
+		};
 		const params = { iiDelegationChain: mockIIDelegationChain };
 
 		it('should send the delegation chain and return the keys the backend holds', async () => {

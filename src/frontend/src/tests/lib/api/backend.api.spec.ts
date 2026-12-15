@@ -1,4 +1,9 @@
-import type { CustomToken, PendingTransaction, TokenId } from '$declarations/backend/backend.did';
+import type {
+	CustomToken,
+	FrontendApiKeys,
+	PendingTransaction,
+	TokenId
+} from '$declarations/backend/backend.did';
 import {
 	addPendingBtcTransaction,
 	addUserDismissedNotification,
@@ -334,7 +339,10 @@ describe('backend.api', () => {
 			...baseParams,
 			iiDelegationChain: mockIIDelegationChain
 		};
-		const keys = { etherscan_api_key: ['ETHERSCANKEY'] as [string] };
+		const keys: FrontendApiKeys = {
+			etherscan_api_key: ['ETHERSCANKEY'],
+			coingecko_api_key: ['COINGECKOKEY']
+		};
 
 		beforeEach(() => {
 			backendCanisterMock.getFrontendApiKeys.mockResolvedValue(keys);

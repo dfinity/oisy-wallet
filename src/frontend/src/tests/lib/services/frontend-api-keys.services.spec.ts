@@ -9,7 +9,8 @@ describe('frontend-api-keys.services', () => {
 	const backendKey = 'BACKENDKEY';
 
 	const keys = (etherscanApiKey?: string): FrontendApiKeys => ({
-		etherscan_api_key: toNullable(etherscanApiKey)
+		etherscan_api_key: toNullable(etherscanApiKey),
+		coingecko_api_key: []
 	});
 
 	// The service keeps what it read in module state, so each test starts from a fresh copy and
