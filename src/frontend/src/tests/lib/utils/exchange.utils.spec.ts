@@ -125,7 +125,7 @@ describe('exchange.utils', () => {
 
 		it('skips token where volumeUSD24H is not a number', () => {
 			const mock = createMockIcpSwapToken({
-				volumeUSD24H: 'NaN' as unknown as string
+				volumeUSD24H: 'NaN'
 			});
 			const result = formatIcpSwapToCoingeckoPrices([mock]);
 
