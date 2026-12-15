@@ -9,6 +9,15 @@ use candid::{CandidType, Deserialize};
 
 use crate::types::signer::RateLimitError;
 
+/// The most entries each list of a [`SignOnramperWidgetUrlRequest`] holds. The frontend sends at
+/// most one `network_wallets` entry per network, four in all, and leaves the other lists empty.
+pub const MAX_ONRAMPER_SIGNED_ENTRIES: usize = 100;
+/// The longest key of an [`OnramperSignedEntry`], in bytes: a network or crypto id.
+pub const MAX_ONRAMPER_ENTRY_KEY_BYTES: usize = 32;
+/// The longest value of an [`OnramperSignedEntry`], in bytes. The longest address of a supported
+/// network, an ICP account identifier, takes 64.
+pub const MAX_ONRAMPER_ENTRY_VALUE_BYTES: usize = 128;
+
 /// A `(key, value)` entry of an `OnRamper` signed parameter — e.g. `(btc, <address>)` inside
 /// `wallets`, or `(ethereum, <address>)` inside `networkWallets`. The canister normalizes the
 /// `key` to lowercase before signing.
@@ -21,6 +30,7 @@ pub struct OnramperSignedEntry {
 /// Request body for `sign_onramper_widget_url`. Each field maps directly to one of `OnRamper`'s
 /// signed query parameters. Empty fields are omitted from the canonicalized sign-content.
 #[derive(CandidType, Deserialize, Clone, Eq, PartialEq, Debug, Default)]
+#[serde(remote = "Self")]
 pub struct SignOnramperWidgetUrlRequest {
     /// `<cryptoId>:<address>` pairs that map to the `wallets=` query parameter.
     pub wallets: Vec<OnramperSignedEntry>,
