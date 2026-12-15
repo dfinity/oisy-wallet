@@ -96,7 +96,8 @@ pub const TIP_CLAIM_IN_FLIGHT_TIMEOUT_NS: u64 = 5 * 60 * 1_000_000_000;
 /// up to [`MAX_TIP_EXPIRY_NS`], so it cannot hold one identity for its whole
 /// life; an hour of headroom under the ledger's window means a retry is never
 /// refused merely for being stale, at the cost of the ledger no longer being
-/// able to say what became of an attempt older than this.
+/// able to say what became of an attempt older than this. A claim left without
+/// an answer is therefore not retried past it.
 pub const TIP_PAYOUT_DEDUP_WINDOW_NS: u64 = 23 * 60 * 60 * 1_000_000_000;
 
 /// How long a terminal tip (claimed, cancelled, or lapsed) is kept before the

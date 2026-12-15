@@ -377,10 +377,9 @@ pub fn get_tip_details(request: TipClaimRequest) -> Result<TipDetails, TipError>
 /// flight past that point — a congested subnet, not only the upgrade case — can
 /// therefore overlap only its own claimer's retry. Deduplication covers that
 /// overlap, but only while the ledger still recognises the stamp
-/// ([`TIP_PAYOUT_DEDUP_WINDOW_NS`]); past that the tip starts a new transaction
-/// identity and the question is open again. What stops a second payout there is
-/// the allowance covering exactly one payout, which the frontend sizes and
-/// `create_tip` only checks a lower bound on.
+/// ([`TIP_PAYOUT_DEDUP_WINDOW_NS`]); past that a retry would be a new
+/// transaction, so a claim left without an answer is not retried at all
+/// ([`TipRecord::is_claimable`]) and the tip ends at its deadline instead.
 ///
 /// # Errors
 /// Errors are enumerated by [`TipError`].
