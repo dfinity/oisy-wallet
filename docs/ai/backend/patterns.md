@@ -147,6 +147,11 @@ principals, and principals cost nothing to make, so:
 - A value that is the same for every caller is cached after the first call and
   gets an ordinary per-caller `RateLimiter`: `get_personal_notes_vetkey_public_key`,
   `get_tip_vetkey_public_key`.
+- An anonymous update whose call only looks up a code that cannot be guessed
+  and removes at most what that code names gets no limiter. Every anonymous
+  caller is the same principal, so a limit there is one budget for all of
+  them, which any caller could use up for everyone holding a code. Example:
+  `consume_personal_note_share`.
 
 ## Endpoint shape
 
