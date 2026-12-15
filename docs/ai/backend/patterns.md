@@ -175,6 +175,11 @@ is nothing to match it against.
   (`TIP_PAYOUT_DEDUP_WINDOW_NS`).
 - `CreatedInFuture` is a plain failure: nothing was written, and the same stamp
   is accepted once the ledger's clock passes it.
+- After an attempt with no answer, let only a retry the ledger can deduplicate
+  follow it: the same stamp **and** the same `to` account. A transfer to
+  another account is a new transaction, so the first payout and the second
+  would both execute. Tips hand a claim left without an answer to its own
+  claimer only (`TipRecord::is_claimable_by`).
 - Deduplication narrows the ambiguous window; it does not replace the invariant
   that makes a second payout impossible. For tips that is the allowance covering
   exactly one payout. Keep both.
