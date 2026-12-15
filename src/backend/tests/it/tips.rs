@@ -1672,6 +1672,20 @@ fn ledger_calls_open_at_once_are_capped_for_creates_and_claims_together() {
         .map(|i| env.ii_sender(&format!("tip-cap-sender-{i}")))
         .collect();
     let ledgers = env.deploy_uncovered_ledgers(places.div_ceil(places_per_ledger));
+    // A sender's first create pays for checking their Internet Identity chain,
+    // far more work than a create, so the first creates of this many senders
+    // would not all run before the first ledger answers. Paid here, one each.
+    for (i, &sender) in senders.iter().enumerate() {
+        let reply = env
+            .pic_setup
+            .pic
+            .await_call(env.submit_create_on(ledgers[0], sender, &format!("tip-cap-first-{i}")))
+            .unwrap();
+        assert_eq!(
+            decode_one::<Result<(), TipError>>(&reply).unwrap(),
+            Err(TipError::Uncovered)
+        );
+    }
     // The ckBTC ledger's id, which the backend lists.
     let listed = env.deploy_uncovered_ledger_at(
         Principal::from_text("mxzaz-hqaaa-aaaar-qaada-cai").expect("the ckBTC ledger's id"),
