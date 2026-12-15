@@ -65,6 +65,7 @@ import type {
 	BtcGetSpendableUtxosParams,
 	CreateActiveUserTransactionParams,
 	CreateUserProfileResponse,
+	GetEncryptedVetkeyParams,
 	GetFrontendApiKeysParams,
 	GetPendingTransactionsOutcome,
 	GetUserProfileResponse,
@@ -858,11 +859,15 @@ export class BackendCanister extends Canister<BackendService> {
 		throw response.Err;
 	};
 
-	getPersonalNotesEncryptedVetkey = async (
-		transportPublicKey: Uint8Array
-	): Promise<Uint8Array | number[]> => {
+	getPersonalNotesEncryptedVetkey = async ({
+		transportPublicKey,
+		iiDelegationChain
+	}: GetEncryptedVetkeyParams): Promise<Uint8Array | number[]> => {
 		const { get_personal_notes_encrypted_vetkey } = this.caller({ certified: true });
-		const response = await get_personal_notes_encrypted_vetkey(transportPublicKey);
+		const response = await get_personal_notes_encrypted_vetkey(
+			transportPublicKey,
+			iiDelegationChain
+		);
 
 		if ('Ok' in response) {
 			return response.Ok;
@@ -970,11 +975,12 @@ export class BackendCanister extends Canister<BackendService> {
 		throw response.Err;
 	};
 
-	getTipEncryptedVetkey = async (
-		transportPublicKey: Uint8Array
-	): Promise<Uint8Array | number[]> => {
+	getTipEncryptedVetkey = async ({
+		transportPublicKey,
+		iiDelegationChain
+	}: GetEncryptedVetkeyParams): Promise<Uint8Array | number[]> => {
 		const { get_tip_encrypted_vetkey } = this.caller({ certified: true });
-		const response = await get_tip_encrypted_vetkey(transportPublicKey);
+		const response = await get_tip_encrypted_vetkey(transportPublicKey, iiDelegationChain);
 
 		if ('Ok' in response) {
 			return response.Ok;
