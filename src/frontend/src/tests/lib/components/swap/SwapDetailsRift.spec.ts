@@ -2,7 +2,6 @@ import SwapDetailsRift from '$lib/components/swap/SwapDetailsRift.svelte';
 import { initSwapContext, SWAP_CONTEXT_KEY } from '$lib/stores/swap.store';
 import type { RiftQuote } from '$lib/types/rift';
 import { SwapProvider } from '$lib/types/swap';
-import { formatToken } from '$lib/utils/format.utils';
 import { replacePlaceholders } from '$lib/utils/i18n.utils';
 import { mockValidErc20Token } from '$tests/mocks/erc20-tokens.mock';
 import en from '$tests/mocks/i18n.mock';
@@ -38,9 +37,7 @@ describe('SwapDetailsRift', () => {
 		const { getByText, queryByText } = renderDetails();
 
 		expect(getByText(en.swap.text.you_receive_estimate)).toBeInTheDocument();
-		expect(
-			getByText(`${formatToken({ value: 121_475_958n, unitName: usdc.decimals })} USDC`)
-		).toBeInTheDocument();
+		expect(getByText('121.475958 USDC')).toBeInTheDocument();
 		expect(queryByText(en.swap.text.expected_minimum)).not.toBeInTheDocument();
 	});
 

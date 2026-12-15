@@ -20,10 +20,15 @@
 
 	const { destinationToken } = getContext<SwapContext>(SWAP_CONTEXT_KEY);
 
-	// Rift states no minimum, so the estimate is all there is to show, and it is labelled as one.
+	// Rift states no minimum, so the estimate is all there is to show, and it is labelled as one. In
+	// full, as the other providers' minimums and Review's receive amount are.
 	const formattedEstimate = $derived(
 		nonNullish($destinationToken?.decimals)
-			? formatToken({ value: provider.receiveAmount, unitName: $destinationToken.decimals })
+			? formatToken({
+					value: provider.receiveAmount,
+					unitName: $destinationToken.decimals,
+					displayDecimals: $destinationToken.decimals
+				})
 			: undefined
 	);
 
