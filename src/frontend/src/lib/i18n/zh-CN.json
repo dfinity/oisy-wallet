@@ -2035,7 +2035,7 @@
 			"dapp_gas_limit": "由应用（而非 OISY）设置的 Gas 限额。上方的最高费用是此交易可能花费的最大金额。",
 			"high_gas_limit": "此请求设置的 Gas 限额异常高，导致上方的最高费用远超此交易应有的成本。请仔细检查，仅在您信任此应用时才签名。",
 			"invalid_typed_data": "此请求包含一个类型与应用声明的架构不匹配的值。显示的内容可能与实际将被签名的内容不同，因此签名功能已被禁用。",
-			"invalid_sign_message": "",
+			"invalid_sign_message": "此应用以 OISY 不接受的格式发送了消息，因此显示的内容可能与将被签名的内容不同。签名功能已被禁用。",
 			"unreviewable_typed_data": "OISY 无法识别此应用请求您签名的内容，因此摘要无法对其进行描述。请确保您信任该应用程序，并在签名前查看其原始数据。",
 			"unreviewable_typed_data_witness": "OISY 可以说明此签名允许支出方取走的代币，但无法识别此应用请求您签名的其余内容。请确保您信任该应用程序，并在签名前查看其原始数据。",
 			"unsigned_typed_data_keys": "此应用发送了其架构未声明的额外数据。该数据不受签名保护，因此仅显示以下字段。",
@@ -2166,7 +2166,7 @@
 			"unreviewed_not_described_by_simulation": "OISY 无法读取此交易的一部分，其模拟结果也未显示该部分会做什么。为了您的安全，该交易未被签名。",
 			"unread_programs_unconfirmed": "此交易调用了一个 OISY 无法读取的程序，且未在审查中得到确认。为了您的安全，该交易未被签署。",
 			"unexplained_request_unconfirmed": "OISY 无法显示此请求会做什么，且未在审查中得到确认。为了您的安全，该请求未被签署。",
-			"invalid_sign_message": "",
+			"invalid_sign_message": "此应用以 OISY 不接受的格式发送了消息。为了您的安全，该消息未被签署。",
 			"sol_transaction_as_message": "此消息是一笔 Solana 交易，只能通过交易审查来批准。出于安全考虑，该交易未被签名。",
 			"request_not_defined": "意外错误：请求未定义，因此无法处理。",
 			"unexpected_processing_request": "处理 WalletConnect 请求时发生意外错误。"

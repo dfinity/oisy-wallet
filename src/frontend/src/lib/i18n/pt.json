@@ -2035,7 +2035,7 @@
 			"dapp_gas_limit": "Limite de gás definido pelo aplicativo, não pela OISY. A taxa máxima acima é o máximo que esta transação pode custar.",
 			"high_gas_limit": "Esta solicitação define um limite de gás incomumente alto, portanto a taxa máxima acima é muito maior do que esta transação deveria custar. Verifique-a com cuidado e assine somente se confiar neste aplicativo.",
 			"invalid_typed_data": "Esta solicitação contém um valor cujo tipo não corresponde ao esquema declarado pelo aplicativo. O que é exibido pode diferir do que seria realmente assinado, portanto a assinatura está desativada.",
-			"invalid_sign_message": "",
+			"invalid_sign_message": "Este aplicativo enviou a mensagem em um formato que a OISY não aceita, portanto o que é exibido pode diferir do que seria assinado. A assinatura está desativada.",
 			"unreviewable_typed_data": "OISY não reconhece o conteúdo que este aplicativo pede que você assine, portanto o resumo não consegue descrevê-lo. Certifique-se de confiar na aplicação e revise os dados brutos antes de assinar.",
 			"unreviewable_typed_data_witness": "OISY consegue descrever os tokens que esta assinatura permite ao autorizado retirar, mas não reconhece o restante do conteúdo que este aplicativo pede que você assine. Certifique-se de confiar na aplicação e revise os dados brutos antes de assinar.",
 			"unsigned_typed_data_keys": "Este aplicativo enviou dados adicionais que seu esquema não declara. Esses dados não estão cobertos pela assinatura, portanto apenas os campos abaixo são exibidos.",
@@ -2166,7 +2166,7 @@
 			"unreviewed_not_described_by_simulation": "A OISY não conseguiu ler parte desta transação e a simulação também não mostrou o que essa parte faria. Para a sua segurança, não foi assinada.",
 			"unread_programs_unconfirmed": "Esta transação chama um programa que a OISY não consegue ler e não foi confirmada na revisão. Para a sua segurança, não foi assinada.",
 			"unexplained_request_unconfirmed": "A OISY não consegue mostrar o que esta solicitação faz e não foi confirmada na revisão. Para a sua segurança, não foi assinada.",
-			"invalid_sign_message": "",
+			"invalid_sign_message": "Este aplicativo enviou a mensagem em um formato que a OISY não aceita. Para a sua segurança, não foi assinada.",
 			"sol_transaction_as_message": "Esta mensagem é uma transação Solana, que só pode ser aprovada por meio de uma revisão de transação. Por sua segurança, ela não foi assinada.",
 			"request_not_defined": "Erro inesperado: A solicitação não está definida, portanto, não pode ser processada.",
 			"unexpected_processing_request": "Erro inesperado ao processar a solicitação com WalletConnect."

@@ -2035,7 +2035,7 @@
 			"dapp_gas_limit": "Limit gazu ustawiony przez aplikację, nie przez OISY. Maksymalna opłata powyżej to najwięcej, ile może kosztować ta transakcja.",
 			"high_gas_limit": "To żądanie ustawia niezwykle wysoki limit gazu, więc maksymalna opłata powyżej jest znacznie wyższa niż powinna kosztować ta transakcja. Sprawdź ją dokładnie i podpisz tylko wtedy, gdy ufasz tej aplikacji.",
 			"invalid_typed_data": "To żądanie zawiera wartość, której typ nie odpowiada schematowi zadeklarowanemu przez aplikację. Wyświetlana treść może różnić się od tej, która faktycznie zostałaby podpisana, dlatego podpisywanie jest wyłączone.",
-			"invalid_sign_message": "",
+			"invalid_sign_message": "Ta aplikacja wysłała wiadomość w formacie, którego OISY nie akceptuje, więc wyświetlana treść może różnić się od tej, która zostałaby podpisana. Podpisywanie jest wyłączone.",
 			"unreviewable_typed_data": "OISY nie rozpoznaje treści, którą ta aplikacja prosi Cię o podpisanie, dlatego podsumowanie nie może jej opisać. Upewnij się, że ufasz aplikacji, i przed podpisaniem sprawdź jej surowe dane.",
 			"unreviewable_typed_data_witness": "OISY potrafi opisać tokeny, które ten podpis pozwala pobrać upoważnionemu, ale nie rozpoznaje pozostałej treści, którą ta aplikacja prosi Cię o podpisanie. Upewnij się, że ufasz aplikacji, i przed podpisaniem sprawdź jej surowe dane.",
 			"unsigned_typed_data_keys": "Ta aplikacja wysłała dodatkowe dane, których nie deklaruje jej schemat. Te dane nie są objęte podpisem, dlatego wyświetlane są tylko pola poniżej.",
@@ -2166,7 +2166,7 @@
 			"unreviewed_not_described_by_simulation": "OISY nie mogła odczytać części tej transakcji, a jej symulacja również nie pokazała, co ta część by zrobiła. Dla Twojego bezpieczeństwa nie została podpisana.",
 			"unread_programs_unconfirmed": "Ta transakcja wywołuje program, którego OISY nie może odczytać, i nie została potwierdzona podczas przeglądu. Dla Twojego bezpieczeństwa nie została podpisana.",
 			"unexplained_request_unconfirmed": "OISY nie może pokazać, co robi to żądanie, i nie zostało ono potwierdzone podczas przeglądu. Dla Twojego bezpieczeństwa nie zostało podpisane.",
-			"invalid_sign_message": "",
+			"invalid_sign_message": "Ta aplikacja wysłała wiadomość w formacie, którego OISY nie akceptuje. Dla Twojego bezpieczeństwa nie została podpisana.",
 			"sol_transaction_as_message": "Ta wiadomość jest transakcją Solana, którą można zatwierdzić wyłącznie poprzez przegląd transakcji. Ze względów bezpieczeństwa nie została podpisana.",
 			"request_not_defined": "Nieoczekiwany błąd: Żądanie nie jest zdefiniowane, dlatego nie można go przetworzyć.",
 			"unexpected_processing_request": "Nieoczekiwany błąd podczas przetwarzania żądania za pomocą WalletConnect."
