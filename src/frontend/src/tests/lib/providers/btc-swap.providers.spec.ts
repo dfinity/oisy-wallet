@@ -1,4 +1,5 @@
 import { BTC_MAINNET_NETWORK_ID } from '$env/networks/networks.btc.env';
+import type * as lifiEnv from '$env/rest/lifi.env';
 import type * as nearIntentsEnv from '$env/rest/near-intents.env';
 import { BTC_MAINNET_TOKEN } from '$env/tokens/tokens.btc.env';
 import { ETHEREUM_TOKEN } from '$env/tokens/tokens.eth.env';
@@ -59,8 +60,18 @@ describe('btc-swap.providers', () => {
 			return providers;
 		};
 
+		// Off in every build for now. Mocked per case, so the env is built in the module graph each case
+		// loads: a network id is a symbol of its own module.
+		beforeEach(() => {
+			vi.doMock('$env/rest/lifi.env', async (importOriginal) => ({
+				...(await importOriginal<typeof lifiEnv>()),
+				LIFI_BTC_SWAP_ENABLED: true
+			}));
+		});
+
 		afterEach(() => {
 			btcSendViaBackend.enabled = false;
+			vi.doUnmock('$env/rest/lifi.env');
 			vi.resetModules();
 		});
 

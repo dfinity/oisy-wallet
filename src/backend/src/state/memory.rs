@@ -99,6 +99,10 @@ pub(crate) const USER_TRANSACTION_HISTORIES_MEMORY_ID: MemoryId = MemoryId::new(
 pub(crate) const USER_TRANSACTION_SAVES_MEMORY_ID: MemoryId = MemoryId::new(31);
 pub(crate) const USER_TRANSACTION_TOTAL_MEMORY_ID: MemoryId = MemoryId::new(32);
 
+// The API keys the frontend uses and the principals who may rotate them. Apart from `ApiKeys` (9),
+// which only controllers read and `set_api_keys` overwrites whole.
+pub(crate) const FRONTEND_API_KEYS_MEMORY_ID: MemoryId = MemoryId::new(33);
+
 thread_local! {
     pub(crate) static MEMORY_MANAGER: RefCell<MemoryManager<DefaultMemoryImpl>> = RefCell::new(
         MemoryManager::init(DefaultMemoryImpl::default())

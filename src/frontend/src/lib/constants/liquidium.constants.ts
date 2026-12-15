@@ -11,12 +11,19 @@ import { IC_CKSOL_LEDGER_CANISTER_ID } from '$env/tokens/tokens-icrc/tokens.icrc
 import { BTC_MAINNET_TOKEN } from '$env/tokens/tokens.btc.env';
 import { ETHEREUM_TOKEN } from '$env/tokens/tokens.eth.env';
 import { ICP_TOKEN } from '$env/tokens/tokens.icp.env';
+import { SOLANA_TOKEN } from '$env/tokens/tokens.sol.env';
 import { ACTIVE_USER_TRANSACTIONS_POLL_INTERVAL_MILLIS } from '$lib/constants/app.constants';
 import type { OptionCanisterIdText } from '$lib/types/canister';
 import type { Token } from '$lib/types/token';
 
 // Provider id for the earning-provider registry.
 export const LIQUIDIUM_PROVIDER_ID = 'liquidium';
+
+// Id of the carousel card with Liquidium's best top rate; a closed card stays hidden by this id.
+export const LIQUIDIUM_TOP_RATE_CAROUSEL_SLIDE_ID = 'liquidium-top-rate';
+
+// How long the carousel waits for Liquidium's rates before it shows without the Liquidium card.
+export const LIQUIDIUM_TOP_RATE_CAROUSEL_WAIT_MILLIS = 3_000;
 
 // Partner id the Liquidium SDK attributes OISY's API requests and inflows/outflows to. Liquidium
 // allowlists it on their side, so it must stay exactly this value.
@@ -30,7 +37,8 @@ export const LIQUIDIUM_ADVERTISED_TOKENS: Token[] = [
 	ETHEREUM_TOKEN,
 	USDC_TOKEN,
 	USDT_TOKEN,
-	ICP_TOKEN
+	ICP_TOKEN,
+	SOLANA_TOKEN
 ];
 
 // Pool assets OISY offers rails for. Other pools Liquidium lists stay out of the Markets list and
@@ -41,6 +49,16 @@ export const LIQUIDIUM_SUPPORTED_ASSETS: string[] = ['BTC', 'ETH', 'ICP', 'USDC'
 // minter, paying the ckSOL ledger fee this many times on the way. Liquidium refuses one below the
 // minter's minimum withdrawal plus these fees.
 export const LIQUIDIUM_SOL_NATIVE_OUTFLOW_LEDGER_FEES = 2n;
+
+// A native ETH borrow or withdraw leaves the pool as ckETH and reaches Ethereum through the ckETH
+// minter, paying the ckETH ledger fee this many times on the way, and the pool's first move can
+// lose one more wei. The minter refuses less than its minimum withdrawal, leaving the payout stuck
+// in the pool, so the forms ask for at least the minimum plus these costs.
+export const LIQUIDIUM_ETH_NATIVE_OUTFLOW_LEDGER_FEES = 2n;
+
+// The native ETH minimum is rounded up to this many wei (0.000001 ETH), so it reads as 0.005005 ETH
+// rather than 0.005004000000000001 ETH.
+export const LIQUIDIUM_ETH_NATIVE_OUTFLOW_MINIMUM_STEP = 1_000_000_000_000n;
 
 // Display order for the Markets list and the withdraw/repay pickers, applied as a stable sort on
 // top of the order Liquidium returns (see `orderLiquidiumRails`). Primary key: the lending pool,

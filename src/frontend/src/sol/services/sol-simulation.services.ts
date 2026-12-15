@@ -13,9 +13,10 @@ import {
 } from '$sol/constants/sol.constants';
 import type { OptionSolAddress, SolAddress } from '$sol/types/address';
 import type { SolanaNetworkType } from '$sol/types/network';
+import type { SolanaParsedAccountsInfo } from '$sol/types/sol-rpc';
 import type { SolClosedAccount, SolSimulationResult } from '$sol/types/sol-simulation';
 import type { CompilableTransactionMessage } from '$sol/types/sol-transaction-message';
-import type { SplTokenAddress } from '$sol/types/spl';
+import type { SplScaledUiAmountConfig, SplTokenAddress } from '$sol/types/spl';
 import {
 	findSolProgramsPayingOthers,
 	mapSolInstructionSummaries,
@@ -44,6 +45,7 @@ import {
 	deriveSolTransferParties,
 	mapSolSimulatedTransferLegs
 } from '$sol/utils/sol-transfer-parties.utils';
+import { parseScaledUiAmountConfig } from '$sol/utils/spl-scaled-ui-amount.utils';
 import { isNullish, nonNullish } from '@dfinity/utils';
 import {
 	compileTransaction,
@@ -166,6 +168,11 @@ const attributeClosedAccounts = async ({
 			: closed;
 	});
 };
+
+const isMintAccount = (
+	account: SolanaParsedAccountsInfo[number]
+): account is NonNullable<SolanaParsedAccountsInfo[number]> =>
+	nonNullish(account) && 'parsed' in account.data && account.data.parsed.type === 'mint';
 
 type SolSimulationSnapshot = {
 	preAccounts: Awaited<ReturnType<typeof getMultipleAccountsInfo>>;
@@ -464,6 +471,49 @@ const simulate = async ({
 		userAddress: address
 	});
 
+	// The mints the run creates: not a mint before it, a mint after. Before it, such a mint has no
+	// account, or one a previous transaction allocated, which the RPC cannot parse until it is
+	// initialized. A configuration that does not parse is left out, so the review reads the mint and
+	// stops, as for any mint it cannot read.
+	const createdMints = addresses.reduce<
+		Partial<Record<SplTokenAddress, SplScaledUiAmountConfig | null>>
+	>((acc, account, index) => {
+		const postAccount = postAccounts[index];
+
+		if (isMintAccount(preAccounts[index]) || !isMintAccount(postAccount)) {
+			return acc;
+		}
+
+		try {
+			acc[account] = parseScaledUiAmountConfig(postAccount) ?? null;
+		} catch (_: unknown) {
+			// Left out, as said above.
+		}
+
+		return acc;
+	}, {});
+
+	// The mints whose scaled UI amount the run changes. The run reads every account it can change, so
+	// it reads each of them. One whose configuration does not parse on either side counts as changed:
+	// the two cannot be compared.
+	const rescaledMints = addresses.filter((account, index) => {
+		const preAccount = preAccounts[index];
+		const postAccount = postAccounts[index];
+
+		if (!isMintAccount(preAccount) || !isMintAccount(postAccount)) {
+			return false;
+		}
+
+		try {
+			return (
+				JSON.stringify(parseScaledUiAmountConfig(preAccount) ?? null) !==
+				JSON.stringify(parseScaledUiAmountConfig(postAccount) ?? null)
+			);
+		} catch (_: unknown) {
+			return true;
+		}
+	});
+
 	return {
 		...(!isEmptySolSimulationPreview(preview) && { preview }),
 		// Empty included: a run with nothing to list has answered, and leaving the list out made the
@@ -511,7 +561,9 @@ const simulate = async ({
 			innerInstructions
 		}),
 		innerInstructions,
-		slot: snapshot.slot
+		slot: snapshot.slot,
+		...(Object.keys(createdMints).length > 0 && { createdMints }),
+		...(rescaledMints.length > 0 && { rescaledMints })
 	};
 };
 
@@ -532,8 +584,9 @@ const simulate = async ({
  * A caller that signs exactly the bytes it simulates passes `replaceRecentBlockhash: false`, so
  * that a blockhash that has expired fails the run instead of being replaced, and
  * `consistentSnapshot: true`, so that the deltas are only what the transaction does (see
- * `readSnapshotAtOneSlot`), at the cost of one more round trip. Both default to what the
- * WalletConnect review needs.
+ * `readSnapshotAtOneSlot`), at the cost of one more round trip. The WalletConnect review takes
+ * the default blockhash replacement, and reads at one slot too, since it compares each mint's
+ * scaled UI amount before and after the run.
  */
 export const simulateSolTransaction = async (params: {
 	base64EncodedTransactionMessage: string;

@@ -1,8 +1,9 @@
 import type { LedgerCanisterIdText } from '$icp/types/canister';
 import { getAllPools, getPoolCanister } from '$lib/api/icp-swap-factory.api';
-import { getQuote } from '$lib/api/icp-swap-pool.api';
+import { getAvailabilityState, getQuote } from '$lib/api/icp-swap-pool.api';
 import { ICP_SWAP_POOL_FEE } from '$lib/constants/swap.constants';
 import type { ICPSwapAmountReply, ICPSwapQuoteParams } from '$lib/types/api';
+import { IcpSwapPoolPausedError } from '$lib/types/errors';
 import { SwapProvider, type SwapQuoteObserver } from '$lib/types/swap';
 import type { Identity } from '@icp-sdk/core/agent';
 
@@ -31,13 +32,25 @@ export const icpSwapAmounts = async ({
 
 	onProviderParticipating?.(SwapProvider.ICP_SWAP);
 
-	const quote = await getQuote({
-		identity,
-		canisterId: pool.canisterId.toString(),
-		amountIn: sourceAmount.toString(),
-		zeroForOne: pool.token0.address === sourceToken.ledgerCanisterId,
-		amountOutMinimum: '0' // No minimum here as this is just a quote; slippage protection applies only during actual swap
-	});
+	const canisterId = pool.canisterId.toString();
+
+	// A paused pool still answers quotes but refuses the deposit, so its quote is no offer. The
+	// pause is thrown rather than returned empty, so the form can name it when nothing else is
+	// offered.
+	const [quote, { available }] = await Promise.all([
+		getQuote({
+			identity,
+			canisterId,
+			amountIn: sourceAmount.toString(),
+			zeroForOne: pool.token0.address === sourceToken.ledgerCanisterId,
+			amountOutMinimum: '0' // No minimum here as this is just a quote; slippage protection applies only during actual swap
+		}),
+		getAvailabilityState({ identity, canisterId })
+	]);
+
+	if (!available) {
+		throw new IcpSwapPoolPausedError();
+	}
 
 	return { receiveAmount: quote };
 };

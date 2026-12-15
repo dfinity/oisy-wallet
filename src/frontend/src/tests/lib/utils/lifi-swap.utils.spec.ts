@@ -92,6 +92,13 @@ import {
 } from '@solana/kit';
 import { Psbt } from 'bitcoinjs-lib';
 
+// Off in every build for now; the BTC source cases below cover the path it turns on. A case that
+// loads the utils again sets it through its own `vi.doMock`.
+vi.mock('$env/rest/lifi.env', async (importOriginal) => ({
+	...(await importOriginal<typeof lifiEnv>()),
+	LIFI_BTC_SWAP_ENABLED: true
+}));
+
 describe('lifi-swap.utils', () => {
 	const baseParams = {
 		sourceToken: BASE_ETH_TOKEN,

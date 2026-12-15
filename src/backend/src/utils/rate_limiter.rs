@@ -32,45 +32,29 @@ thread_local! {
     pub(crate) static BTC_ADD_PENDING_TX_RATE_LIMITER: RateLimiter =
         RateLimiter::new(10, 60 * 1_000_000_000);
 
-    /// Rate-limits `btc_broadcast_transaction` per caller: 5/min, 20/hour and 50/day. A call can
-    /// pay for a `bitcoin_get_utxos` and a `bitcoin_send_transaction` from the backend's own
-    /// cycles, about 12B cycles for a typical send and up to 325B at the size cap.
-    ///
-    /// One call is one BTC send. The minute tier leaves room for a send and a few retries after
-    /// an error; the hour and day tiers are the cost control, above anything a user does, since
-    /// every send needs confirmed UTXOs no other pending send holds.
-    ///
-    /// No global tier: a shared budget would let one user with many accounts block every BTC
-    /// send. A canister-wide budget is a pending decision of the BTC send-via-backend spec.
-    pub(crate) static BTC_BROADCAST_TX_RATE_LIMITER: TieredRateLimiter =
-        TieredRateLimiter::per_caller(5, 20, 50);
-
     /// Rate-limits `btc_get_pending_transactions`: max 15 calls per caller per minute.
     pub(crate) static BTC_GET_PENDING_TX_RATE_LIMITER: RateLimiter =
         RateLimiter::new(15, 60 * 1_000_000_000);
 
-    /// Rate-limits `btc_get_spendable_utxos`: max 15 calls per caller per minute. Separate from
-    /// `btc_get_pending_transactions`'s limiter, which the wallet's balance polling still uses.
-    pub(crate) static BTC_GET_SPENDABLE_UTXOS_RATE_LIMITER: RateLimiter =
-        RateLimiter::new(15, 60 * 1_000_000_000);
-
     /// Rate-limits the `bitcoin_get_utxos` pages the backend reads for a caller after the first
-    /// page of a call: max 20 per caller per minute, shared by `btc_add_pending_transaction`,
-    /// `btc_broadcast_transaction`, `btc_get_pending_transactions` and `btc_get_spendable_utxos`.
-    /// Each endpoint's own limiter covers the first page of its calls.
+    /// page of a call: max 20 per caller per minute, shared by `btc_add_pending_transaction` and
+    /// `btc_get_pending_transactions`. Each endpoint's own limiter covers the first page of its
+    /// calls.
     ///
     /// A page holds up to 1,000 UTXOs and the backend pays for each one: this budget keeps the
     /// backend's cost per caller bounded however many UTXOs the address holds. 20 a minute lets
-    /// the wallet read about 10,000 UTXOs twice a minute.
+    /// the wallet read about 10,000 UTXOs twice a minute. A read that runs out continues on the
+    /// caller's next call from the page it stopped at (`bitcoin::api::get_all_utxos`).
     pub(crate) static BTC_UTXO_PAGES_RATE_LIMITER: RateLimiter =
         RateLimiter::new(20, 60 * 1_000_000_000);
 
-    /// Rate-limits `btc_get_balance`: max 20 calls per caller per minute. The wallet reads the
-    /// balance every 30 seconds for each Bitcoin network it shows, in each open tab. Each call
-    /// costs the backend's own cycles: about 54M with a delegation chain it has already checked
-    /// (`bitcoin_get_balance` is about 10M of that on mainnet), and about 1.19B with a new one,
-    /// whose signature check costs about 1.15B.
-    pub(crate) static BTC_GET_BALANCE_RATE_LIMITER: RateLimiter =
+    /// Rate-limits the pages of a pruning's read at the chain tip, after the first page of a call:
+    /// max 20 per caller per minute, apart from `BTC_UTXO_PAGES_RATE_LIMITER`. The tip is read only
+    /// while a pending transaction older than an hour still spends a listed UTXO
+    /// (`BtcUserPendingTransactionsModel::needs_tip_utxos`), so this adds cost only then. With its
+    /// own budget, the read at the other floor, which starts over 5 minutes after it finishes,
+    /// never takes the pages the tip read needs to finish within the hour it can be continued.
+    pub(crate) static BTC_UTXO_TIP_PAGES_RATE_LIMITER: RateLimiter =
         RateLimiter::new(20, 60 * 1_000_000_000);
 
     /// Rate-limits `sign_onramper_widget_url`: max 30 calls per caller per minute. The widget
@@ -78,6 +62,18 @@ thread_local! {
     /// bounding abuse of the endpoint as a signing oracle for the shared `OnRamper` secret.
     pub(crate) static SIGN_ONRAMPER_WIDGET_URL_RATE_LIMITER: RateLimiter =
         RateLimiter::new(30, 60 * 1_000_000_000);
+
+    /// Rate-limits `get_frontend_api_keys`: max 10 calls per caller per minute. The wallet reads
+    /// the keys once every 5 minutes in each open tab. A call whose delegation chain the backend
+    /// has already checked costs little; a new chain costs about 1.15B cycles to check.
+    pub(crate) static GET_FRONTEND_API_KEYS_RATE_LIMITER: RateLimiter =
+        RateLimiter::new(10, 60 * 1_000_000_000);
+
+    /// Rate-limits `set_frontend_api_keys` and `clear_frontend_api_keys` together: max 10 calls
+    /// per caller per hour. Only rotators and controllers get past their guard, and rotating or
+    /// clearing the keys takes one call.
+    pub(crate) static SET_FRONTEND_API_KEYS_RATE_LIMITER: RateLimiter =
+        RateLimiter::new(10, 60 * 60 * 1_000_000_000);
 
     /// Rate-limits `save_user_transactions`: max 30 calls per caller per minute. The wallet
     /// saves only newly finalized transactions, one call per token, and a refused save is
@@ -122,10 +118,12 @@ thread_local! {
     /// a flood spread across many principals.
     ///
     /// The global numbers are generous on purpose. Each call makes two ledger
-    /// *queries* — a few million cycles, three orders of magnitude below a vetKD
-    /// derivation — so the ceiling is here to stop a runaway, not to ration
-    /// ordinary use. Any value is stricter than what this had before, which was
-    /// no global ceiling at all.
+    /// *queries* — a few million cycles when the ledger's reply is small, three
+    /// orders of magnitude below a vetKD derivation — so the ceiling is here to
+    /// stop a runaway, not to ration ordinary use. A ledger whose reply is
+    /// oversized is paid for at most five times before `tips::icrc2` stops
+    /// calling it. Any value is stricter than what this had before, which was no
+    /// global ceiling at all.
     pub(crate) static CREATE_TIP_RATE_LIMITER: TieredRateLimiter =
         TieredRateLimiter::with_tiers(20, 200, 300, 3000);
 
@@ -398,17 +396,14 @@ impl RateLimiter {
     }
 }
 
-/// Tiered rate limiter: per-caller minute and hour tiers, plus either shared
-/// global minute and hour tiers ([`Self::new`], [`Self::with_tiers`],
-/// [`Self::with_caller_burst`]) or a per-caller day tier and no shared budget
-/// ([`Self::per_caller`]).
+/// Tiered rate limiter: per-caller and shared global tiers, each per minute and
+/// per hour.
 ///
 /// The per-caller tiers bound one principal; the global tiers bound aggregate
 /// load, the only thing that stops a flood spread across many principals. Built
 /// for the vetKey endpoints, hence [`Self::new`]'s defaults; the global shape is
 /// what an endpoint wants when a single caller's budget is not the whole risk.
-/// [`Self::per_caller`] caps no aggregate load: use it only where a shared
-/// budget would do more harm, because one principal with many accounts could
+/// The other side of a shared budget: one principal with many accounts can
 /// exhaust it for everyone.
 ///
 /// Every tier is peeked before any tier records (see [`Self::check_at`]), so a
@@ -429,18 +424,11 @@ impl RateLimiter {
 pub(crate) struct TieredRateLimiter {
     caller_minute: RateLimiter,
     caller_hour: RateLimiter,
-    /// Only [`Self::per_caller`] has a daily tier.
-    caller_day: Option<RateLimiter>,
-    /// `None` for a limiter without a shared budget ([`Self::per_caller`]): a
-    /// global tier records every allowed call under one key and counts them on
-    /// each check, so a never-binding one would only cost work that grows with
-    /// all callers' traffic.
-    global_minute: Option<RateLimiter>,
-    global_hour: Option<RateLimiter>,
+    global_minute: RateLimiter,
+    global_hour: RateLimiter,
 }
 
 impl TieredRateLimiter {
-    const DAY_NS: u64 = 24 * Self::HOUR_NS;
     const HOUR_NS: u64 = 60 * 60 * 1_000_000_000;
     const MINUTE_NS: u64 = 60 * 1_000_000_000;
 
@@ -463,23 +451,8 @@ impl TieredRateLimiter {
         Self {
             caller_minute: RateLimiter::new(caller_minute, Self::MINUTE_NS),
             caller_hour: RateLimiter::new(caller_hour, Self::HOUR_NS),
-            caller_day: None,
-            global_minute: Some(RateLimiter::new(global_minute, Self::MINUTE_NS)),
-            global_hour: Some(RateLimiter::new(global_hour, Self::HOUR_NS)),
-        }
-    }
-
-    /// Only per-caller tiers, per minute, hour and day, for an endpoint where a
-    /// shared budget would do more harm than good: one principal with many
-    /// accounts could exhaust it and block every other caller.
-    #[must_use]
-    pub fn per_caller(caller_minute: u32, caller_hour: u32, caller_day: u32) -> Self {
-        Self {
-            caller_minute: RateLimiter::new(caller_minute, Self::MINUTE_NS),
-            caller_hour: RateLimiter::new(caller_hour, Self::HOUR_NS),
-            caller_day: Some(RateLimiter::new(caller_day, Self::DAY_NS)),
-            global_minute: None,
-            global_hour: None,
+            global_minute: RateLimiter::new(global_minute, Self::MINUTE_NS),
+            global_hour: RateLimiter::new(global_hour, Self::HOUR_NS),
         }
     }
 
@@ -495,9 +468,8 @@ impl TieredRateLimiter {
         Self {
             caller_minute: RateLimiter::new(caller_minute, Self::MINUTE_NS),
             caller_hour: RateLimiter::new(10, Self::HOUR_NS),
-            caller_day: None,
-            global_minute: Some(RateLimiter::new(20, Self::MINUTE_NS)),
-            global_hour: Some(RateLimiter::new(100, Self::HOUR_NS)),
+            global_minute: RateLimiter::new(20, Self::MINUTE_NS),
+            global_hour: RateLimiter::new(100, Self::HOUR_NS),
         }
     }
 
@@ -538,20 +510,12 @@ impl TieredRateLimiter {
         Ok(())
     }
 
-    fn caller_tiers(&self) -> impl Iterator<Item = &RateLimiter> {
-        [
-            Some(&self.caller_minute),
-            Some(&self.caller_hour),
-            self.caller_day.as_ref(),
-        ]
-        .into_iter()
-        .flatten()
+    fn caller_tiers(&self) -> [&RateLimiter; 2] {
+        [&self.caller_minute, &self.caller_hour]
     }
 
-    fn global_tiers(&self) -> impl Iterator<Item = &RateLimiter> {
+    fn global_tiers(&self) -> [&RateLimiter; 2] {
         [&self.global_minute, &self.global_hour]
-            .into_iter()
-            .flatten()
     }
 }
 
@@ -570,7 +534,10 @@ mod tests {
         signer::{topup::TopUpCyclesLedgerError, AllowSigningError, GetAllowedCyclesError},
     };
 
-    use super::{RateLimiter, TieredRateLimiter, BTC_UTXO_PAGES_RATE_LIMITER};
+    use super::{
+        RateLimiter, TieredRateLimiter, BTC_UTXO_PAGES_RATE_LIMITER,
+        BTC_UTXO_TIP_PAGES_RATE_LIMITER,
+    };
 
     fn test_principal(id: u8) -> Principal {
         Principal::from_slice(&[id])
@@ -822,6 +789,28 @@ mod tests {
 
             rl.check_at(test_principal(43), 2 * ONE_SEC).unwrap();
             rl.check_at(caller, 61 * ONE_SEC).unwrap();
+        });
+    }
+
+    #[test]
+    fn btc_utxo_tip_pages_have_their_own_budget_of_20_per_caller_per_minute() {
+        let caller = test_principal(44);
+
+        BTC_UTXO_PAGES_RATE_LIMITER.with(|rl| {
+            for _ in 0..20 {
+                rl.check_at(caller, ONE_SEC).unwrap();
+            }
+            assert!(rl.check_at(caller, 2 * ONE_SEC).is_err());
+        });
+
+        BTC_UTXO_TIP_PAGES_RATE_LIMITER.with(|rl| {
+            for _ in 0..20 {
+                rl.check_at(caller, 2 * ONE_SEC).unwrap();
+            }
+
+            let err = rl.check_at(caller, 3 * ONE_SEC).unwrap_err();
+            assert_eq!(err.max_calls, 20);
+            assert_eq!(err.window_ns, 60 * ONE_SEC);
         });
     }
 
@@ -1138,105 +1127,5 @@ mod tests {
         // callers.
         rl.record(test_principal(6), 111 * ONE_SEC);
         assert_eq!(rl.tracked_callers(), 2);
-    }
-
-    #[test]
-    fn per_caller_limits_each_caller_per_minute() {
-        let rl = TieredRateLimiter::per_caller(5, 20, 50);
-        let caller = test_principal(1);
-
-        for call in 0..5 {
-            assert!(rl.check_at(caller, ONE_SEC).is_ok(), "call {call}");
-        }
-        let err = rl.check_at(caller, ONE_SEC).unwrap_err();
-        assert_eq!((err.max_calls, err.window_ns), (5, 60 * ONE_SEC));
-        assert!(rl
-            .check_at(caller, TieredRateLimiter::MINUTE_NS + ONE_SEC)
-            .is_ok());
-    }
-
-    #[test]
-    fn per_caller_limits_each_caller_per_hour() {
-        let rl = TieredRateLimiter::per_caller(5, 20, 50);
-        let caller = test_principal(1);
-
-        // 5 a minute reaches the hourly 20 in the fourth minute.
-        for minute in 0..4 {
-            for call in 0..5 {
-                let at = minute * TieredRateLimiter::MINUTE_NS + ONE_SEC;
-                assert!(
-                    rl.check_at(caller, at).is_ok(),
-                    "minute {minute} call {call}"
-                );
-            }
-        }
-        let err = rl
-            .check_at(caller, 4 * TieredRateLimiter::MINUTE_NS + ONE_SEC)
-            .unwrap_err();
-        assert_eq!((err.max_calls, err.window_ns), (20, 60 * 60 * ONE_SEC));
-        assert!(rl
-            .check_at(caller, TieredRateLimiter::HOUR_NS + ONE_SEC)
-            .is_ok());
-    }
-
-    #[test]
-    fn per_caller_limits_each_caller_per_day() {
-        let rl = TieredRateLimiter::per_caller(5, 20, 50);
-        let caller = test_principal(1);
-
-        // 20 an hour reaches the daily 50 in the third hour.
-        let mut allowed = 0;
-        for hour in 0..3 {
-            for minute in 0..4 {
-                for _ in 0..5 {
-                    let at = hour * TieredRateLimiter::HOUR_NS
-                        + minute * TieredRateLimiter::MINUTE_NS
-                        + ONE_SEC;
-                    if rl.check_at(caller, at).is_ok() {
-                        allowed += 1;
-                    }
-                }
-            }
-        }
-        assert_eq!(allowed, 50);
-        let err = rl
-            .check_at(caller, 3 * TieredRateLimiter::HOUR_NS + ONE_SEC)
-            .unwrap_err();
-        assert_eq!((err.max_calls, err.window_ns), (50, 24 * 60 * 60 * ONE_SEC));
-        assert!(rl
-            .check_at(caller, TieredRateLimiter::DAY_NS + 2 * ONE_SEC)
-            .is_ok());
-    }
-
-    #[test]
-    fn per_caller_has_no_shared_budget_and_records_no_shared_traffic() {
-        let rl = TieredRateLimiter::per_caller(5, 20, 50);
-
-        for id in 1..=200u8 {
-            for call in 0..5 {
-                assert!(
-                    rl.check_at(test_principal(id), ONE_SEC).is_ok(),
-                    "caller {id} call {call}"
-                );
-            }
-        }
-        assert_eq!(rl.global_tiers().count(), 0);
-    }
-
-    #[test]
-    fn only_per_caller_has_a_daily_tier() {
-        assert_eq!(TieredRateLimiter::new().caller_tiers().count(), 2);
-        assert_eq!(
-            TieredRateLimiter::with_tiers(20, 200, 300, 3000)
-                .caller_tiers()
-                .count(),
-            2
-        );
-        assert_eq!(
-            TieredRateLimiter::per_caller(5, 20, 50)
-                .caller_tiers()
-                .count(),
-            3
-        );
     }
 }

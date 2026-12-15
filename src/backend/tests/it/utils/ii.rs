@@ -208,11 +208,32 @@ impl IICanister {
         frontend_hostname: &str,
         targets: Option<&[Principal]>,
     ) -> IIDelegationChain {
+        self.get_delegation_chain_with_ttl(
+            user_number,
+            device_principal,
+            session_pubkey,
+            frontend_hostname,
+            targets,
+            None,
+        )
+    }
+
+    /// Like [`Self::get_delegation_chain`], asking II for a delegation that runs
+    /// `max_time_to_live_ns`; `None` takes II's default of 30 minutes.
+    pub fn get_delegation_chain_with_ttl(
+        &self,
+        user_number: u64,
+        device_principal: Principal,
+        session_pubkey: &[u8],
+        frontend_hostname: &str,
+        targets: Option<&[Principal]>,
+        max_time_to_live_ns: Option<u64>,
+    ) -> IIDelegationChain {
         let prepare_arg = Encode!(
             &user_number,
             &frontend_hostname.to_string(),
             &session_pubkey.to_vec(),
-            &None::<u64>
+            &max_time_to_live_ns
         )
         .expect("Failed to encode prepare_delegation args");
 
@@ -231,11 +252,58 @@ impl IICanister {
 
         self.pic().advance_time(std::time::Duration::from_secs(1));
 
+        self.fetch_delegation_chain(
+            user_number,
+            device_principal,
+            frontend_hostname,
+            IIDelegationChain {
+                public_key: user_key,
+                delegations: vec![OisySignedDelegation {
+                    delegation: OisyDelegation {
+                        pubkey: session_pubkey.to_vec(),
+                        expiration: timestamp,
+                        targets: targets.map(<[Principal]>::to_vec),
+                    },
+                    signature: Vec::new(),
+                }],
+            },
+        )
+    }
+
+    /// Fetches `chain`'s delegation from II again, as a client may for as long as II keeps the
+    /// signature. II attaches its current certificate, so the copy carries a later certified time.
+    pub fn refetch_delegation_chain(
+        &self,
+        user_number: u64,
+        device_principal: Principal,
+        frontend_hostname: &str,
+        chain: &IIDelegationChain,
+    ) -> IIDelegationChain {
+        self.fetch_delegation_chain(
+            user_number,
+            device_principal,
+            frontend_hostname,
+            chain.clone(),
+        )
+    }
+
+    /// Fills in the signature II gives for `chain`'s delegation, which II must have prepared.
+    fn fetch_delegation_chain(
+        &self,
+        user_number: u64,
+        device_principal: Principal,
+        frontend_hostname: &str,
+        mut chain: IIDelegationChain,
+    ) -> IIDelegationChain {
+        let [signed] = chain.delegations.as_mut_slice() else {
+            panic!("expected exactly one delegation");
+        };
+
         let get_del_arg = Encode!(
             &user_number,
             &frontend_hostname.to_string(),
-            &session_pubkey.to_vec(),
-            &timestamp
+            &signed.delegation.pubkey,
+            &signed.delegation.expiration
         )
         .expect("Failed to encode get_delegation args");
 
@@ -253,24 +321,9 @@ impl IICanister {
             .expect("Failed to decode GetDelegationResponse");
 
         match response {
-            GetDelegationResponse::SignedDelegation(signed) => {
-                let mut delegation = OisyDelegation {
-                    pubkey: signed.delegation.pubkey,
-                    expiration: signed.delegation.expiration,
-                    targets: signed.delegation.targets,
-                };
-
-                if let Some(t) = targets {
-                    delegation.targets = Some(t.to_vec());
-                }
-
-                IIDelegationChain {
-                    public_key: user_key,
-                    delegations: vec![OisySignedDelegation {
-                        delegation,
-                        signature: signed.signature,
-                    }],
-                }
+            GetDelegationResponse::SignedDelegation(fetched) => {
+                signed.signature = fetched.signature;
+                chain
             }
             GetDelegationResponse::NoSuchDelegation => {
                 panic!("No such delegation - prepare_delegation may have failed")
