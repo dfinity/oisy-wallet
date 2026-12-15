@@ -1436,7 +1436,7 @@ fn the_secrets_store_refuses_an_empty_tip_id() {
 }
 
 #[test]
-fn a_tip_survives_an_upgrade_and_pays_at_most_once() {
+fn a_tip_survives_an_upgrade_and_pays_once() {
     // Tips live in stable memory regions of their own, and those regions were
     // renumbered late (main had taken `MemoryId::new(20)` for contact images
     // while this branch was away). Nothing until now upgraded the canister with
@@ -1516,21 +1516,22 @@ fn a_tip_survives_an_upgrade_and_pays_at_most_once() {
     assert_eq!(tips[0].expires_at_ns, expires_at_ns);
 
     // The upgrade helper advances time past the ledger's deduplication window. A
-    // tip left in `Claiming` by a lost callback is not retried then, since the
-    // retry would be a new transaction; a claimed one is not claimable either.
-    assert_eq!(
-        env.claim(claimer, tip_id, claim_code),
-        Err(TipError::NotFound),
-        "no claim past the window"
+    // tip left in `Claiming` by a lost callback is retried by its claimer then,
+    // as a new transaction: it pays if the first payout never landed, and is
+    // refused for the used-up allowance if it did. A claimed tip is not claimable.
+    let retry = env.claim(claimer, tip_id, claim_code);
+    assert!(
+        matches!(retry, Ok(_) | Err(TipError::NotFound | TipError::Uncovered)),
+        "{retry:?}"
     );
 
     // Whichever side of the ledger reply the upgrade landed on, the claimer is
-    // paid at most once, and what was not paid is still in the allowance.
+    // paid exactly once.
     let paid = env.balance(claimer);
     let left = env.tip_allowance(tip_id);
     assert!(
-        (paid == tip_amount && left == 0u64) || (paid == 0u64 && left == TIP_AMOUNT + TRANSFER_FEE),
-        "paid at most once: paid {paid}, allowance left {left}"
+        paid == tip_amount && left == 0u64,
+        "paid exactly once: paid {paid}, allowance left {left}"
     );
 }
 
@@ -2005,16 +2006,15 @@ fn a_failed_retry_keeps_an_unanswered_payout_with_its_claimer() {
 }
 
 #[test]
-fn a_payout_with_no_answer_is_not_retried_past_the_ledgers_window() {
+fn a_payout_with_no_answer_that_landed_ends_its_tip_when_retried_past_the_ledgers_window() {
     let env = setup_tips();
     let tip_id = "tip-unanswered-past-window";
     let claim_code = "unanswered-past-window-code";
     let claimer = Principal::self_authenticating("past-window-claimer");
 
-    // Live past the window, with an allowance for two payouts, so only the
-    // backend can keep a second one from happening.
+    // Live past the window, with the allowance the app grants: one payout.
     let expires_at_ns = now_ns(&env.pic_setup) + 2 * 24 * ONE_HOUR_NS;
-    env.approve(tip_id, 2 * (TIP_AMOUNT + TRANSFER_FEE), Some(expires_at_ns));
+    env.approve(tip_id, TIP_AMOUNT + TRANSFER_FEE, Some(expires_at_ns));
     assert_eq!(
         env.create(tip_id, claim_code, TIP_AMOUNT, expires_at_ns),
         Ok(())
@@ -2046,26 +2046,33 @@ fn a_payout_with_no_answer_is_not_retried_past_the_ledgers_window() {
     );
     assert_eq!(env.balance(claimer), Nat::from(TIP_AMOUNT));
 
-    // Past the ledger's deduplication window a retry would be a new transaction,
-    // so there is none.
+    // Past the ledger's deduplication window the retry is a new transaction. The
+    // first payout used the allowance, so the ledger refuses it, and that ends
+    // the tip.
     env.pic_setup
         .pic
         .advance_time(Duration::from_nanos(TIP_PAYOUT_DEDUP_WINDOW_NS));
     let blocks_before = icrc1_ledger::chain_length(&env.pic_setup.pic, env.ledger);
     assert_eq!(
         env.claim(claimer, tip_id, claim_code),
-        Err(TipError::NotFound)
+        Err(TipError::Uncovered)
     );
     assert_eq!(
         icrc1_ledger::chain_length(&env.pic_setup.pic, env.ledger),
         blocks_before,
-        "nothing reaches the ledger"
+        "the refusal writes no block"
     );
     assert_eq!(
         env.balance(claimer),
         Nat::from(TIP_AMOUNT),
         "paid exactly once"
     );
+    assert_eq!(
+        env.claim(claimer, tip_id, claim_code),
+        Err(TipError::NotFound),
+        "the tip has ended"
+    );
+    assert_eq!(env.my_tips(env.sender)[0].status, TipStatus::Expired);
 }
 
 #[test]
