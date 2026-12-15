@@ -15,6 +15,7 @@ import {
 import * as tipVetkeys from '$lib/services/tip.vetkeys';
 import * as consoleUtils from '$lib/utils/console.utils';
 import { mockIdentity } from '$tests/mocks/identity.mock';
+import { mockIIDelegationChain, mockIIDelegationIdentity } from '$tests/mocks/ii-delegation.mock';
 import { DerivedKeyMaterial } from '@dfinity/vetkeys';
 import { Principal } from '@icp-sdk/core/principal';
 
@@ -343,6 +344,24 @@ describe('tip.services', () => {
 			expect(parseClaimCodeFromFragment(new URL(link).hash)).toBe(draft.claimCode);
 		});
 
+		it("sends the sender's Internet Identity delegation chain with the create", async () => {
+			vi.spyOn(icrcLedgerApi, 'approve').mockResolvedValue(1n);
+			const createSpy = vi.spyOn(backendApi, 'createTip').mockResolvedValue(undefined);
+
+			await reserveTip({
+				identity: mockIIDelegationIdentity,
+				draft: newTipDraft(),
+				ledgerCanisterId: LEDGER_ID,
+				amount: AMOUNT,
+				fee: FEE,
+				expiresAtNs: EXPIRES_AT_NS
+			});
+
+			const [[recorded]] = createSpy.mock.calls;
+
+			expect(recorded.ii_delegation_chain).toEqual(mockIIDelegationChain);
+		});
+
 		it('never sends the claim code to the canister, only its hash', async () => {
 			vi.spyOn(icrcLedgerApi, 'approve').mockResolvedValue(1n);
 			const createSpy = vi.spyOn(backendApi, 'createTip').mockResolvedValue(undefined);
@@ -607,7 +626,8 @@ describe('tip.services', () => {
 				{ refusal: 'InvalidClaimCodeHash' },
 				{ refusal: 'MessageTooLong' },
 				{ refusal: 'TransferFailed' },
-				{ refusal: 'Uncovered' }
+				{ refusal: 'Uncovered' },
+				{ refusal: 'InvalidDelegationChain' }
 			])('gives the allowance back after $refusal', async ({ refusal }) => {
 				const approveSpy = vi.spyOn(icrcLedgerApi, 'approve').mockResolvedValue(1n);
 				vi.spyOn(backendApi, 'createTip').mockRejectedValue({ [refusal]: null });
