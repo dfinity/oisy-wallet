@@ -299,6 +299,11 @@ impl TipEnv {
             .collect()
     }
 
+    /// What a submitted `create_tip` answered.
+    fn create_reply(&self, message: RawMessageId) -> Result<(), TipError> {
+        decode_one(&self.pic_setup.pic.await_call(message).unwrap()).unwrap()
+    }
+
     /// A create on `ledger` rather than the env's own, with the tip id as its
     /// claim code.
     fn create_on(&self, ledger: Principal, tip_id: &str) -> Result<(), TipError> {
@@ -2220,6 +2225,52 @@ fn ledger_calls_open_at_once_are_capped_for_creates_and_claims_together() {
             "no place was lost"
         );
     }
+}
+
+#[test]
+fn creates_on_other_ledgers_cannot_use_up_the_create_budget_of_listed_ledgers() {
+    // The shared budget of creates on unlisted ledgers, a minute.
+    const CREATES_A_MINUTE: usize = 150;
+    let env = setup_tips();
+    // As in `ledger_calls_open_at_once_are_capped_for_creates_and_claims_together`:
+    // the test default leaves too little liquid for this many open calls.
+    env.pic_setup
+        .pic
+        .add_cycles(env.pic_setup.canister_id(), 80_000_000_000_000);
+    // Spread over fresh accounts to stay inside the per-caller limit of 20 a minute.
+    let senders: Vec<Principal> = (0..CREATES_A_MINUTE.div_ceil(15))
+        .map(|i| env.ii_sender(&format!("create-pool-sender-{i}")))
+        .collect();
+    let places_per_ledger = usize::try_from(MAX_OPEN_CALLS_PER_TIP_LEDGER).unwrap();
+    let ledgers = env.deploy_uncovered_ledgers(CREATES_A_MINUTE.div_ceil(places_per_ledger));
+
+    // A minute's creates on unlisted ledgers use up their shared budget. Sent in
+    // batches that fit the open-call places, so none is turned away for those.
+    let places = usize::try_from(MAX_OPEN_TIP_LEDGER_CALLS).unwrap();
+    for batch in 0..CREATES_A_MINUTE.div_ceil(places) {
+        let count = places.min(CREATES_A_MINUTE - batch * places);
+        let prefix = format!("pool-{batch}");
+        for (_, message) in env.submit_creates_spread(&senders, &ledgers, count, &prefix) {
+            assert_eq!(env.create_reply(message), Err(TipError::Uncovered));
+        }
+    }
+    let late = env.ii_sender("create-pool-late");
+    let Err(TipError::RateLimited(limit)) =
+        env.create_reply(env.submit_create_on(ledgers[0], late, "pool-over"))
+    else {
+        panic!("the budget of creates on unlisted ledgers is used up");
+    };
+    assert_eq!(limit.max_calls, u32::try_from(CREATES_A_MINUTE).unwrap());
+
+    // A create on a ledger the backend lists still gets through.
+    let listed = env.deploy_uncovered_ledger_at(
+        Principal::from_text("mxzaz-hqaaa-aaaar-qaada-cai").expect("the ckBTC ledger's id"),
+    );
+    assert_eq!(
+        env.create_reply(env.submit_create_on(listed, late, "pool-listed")),
+        Err(TipError::Uncovered),
+        "creates on listed ledgers have a budget of their own"
+    );
 }
 
 /// A ledger's reply is paid for in full when it arrives, before the backend can

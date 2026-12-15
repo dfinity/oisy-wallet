@@ -164,6 +164,12 @@ enum Share {
     Unlisted,
 }
 
+/// Whether `ledger` is one of [`LISTED_TIP_LEDGERS`], whose tips have shares of
+/// the backend's shared limits of their own.
+pub(crate) fn is_listed_tip_ledger(ledger: &Principal) -> bool {
+    Share::of(ledger) == Share::Listed
+}
+
 impl Share {
     fn of(ledger: &Principal) -> Self {
         let id = ledger.to_text();
