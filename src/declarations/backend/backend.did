@@ -825,7 +825,10 @@ type ExtV2Token = record { canister_id : principal };
 //
 // Also the argument of `set_frontend_api_keys` in the Candid interface, which merges records of
 // the same shape: there a key left as `None` keeps its stored value.
-type FrontendApiKeys = record { etherscan_api_key : opt text };
+type FrontendApiKeys = record {
+	etherscan_api_key : opt text;
+	coingecko_api_key : opt text
+};
 type GetActiveUserTransactionsResponse = record {
 	// The user has seen every record updated at or before this time, on whichever device they
 	// saw it, so a record reads as unread only once it changes after this. Zero until the user
