@@ -112,6 +112,35 @@ Apply with `#[update(guard = "caller_is_X")]` /
 `#[query(guard = "caller_is_X")]`. New guards live in
 `utils/guards.rs`.
 
+## Rate limits — a shared tier only behind the Internet Identity check
+
+Rate-limit every update per caller, in
+[`utils/rate_limiter.rs`](../../../src/backend/src/utils/rate_limiter.rs). A
+tier shared by all callers is what bounds a flood spread over many
+principals, and principals cost nothing to make, so:
+
+- Give a shared tier only to paid work (a vetKD derivation, ledger or HTTP
+  calls), and check it with `TieredRateLimiter::check_caller_verified`, which
+  runs the Internet Identity check (`delegation::require_caller_ii_delegation`)
+  between the caller's own tiers and the shared ones. A caller the check
+  refuses spends one call of its own budget and none of the shared one, so keys
+  made by a script cannot use the shared tier up for every other caller. The
+  frontend sends `extractIIDelegationChain(identity)` with these calls.
+  Examples: `create_tip`, `get_personal_notes_encrypted_vetkey`,
+  `get_tip_encrypted_vetkey`.
+- Cheap work, or work only on the caller's own records, gets per-caller tiers
+  only (`TieredRateLimiter::without_shared_tiers`): a shared tier there bounds
+  no cost and only lets one person with many principals turn every other caller
+  away. Examples: `claim_tip`, `cancel_tip`, `set_tip_secret`.
+- When someone other than the caller decides whether paid work fails and can
+  be tried again, key its limit by that party. A refused tip payout puts the
+  tip back for its code to be claimed again from any principal, so `claim_tip`
+  charges each payout that does not pay out to the tip's sender
+  (`FAILED_TIP_PAYOUT_RATE_LIMITER`), not to the claimer.
+- A value that is the same for every caller is cached after the first call and
+  gets an ordinary per-caller `RateLimiter`: `get_personal_notes_vetkey_public_key`,
+  `get_tip_vetkey_public_key`.
+
 ## Endpoint shape
 
 ```rust
@@ -179,7 +208,10 @@ is nothing to match it against.
   follow it: the same stamp **and** the same `to` account. A transfer to
   another account is a new transaction, so the first payout and the second
   would both execute. Tips hand a claim left without an answer to its own
-  claimer only (`TipRecord::is_claimable_by`).
+  claimer only (`TipRecord::is_claimable_by`), and only while the ledger can
+  still deduplicate the retry: past `TIP_PAYOUT_DEDUP_WINDOW_NS` such a claim is
+  not retried at all, since a fresh stamp would make it a new transaction
+  (`TipRecord::is_claimable`).
 - Deduplication narrows the ambiguous window; it does not replace the invariant
   that makes a second payout impossible. For tips that is the allowance covering
   exactly one payout. Keep both.

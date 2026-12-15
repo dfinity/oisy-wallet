@@ -11,7 +11,7 @@
 use candid::{CandidType, Deserialize, Nat, Principal};
 use serde_bytes::ByteBuf;
 
-use super::signer::RateLimitError;
+use super::{delegation::IIDelegationChain, signer::RateLimitError};
 
 /// Maximum number of *active* (unexpired, unclaimed, uncancelled) tips one
 /// sender may have outstanding. Each active tip holds an allowance against the
@@ -40,6 +40,16 @@ pub const MAX_OPEN_TIP_LEDGER_CALLS: u32 = 50;
 /// is answered with [`TipError::RateLimited`] before anything leaves the
 /// canister.
 pub const MAX_OPEN_CALLS_PER_TIP_LEDGER: u32 = 5;
+
+/// Most payouts of one sender's tips that may fail within an hour.
+///
+/// A refused payout puts the tip back, so its code can call the ledger again
+/// from any principal, and whether a payout pays is up to the sender. Each
+/// payout that does not pay out is therefore charged to the tip's sender, and a
+/// claim of one of their tips over this is answered with
+/// [`TipError::RateLimited`] before anything leaves the canister. `u32` because
+/// [`RateLimitError::max_calls`] carries it.
+pub const MAX_FAILED_TIP_PAYOUTS_PER_SENDER: u32 = 20;
 
 /// Upper bound on the stored `tip_id`, in bytes. The client generates a
 /// 128-bit random id, base64url-encoded (22 ASCII characters); this is
@@ -96,7 +106,8 @@ pub const TIP_CLAIM_IN_FLIGHT_TIMEOUT_NS: u64 = 5 * 60 * 1_000_000_000;
 /// up to [`MAX_TIP_EXPIRY_NS`], so it cannot hold one identity for its whole
 /// life; an hour of headroom under the ledger's window means a retry is never
 /// refused merely for being stale, at the cost of the ledger no longer being
-/// able to say what became of an attempt older than this.
+/// able to say what became of an attempt older than this. A claim left without
+/// an answer is therefore not retried past it.
 pub const TIP_PAYOUT_DEDUP_WINDOW_NS: u64 = 23 * 60 * 60 * 1_000_000_000;
 
 /// How many payouts the ledger may refuse before the tip ends.
@@ -153,6 +164,9 @@ pub struct CreateTipRequest {
     pub message: Option<String>,
     /// SHA-256 of the claim code held in the link fragment.
     pub claim_code_hash: ByteBuf,
+    /// The sender's Internet Identity delegation chain, checked before the
+    /// limit shared by all senders. Controllers need none.
+    pub ii_delegation_chain: Option<IIDelegationChain>,
 }
 
 /// Identifies a tip **and** proves the caller holds its link.
@@ -345,6 +359,11 @@ pub enum TipError {
     },
     RateLimited(RateLimitError),
     InternalError {
+        msg: String,
+    },
+    /// The caller's Internet Identity delegation chain is missing or did not
+    /// pass the check that comes before creating a tip or deriving its vetKey.
+    InvalidDelegationChain {
         msg: String,
     },
 }

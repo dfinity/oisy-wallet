@@ -95,6 +95,13 @@ impl TipRecord {
     /// Whether a claim may proceed: the tip is unexpired and either untouched
     /// or left in flight by a claim that never came back (see
     /// [`TIP_CLAIM_IN_FLIGHT_TIMEOUT_NS`]).
+    ///
+    /// A claim left in flight only while its payout's stamp is inside
+    /// [`TIP_PAYOUT_DEDUP_WINDOW_NS`]: a retry with that stamp is the same
+    /// transaction to the ledger, and one past it would be a new one that could
+    /// pay a second time if the first payout landed. Past the window the tip is
+    /// claimable by nobody and ends at its deadline; if the first payout did not
+    /// land, the tokens stay with the sender.
     pub fn is_claimable(&self, now_ns: u64) -> bool {
         if self.is_expired(now_ns) {
             return false;
@@ -103,6 +110,9 @@ impl TipRecord {
             TipState::Reserved => true,
             TipState::Claiming { started_at_ns, .. } => {
                 now_ns.saturating_sub(*started_at_ns) >= TIP_CLAIM_IN_FLIGHT_TIMEOUT_NS
+                    && self.payout_created_at_ns.is_some_and(|pinned| {
+                        now_ns.saturating_sub(pinned) < TIP_PAYOUT_DEDUP_WINDOW_NS
+                    })
             }
             TipState::Claimed { .. } | TipState::Cancelled => false,
         }
@@ -158,18 +168,17 @@ impl TipRecord {
     /// deduplicate against it, and renewed once it has aged past
     /// [`TIP_PAYOUT_DEDUP_WINDOW_NS`] — a stamp the ledger would answer `TooOld`
     /// for is worse than no stamp, since it refuses the retry instead of
-    /// resolving it. Renewing is the point at which the previous attempt's
-    /// outcome stops being knowable: nothing below the ledger can tell whether
-    /// it landed, and the allowance covering exactly one payout is what still
-    /// keeps a tip from paying twice.
+    /// resolving it. Only a tip with no payout in doubt gets this far with an old
+    /// stamp: every earlier attempt was answered with a refusal, so none of them
+    /// landed. A claim left without an answer is not claimable past the window
+    /// ([`Self::is_claimable`]), because its retry would then be a new transaction.
     ///
     /// What the stamp cannot cover alone: a transaction's identity also covers the
     /// `to` account, so only a retry by the *same claimer* is recognised. That is
     /// why a claim whose answer never came back passes to its own claimer only
     /// ([`Self::is_claimable_by`]): if A's payout landed and its answer was lost,
     /// A retrying is told it worked, and B is told `NotFound` instead of sending a
-    /// second transaction. A retry past [`TIP_PAYOUT_DEDUP_WINDOW_NS`] is the open
-    /// question that remains.
+    /// second transaction.
     ///
     /// Returns the stamp alongside the record so the caller never has to unwrap
     /// the `Option` it has just filled in.
@@ -669,13 +678,16 @@ mod tests {
     #[test]
     fn an_in_flight_claim_blocks_others_until_it_times_out() {
         let started = 1_000 * ONE_SEC;
-        let tip = record(
-            TipState::Claiming {
-                claimer: principal(2),
-                started_at_ns: started,
-            },
-            started + MAX_TIP_EXPIRY_NS,
-        );
+        let tip = TipRecord {
+            payout_created_at_ns: Some(started),
+            ..record(
+                TipState::Claiming {
+                    claimer: principal(2),
+                    started_at_ns: started,
+                },
+                started + MAX_TIP_EXPIRY_NS,
+            )
+        };
 
         assert!(tip.has_claim_in_flight(started));
         assert!(
@@ -702,13 +714,16 @@ mod tests {
         let claimer = principal(2);
         let started = 1_000 * ONE_SEC;
         let lapsed = started + TIP_CLAIM_IN_FLIGHT_TIMEOUT_NS;
-        let tip = record(
-            TipState::Claiming {
-                claimer,
-                started_at_ns: started,
-            },
-            started + MAX_TIP_EXPIRY_NS,
-        );
+        let tip = TipRecord {
+            payout_created_at_ns: Some(started),
+            ..record(
+                TipState::Claiming {
+                    claimer,
+                    started_at_ns: started,
+                },
+                started + MAX_TIP_EXPIRY_NS,
+            )
+        };
 
         assert!(
             !tip.is_claimable_by(claimer, started),
@@ -727,6 +742,45 @@ mod tests {
         assert!(
             untouched.is_claimable_by(principal(3), started),
             "an untouched tip is open to whoever holds the link"
+        );
+    }
+
+    /// A claim left without an answer is retried only while the ledger can match
+    /// the retry to it; past the stamp's window nobody can claim the tip.
+    #[test]
+    fn a_claim_left_without_an_answer_is_not_retried_past_its_stamps_window() {
+        let claimer = principal(2);
+        let started = 1_000 * ONE_SEC;
+        let tip = TipRecord {
+            payout_created_at_ns: Some(started),
+            ..record(
+                TipState::Claiming {
+                    claimer,
+                    started_at_ns: started,
+                },
+                started + MAX_TIP_EXPIRY_NS,
+            )
+        };
+
+        assert!(
+            tip.is_claimable_by(claimer, started + TIP_PAYOUT_DEDUP_WINDOW_NS - 1),
+            "its retry is still the same transaction"
+        );
+        let past = started + TIP_PAYOUT_DEDUP_WINDOW_NS;
+        assert!(
+            !tip.is_claimable_by(claimer, past),
+            "past the window a retry would be a new transaction"
+        );
+        assert!(!tip.is_claimable(past));
+        assert!(!tip.has_claim_in_flight(past));
+
+        let unstamped = TipRecord {
+            payout_created_at_ns: None,
+            ..tip
+        };
+        assert!(
+            !unstamped.is_claimable(started + TIP_CLAIM_IN_FLIGHT_TIMEOUT_NS),
+            "a claim with no stamp to match is not retried either"
         );
     }
 

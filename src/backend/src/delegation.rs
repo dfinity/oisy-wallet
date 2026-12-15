@@ -4,6 +4,7 @@ use candid::Principal;
 use ic_canister_sig_creation::{
     delegation_signature_msg, CanisterSigPublicKey, DELEGATION_SIG_DOMAIN,
 };
+use ic_cdk::api::is_controller;
 use ic_signature_verification::verify_canister_sig;
 use sha2::{Digest, Sha256};
 use shared::types::delegation::IIDelegationChain;
@@ -118,6 +119,26 @@ pub fn require_ii_delegation(
     }
 
     Ok(())
+}
+
+/// [`require_ii_delegation`] for `caller` with this canister's II configuration, controllers
+/// let through.
+pub fn require_caller_ii_delegation(
+    chain: Option<&IIDelegationChain>,
+    caller: Principal,
+    now_ns: u64,
+) -> Result<(), String> {
+    let (ii_canister_ids, root_key, guard_enabled) = read_ii_verification_config();
+
+    require_ii_delegation(
+        chain,
+        is_controller(&caller),
+        caller,
+        &ii_canister_ids,
+        &root_key,
+        now_ns,
+        guard_enabled,
+    )
 }
 
 /// SHA-256 over everything the check depends on besides the caller and the time: the whole chain,
