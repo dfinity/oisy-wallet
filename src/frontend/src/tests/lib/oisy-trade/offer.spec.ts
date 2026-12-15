@@ -294,6 +294,45 @@ describe('calculateOisyTradeOffer', () => {
 		});
 	});
 
+	describe('a Buy whose minimum lies past the level the typed spend stops at', () => {
+		// A 0.01 ICP lot and a 5 USDT floor. 5 USDT stops at the 1.545 level, but the 3.24 ICP
+		// that clears the floor there would cost 5.0058 USDT, more than these two levels hold.
+		const base = request(offerCases[3]);
+		const pair = { ...base.pair, lot_size: 1_000_000n, min_notional: 5_000_000n };
+		const shallow = [
+			{ price: 1_540_000n, quantity: 100_000_000n },
+			{ price: 1_545_000n, quantity: 224_000_000n }
+		];
+		const buyAt = ({ sourceAmount, asks }: { sourceAmount: bigint; asks: PriceLevel[] }) =>
+			calculateOisyTradeOffer({ ...base, pair, sourceAmount, depth: { bids: [], asks } });
+
+		it('names no amount when no level can fill an order worth the floor', () => {
+			expect(buyAt({ sourceAmount: 5_000_000n, asks: shallow })).toEqual({
+				ok: false,
+				reason: 'below_min_notional' satisfies OisyTradeOfferRejection
+			});
+		});
+
+		it('names the amount the next level needs, which then gets an offer', () => {
+			// At 1.55 USDT the floor needs 3.23 ICP, for 5.0065 USDT.
+			const asks = [...shallow, { price: 1_550_000n, quantity: 100_000_000_000n }];
+
+			expect(buyAt({ sourceAmount: 5_000_000n, asks })).toEqual({
+				ok: false,
+				reason: 'below_min_notional',
+				minSourceAmount: 5_006_500n
+			});
+
+			assert(buyAt({ sourceAmount: 5_006_500n, asks }).ok);
+
+			expect(buyAt({ sourceAmount: 5_006_499n, asks })).toEqual({
+				ok: false,
+				reason: 'below_min_notional',
+				minSourceAmount: 5_006_500n
+			});
+		});
+	});
+
 	describe('a Sell under the floor or one lot', () => {
 		// A 0.01 ICP lot and a 5 USDT floor, as above. Selling 1 ICP clears the lot but is
 		// worth 1.545 USDT; the floor needs 3.24 ICP at that bid.
