@@ -170,6 +170,23 @@ impl TipEnv {
             .expect("claim_tip should reach the handler")
     }
 
+    /// Submits a `claim_tip` without waiting for it.
+    fn submit_claim(&self, claimer: Principal, tip_id: &str, claim_code: &str) -> RawMessageId {
+        self.pic_setup
+            .pic
+            .submit_call(
+                self.pic_setup.canister_id(),
+                claimer,
+                "claim_tip",
+                encode_one(TipClaimRequest {
+                    tip_id: tip_id.to_string(),
+                    claim_code: claim_code.to_string(),
+                })
+                .unwrap(),
+            )
+            .expect("claim_tip should be accepted")
+    }
+
     fn public_tip(&self, caller: Principal, tip_id: &str) -> Result<PublicTip, TipError> {
         self.pic_setup
             .query::<Result<PublicTip, TipError>>(caller, "get_tip", tip_id.to_string())
@@ -1008,9 +1025,21 @@ fn a_senders_failed_payouts_stop_reaching_the_ledger_once_their_budget_is_used()
         Ok(())
     );
     env.approve(tip_id, 0, None);
+    // A second tip of the same sender, for the last payout the budget allows.
+    let second_tip_id = "tip-failing-payouts-second";
+    env.approve(
+        second_tip_id,
+        TIP_AMOUNT + TRANSFER_FEE,
+        Some(expires_at_ns),
+    );
+    assert_eq!(
+        env.create(second_tip_id, claim_code, TIP_AMOUNT, expires_at_ns),
+        Ok(())
+    );
+    env.approve(second_tip_id, 0, None);
 
     // Each from a principal of its own, so no claimer's own limit holds them back.
-    for i in 0..MAX_FAILED_TIP_PAYOUTS_PER_SENDER {
+    for i in 0..MAX_FAILED_TIP_PAYOUTS_PER_SENDER - 1 {
         let claimer = Principal::self_authenticating(format!("failing-payout-{i}"));
         assert_eq!(
             env.claim(claimer, tip_id, claim_code),
@@ -1018,6 +1047,29 @@ fn a_senders_failed_payouts_stop_reaching_the_ledger_once_their_budget_is_used()
             "a payout within the sender's budget reaches the ledger"
         );
     }
+
+    // The last payout the budget allows, and a claim of the other tip started
+    // together with it: the first one in is charged before its ledger call, so
+    // the other finds the budget used up.
+    let together = [
+        (tip_id, "failing-payout-last"),
+        (second_tip_id, "failing-payout-together"),
+    ]
+    .map(|(tip, claimer)| {
+        env.submit_claim(Principal::self_authenticating(claimer), tip, claim_code)
+    });
+    let mut answers: Vec<Result<TipClaim, TipError>> = together
+        .into_iter()
+        .map(|claim| decode_one(&env.pic_setup.pic.await_call(claim).unwrap()).unwrap())
+        .collect();
+    answers.sort_by_key(|answer| matches!(answer, Err(TipError::RateLimited(_))));
+    assert!(
+        matches!(
+            answers.as_slice(),
+            [Err(TipError::Uncovered), Err(TipError::RateLimited(_))]
+        ),
+        "one reaches the ledger and the other does not: {answers:?}"
+    );
 
     // Covered again, the tip would pay at once, so a claim turned away now made
     // no ledger call.

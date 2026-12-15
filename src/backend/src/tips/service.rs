@@ -388,7 +388,8 @@ pub fn get_tip_details(request: TipClaimRequest) -> Result<TipDetails, TipError>
 /// principal, so the claimer's own limit bounds nothing here. Each such payout
 /// counts against the tip's sender in [`FAILED_TIP_PAYOUT_RATE_LIMITER`], and
 /// once a sender has used that up, claims of their tips stop before a ledger
-/// place is taken.
+/// place is taken. Every payout is charged before its ledger call and given back
+/// if it pays, so payouts in flight together cannot pass the limit.
 ///
 /// # Errors
 /// Errors are enumerated by [`TipError`].
@@ -434,6 +435,11 @@ pub async fn claim_tip(request: TipClaimRequest) -> Result<TipClaim, TipError> {
         let slot = LedgerCallSlot::acquire(claimer, record.ledger_canister_id)
             .map_err(TipError::RateLimited)?;
 
+        // Charged now and given back if the payout pays, so payouts in flight at
+        // the same time count against the sender's budget too. In the same
+        // borrow as the check above, so no other claim comes between them.
+        FAILED_TIP_PAYOUT_RATE_LIMITER.with(|limiter| limiter.record(record.sender, now));
+
         // Pinned here rather than at the call below, and committed with the
         // reservation: a stamp the retry cannot read back is no stamp at all.
         let (claiming, payout_created_at_ns) = record.start_claim(claimer, now);
@@ -471,9 +477,10 @@ pub async fn claim_tip(request: TipClaimRequest) -> Result<TipClaim, TipError> {
     )
     .await;
 
-    // Every payout that did not come back paid, refused or unanswered alike.
-    if transfer.is_err() {
-        FAILED_TIP_PAYOUT_RATE_LIMITER.with(|limiter| limiter.record(record.sender, time()));
+    // A payout that paid gives its charge back. One that did not, refused or
+    // unanswered alike, keeps it.
+    if transfer.is_ok() {
+        FAILED_TIP_PAYOUT_RATE_LIMITER.with(|limiter| limiter.forget(record.sender, now));
     }
 
     match transfer {

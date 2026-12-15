@@ -146,9 +146,10 @@ thread_local! {
     /// [`MAX_FAILED_TIP_PAYOUTS_PER_SENDER`] an hour, keyed by the tip's sender
     /// rather than by the claimer.
     ///
-    /// `claim_tip` checks it once the code has matched and before the ledger
-    /// call, and charges it for every payout that does not come back paid,
-    /// refused or unanswered alike. Keyed by sender, the failures of one
+    /// `claim_tip` checks it once the code has matched and charges it before the
+    /// ledger call, so payouts in flight together count too. A payout that pays
+    /// gives its charge back; one that does not, refused or unanswered alike,
+    /// keeps it. Keyed by sender, the failures of one
     /// sender's tips hold back the claims of that sender's tips only; a budget
     /// shared by every claim would let them hold back every claimer.
     pub(crate) static FAILED_TIP_PAYOUT_RATE_LIMITER: RateLimiter =
@@ -384,6 +385,25 @@ impl RateLimiter {
         }
 
         caller_calls.push_back(now_ns);
+    }
+
+    /// Takes back one call [`Self::record`] stored for `caller` at `at_ns`, for
+    /// a call charged before it is known whether it counts. Does nothing if
+    /// there is no such call.
+    pub fn forget(&self, caller: Principal, at_ns: u64) {
+        let mut calls = self.calls.borrow_mut();
+        let Some(caller_calls) = calls.get_mut(&caller) else {
+            return;
+        };
+        if let Some(index) = caller_calls
+            .iter()
+            .position(|&timestamp| timestamp == at_ns)
+        {
+            caller_calls.remove(index);
+        }
+        if caller_calls.is_empty() {
+            calls.remove(&caller);
+        }
     }
 
     /// Bounds heap growth: once the tracked-principal map exceeds
@@ -718,6 +738,35 @@ mod tests {
         // t=9 → window_start=4; calls at t=3 evicted → [t=5, t=7, t=9]
         assert!(rl.check_at(caller, 9 * ONE_SEC).is_ok());
         assert!(rl.check_at(caller, 9 * ONE_SEC).is_err());
+    }
+
+    /// A call taken back frees its place at once, only one call is taken back
+    /// per `forget`, and a caller with nothing left is no longer tracked.
+    #[test]
+    fn a_forgotten_call_frees_its_place() {
+        let rl = RateLimiter::new(2, 60 * ONE_SEC);
+        let caller = test_principal(1);
+        rl.record(caller, ONE_SEC);
+        rl.record(caller, ONE_SEC);
+        assert!(rl.check_only(caller, ONE_SEC).is_err());
+
+        rl.forget(caller, ONE_SEC);
+        assert!(rl.check_only(caller, ONE_SEC).is_ok());
+        rl.record(caller, ONE_SEC);
+        assert!(
+            rl.check_only(caller, ONE_SEC).is_err(),
+            "one call back, not both"
+        );
+
+        rl.forget(caller, 2 * ONE_SEC);
+        assert!(
+            rl.check_only(caller, ONE_SEC).is_err(),
+            "a call never recorded frees nothing"
+        );
+
+        rl.forget(caller, ONE_SEC);
+        rl.forget(caller, ONE_SEC);
+        assert_eq!(rl.tracked_callers(), 0);
     }
 
     #[test]
