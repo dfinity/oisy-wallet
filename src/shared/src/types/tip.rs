@@ -21,17 +21,22 @@ use super::{delegation::IIDelegationChain, signer::RateLimitError};
 pub const MAX_TIPS_PER_USER: usize = 100;
 
 /// Most calls the canister keeps open at once to the ledgers tips name, creates
-/// and claims together.
+/// and claims together, in each of two shares: one for the ledgers the backend
+/// lists (ICP and the main ck tokens) and one for every other ledger. Calls to
+/// other ledgers never take a place from the listed ones, and at most twice this
+/// many are open in total.
 ///
 /// The ledger is whichever canister the sender named, and every open call holds
 /// the cycles the system sets aside for its reply until the ledger answers or
 /// the call's deadline passes. How many calls are open follows the request rate,
-/// so this cap is what bounds what the feature holds at any moment. A create or
+/// so this cap is what bounds what the feature holds at any moment, out of the
+/// same balance every other call of the canister draws on. A create or
 /// claim over it is answered with [`TipError::RateLimited`] before anything
 /// leaves the canister. `u32` because [`RateLimitError::max_calls`] carries it.
 pub const MAX_OPEN_TIP_LEDGER_CALLS: u32 = 50;
 
-/// Most of the [`MAX_OPEN_TIP_LEDGER_CALLS`] that may be open to one ledger.
+/// Most of the [`MAX_OPEN_TIP_LEDGER_CALLS`] that may be open to one ledger the
+/// backend does not list. A listed ledger has no cap of its own.
 ///
 /// A ledger is no longer called once a reply from it was over the size the
 /// backend accepts, but every call already open to it by then still pays for
