@@ -338,11 +338,18 @@ export const calculateOisyTradeOffer = ({
 	const baseUnit = 10n ** BigInt(pair.base.metadata.decimals);
 
 	// The smallest amount the book takes depends on the book alone, not on the amount typed,
-	// so every refusal of an amount too small names the same one.
+	// so every refusal of an amount too small names the same one — unless it is not above
+	// the amount refused. At a level boundary the rounded notional can drop as the amount
+	// grows, so an amount above the minimum can be refused too, and naming the minimum
+	// then would contradict the refusal.
 	const rejectTooSmall = (reason: OisyTradeOfferRejection): OisyTradeOfferResult => {
 		const minSourceAmount = calculateOisyTradeMinimum({ pair, side, depth })?.sourceAmount;
 
-		return { ok: false, reason, ...(nonNullish(minSourceAmount) && { minSourceAmount }) };
+		return {
+			ok: false,
+			reason,
+			...(nonNullish(minSourceAmount) && minSourceAmount > sourceAmount && { minSourceAmount })
+		};
 	};
 
 	// A Sell spends the base token outright, so its quantity is on the lot grid

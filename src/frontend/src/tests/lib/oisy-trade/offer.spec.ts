@@ -333,6 +333,34 @@ describe('calculateOisyTradeOffer', () => {
 		});
 	});
 
+	describe('a Buy refused in the gap a level boundary leaves', () => {
+		// A 0.01 ICP lot and a 5 USDT floor. 3.34 ICP at 1.50 USDT is worth 5.01 USDT, so
+		// spending 5.01 fills. Spending 5.011 reaches the 1.51 level, where it buys only
+		// 3.31 ICP, worth 4.9981 USDT.
+		const base = request(offerCases[3]);
+		const pair = { ...base.pair, lot_size: 1_000_000n, min_notional: 5_000_000n };
+		const asks = [
+			{ price: 1_500_000n, quantity: 334_000_000n },
+			{ price: 1_510_000n, quantity: 100_000_000_000n }
+		];
+		const buyAt = (sourceAmount: bigint) =>
+			calculateOisyTradeOffer({ ...base, pair, sourceAmount, depth: { bids: [], asks } });
+
+		it('names the minimum for an amount below it', () => {
+			expect(buyAt(5_000_000n)).toEqual({
+				ok: false,
+				reason: 'below_min_notional' satisfies OisyTradeOfferRejection,
+				minSourceAmount: 5_010_000n
+			});
+
+			assert(buyAt(5_010_000n).ok);
+		});
+
+		it('names no minimum for an amount above it, which the refusal would contradict', () => {
+			expect(buyAt(5_011_000n)).toEqual({ ok: false, reason: 'below_min_notional' });
+		});
+	});
+
 	describe('a Sell under the floor or one lot', () => {
 		// A 0.01 ICP lot and a 5 USDT floor, as above. Selling 1 ICP clears the lot but is
 		// worth 1.545 USDT; the floor needs 3.24 ICP at that bid.
