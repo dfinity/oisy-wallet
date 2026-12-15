@@ -32,6 +32,7 @@
 //!
 //! Every reply is held to [`MAX_LEDGER_REPLY_BYTES`] before it is decoded, and a
 //! ledger that sends a larger one is not called again: see [`check_reply_size`].
+//! It is then decoded with a limit on the work that takes: see [`decode_reply`].
 //!
 //! An earlier version of this comment claimed the existing client "speaks the
 //! cycles ledger's dialect — `icrc_2_approve`, with underscores". That was
@@ -44,7 +45,7 @@ use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
 };
 
-use candid::{Nat, Principal};
+use candid::{decode_one_with_config, CandidType, DecoderConfig, Deserialize, Nat, Principal};
 use ic_cdk::call::{Call, CallFailed, RejectCode};
 // Re-exported so callers keep importing the ledger shapes from the module that
 // speaks to the ledger.
@@ -361,6 +362,36 @@ fn check_reply_size(ledger: Principal, method: &str, reply_bytes: usize) -> Resu
     ))
 }
 
+/// The most work decoding one ledger reply may take, in Candid's cost units.
+///
+/// Candid counts about four units for each byte of the type description at the
+/// head of a reply and about one for each byte of the values after it, so a
+/// reply within [`MAX_LEDGER_REPLY_BYTES`] that holds the answer and nothing
+/// else decodes well within this. Anything a reply holds besides the answer is
+/// stepped over, at fifty times its cost here.
+const LEDGER_REPLY_DECODING_QUOTA: usize = 4 * MAX_LEDGER_REPLY_BYTES;
+
+/// The most work stepping over what a ledger reply holds besides the answer may
+/// take, in the same units: Candid's suggested figure, and the one ic-cdk sets
+/// for every endpoint's arguments.
+const LEDGER_REPLY_SKIPPING_QUOTA: usize = 10_000;
+
+/// Decodes a ledger's reply within [`LEDGER_REPLY_DECODING_QUOTA`] and
+/// [`LEDGER_REPLY_SKIPPING_QUOTA`].
+///
+/// `Response::candid` sets neither, which suits bytes the canister wrote itself
+/// rather than bytes from a canister the sender named.
+fn decode_reply<T>(reply: &[u8]) -> Result<T, candid::Error>
+where
+    T: CandidType + for<'de> Deserialize<'de>,
+{
+    let mut config = DecoderConfig::new();
+    config
+        .set_decoding_quota(LEDGER_REPLY_DECODING_QUOTA)
+        .set_skipping_quota(LEDGER_REPLY_SKIPPING_QUOTA);
+    decode_one_with_config(reply, &config)
+}
+
 /// The ledger's current transfer fee, needed to size the minimum tip and to
 /// check that an allowance covers a payout plus its fee.
 ///
@@ -376,9 +407,7 @@ pub async fn fee(ledger: Principal) -> Result<Nat, String> {
         .await
         .map_err(|err| format!("icrc1_fee call failed: {err:?}"))?;
     check_reply_size(ledger, "icrc1_fee", response.len())?;
-    response
-        .candid::<Nat>()
-        .map_err(|err| format!("icrc1_fee decode failed: {err:?}"))
+    decode_reply::<Nat>(&response).map_err(|err| format!("icrc1_fee decode failed: {err:?}"))
 }
 
 /// The allowance an account has granted to a spender account.
@@ -395,8 +424,7 @@ pub async fn allowance(ledger: Principal, args: AllowanceArgs) -> Result<Allowan
         .await
         .map_err(|err| format!("icrc2_allowance call failed: {err:?}"))?;
     check_reply_size(ledger, "icrc2_allowance", response.len())?;
-    response
-        .candid::<Allowance>()
+    decode_reply::<Allowance>(&response)
         .map_err(|err| format!("icrc2_allowance decode failed: {err:?}"))
 }
 
@@ -460,16 +488,15 @@ pub async fn transfer_from(
     // `Result` is what candid's `variant { Ok; Err }` decodes into, so the named
     // wrapper enum this used to carry was a third copy of the same shape.
     classify(
-        response
-            .candid::<Result<Nat, TransferFromError>>()
-            .map_err(|err| {
-                TransferFromCallError::Failed(format!("icrc2_transfer_from decode failed: {err:?}"))
-            })?,
+        decode_reply::<Result<Nat, TransferFromError>>(&response).map_err(|err| {
+            TransferFromCallError::Failed(format!("icrc2_transfer_from decode failed: {err:?}"))
+        })?,
     )
 }
 
 #[cfg(test)]
 mod tests {
+    use candid::{encode_args, encode_one};
     use ic_cdk::call::{CallPerformFailed, CallRejected, InsufficientLiquidCycleBalance};
     use pretty_assertions::assert_eq;
 
@@ -484,6 +511,15 @@ mod tests {
             raw_reject_code,
             "rejected".to_string(),
         ))
+    }
+
+    /// `value`'s encoding followed by a second value, a vector of `u32::MAX`
+    /// empty elements, which takes five bytes.
+    fn followed_by_long_empty_vector(value: impl CandidType) -> Vec<u8> {
+        let mut reply = encode_args((value, vec![(); 1])).unwrap();
+        assert_eq!(reply.pop(), Some(1), "the vector's length is the last byte");
+        reply.extend([0xff, 0xff, 0xff, 0xff, 0x0f]);
+        reply
     }
 
     /// The case this module exists to get right. A payout whose answer never
@@ -763,5 +799,90 @@ mod tests {
         assert!(refused.contains(&ledger(MAX_REFUSED_LEDGERS)));
         assert_eq!(refused.members.len(), MAX_REFUSED_LEDGERS);
         assert_eq!(refused.oldest_first.len(), MAX_REFUSED_LEDGERS);
+    }
+
+    /// Every answer the three methods can give decodes within the quotas, up to
+    /// a reply as large as [`MAX_LEDGER_REPLY_BYTES`] lets through.
+    #[test]
+    fn every_ledger_answer_decodes_within_the_quotas() {
+        let large = Nat::from(u128::MAX);
+        assert_eq!(
+            decode_reply::<Nat>(&encode_one(&large).unwrap()).unwrap(),
+            large
+        );
+
+        let allowance = Allowance {
+            allowance: large.clone(),
+            expires_at: Some(u64::MAX),
+        };
+        assert_eq!(
+            decode_reply::<Allowance>(&encode_one(&allowance).unwrap()).unwrap(),
+            allowance
+        );
+
+        let generic_error = |message: String| TransferFromError::GenericError {
+            error_code: large.clone(),
+            message,
+        };
+        // The message that fills the reply to the limit. Its length takes a
+        // second byte once it passes 127.
+        let shortest = encode_one(Err::<Nat, _>(generic_error(String::new()))).unwrap();
+        let at_the_limit: Result<Nat, TransferFromError> = Err(generic_error(
+            "x".repeat(MAX_LEDGER_REPLY_BYTES - shortest.len() - 1),
+        ));
+        assert_eq!(
+            encode_one(&at_the_limit).unwrap().len(),
+            MAX_LEDGER_REPLY_BYTES
+        );
+
+        for answer in [
+            Ok(large.clone()),
+            Err(TransferFromError::BadFee {
+                expected_fee: large.clone(),
+            }),
+            Err(TransferFromError::BadBurn {
+                min_burn_amount: large.clone(),
+            }),
+            Err(TransferFromError::InsufficientFunds {
+                balance: large.clone(),
+            }),
+            Err(TransferFromError::InsufficientAllowance {
+                allowance: large.clone(),
+            }),
+            Err(TransferFromError::TooOld),
+            Err(TransferFromError::CreatedInFuture {
+                ledger_time: u64::MAX,
+            }),
+            Err(TransferFromError::Duplicate {
+                duplicate_of: large.clone(),
+            }),
+            Err(TransferFromError::TemporarilyUnavailable),
+            at_the_limit,
+        ] {
+            assert_eq!(
+                decode_reply::<Result<Nat, TransferFromError>>(&encode_one(&answer).unwrap())
+                    .unwrap(),
+                answer
+            );
+        }
+    }
+
+    /// A reply that holds more than the answer stops decoding once stepping over
+    /// the rest reaches the quota, for each of the three methods.
+    #[test]
+    fn a_reply_holding_more_than_the_answer_stops_at_the_quota() {
+        let stopped = |err: candid::Error| format!("{err:?}").contains("cost exceeds the limit");
+
+        let fee = followed_by_long_empty_vector(nat(10));
+        assert!(decode_reply::<Nat>(&fee).is_err_and(stopped));
+
+        let allowance = followed_by_long_empty_vector(Allowance {
+            allowance: nat(0),
+            expires_at: None,
+        });
+        assert!(decode_reply::<Allowance>(&allowance).is_err_and(stopped));
+
+        let payout = followed_by_long_empty_vector(Ok::<Nat, TransferFromError>(nat(1)));
+        assert!(decode_reply::<Result<Nat, TransferFromError>>(&payout).is_err_and(stopped));
     }
 }

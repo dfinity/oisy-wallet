@@ -204,6 +204,14 @@ is nothing to match it against.
   (`TIP_PAYOUT_DEDUP_WINDOW_NS`).
 - `CreatedInFuture` is a plain failure: nothing was written, and the same stamp
   is accepted once the ledger's clock passes it.
+- After an attempt with no answer, let only a retry the ledger can deduplicate
+  follow it: the same stamp **and** the same `to` account. A transfer to
+  another account is a new transaction, so the first payout and the second
+  would both execute. Tips hand a claim left without an answer to its own
+  claimer only (`TipRecord::is_claimable_by`), and only while the ledger can
+  still deduplicate the retry: past `TIP_PAYOUT_DEDUP_WINDOW_NS` such a claim is
+  not retried at all, since a fresh stamp would make it a new transaction
+  (`TipRecord::is_claimable`).
 - Deduplication narrows the ambiguous window; it does not replace the invariant
   that makes a second payout impossible. For tips that is the allowance covering
   exactly one payout. Keep both.
@@ -240,13 +248,17 @@ answers when it likes and with what it likes, so:
   open to it by then still pay, so also cap the calls open to any one canister
   you do not trust. A trusted one needs no such cap: its replies are small, and
   a cap would only hold back its most used token.
+- Decode the reply with a decoding and a skipping quota (a `DecoderConfig` for
+  `decode_one_with_config`), not with `Response::candid`, which sets neither.
+  The size check bounds the bytes; the quotas bound the work of reading them.
 
-Worked example: `LEDGER_CALL_TIMEOUT_SECONDS`, `LedgerCallSlot` and
-`MAX_LEDGER_REPLY_BYTES` with `check_reply_size` in
-[`tips/icrc2.rs`](../../../src/backend/src/tips/icrc2.rs). `LedgerCallSlot` gives
-the ledgers in `LISTED_TIP_LEDGERS` one share of `MAX_OPEN_TIP_LEDGER_CALLS` and
-every other ledger another, so at most twice that is open in total, and holds
-only unlisted ledgers to `MAX_OPEN_CALLS_PER_TIP_LEDGER`. Both caps are in
+Worked example: `LEDGER_CALL_TIMEOUT_SECONDS`, `LedgerCallSlot`,
+`MAX_LEDGER_REPLY_BYTES` with `check_reply_size`, and `decode_reply` with its
+two quotas in [`tips/icrc2.rs`](../../../src/backend/src/tips/icrc2.rs).
+`LedgerCallSlot` gives the ledgers in `LISTED_TIP_LEDGERS` one share of
+`MAX_OPEN_TIP_LEDGER_CALLS` and every other ledger another, so at most twice
+that is open in total, and holds only unlisted ledgers to
+`MAX_OPEN_CALLS_PER_TIP_LEDGER`. Both caps are in
 [`shared::types::tip`](../../../src/shared/src/types/tip.rs).
 
 ## Threshold signatures — chain-fusion signer only
