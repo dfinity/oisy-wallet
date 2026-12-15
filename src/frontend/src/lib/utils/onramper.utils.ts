@@ -80,19 +80,12 @@ const toParamEntries = (params: Partial<OnramperLinkParams>): [string, string][]
 		[]
 	);
 
-const toQueryString = (params: OnramperLinkParams) =>
-	toParamEntries(params)
-		.map(([key, value]) => `${key}=${value}`)
-		.join('&');
-
 /**
  * Build a signed source link for the OnRamper widget, given a set of parameters.
  *
- * The backend canister signs it, so the signing key never reaches the frontend bundle. With a
- * Signature V2 key, the backend signs `apiKey` and every parameter except the display-only
- * `themeName`, and returns the whole signed query: the link is that query plus the theme. Until it
- * holds a V2 key, it signs with V1, only the network wallets, and returns that signature and the
- * signed fragment (`signed_query`), which are appended to the unsigned parameters as before.
+ * The backend canister signs it with OnRamper's Signature V2, so the signing key never reaches the
+ * frontend bundle. It signs `apiKey` and every parameter except the display-only `themeName`, and
+ * returns the whole signed query: the link is that query plus the theme.
  *
  * The token ids are signed too, so OnRamper's lists for the tokens without a built-in id come
  * first. Each list gets at most `ONRAMPER_IDS_WAIT_MS`; one that is not in by then is left out,
@@ -108,7 +101,7 @@ const toQueryString = (params: OnramperLinkParams) =>
  * @param params.toParams - Gives the widget's parameters, with the ids from OnRamper's lists when
  * they came in time.
  * @returns The signed OnRamper source link.
- * @throws If the backend signing call fails (e.g. no signing key or secret is configured).
+ * @throws If the backend signing call fails (e.g. no signing key is configured).
  */
 export const buildOnramperLink = async ({
 	identity,
@@ -118,24 +111,17 @@ export const buildOnramperLink = async ({
 }: BuildOnramperLinkParams): Promise<string> => {
 	const ids = isNullish(onramperIds) ? undefined : await onramperIdsInTime(onramperIds);
 
-	const params = toParams(ids);
-	const { themeName, ...signedParams } = params;
+	const { themeName, ...signedParams } = toParams(ids);
 
-	const signed = await signOnramperWidgetUrlV2({
+	const {
+		V2: { query }
+	} = await signOnramperWidgetUrlV2({
 		identity,
 		params: { apiKey: ONRAMPER_API_KEY, ...Object.fromEntries(toParamEntries(signedParams)) },
 		networkWallets
 	});
 
-	if ('V2' in signed) {
-		return `${ONRAMPER_BASE_URL}?${signed.V2.query}&themeName=${themeName}`;
-	}
-
-	const { signature, signed_query } = signed.V1;
-
-	const signedQuery = signed_query.length > 0 ? `&${signed_query}` : '';
-
-	return `${ONRAMPER_BASE_URL}?apiKey=${ONRAMPER_API_KEY}&${toQueryString(params)}${signedQuery}&signature=${signature}`;
+	return `${ONRAMPER_BASE_URL}?${query}&themeName=${themeName}`;
 };
 
 // EVM addresses are the same in any letter case. Solana mints are not, and never start with `0x`.

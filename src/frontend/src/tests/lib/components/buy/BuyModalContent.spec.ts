@@ -28,14 +28,12 @@ import { render, waitFor } from '@testing-library/svelte';
 import { tick } from 'svelte';
 
 describe('BuyModalContent', () => {
-	const mockSignature = 'a'.repeat(64);
-
 	beforeEach(() => {
 		mockAuthStore();
-		// The V1 fallback keeps every parameter readable in the iframe's URL.
-		vi.spyOn(backendApi, 'signOnramperWidgetUrlV2').mockResolvedValue({
-			V1: { signature: mockSignature, signed_query: '' }
-		});
+		// The signed query echoes the parameters sent to be signed, so the iframe's URL shows them.
+		vi.spyOn(backendApi, 'signOnramperWidgetUrlV2').mockImplementation(({ params }) =>
+			Promise.resolve({ V2: { query: new URLSearchParams(params).toString() } })
+		);
 	});
 
 	afterEach(() => {
