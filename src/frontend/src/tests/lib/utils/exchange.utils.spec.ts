@@ -114,6 +114,39 @@ describe('exchange.utils', () => {
 			});
 		});
 
+		it('skips token with no 24h volume', () => {
+			const mock = createMockIcpSwapToken({
+				volumeUSD24H: '0.000000000000000000'
+			});
+			const result = formatIcpSwapToCoingeckoPrices([mock]);
+
+			expect(result).toEqual({});
+		});
+
+		it('skips token where volumeUSD24H is not a number', () => {
+			const mock = createMockIcpSwapToken({
+				volumeUSD24H: 'NaN' as unknown as string
+			});
+			const result = formatIcpSwapToCoingeckoPrices([mock]);
+
+			expect(result).toEqual({});
+		});
+
+		it('accepts token with any 24h volume above zero', () => {
+			const mock = createMockIcpSwapToken({
+				tokenLedgerId: MOCK_CANISTER_ID_1,
+				volumeUSD24H: '0.010000000000000000'
+			});
+			const result = formatIcpSwapToCoingeckoPrices([mock]);
+
+			expect(result[MOCK_CANISTER_ID_1.toLowerCase()]).toEqual({
+				usd: 1.23,
+				usd_market_cap: 0,
+				usd_24h_vol: 0.01,
+				usd_24h_change: 2.5
+			});
+		});
+
 		it('skips token where tvlUSD is negative', () => {
 			const mock = createMockIcpSwapToken({
 				price: '1.230000000000000000',
