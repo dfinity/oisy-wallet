@@ -5,7 +5,7 @@ import { BSC_MAINNET_NETWORK } from '$env/networks/networks-evm/networks.evm.bsc
 import { POLYGON_MAINNET_NETWORK } from '$env/networks/networks-evm/networks.evm.polygon.env';
 import { ETHEREUM_NETWORK } from '$env/networks/networks.eth.env';
 import { COINGECKO_PROVIDER_ENABLED } from '$env/rest/coingecko.env';
-import { ICPSWAP_PROVIDER_ENABLED } from '$env/rest/icpswap.env';
+import { ICPSWAP_PRICE_SOURCE_ENABLED } from '$env/rest/icpswap.env';
 import { KONGSWAP_PROVIDER_ENABLED } from '$env/rest/kongswap.env';
 import type { LedgerCanisterIdText } from '$icp/types/canister';
 import { getExchangeRates } from '$lib/api/backend.api';
@@ -174,7 +174,7 @@ export const exchangeRateERC20ToUsd = async ({
 
 const icrcFallbackProviders = [
 	{
-		enabled: ICPSWAP_PROVIDER_ENABLED,
+		enabled: ICPSWAP_PRICE_SOURCE_ENABLED,
 		fetchPrices: fetchIcrcPricesFromIcpSwap
 	},
 	{
