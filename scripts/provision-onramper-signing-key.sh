@@ -43,6 +43,8 @@ clap.define short=c long=clear desc="Clear the key instead of setting it" variab
 # in. Unset it so that only --key-file can set it.
 unset KEY_FILE
 source "$(clap.build)"
+# clap's --verbose enables tracing, which would expose the private key.
+set +x
 
 call_backend() {
   dfx canister call --identity "$IDENTITY" --network "$NETWORK" "$@"

@@ -299,6 +299,11 @@ impl TipEnv {
             .collect()
     }
 
+    /// What a submitted `create_tip` answered.
+    fn create_reply(&self, message: RawMessageId) -> Result<(), TipError> {
+        decode_one(&self.pic_setup.pic.await_call(message).unwrap()).unwrap()
+    }
+
     /// A create on `ledger` rather than the env's own, with the tip id as its
     /// claim code.
     fn create_on(&self, ledger: Principal, tip_id: &str) -> Result<(), TipError> {
@@ -2086,8 +2091,64 @@ fn a_ledger_read_past_its_deadline_fails_that_create_alone() {
         "the read gives up at the deadline rather than waiting the default 300 s: {result:?}"
     );
 
-    // Nothing was stored, so the same tip goes through once the ledger answers in time.
+    // The ledger missed a deadline, so it is paused: the next create on it is
+    // turned away before any call, for the rest of the minute.
+    let expires_at_ns = now_ns(&env.pic_setup) + ONE_HOUR_NS;
+    let paused = env.create(tip_id, "code-read-deadline", TIP_AMOUNT, expires_at_ns);
+    assert!(
+        matches!(&paused, Err(TipError::RateLimited(limit))
+            if limit.max_calls == 0 && limit.window_ns <= 60 * 1_000_000_000),
+        "a paused ledger allows no call for the rest of its pause: {paused:?}"
+    );
+
+    // Nothing was stored, so the same tip goes through once the pause is over.
+    env.pic_setup.pic.advance_time(Duration::from_secs(60));
     env.reserve(tip_id, "code-read-deadline", TIP_AMOUNT);
+}
+
+#[test]
+fn a_paused_ledger_turns_claims_away_and_leaves_their_tips_as_they_were() {
+    let env = setup_tips();
+    let claimer = Principal::self_authenticating("paused-ledger-claimer");
+    env.reserve("tip-paused-first", "code-paused-first", TIP_AMOUNT);
+    env.reserve("tip-paused-second", "code-paused-second", TIP_AMOUNT);
+
+    // The first tip's payout misses its deadline, which pauses the ledger.
+    let claim = env.submit_claim(claimer, "tip-paused-first", "code-paused-first");
+    env.pic_setup.pic.tick();
+    env.pic_setup.pic.advance_time(Duration::from_secs(31));
+    let reply = env.pic_setup.pic.await_call(claim).unwrap();
+    assert!(matches!(
+        decode_one::<Result<TipClaim, TipError>>(&reply).unwrap(),
+        Err(TipError::TransferFailed { .. })
+    ));
+
+    // A claim of the other tip is turned away before any call.
+    let other = Principal::self_authenticating("paused-ledger-other-claimer");
+    let blocks_before = icrc1_ledger::chain_length(&env.pic_setup.pic, env.ledger);
+    assert!(matches!(
+        env.claim(other, "tip-paused-second", "code-paused-second"),
+        Err(TipError::RateLimited(limit)) if limit.max_calls == 0
+    ));
+    assert_eq!(
+        icrc1_ledger::chain_length(&env.pic_setup.pic, env.ledger),
+        blocks_before,
+        "nothing reached the ledger"
+    );
+
+    // That tip is as it was: no failed payout on record, and it pays once the
+    // pause is over.
+    let row = env
+        .my_tips(env.sender)
+        .into_iter()
+        .find(|tip| tip.tip_id == "tip-paused-second")
+        .expect("the tip is on record");
+    assert_eq!(row.status, TipStatus::Reserved);
+    assert_eq!(row.last_claim_failure, None);
+    env.pic_setup.pic.advance_time(Duration::from_secs(60));
+    env.claim(other, "tip-paused-second", "code-paused-second")
+        .expect("the tip pays once the pause is over");
+    assert_eq!(env.balance(other), Nat::from(TIP_AMOUNT));
 }
 
 #[test]
@@ -2220,6 +2281,52 @@ fn ledger_calls_open_at_once_are_capped_for_creates_and_claims_together() {
             "no place was lost"
         );
     }
+}
+
+#[test]
+fn creates_on_other_ledgers_cannot_use_up_the_create_budget_of_listed_ledgers() {
+    // The shared budget of creates on unlisted ledgers, a minute.
+    const CREATES_A_MINUTE: usize = 150;
+    let env = setup_tips();
+    // As in `ledger_calls_open_at_once_are_capped_for_creates_and_claims_together`:
+    // the test default leaves too little liquid for this many open calls.
+    env.pic_setup
+        .pic
+        .add_cycles(env.pic_setup.canister_id(), 80_000_000_000_000);
+    // Spread over fresh accounts to stay inside the per-caller limit of 20 a minute.
+    let senders: Vec<Principal> = (0..CREATES_A_MINUTE.div_ceil(15))
+        .map(|i| env.ii_sender(&format!("create-pool-sender-{i}")))
+        .collect();
+    let places_per_ledger = usize::try_from(MAX_OPEN_CALLS_PER_TIP_LEDGER).unwrap();
+    let ledgers = env.deploy_uncovered_ledgers(CREATES_A_MINUTE.div_ceil(places_per_ledger));
+
+    // A minute's creates on unlisted ledgers use up their shared budget. Sent in
+    // batches that fit the open-call places, so none is turned away for those.
+    let places = usize::try_from(MAX_OPEN_TIP_LEDGER_CALLS).unwrap();
+    for batch in 0..CREATES_A_MINUTE.div_ceil(places) {
+        let count = places.min(CREATES_A_MINUTE - batch * places);
+        let prefix = format!("pool-{batch}");
+        for (_, message) in env.submit_creates_spread(&senders, &ledgers, count, &prefix) {
+            assert_eq!(env.create_reply(message), Err(TipError::Uncovered));
+        }
+    }
+    let late = env.ii_sender("create-pool-late");
+    let Err(TipError::RateLimited(limit)) =
+        env.create_reply(env.submit_create_on(ledgers[0], late, "pool-over"))
+    else {
+        panic!("the budget of creates on unlisted ledgers is used up");
+    };
+    assert_eq!(limit.max_calls, u32::try_from(CREATES_A_MINUTE).unwrap());
+
+    // A create on a ledger the backend lists still gets through.
+    let listed = env.deploy_uncovered_ledger_at(
+        Principal::from_text("mxzaz-hqaaa-aaaar-qaada-cai").expect("the ckBTC ledger's id"),
+    );
+    assert_eq!(
+        env.create_reply(env.submit_create_on(listed, late, "pool-listed")),
+        Err(TipError::Uncovered),
+        "creates on listed ledgers have a budget of their own"
+    );
 }
 
 /// A ledger's reply is paid for in full when it arrives, before the backend can
