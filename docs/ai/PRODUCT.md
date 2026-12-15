@@ -733,7 +733,7 @@ A signed-in user can hand tokens to someone as a **link**. The recipient does no
 - **What an anonymous reader sees** is the amount, the token and the deadline, and nothing else: never the sender, never the claimer, never the message. The sender's message is revealed only to whoever holds the full link, after they have claimed.
 - **The claimer is disclosed to the sender**, and this is stated on the claim screen **before** sign-in — the last moment the recipient can decide whether that is a price they want to pay, and the first moment they can read it without having identified themselves. Someone who opens the link already signed in sees the same screen with a **Claim tip** button in place of sign-in, so nothing is claimed before they have read it either.
 - **A token OISY does not list is called out before the claim.** The claim screen checks the tip's ledger against the tokens OISY lists. If it is not one of them, it warns that OISY does not list the token, or, when its name or symbol looks like a listed token's (lookalike letters from other alphabets, case and accents included), that it is not that token. After the claim, a token that is neither listed nor already in the claimer's list (on or off) is named the same way, and the claimer can leave it out of the list with **Don't add it**: the token is only added on the way to the wallet.
-- **One link, one payout.** A tip pays out at most once, so retrying a claim whose response was lost is safe: it either collects or reports the tip already claimed. Unknown, expired, cancelled, already-claimed and wrong-code all answer **identically**, so links cannot be probed to learn which ones exist.
+- **One link, one payout.** A tip pays out at most once, so retrying a claim whose response was lost is safe: it either collects or says the tip is already claimed. While the outcome of a payout is unknown, only the account that started it can claim the tip, and only for 23 hours: after that the tip can no longer be claimed, so it can never pay twice. Unknown, expired, cancelled, already-claimed and wrong-code all answer **identically**, so links cannot be probed to learn which ones exist.
 - **Limits.** A sender may hold a capped number of live tips at once, and creating, claiming and cancelling are each rate-limited per caller. A tip below the ledger's fee cannot be created.
 - **A first-time claimer gets an introduction.** Someone whose OISY account was created by claiming a tip is shown a short welcome afterwards, once — not someone who has used OISY for months and happens to be claiming their first tip.
 
@@ -1209,6 +1209,12 @@ Three tokens in 1Sec's config have no practical effect in OISY: **CHAT** is brid
 What this deliberately does not do: it does not hide, disable or remove a token, and it does not change which tokens 1Sec accepts as a pay token — only which destinations it offers for them. In particular the wrapped ERC-20 of ICP stays a curated, [suggested](#curated-tokens-vs-metadata-only-tokens) token on all three EVM chains, precisely so that a holder's balance stays visible: it was never in most users' custom-token list, so dropping it from the curated set would hide the very balance they need to swap back.
 
 The restriction is a code-level kill switch — `ONESEC_UNWRAP_ONLY` in `src/frontend/src/env/rest/onesec.env.ts`, in the same style as the price-provider flags. Setting it to `false` restores both directions unchanged.
+
+### ICPSwap pools that take no swaps
+
+ICPSwap can stop a pool from taking swaps by pausing it or by putting it in withdraw-only mode. Such a pool gives no offer. When no other provider offers the swap either, the form says "ICPSwap has paused the pool for this pair. Please try again later." in an info box instead of "This swap is currently not offered." When OISY Trade names a minimum for the amount, the form shows only that minimum: it says a swap is possible for a larger amount, while the pause says only that one pool takes none.
+
+OISY asks the pool whether it is paused. A pool in withdraw-only mode refuses every quote with "Pool is in withdraw-only mode", and OISY recognises the mode by that text, because the pool interface OISY pins has no call for the mode. If ICPSwap changes the text, the form falls back to "This swap is currently not offered."
 
 ### Cross-session settlement
 

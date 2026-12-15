@@ -8,8 +8,9 @@
 //! sit in a data segment at the start of memory. An answer given as a length is
 //! that many bytes of memory nothing wrote to: zeros, which are not Candid.
 
-use candid::Principal;
+use candid::{encode_args, CandidType, Principal};
 use pocket_ic::PocketIc;
+use pretty_assertions::assert_eq;
 
 /// What one method answers.
 pub enum Answer {
@@ -66,6 +67,19 @@ pub fn deploy(pic: &PocketIc, fee: Answer, allowance: Answer, transfer_from: Ans
     let ledger = pic.create_canister();
     install(pic, ledger, fee, allowance, transfer_from);
     ledger
+}
+
+/// `value`'s Candid encoding followed by a second value, a vector of `u32::MAX`
+/// empty elements, which takes five bytes.
+pub fn followed_by_long_empty_vector(value: impl CandidType) -> Vec<u8> {
+    let mut answer = encode_args((value, vec![(); 1])).expect("the answer encodes");
+    assert_eq!(
+        answer.pop(),
+        Some(1),
+        "the vector's length is the last byte"
+    );
+    uleb(u32::MAX, &mut answer);
+    answer
 }
 
 fn module(methods: &[(&str, Answer)]) -> Vec<u8> {

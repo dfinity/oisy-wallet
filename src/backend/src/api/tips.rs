@@ -13,7 +13,7 @@ use crate::{
     delegation,
     tips::{icrc2, secrets, service},
     utils::{
-        guards::{caller_is_not_anonymous, caller_is_registered_user},
+        guards::{called_as_query, caller_is_not_anonymous, caller_is_registered_user},
         rate_limiter::{
             self, SharedPool, TieredRateLimiter, VerifiedCallRefusal, CANCEL_TIP_RATE_LIMITER,
             CLAIM_TIP_RATE_LIMITER, CREATE_TIP_RATE_LIMITER, GET_TIP_ENCRYPTED_VETKEY_RATE_LIMITER,
@@ -141,9 +141,12 @@ pub fn cancel_tip(tip_id: String) -> CancelTipResult {
 /// a no-op on the non-certified query path. The row cap is what bounds the work
 /// here, and a caller can only ever read their own tips.
 ///
+/// Refuses update calls (see [`called_as_query`]): the app reads it as a query
+/// only.
+///
 /// # Errors
 /// Errors are enumerated by `TipError`.
-#[query(guard = "caller_is_registered_user")]
+#[query(guard = "called_as_query", guard = "caller_is_registered_user")]
 #[must_use]
 pub fn get_my_tips() -> GetMyTipsResult {
     service::get_my_tips().into()

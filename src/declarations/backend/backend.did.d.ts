@@ -3428,6 +3428,9 @@ export interface _SERVICE {
 	 * a no-op on the non-certified query path. The row cap is what bounds the work
 	 * here, and a caller can only ever read their own tips.
 	 *
+	 * Refuses update calls (see [`called_as_query`]): the app reads it as a query
+	 * only.
+	 *
 	 * # Errors
 	 * Errors are enumerated by `TipError`.
 	 */
