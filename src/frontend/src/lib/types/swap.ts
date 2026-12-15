@@ -127,8 +127,8 @@ export type SwapSlippageStatus = 'valid' | 'warning' | 'invalid';
  * `intermediateToken` is the token OISY lists that a provider routes the pair through in a shape
  * OISY cannot verify: the user can make the swap as two separate swaps through it.
  *
- * `icp-swap-pool-paused`: ICPSwap's pool for the pair quoted, but it is paused, so it takes no
- * deposit until ICPSwap resumes it.
+ * `icp-swap-pool-paused`: ICPSwap's pool for the pair takes no swaps: it is paused, or in
+ * withdraw-only mode.
  */
 export type SwapQuoteError =
 	| {
