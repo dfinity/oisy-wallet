@@ -588,6 +588,10 @@ fn a_payout_with_no_answer_does_not_count_toward_ending_a_tip() {
     env.pic_setup
         .pic
         .advance_time(Duration::from_secs(5 * 60 + 1));
+    // Another account holding the link cannot claim in between, so no refusal
+    // of its own can follow the payout with no answer and end the tip.
+    let other = Principal::self_authenticating("refused-then-unanswered-other");
+    assert_eq!(env.claim(other, tip_id, code), Err(TipError::NotFound));
     assert!(
         env.claim(claimer, tip_id, code).is_ok(),
         "the retry is told the payout happened"
