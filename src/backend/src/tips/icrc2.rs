@@ -401,7 +401,9 @@ impl LedgerPauses {
     /// A call to `ledger` sent at `sent_at_ns` missed its deadline at `now_ns`.
     fn missed(&mut self, ledger: Principal, sent_at_ns: u64, now_ns: u64) {
         if let Some(pause) = self.by_ledger.get_mut(&ledger) {
-            if sent_at_ns >= pause.started_at_ns {
+            // Strictly later: a call sent in the round the pause began, before it
+            // did, has the same time, and no call is sent once it has begun.
+            if sent_at_ns > pause.started_at_ns {
                 pause.length_ns = pause.length_ns.saturating_mul(2).min(MAX_LEDGER_PAUSE_NS);
                 pause.started_at_ns = now_ns;
                 pause.changed_at_ns = now_ns;
@@ -1121,6 +1123,8 @@ mod tests {
         pauses.missed(ledger, 0, 10 * ONE_SEC);
         pauses.missed(ledger, 5 * ONE_SEC, 12 * ONE_SEC);
         pauses.missed(ledger, 9 * ONE_SEC, 19 * ONE_SEC);
+        // Sent in the round the pause began, before it did: the same instant.
+        pauses.missed(ledger, 10 * ONE_SEC, 20 * ONE_SEC);
         assert_eq!(
             pauses.remaining_ns(&ledger, 12 * ONE_SEC),
             Some(ONE_MIN - 2 * ONE_SEC),
