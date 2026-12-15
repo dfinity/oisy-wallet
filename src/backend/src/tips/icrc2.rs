@@ -434,7 +434,7 @@ impl LedgerPauses {
         if now_ns.saturating_sub(pause.changed_at_ns) < LEDGER_PAUSE_HALVING_AFTER_NS {
             return;
         }
-        if pause.length_ns > FIRST_LEDGER_PAUSE_NS {
+        if pause.length_ns / 2 >= FIRST_LEDGER_PAUSE_NS {
             pause.length_ns /= 2;
             pause.changed_at_ns = now_ns;
         } else {
@@ -1161,6 +1161,32 @@ mod tests {
             "back below the first pause, forgotten"
         );
         assert!(pauses.oldest_first.is_empty());
+    }
+
+    /// The cap is not a power of two minutes, so halving from it does not land
+    /// on one minute; a pause never drops below it, and is then forgotten.
+    #[test]
+    fn a_pause_recovers_from_the_cap_to_nothing() {
+        let ledger = Principal::from_slice(&[21]);
+        let mut pauses = LedgerPauses::new();
+        let mut now = 0;
+        while pauses.by_ledger.get(&ledger).map(|p| p.length_ns) != Some(MAX_LEDGER_PAUSE_NS) {
+            pauses.missed(ledger, now, now);
+            now += 2 * MAX_LEDGER_PAUSE_NS;
+        }
+
+        while let Some(pause) = pauses.by_ledger.get(&ledger).copied() {
+            assert!(pause.length_ns >= FIRST_LEDGER_PAUSE_NS, "{pause:?}");
+            now += LEDGER_PAUSE_HALVING_AFTER_NS;
+            pauses.answered(&ledger, now);
+        }
+
+        pauses.missed(ledger, now, now);
+        assert_eq!(
+            pauses.by_ledger.get(&ledger).map(|p| p.length_ns),
+            Some(FIRST_LEDGER_PAUSE_NS),
+            "the next miss starts over at the first pause"
+        );
     }
 
     #[test]
