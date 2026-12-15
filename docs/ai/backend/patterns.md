@@ -179,7 +179,10 @@ is nothing to match it against.
   follow it: the same stamp **and** the same `to` account. A transfer to
   another account is a new transaction, so the first payout and the second
   would both execute. Tips hand a claim left without an answer to its own
-  claimer only (`TipRecord::is_claimable_by`).
+  claimer only (`TipRecord::is_claimable_by`), and only while the ledger can
+  still deduplicate the retry: past `TIP_PAYOUT_DEDUP_WINDOW_NS` such a claim is
+  not retried at all, since a fresh stamp would make it a new transaction
+  (`TipRecord::is_claimable`).
 - Deduplication narrows the ambiguous window; it does not replace the invariant
   that makes a second payout impossible. For tips that is the allowance covering
   exactly one payout. Keep both.
