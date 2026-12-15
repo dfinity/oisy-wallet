@@ -2091,8 +2091,64 @@ fn a_ledger_read_past_its_deadline_fails_that_create_alone() {
         "the read gives up at the deadline rather than waiting the default 300 s: {result:?}"
     );
 
-    // Nothing was stored, so the same tip goes through once the ledger answers in time.
+    // The ledger missed a deadline, so it is paused: the next create on it is
+    // turned away before any call, for the rest of the minute.
+    let expires_at_ns = now_ns(&env.pic_setup) + ONE_HOUR_NS;
+    let paused = env.create(tip_id, "code-read-deadline", TIP_AMOUNT, expires_at_ns);
+    assert!(
+        matches!(&paused, Err(TipError::RateLimited(limit))
+            if limit.max_calls == 0 && limit.window_ns <= 60 * 1_000_000_000),
+        "a paused ledger allows no call for the rest of its pause: {paused:?}"
+    );
+
+    // Nothing was stored, so the same tip goes through once the pause is over.
+    env.pic_setup.pic.advance_time(Duration::from_secs(60));
     env.reserve(tip_id, "code-read-deadline", TIP_AMOUNT);
+}
+
+#[test]
+fn a_paused_ledger_turns_claims_away_and_leaves_their_tips_as_they_were() {
+    let env = setup_tips();
+    let claimer = Principal::self_authenticating("paused-ledger-claimer");
+    env.reserve("tip-paused-first", "code-paused-first", TIP_AMOUNT);
+    env.reserve("tip-paused-second", "code-paused-second", TIP_AMOUNT);
+
+    // The first tip's payout misses its deadline, which pauses the ledger.
+    let claim = env.submit_claim(claimer, "tip-paused-first", "code-paused-first");
+    env.pic_setup.pic.tick();
+    env.pic_setup.pic.advance_time(Duration::from_secs(31));
+    let reply = env.pic_setup.pic.await_call(claim).unwrap();
+    assert!(matches!(
+        decode_one::<Result<TipClaim, TipError>>(&reply).unwrap(),
+        Err(TipError::TransferFailed { .. })
+    ));
+
+    // A claim of the other tip is turned away before any call.
+    let other = Principal::self_authenticating("paused-ledger-other-claimer");
+    let blocks_before = icrc1_ledger::chain_length(&env.pic_setup.pic, env.ledger);
+    assert!(matches!(
+        env.claim(other, "tip-paused-second", "code-paused-second"),
+        Err(TipError::RateLimited(limit)) if limit.max_calls == 0
+    ));
+    assert_eq!(
+        icrc1_ledger::chain_length(&env.pic_setup.pic, env.ledger),
+        blocks_before,
+        "nothing reached the ledger"
+    );
+
+    // That tip is as it was: no failed payout on record, and it pays once the
+    // pause is over.
+    let row = env
+        .my_tips(env.sender)
+        .into_iter()
+        .find(|tip| tip.tip_id == "tip-paused-second")
+        .expect("the tip is on record");
+    assert_eq!(row.status, TipStatus::Reserved);
+    assert_eq!(row.last_claim_failure, None);
+    env.pic_setup.pic.advance_time(Duration::from_secs(60));
+    env.claim(other, "tip-paused-second", "code-paused-second")
+        .expect("the tip pays once the pause is over");
+    assert_eq!(env.balance(other), Nat::from(TIP_AMOUNT));
 }
 
 #[test]
