@@ -154,11 +154,18 @@ export const saveFinalizedTransactions = async <T>({
 	for (let index = 0; index < mapped.length; index += MAX_SAVE_USER_TRANSACTIONS_BATCH) {
 		// A call also has to stay within the backend's limit on the size of its argument, which a
 		// full batch of long transactions can pass, so such a batch is split further.
-		const batches = splitByBackendArgBytes({
-			items: mapped.slice(index, index + MAX_SAVE_USER_TRANSACTIONS_BATCH),
-			method: 'save_user_transactions',
-			toArgs: (transactions) => [{ token_id: tokenId, transactions }]
-		});
+		let batches: UserTransaction[][] = [];
+
+		try {
+			batches = splitByBackendArgBytes({
+				items: mapped.slice(index, index + MAX_SAVE_USER_TRANSACTIONS_BATCH),
+				method: 'save_user_transactions',
+				toArgs: (transactions) => [{ token_id: tokenId, transactions }]
+			});
+		} catch (err: unknown) {
+			consoleError('Failed to encode a batch of user transactions:', err);
+			allSaved = false;
+		}
 
 		for (const batch of batches) {
 			// Keep going rather than abandoning the rest. The canister validates a batch as a unit and

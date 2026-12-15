@@ -276,6 +276,34 @@ describe('user-transactions.services', () => {
 			expect(consoleError).toHaveBeenCalledOnce();
 		});
 
+		it('should keep saving the later batches when one cannot be encoded', async () => {
+			const transactions = makeTransactions(MAX_SAVE_USER_TRANSACTIONS_BATCH + 2);
+
+			// A negative value is refused by the Candid types when its batch is measured.
+			const result = await saveFinalizedTransactions({
+				identity: mockIdentity,
+				tokenId: mockUserTransactionTokenId,
+				transactions,
+				isFinalizedFn: () => true,
+				canSave: () => true,
+				mapToBackend: ({ hash }: Transaction): UserTransaction => ({
+					...mockUserTransaction,
+					id: `${hash}`,
+					value: hash === '0x0' ? -1n : mockUserTransaction.value
+				})
+			});
+
+			expect(result).toEqual({ success: false });
+			expect(backendApi.saveUserTransactions).toHaveBeenCalledOnce();
+
+			const [[{ transactions: saved }]] = vi.mocked(backendApi.saveUserTransactions).mock.calls;
+
+			expect(saved.map(({ id }) => id)).toEqual(
+				transactions.slice(MAX_SAVE_USER_TRANSACTIONS_BATCH).map(({ hash }) => `${hash}`)
+			);
+			expect(consoleError).toHaveBeenCalledOnce();
+		});
+
 		describe('when the canister refuses a batch for its rate limit', () => {
 			const rateLimited = {
 				RateLimited: { max_calls: 30, window_ns: 60_000_000_000n, caller: mockPrincipal }
