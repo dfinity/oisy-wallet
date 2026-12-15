@@ -52,6 +52,7 @@ import type { WalletKitTypes } from '@reown/walletkit';
 import { Interface } from 'ethers/abi';
 import { SigningKey } from 'ethers/crypto';
 import { Transaction } from 'ethers/transaction';
+import { hexlify, toUtf8Bytes } from 'ethers/utils';
 import { get } from 'svelte/store';
 
 vi.mock('$lib/api/signer.api', () => ({
@@ -282,12 +283,51 @@ describe('eth wallet-connect.services', () => {
 			});
 		});
 
+		describe.each([SESSION_REQUEST_PERSONAL_SIGN, SESSION_REQUEST_ETH_SIGN])(
+			'a %s message the review would not show as it is signed',
+			(method) => {
+				// The signer hex-decodes these, or fails to, while the review shows them as text.
+				it.each([
+					{ form: 'hex without the 0x prefix', message: '48656c6c6f' },
+					{ form: 'plain text', message: 'Hello' },
+					{ form: 'hex of half a byte', message: '0x48656c6c6' },
+					{ form: 'hex with the prefix twice', message: '0x0x48656c6c6f' },
+					{ form: 'typed-data JSON', message: daiPermitJson(true) }
+				])('is refused, never signed, when sent as $form', async ({ message }) => {
+					const spyToastsError = vi.spyOn(toastsStore, 'toastsError');
+
+					const params = buildParams(
+						buildRequest({
+							method,
+							params: method === SESSION_REQUEST_ETH_SIGN ? [HOLDER, message] : [message, HOLDER]
+						})
+					);
+
+					const { success } = await signMessage(params);
+
+					expect(success).toBeFalsy();
+					expect(params.modalNext).not.toHaveBeenCalled();
+					expect(signMessageApi).not.toHaveBeenCalled();
+					expect(signPrehash).not.toHaveBeenCalled();
+					expect(spyToastsError).toHaveBeenCalledWith({
+						msg: { text: get(i18n).wallet_connect.error.invalid_sign_message }
+					});
+					expect(mockListener.approveRequest).not.toHaveBeenCalled();
+					expect(mockListener.rejectRequest).toHaveBeenCalledExactlyOnceWith({
+						topic: 'mock-topic',
+						id: 1,
+						error: UNEXPECTED_ERROR
+					});
+				});
+			}
+		);
+
 		it.each([SESSION_REQUEST_PERSONAL_SIGN, SESSION_REQUEST_ETH_SIGN])(
 			'signs a valid typed-data permit sent through %s as a raw message, never as EIP-712',
 			async (method) => {
 				// A dApp can dress an executable EIP-712 authorization as a plain message
 				// request. It is approved as a plain message, so it must be signed as one.
-				const message = daiPermitJson(true);
+				const message = hexlify(toUtf8Bytes(daiPermitJson(true)));
 				// `eth_sign` takes [address, data] while `personal_sign` takes [data, address].
 				const request = buildRequest({
 					method,

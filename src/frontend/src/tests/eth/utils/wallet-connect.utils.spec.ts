@@ -38,6 +38,7 @@ import {
 	getSignParamsMessageTypedDataV4Hash,
 	getWalletConnectEthCkDeposit,
 	getWalletConnectEthCkEthDeposit,
+	hasInvalidSignMessage,
 	hasInvalidTypedData,
 	hasUnreviewableTypedData,
 	isEthSignTypedDataMethod,
@@ -452,6 +453,54 @@ describe('wallet-connect.utils', () => {
 			expect(caught).toBeInstanceOf(Error);
 			expect(caught).not.toBeInstanceOf(WalletConnectEthTypedDataError);
 		});
+	});
+
+	describe('hasInvalidSignMessage', () => {
+		const ADDRESS = '0x96329840d29ab4ac4A324cA0B01F64EAE7aA7a6a';
+
+		// `eth_sign` takes [address, data] while `personal_sign` takes [data, address].
+		const paramsFor = ({ method, message }: { method: string; message: string }): string[] =>
+			method === SESSION_REQUEST_ETH_SIGN ? [ADDRESS, message] : [message, ADDRESS];
+
+		describe.each([SESSION_REQUEST_PERSONAL_SIGN, SESSION_REQUEST_ETH_SIGN])('%s', (method) => {
+			it.each([
+				{ form: 'lowercase hex', message: '0x48656c6c6f' },
+				{ form: 'uppercase hex digits', message: '0x48656C6C6F' },
+				{ form: 'no bytes at all', message: '0x' }
+			])('is false for a message sent as $form', ({ message }) => {
+				expect(
+					hasInvalidSignMessage({ method, params: paramsFor({ method, message }) })
+				).toBeFalsy();
+			});
+
+			// Each of these the signer would hex-decode, or fail to, while the review shows it as text.
+			it.each([
+				{ form: 'hex without the 0x prefix', message: '48656c6c6f' },
+				{ form: 'plain text', message: 'Hello' },
+				{ form: 'hex of half a byte', message: '0x48656c6c6' },
+				{ form: 'hex with the prefix twice', message: '0x0x48656c6c6f' },
+				{ form: 'an uppercase prefix', message: '0X48656c6c6f' },
+				{ form: 'characters that are not hex', message: '0x48656c6c6g' },
+				{ form: 'typed-data JSON', message: '{"primaryType":"Permit"}' }
+			])('is true for a message sent as $form', ({ message }) => {
+				expect(
+					hasInvalidSignMessage({ method, params: paramsFor({ method, message }) })
+				).toBeTruthy();
+			});
+
+			it('is true when the request carries nothing but addresses', () => {
+				expect(hasInvalidSignMessage({ method, params: [ADDRESS, ADDRESS] })).toBeTruthy();
+			});
+		});
+
+		it.each([SESSION_REQUEST_ETH_SIGN_V4, SESSION_REQUEST_ETH_SIGN_LEGACY])(
+			'is false for %s, which carries no raw message',
+			(method) => {
+				expect(
+					hasInvalidSignMessage({ method, params: [ADDRESS, '{"primaryType":"Permit"}'] })
+				).toBeFalsy();
+			}
+		);
 	});
 
 	describe('hasInvalidTypedData', () => {

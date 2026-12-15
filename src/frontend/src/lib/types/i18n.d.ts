@@ -1838,6 +1838,7 @@ interface I18nWallet_connect {
 		unreviewed_not_described_by_simulation: string;
 		unread_programs_unconfirmed: string;
 		unexplained_request_unconfirmed: string;
+		invalid_sign_message: string;
 		sol_transaction_as_message: string;
 		request_not_defined: string;
 		unexpected_processing_request: string;
