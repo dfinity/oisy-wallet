@@ -468,7 +468,7 @@ describe('oisy-trade-swap.utils', () => {
 			// One 0.01 ICP lot at 10 ckUSDC costs 0.1 ckUSDC, far under the 5 ckUSDC floor.
 			expect(
 				oisyTradeObjectionMinimum({ sourceToken: CKUSDC, depth: asks(10_000_000n), pair: icpUsdc })
-			).toBe(icpUsdc.min_notional);
+			).toEqual({ minSourceAmount: icpUsdc.min_notional, orderAmount: 5_000_000n });
 		});
 
 		it('names what one lot costs when one lot already clears the floor', () => {
@@ -479,7 +479,7 @@ describe('oisy-trade-swap.utils', () => {
 					depth: asks(1_000_000_000n),
 					pair: icpUsdc
 				})
-			).toBe(10_000_000n);
+			).toEqual({ minSourceAmount: 10_000_000n, orderAmount: 10_000_000n });
 		});
 
 		it('names one lot for a sell on a pair with no floor', () => {
@@ -489,7 +489,7 @@ describe('oisy-trade-swap.utils', () => {
 					depth: { bids: [{ price: 10_000_000n, quantity: 5_000_000_000n }], asks: [] },
 					pair: buildPair({ base: ICP, quote: CKUSDC, minNotional: ZERO })
 				})
-			).toBe(icpUsdc.lot_size);
+			).toEqual({ minSourceAmount: icpUsdc.lot_size, orderAmount: icpUsdc.lot_size });
 		});
 
 		// Naming the floor would promise an offer no amount can get.

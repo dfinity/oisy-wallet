@@ -165,13 +165,43 @@ export const fetchOisyTradeQuote = async ({
 		nullishIdentityErrorMessage: get(i18n).auth.error.no_internet_identity
 	});
 
+	const pairView = toPairView(pair);
+
+	// Both destination-denominated fees come out of what the user receives: the
+	// venue withholds its taker fee from the credited transfer, and `withdraw`
+	// deducts the ledger fee from the amount it pays out.
+	const settle = (gross: bigint): { takerFee: bigint; receiveAmount: bigint } => {
+		const takerFee = takerFeeAmount({ gross, takerFeeBps: pairView.takerFeeBps });
+
+		return { takerFee, receiveAmount: gross - takerFee - destinationLedgerFee };
+	};
+
+	// A minimum comes from the book alone, which knows no fees. It is named only where an
+	// order at `orderAmount` would leave the user something, or entering it would still be
+	// refused below, for receiving nothing.
+	const rejectNaming = ({
+		minSourceAmount,
+		orderAmount = minSourceAmount
+	}: {
+		minSourceAmount?: bigint;
+		orderAmount?: bigint;
+	}): OisyTradeQuoteResult => {
+		if (isNullish(minSourceAmount) || isNullish(orderAmount)) {
+			return { ok: false };
+		}
+
+		const atMinimum = resolveOisyTradeOrder({ sourceToken, amount: orderAmount, depth, pair });
+
+		return atMinimum.ok && settle(atMinimum.gross).receiveAmount > ZERO
+			? { ok: false, minSourceAmount }
+			: { ok: false };
+	};
+
 	// The walk would refuse the amount anyway, but what to name still depends on the book:
 	// the floor or the lot, one lot's cost where that is above a Buy's floor, or nothing
 	// where no order would fill at all.
 	if (nonNullish(objection)) {
-		const minSourceAmount = oisyTradeObjectionMinimum({ sourceToken, depth, pair });
-
-		return { ok: false, ...(nonNullish(minSourceAmount) && { minSourceAmount }) };
+		return rejectNaming(oisyTradeObjectionMinimum({ sourceToken, depth, pair }) ?? {});
 	}
 
 	const resolution = resolveOisyTradeOrder({
@@ -182,21 +212,12 @@ export const fetchOisyTradeQuote = async ({
 	});
 
 	if (!resolution.ok) {
-		const { minSourceAmount } = resolution;
-
-		return { ok: false, ...(nonNullish(minSourceAmount) && { minSourceAmount }) };
+		return rejectNaming(resolution);
 	}
 
 	const { order, gross } = resolution;
 
-	const pairView = toPairView(pair);
-
-	const takerFee = takerFeeAmount({ gross, takerFeeBps: pairView.takerFeeBps });
-
-	// Both destination-denominated fees come out of what the user receives: the
-	// venue withholds its taker fee from the credited transfer, and `withdraw`
-	// deducts the ledger fee from the amount it pays out.
-	const receiveAmount = gross - takerFee - destinationLedgerFee;
+	const { takerFee, receiveAmount } = settle(gross);
 
 	if (receiveAmount <= ZERO) {
 		return { ok: false };

@@ -242,6 +242,9 @@ export const toOisyTradeCandidSide = toCandidSide;
  * floor itself, or what one lot costs where a single lot already clears it, since its
  * real minimum then sits above the floor. A Sell under one lot names the lot.
  *
+ * `orderAmount` is the smallest amount the book would fill. It is the named one, except
+ * where a Buy names the floor: lot rounding can put the smallest fill a little above it.
+ *
  * Nothing when the book could fill no order at any amount — then no amount would get an
  * offer, and naming the pair's floor would promise one.
  */
@@ -253,7 +256,7 @@ export const oisyTradeObjectionMinimum = ({
 	sourceToken: Token;
 	depth: OrderBookDepth;
 	pair: TradingPairInfo;
-}): bigint | undefined => {
+}): { minSourceAmount: bigint; orderAmount: bigint } | undefined => {
 	const side = resolveOisyTradeSide({ sourceToken, pair });
 
 	if (isNullish(side)) {
@@ -266,7 +269,10 @@ export const oisyTradeObjectionMinimum = ({
 		return undefined;
 	}
 
-	return side === 'buy' && !minimum.oneLot ? pair.min_notional : minimum.sourceAmount;
+	return {
+		minSourceAmount: side === 'buy' && !minimum.oneLot ? pair.min_notional : minimum.sourceAmount,
+		orderAmount: minimum.sourceAmount
+	};
 };
 
 /**

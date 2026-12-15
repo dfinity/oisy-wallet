@@ -615,6 +615,49 @@ describe('oisy-trade-swap.services', () => {
 			).resolves.toEqual({ ok: false, minSourceAmount: 10_000_000n });
 		});
 
+		// The book knows no fees: an order at the minimum can leave the user nothing once
+		// the taker fee and the ledger fee are taken, and is then refused like any other.
+		describe('a minimum that nets nothing after fees', () => {
+			it('names no buy minimum whose order receives no more than the fees', async () => {
+				// One 0.0001 ICP lot at 10 ckUSDC/ICP costs the 0.001 ckUSDC floor and buys
+				// 10,000 e8s: −10 e8s after the 10 bps taker fee and the 10,000 e8s ledger fee.
+				oisyTradeStore.setPairs([
+					buildPair({ base: ICP, quote: CKUSDC, lotSize: 10_000n, minNotional: 1_000n })
+				]);
+
+				await expect(
+					quote({ sourceToken: CKUSDC, destinationToken: ICP, sourceAmount: 500n })
+				).resolves.toEqual({ ok: false });
+			});
+
+			it('names no sell minimum whose order receives no more than the fees', async () => {
+				// One 0.01 ICP lot at 1 ckUSDC/ICP fills 0.01 ckUSDC: −10 units after the
+				// taker fee and the 10,000-unit ledger fee. Refused below one lot, as a
+				// rejection, since the pair has a floor.
+				oisyTradeStore.setPairs([buildPair({ base: ICP, quote: CKUSDC, minNotional: 1_000n })]);
+				vi.spyOn(oisyTradeApi, 'getOrderBookDepth').mockResolvedValue({
+					bids: [{ price: 1_000_000n, quantity: 500_000_000n }],
+					asks: []
+				});
+
+				await expect(
+					quote({ sourceToken: ICP, destinationToken: CKUSDC, sourceAmount: 100_000n })
+				).resolves.toEqual({ ok: false });
+			});
+
+			it('still names a minimum whose order receives something', async () => {
+				oisyTradeStore.setPairs([buildPair({ base: ICP, quote: CKUSDC, minNotional: 1_000n })]);
+				vi.spyOn(oisyTradeApi, 'getOrderBookDepth').mockResolvedValue({
+					bids: [{ price: 10_000_000n, quantity: 500_000_000n }],
+					asks: []
+				});
+
+				await expect(
+					quote({ sourceToken: ICP, destinationToken: CKUSDC, sourceAmount: 100_000n })
+				).resolves.toEqual({ ok: false, minSourceAmount: 1_000_000n });
+			});
+		});
+
 		// A failing depth query is a broken provider, not an absent one: it belongs in
 		// the per-provider `SWAP_OFFER` error analytics, which an empty result hides.
 		it('propagates a depth query failure rather than reporting no offer', async () => {
