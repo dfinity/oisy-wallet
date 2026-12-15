@@ -215,6 +215,19 @@ export enum ProgressStepsCyclesMint {
 	DONE = 'done'
 }
 
+// Private ICP: the steps the shielded-ledger engine reports, with its own ids. An action shows only
+// the steps its quote lists (KEYS only the first time on a device, APPROVE only to make ICP private).
+export enum ProgressStepsPrivateIcp {
+	INITIALIZATION = 'initialization',
+	KEYS = 'keys',
+	PREPARE = 'prepare',
+	APPROVE = 'approve',
+	PROVE = 'prove',
+	SUBMIT = 'submit',
+	CONFIRM = 'confirm',
+	DONE = 'done'
+}
+
 // Topping up a canister: one cycles-ledger call.
 export enum ProgressStepsCyclesTopUp {
 	INITIALIZATION = 'initialization',
