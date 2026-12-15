@@ -5,7 +5,7 @@ use std::{
 
 use candid::Principal;
 use ic_cdk::api::msg_caller;
-use shared::types::signer::RateLimitError;
+use shared::types::{signer::RateLimitError, tip::MAX_FAILED_TIP_PAYOUTS_PER_SENDER};
 
 thread_local! {
     /// High-frequency guard rate limiter checked **before** any inter-canister
@@ -32,24 +32,14 @@ thread_local! {
     pub(crate) static BTC_ADD_PENDING_TX_RATE_LIMITER: RateLimiter =
         RateLimiter::new(10, 60 * 1_000_000_000);
 
-    /// Gates `btc_broadcast_transaction` (see [`btc_backend_path_gate`]). A call can pay for a
-    /// `bitcoin_get_utxos` and a `bitcoin_send_transaction` from the backend's own cycles, about
-    /// 12B cycles for a typical send and up to 325B at the size cap.
-    pub(crate) static BTC_BROADCAST_TX_RATE_LIMITER: TieredRateLimiter = btc_backend_path_gate();
-
     /// Rate-limits `btc_get_pending_transactions`: max 15 calls per caller per minute.
     pub(crate) static BTC_GET_PENDING_TX_RATE_LIMITER: RateLimiter =
         RateLimiter::new(15, 60 * 1_000_000_000);
 
-    /// Gates `btc_get_spendable_utxos` (see [`btc_backend_path_gate`]). Separate from
-    /// `btc_get_pending_transactions`'s limiter, which the wallet's balance polling still uses.
-    pub(crate) static BTC_GET_SPENDABLE_UTXOS_RATE_LIMITER: TieredRateLimiter =
-        btc_backend_path_gate();
-
     /// Rate-limits the `bitcoin_get_utxos` pages the backend reads for a caller after the first
-    /// page of a call: max 20 per caller per minute, shared by `btc_add_pending_transaction`,
-    /// `btc_broadcast_transaction`, `btc_get_pending_transactions` and `btc_get_spendable_utxos`.
-    /// Each endpoint's own limiter covers the first page of its calls.
+    /// page of a call: max 20 per caller per minute, shared by `btc_add_pending_transaction` and
+    /// `btc_get_pending_transactions`. Each endpoint's own limiter covers the first page of its
+    /// calls.
     ///
     /// A page holds up to 1,000 UTXOs and the backend pays for each one: this budget keeps the
     /// backend's cost per caller bounded however many UTXOs the address holds. 20 a minute lets
@@ -66,12 +56,6 @@ thread_local! {
     /// never takes the pages the tip read needs to finish within the hour it can be continued.
     pub(crate) static BTC_UTXO_TIP_PAGES_RATE_LIMITER: RateLimiter =
         RateLimiter::new(20, 60 * 1_000_000_000);
-
-    /// Gates `btc_get_balance` (see [`btc_backend_path_gate`]). Each call costs the backend's own
-    /// cycles: about 54M with a delegation chain it has already checked (`bitcoin_get_balance` is
-    /// about 10M of that on mainnet), and about 1.19B with a new one, whose signature check costs
-    /// about 1.15B.
-    pub(crate) static BTC_GET_BALANCE_RATE_LIMITER: TieredRateLimiter = btc_backend_path_gate();
 
     /// Rate-limits `sign_onramper_widget_url`: max 30 calls per caller per minute. The widget
     /// re-signs on reactive input changes, so the limit is generous for legitimate use while still
@@ -131,7 +115,8 @@ thread_local! {
     /// Rate-limits `create_tip`. The sender is an authenticated principal, so the
     /// per-caller tiers (20/min, 200/hour) carry most of the weight; the global
     /// tiers (300/min, 3000/hour) are what a per-caller limit cannot see, namely
-    /// a flood spread across many principals.
+    /// a flood spread across many principals. A call reaches them only after the
+    /// Internet Identity check, see [`TieredRateLimiter::check_caller_verified`].
     ///
     /// The global numbers are generous on purpose. Each call makes two ledger
     /// *queries* — a few million cycles when the ledger's reply is small, three
@@ -143,47 +128,65 @@ thread_local! {
     pub(crate) static CREATE_TIP_RATE_LIMITER: TieredRateLimiter =
         TieredRateLimiter::with_tiers(20, 200, 300, 3000);
 
-    /// Rate-limits `claim_tip`. Per-caller (20/min, 200/hour) is what makes
-    /// brute-forcing a claim code expensive — a wrong code is rejected from state
-    /// alone, before any ledger call — and unlike `consume_personal_note_share` a
-    /// claim always has a real principal to charge it to, since the payout needs
-    /// a destination.
+    /// Rate-limits `claim_tip`, per caller only (20/min, 200/hour), and unlike
+    /// `consume_personal_note_share` a claim always has a real principal to
+    /// charge it to, since the payout needs a destination.
     ///
-    /// The global tiers (300/min, 3000/hour) bound what that cannot: a guessing
-    /// campaign spread over many fresh identities, which are free to create.
+    /// No shared tier. A wrong code is turned down from state alone, before any
+    /// ledger call, and a claim code carries 128 random bits, so no number of
+    /// principals can guess one. A claim with the right code either pays out,
+    /// which ends the tip, or is charged to the tip's sender in
+    /// [`FAILED_TIP_PAYOUT_RATE_LIMITER`]. A shared tier would add no bound,
+    /// only a budget that principals made for nothing could use up for every
+    /// claimer.
     pub(crate) static CLAIM_TIP_RATE_LIMITER: TieredRateLimiter =
-        TieredRateLimiter::with_tiers(20, 200, 300, 3000);
+        TieredRateLimiter::without_shared_tiers(20, 200);
 
-    /// Rate-limits `cancel_tip`. Cheap state-only work, so the tiers exist to
-    /// keep a loop from writing to stable memory without limit rather than to
-    /// bound cycles.
-    pub(crate) static CANCEL_TIP_RATE_LIMITER: TieredRateLimiter =
-        TieredRateLimiter::with_tiers(30, 300, 400, 4000);
-
-    /// Rate-limits `set_tip_secret`. Not about cycles: the endpoint writes a
-    /// 512-byte entry to stable memory, and nothing else bounds how many a caller
-    /// may write. `MAX_TIPS_PER_USER` counts *active* tips, not stored codes, and
-    /// the endpoint is deliberately not gated on the tip existing — so before this
-    /// limiter a single registered caller could grow the store at ingress speed
-    /// without creating a single tip.
+    /// Rate-limits the tip payouts that do not pay out:
+    /// [`MAX_FAILED_TIP_PAYOUTS_PER_SENDER`] an hour, keyed by the tip's sender
+    /// rather than by the claimer.
     ///
-    /// Same tiers as `CREATE_TIP_RATE_LIMITER` because the browser calls this
-    /// exactly once per created tip: anything a legitimate sender can do here is
-    /// already bounded by what they can create.
+    /// `claim_tip` checks it once the code has matched and charges it before the
+    /// ledger call, so payouts in flight together count too. A payout that pays
+    /// gives its charge back; one that does not, refused or unanswered alike,
+    /// keeps it. Keyed by sender, the failures of one
+    /// sender's tips hold back the claims of that sender's tips only; a budget
+    /// shared by every claim would let them hold back every claimer.
+    pub(crate) static FAILED_TIP_PAYOUT_RATE_LIMITER: RateLimiter =
+        RateLimiter::new(MAX_FAILED_TIP_PAYOUTS_PER_SENDER, 60 * 60 * 1_000_000_000);
+
+    /// Rate-limits `cancel_tip`, per caller only. Cheap state-only work on the
+    /// caller's own tips, so the tiers exist to keep a loop from writing to
+    /// stable memory without limit rather than to bound cycles, and a shared
+    /// tier would bound nothing a caller can reach.
+    pub(crate) static CANCEL_TIP_RATE_LIMITER: TieredRateLimiter =
+        TieredRateLimiter::without_shared_tiers(30, 300);
+
+    /// Rate-limits `set_tip_secret`, per caller only. The endpoint stores a code
+    /// only for one of the caller's own tips, so the store is bounded by the
+    /// tips themselves; the tiers keep a loop from rewriting it without limit.
+    ///
+    /// Same per-caller tiers as `CREATE_TIP_RATE_LIMITER` because the browser
+    /// calls this exactly once per created tip: anything a legitimate sender can
+    /// do here is already bounded by what they can create.
     pub(crate) static SET_TIP_SECRET_RATE_LIMITER: TieredRateLimiter =
-        TieredRateLimiter::with_tiers(20, 200, 300, 3000);
+        TieredRateLimiter::without_shared_tiers(20, 200);
 
     /// Rate-limits `get_personal_notes_encrypted_vetkey` — the paid vetKD
-    /// derivation. Per-caller (2/min, 10/hour) is checked before a shared
-    /// global (20/min, 100/hour). See [`TieredRateLimiter`].
+    /// derivation. Per-caller (2/min, 10/hour), then the Internet Identity check,
+    /// then a shared global (20/min, 100/hour). See
+    /// [`TieredRateLimiter::check_caller_verified`].
     pub(crate) static GET_PERSONAL_NOTES_ENCRYPTED_VETKEY_RATE_LIMITER: TieredRateLimiter =
         TieredRateLimiter::new();
 
-    /// Rate-limits `get_personal_notes_vetkey_public_key`, with the same tiers
-    /// as the encrypted endpoint but its own independent counters. See
-    /// [`TieredRateLimiter`].
-    pub(crate) static GET_PERSONAL_NOTES_VETKEY_PUBLIC_KEY_RATE_LIMITER: TieredRateLimiter =
-        TieredRateLimiter::new();
+    /// Verification-key reads for the personal-notes store.
+    ///
+    /// An ordinary limiter, as `GET_TIP_VETKEY_PUBLIC_KEY_RATE_LIMITER`: the
+    /// endpoint returns a caller-independent constant that the canister caches
+    /// after the first call, so it costs no vetKD derivation and there is nothing
+    /// for a shared budget to bound.
+    pub(crate) static GET_PERSONAL_NOTES_VETKEY_PUBLIC_KEY_RATE_LIMITER: RateLimiter =
+        RateLimiter::new(30, 60 * 1_000_000_000);
 
     /// vetKD derivation for the tip-secrets store. Its own limiter rather than a
     /// shared one, so a sender recovering tip links cannot exhaust the budget for
@@ -194,6 +197,8 @@ thread_local! {
     /// and at 2/min a third reload inside a minute failed — which silently cost
     /// that tip its recoverable link. The hourly tiers are untouched, so
     /// worst-case cycle spend is unchanged.
+    ///
+    /// The shared tiers come after the Internet Identity check, as for notes.
     pub(crate) static GET_TIP_ENCRYPTED_VETKEY_RATE_LIMITER: TieredRateLimiter =
         TieredRateLimiter::with_caller_burst(5);
 
@@ -226,13 +231,6 @@ thread_local! {
     /// wallet asks for rates once a minute; 3 leaves room for a reload or a token change.
     pub(crate) static TOKEN_ACTIVITY_RATE_LIMITER: RateLimiter =
         RateLimiter::new(3, 60 * 1_000_000_000);
-}
-
-/// The gate on the BTC endpoints that only the frontend's `BTC_SEND_VIA_BACKEND_ENABLED` path
-/// calls: `btc_broadcast_transaction`, `btc_get_spendable_utxos` and `btc_get_balance`. 5 calls per
-/// caller and 20 in all per hour, each endpoint with its own counters.
-fn btc_backend_path_gate() -> TieredRateLimiter {
-    TieredRateLimiter::hourly(5, 20)
 }
 
 /// Per-caller sliding-window rate limiter for IC canister methods.
@@ -389,6 +387,25 @@ impl RateLimiter {
         caller_calls.push_back(now_ns);
     }
 
+    /// Takes back one call [`Self::record`] stored for `caller` at `at_ns`, for
+    /// a call charged before it is known whether it counts. Does nothing if
+    /// there is no such call.
+    pub fn forget(&self, caller: Principal, at_ns: u64) {
+        let mut calls = self.calls.borrow_mut();
+        let Some(caller_calls) = calls.get_mut(&caller) else {
+            return;
+        };
+        if let Some(index) = caller_calls
+            .iter()
+            .position(|&timestamp| timestamp == at_ns)
+        {
+            caller_calls.remove(index);
+        }
+        if caller_calls.is_empty() {
+            calls.remove(&caller);
+        }
+    }
+
     /// Bounds heap growth: once the tracked-principal map exceeds
     /// `tracking_cap`, drop every principal whose most recent call has aged out
     /// of the window. Idle-only — a principal with an in-window call is kept, so
@@ -419,8 +436,8 @@ impl RateLimiter {
     }
 }
 
-/// Tiered rate limiter: per-caller and shared global tiers, each per hour and,
-/// except with [`Self::hourly`], per minute too.
+/// Tiered rate limiter: per-caller minute and hour tiers, plus shared global
+/// minute and hour tiers unless built with [`Self::without_shared_tiers`].
 ///
 /// The per-caller tiers bound one principal; the global tiers bound aggregate
 /// load, the only thing that stops a flood spread across many principals. Built
@@ -436,6 +453,10 @@ impl RateLimiter {
 /// fixed key, capping aggregate load against a many-principals flood the
 /// per-caller tiers cannot see.
 ///
+/// Principals cost nothing to make, so an endpoint with global tiers checks them
+/// with [`Self::check_caller_verified`]: the Internet Identity check runs between
+/// the caller's own tiers and the global ones.
+///
 /// **Requires an authenticated caller.** That fixed key is
 /// `Principal::anonymous()`, so on an endpoint the anonymous principal can reach
 /// the per-caller and global tiers become the same bucket: they consume each
@@ -445,12 +466,14 @@ impl RateLimiter {
 /// property of those guards, not of this type. An anonymous endpoint wants
 /// [`RateLimiter`] against something it can actually distinguish callers by.
 pub(crate) struct TieredRateLimiter {
-    /// `None` only with [`Self::hourly`].
-    caller_minute: Option<RateLimiter>,
+    caller_minute: RateLimiter,
     caller_hour: RateLimiter,
-    /// `None` only with [`Self::hourly`].
+    /// `None` for a limiter without a shared budget ([`Self::without_shared_tiers`]):
+    /// a global tier records every allowed call under one key and counts them on
+    /// each check, so a never-binding one would only cost work that grows with
+    /// all callers' traffic.
     global_minute: Option<RateLimiter>,
-    global_hour: RateLimiter,
+    global_hour: Option<RateLimiter>,
 }
 
 impl TieredRateLimiter {
@@ -474,24 +497,10 @@ impl TieredRateLimiter {
         global_hour: u32,
     ) -> Self {
         Self {
-            caller_minute: Some(RateLimiter::new(caller_minute, Self::MINUTE_NS)),
+            caller_minute: RateLimiter::new(caller_minute, Self::MINUTE_NS),
             caller_hour: RateLimiter::new(caller_hour, Self::HOUR_NS),
             global_minute: Some(RateLimiter::new(global_minute, Self::MINUTE_NS)),
-            global_hour: RateLimiter::new(global_hour, Self::HOUR_NS),
-        }
-    }
-
-    /// Only the hour tiers, per caller and shared. For caps so low that a
-    /// minute tier could never refuse a call the hour tier lets through: checked
-    /// first, it would only tell a caller to wait a minute when the hour tier
-    /// still refuses them.
-    #[must_use]
-    pub fn hourly(caller_hour: u32, global_hour: u32) -> Self {
-        Self {
-            caller_minute: None,
-            caller_hour: RateLimiter::new(caller_hour, Self::HOUR_NS),
-            global_minute: None,
-            global_hour: RateLimiter::new(global_hour, Self::HOUR_NS),
+            global_hour: Some(RateLimiter::new(global_hour, Self::HOUR_NS)),
         }
     }
 
@@ -505,10 +514,23 @@ impl TieredRateLimiter {
     #[must_use]
     pub fn with_caller_burst(caller_minute: u32) -> Self {
         Self {
-            caller_minute: Some(RateLimiter::new(caller_minute, Self::MINUTE_NS)),
+            caller_minute: RateLimiter::new(caller_minute, Self::MINUTE_NS),
             caller_hour: RateLimiter::new(10, Self::HOUR_NS),
             global_minute: Some(RateLimiter::new(20, Self::MINUTE_NS)),
-            global_hour: RateLimiter::new(100, Self::HOUR_NS),
+            global_hour: Some(RateLimiter::new(100, Self::HOUR_NS)),
+        }
+    }
+
+    /// Only per-caller minute and hour tiers, no shared budget. For cheap work,
+    /// where a shared budget would bound no cost and only let one person with
+    /// many principals turn every other caller away.
+    #[must_use]
+    pub fn without_shared_tiers(caller_minute: u32, caller_hour: u32) -> Self {
+        Self {
+            caller_minute: RateLimiter::new(caller_minute, Self::MINUTE_NS),
+            caller_hour: RateLimiter::new(caller_hour, Self::HOUR_NS),
+            global_minute: None,
+            global_hour: None,
         }
     }
 
@@ -526,18 +548,11 @@ impl TieredRateLimiter {
     pub fn check_at(&self, caller: Principal, now_ns: u64) -> Result<(), RateLimitError> {
         let global_bucket = Principal::anonymous();
 
-        // Peek every tier without recording. The global tiers bucket under a
-        // fixed key, so remap a global rejection's `caller` back to the real
-        // caller (otherwise it reports as anonymous).
+        // Peek every tier without recording.
         for tier in self.caller_tiers() {
             tier.check_only(caller, now_ns)?;
         }
-        for global in self.global_tiers() {
-            global.check_only(global_bucket, now_ns).map_err(|mut e| {
-                e.caller = caller;
-                e
-            })?;
-        }
+        self.check_shared_only(caller, now_ns)?;
 
         // Every tier is within limits — record the call.
         for tier in self.caller_tiers() {
@@ -549,14 +564,72 @@ impl TieredRateLimiter {
         Ok(())
     }
 
-    fn caller_tiers(&self) -> impl Iterator<Item = &RateLimiter> {
-        [self.caller_minute.as_ref(), Some(&self.caller_hour)]
-            .into_iter()
-            .flatten()
+    /// Peeks the shared tiers without recording. They bucket every caller under
+    /// one fixed key, so a rejection's `caller` is mapped back to the real caller
+    /// (otherwise it reports as anonymous).
+    fn check_shared_only(&self, caller: Principal, now_ns: u64) -> Result<(), RateLimitError> {
+        for global in self.global_tiers() {
+            global
+                .check_only(Principal::anonymous(), now_ns)
+                .map_err(|mut e| {
+                    e.caller = caller;
+                    e
+                })?;
+        }
+        Ok(())
+    }
+
+    /// [`Self::check_verified_at`] for the current IC caller at the current IC time.
+    pub fn check_caller_verified(
+        &self,
+        verify: impl FnOnce(Principal, u64) -> Result<(), String>,
+    ) -> Result<(), VerifiedCallRefusal> {
+        self.check_verified_at(msg_caller(), ic_cdk::api::time(), verify)
+    }
+
+    /// Checks the caller's own tiers, then the shared tiers, then `verify`, for an
+    /// endpoint whose shared tiers cap paid work: only a caller that passes `verify`
+    /// (the Internet Identity check) is recorded in them, so keys made by a script
+    /// cannot use them up for every other caller.
+    ///
+    /// - A full tier records nothing, as in [`Self::check_at`]. A full shared tier turns the call
+    ///   away before `verify` runs, so no check is paid for while one is full.
+    /// - A caller `verify` refuses is charged one call on its own tiers and none on the shared
+    ///   ones. Charged, because a check can cost more than the call it guards: a chain that fails
+    ///   it is checked in full every time it is sent.
+    /// - A call that passes is recorded in every tier.
+    ///
+    /// Exposed for testability (inject the caller and timestamp).
+    pub fn check_verified_at(
+        &self,
+        caller: Principal,
+        now_ns: u64,
+        verify: impl FnOnce(Principal, u64) -> Result<(), String>,
+    ) -> Result<(), VerifiedCallRefusal> {
+        for tier in self.caller_tiers() {
+            tier.check_only(caller, now_ns)
+                .map_err(VerifiedCallRefusal::RateLimited)?;
+        }
+        self.check_shared_only(caller, now_ns)
+            .map_err(VerifiedCallRefusal::RateLimited)?;
+
+        if let Err(msg) = verify(caller, now_ns) {
+            for tier in self.caller_tiers() {
+                tier.record(caller, now_ns);
+            }
+            return Err(VerifiedCallRefusal::Unverified(msg));
+        }
+
+        self.check_at(caller, now_ns)
+            .map_err(VerifiedCallRefusal::RateLimited)
+    }
+
+    fn caller_tiers(&self) -> [&RateLimiter; 2] {
+        [&self.caller_minute, &self.caller_hour]
     }
 
     fn global_tiers(&self) -> impl Iterator<Item = &RateLimiter> {
-        [self.global_minute.as_ref(), Some(&self.global_hour)]
+        [&self.global_minute, &self.global_hour]
             .into_iter()
             .flatten()
     }
@@ -568,8 +641,19 @@ impl Default for TieredRateLimiter {
     }
 }
 
+/// Why [`TieredRateLimiter::check_verified_at`] turned a call away.
+pub(crate) enum VerifiedCallRefusal {
+    /// A tier is full.
+    RateLimited(RateLimitError),
+    /// The check between the caller's own tiers and the shared ones refused the
+    /// caller, with its reason.
+    Unverified(String),
+}
+
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
+
     use candid::Principal;
     use pretty_assertions::assert_eq;
     use shared::types::{
@@ -578,8 +662,9 @@ mod tests {
     };
 
     use super::{
-        RateLimiter, TieredRateLimiter, BTC_UTXO_PAGES_RATE_LIMITER,
-        BTC_UTXO_TIP_PAGES_RATE_LIMITER,
+        RateLimiter, TieredRateLimiter, VerifiedCallRefusal, BTC_UTXO_PAGES_RATE_LIMITER,
+        BTC_UTXO_TIP_PAGES_RATE_LIMITER, CANCEL_TIP_RATE_LIMITER, CLAIM_TIP_RATE_LIMITER,
+        GET_PERSONAL_NOTES_VETKEY_PUBLIC_KEY_RATE_LIMITER, SET_TIP_SECRET_RATE_LIMITER,
     };
 
     fn test_principal(id: u8) -> Principal {
@@ -653,6 +738,35 @@ mod tests {
         // t=9 → window_start=4; calls at t=3 evicted → [t=5, t=7, t=9]
         assert!(rl.check_at(caller, 9 * ONE_SEC).is_ok());
         assert!(rl.check_at(caller, 9 * ONE_SEC).is_err());
+    }
+
+    /// A call taken back frees its place at once, only one call is taken back
+    /// per `forget`, and a caller with nothing left is no longer tracked.
+    #[test]
+    fn a_forgotten_call_frees_its_place() {
+        let rl = RateLimiter::new(2, 60 * ONE_SEC);
+        let caller = test_principal(1);
+        rl.record(caller, ONE_SEC);
+        rl.record(caller, ONE_SEC);
+        assert!(rl.check_only(caller, ONE_SEC).is_err());
+
+        rl.forget(caller, ONE_SEC);
+        assert!(rl.check_only(caller, ONE_SEC).is_ok());
+        rl.record(caller, ONE_SEC);
+        assert!(
+            rl.check_only(caller, ONE_SEC).is_err(),
+            "one call back, not both"
+        );
+
+        rl.forget(caller, 2 * ONE_SEC);
+        assert!(
+            rl.check_only(caller, ONE_SEC).is_err(),
+            "a call never recorded frees nothing"
+        );
+
+        rl.forget(caller, ONE_SEC);
+        rl.forget(caller, ONE_SEC);
+        assert_eq!(rl.tracked_callers(), 0);
     }
 
     #[test]
@@ -1173,59 +1287,181 @@ mod tests {
     }
 
     #[test]
-    fn hourly_limits_each_caller_per_hour_with_no_minute_tier() {
-        let rl = TieredRateLimiter::hourly(5, 20);
+    fn without_shared_tiers_limits_each_caller_per_minute_and_per_hour() {
+        let rl = TieredRateLimiter::without_shared_tiers(20, 200);
         let caller = test_principal(1);
 
-        for call in 0..5 {
+        for call in 0..20 {
             assert!(rl.check_at(caller, ONE_SEC).is_ok(), "call {call}");
         }
         let err = rl.check_at(caller, ONE_SEC).unwrap_err();
-        assert_eq!(
-            (err.max_calls, err.window_ns),
-            (5, TieredRateLimiter::HOUR_NS)
-        );
-        assert!(rl
-            .check_at(caller, TieredRateLimiter::MINUTE_NS + 2 * ONE_SEC)
-            .is_err());
-        assert!(rl
-            .check_at(caller, TieredRateLimiter::HOUR_NS + ONE_SEC)
-            .is_ok());
+        assert_eq!((err.max_calls, err.window_ns), (20, 60 * ONE_SEC));
+
+        // 20 a minute reaches the hourly 200 in the tenth minute (20 are in already).
+        for minute in 1..10 {
+            for call in 0..20 {
+                let at = minute * TieredRateLimiter::MINUTE_NS + ONE_SEC;
+                assert!(
+                    rl.check_at(caller, at).is_ok(),
+                    "minute {minute} call {call}"
+                );
+            }
+        }
+        let err = rl
+            .check_at(caller, 10 * TieredRateLimiter::MINUTE_NS + ONE_SEC)
+            .unwrap_err();
+        assert_eq!((err.max_calls, err.window_ns), (200, 60 * 60 * ONE_SEC));
     }
 
     #[test]
-    fn hourly_caps_all_callers_together_per_hour() {
-        let rl = TieredRateLimiter::hourly(5, 20);
+    fn without_shared_tiers_lets_any_number_of_callers_in() {
+        let rl = TieredRateLimiter::without_shared_tiers(20, 200);
 
-        for id in 1..=4u8 {
-            for call in 0..5 {
+        // 255 callers using their whole minute: 5,100 calls in one second, far
+        // past any shared tier this limiter could have had.
+        for id in 1..=255u8 {
+            for call in 0..20 {
                 assert!(
                     rl.check_at(test_principal(id), ONE_SEC).is_ok(),
                     "caller {id} call {call}"
                 );
             }
         }
-        let fifth = test_principal(5);
-        let err = rl.check_at(fifth, ONE_SEC).unwrap_err();
-        assert_eq!(
-            (err.max_calls, err.window_ns, err.caller),
-            (20, TieredRateLimiter::HOUR_NS, fifth)
-        );
-        assert!(rl
-            .check_at(fifth, TieredRateLimiter::HOUR_NS + ONE_SEC)
-            .is_ok());
+        assert_eq!(rl.global_tiers().count(), 0);
     }
 
     #[test]
-    fn only_hourly_has_no_minute_tiers() {
-        let tiers = |rl: &TieredRateLimiter| (rl.caller_tiers().count(), rl.global_tiers().count());
-
-        assert_eq!(tiers(&TieredRateLimiter::new()), (2, 2));
+    fn claims_cancels_and_stored_codes_share_no_budget_between_callers() {
         assert_eq!(
-            tiers(&TieredRateLimiter::with_tiers(20, 200, 300, 3000)),
-            (2, 2)
+            CLAIM_TIP_RATE_LIMITER.with(|rl| rl.global_tiers().count()),
+            0
         );
-        assert_eq!(tiers(&TieredRateLimiter::with_caller_burst(5)), (2, 2));
-        assert_eq!(tiers(&TieredRateLimiter::hourly(5, 20)), (1, 1));
+        assert_eq!(
+            CANCEL_TIP_RATE_LIMITER.with(|rl| rl.global_tiers().count()),
+            0
+        );
+        assert_eq!(
+            SET_TIP_SECRET_RATE_LIMITER.with(|rl| rl.global_tiers().count()),
+            0
+        );
+    }
+
+    #[test]
+    fn the_notes_verification_key_is_limited_per_caller_only() {
+        GET_PERSONAL_NOTES_VETKEY_PUBLIC_KEY_RATE_LIMITER.with(|rl| {
+            let caller = test_principal(1);
+
+            for call in 0..30 {
+                assert!(rl.check_at(caller, ONE_SEC).is_ok(), "call {call}");
+            }
+            let err = rl.check_at(caller, ONE_SEC).unwrap_err();
+            assert_eq!((err.max_calls, err.window_ns), (30, 60 * ONE_SEC));
+
+            // Other callers in the same second are untouched by the first one.
+            for id in 2..=255u8 {
+                assert!(
+                    rl.check_at(test_principal(id), ONE_SEC).is_ok(),
+                    "caller {id}"
+                );
+            }
+        });
+    }
+
+    #[expect(clippy::unnecessary_wraps)]
+    fn passes(_: Principal, _: u64) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn fails(_: Principal, _: u64) -> Result<(), String> {
+        Err("no session".to_string())
+    }
+
+    #[test]
+    fn callers_the_check_refuses_never_reach_the_shared_tiers() {
+        let rl = TieredRateLimiter::new();
+
+        // Far more callers than the shared minute tier holds (20), each refused.
+        for id in 1..=200u8 {
+            assert!(
+                matches!(
+                    rl.check_verified_at(test_principal(id), ONE_SEC, fails),
+                    Err(VerifiedCallRefusal::Unverified(msg)) if msg == "no session"
+                ),
+                "caller {id}"
+            );
+        }
+
+        // The shared tiers are untouched: 20 checked callers still fit in the minute.
+        for id in 201..=220u8 {
+            assert!(
+                rl.check_verified_at(test_principal(id), ONE_SEC, passes)
+                    .is_ok(),
+                "checked caller {id}"
+            );
+        }
+        let Err(VerifiedCallRefusal::RateLimited(err)) =
+            rl.check_verified_at(test_principal(221), ONE_SEC, passes)
+        else {
+            panic!("the 21st checked caller finds the shared minute tier full");
+        };
+        assert_eq!((err.max_calls, err.caller), (20, test_principal(221)));
+    }
+
+    #[test]
+    fn a_caller_the_check_refuses_spends_its_own_budget() {
+        let rl = TieredRateLimiter::new();
+        let caller = test_principal(1);
+        let checks = Cell::new(0);
+        let counted_fail = |caller, now_ns| {
+            checks.set(checks.get() + 1);
+            fails(caller, now_ns)
+        };
+
+        // The own minute tier holds 2: two refusals spend it.
+        for _ in 0..2 {
+            assert!(matches!(
+                rl.check_verified_at(caller, ONE_SEC, counted_fail),
+                Err(VerifiedCallRefusal::Unverified(_))
+            ));
+        }
+
+        // The third is turned away by the caller's own tier, before any check runs.
+        let Err(VerifiedCallRefusal::RateLimited(err)) =
+            rl.check_verified_at(caller, ONE_SEC, counted_fail)
+        else {
+            panic!("the caller's own minute tier is full");
+        };
+        assert_eq!((err.max_calls, err.window_ns), (2, 60 * ONE_SEC));
+        assert_eq!(checks.get(), 2);
+    }
+
+    #[test]
+    fn a_full_shared_tier_records_nothing_for_a_checked_caller() {
+        let rl = TieredRateLimiter::new();
+
+        for id in 1..=20u8 {
+            assert!(
+                rl.check_verified_at(test_principal(id), ONE_SEC, passes)
+                    .is_ok(),
+                "caller {id}"
+            );
+        }
+
+        // Turned away by the full shared tier before the check runs, which leaves
+        // the caller's own budget as it was: a minute later both of its calls pass.
+        let caller = test_principal(21);
+        let checks = Cell::new(0);
+        let counted_pass = |caller, now_ns| {
+            checks.set(checks.get() + 1);
+            passes(caller, now_ns)
+        };
+        assert!(matches!(
+            rl.check_verified_at(caller, ONE_SEC, counted_pass),
+            Err(VerifiedCallRefusal::RateLimited(_))
+        ));
+        assert_eq!(checks.get(), 0, "a full shared tier costs no check");
+        let later = 61 * ONE_SEC;
+        assert!(rl.check_verified_at(caller, later, passes).is_ok());
+        assert!(rl.check_verified_at(caller, later, passes).is_ok());
     }
 }

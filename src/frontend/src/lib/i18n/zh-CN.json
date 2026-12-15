@@ -2,7 +2,7 @@
 	"borrow": {
 		"text": {
 			"header_title": "欢迎来到借贷！",
-			"header_description": "无需卖出即可获得流动性。以您的 BTC、ICP 等资产作为抵押借入稳定币。",
+			"header_description": "无需卖出即可获得流动性。以您的 BTC、ICP、SOL 等资产作为抵押借入稳定币。",
 			"borrowing_options": "借贷选项",
 			"borrowing_potential": "可借额度",
 			"borrowing_power_hint": "如果您将资产作为抵押品提供，按最优利率估算的可借金额。",
@@ -2985,6 +2985,8 @@
 			"minimum_borrow": "最低借款额",
 			"provider": "服务商",
 			"funds_delivered_to": "资金发送至",
+			"payout_fee": "网络费用",
+			"you_receive": "您将收到",
 			"your_oisy_address": "您的 $oisy_short 地址",
 			"borrow_risk_info": "借款会降低您的健康系数。如果降得太低，您的抵押品可能会被清算。",
 			"borrow_activation_fee_info": "Liquidium 会在借款金额之上额外收取 $fee% 的激活费。",
@@ -3009,6 +3011,7 @@
 			"withdraw_exceeds_free_collateral": "在债务未偿清前，您无法提取超过自由抵押品的金额。",
 			"withdraw_exceeds_supplied": "金额超过您已提供的余额。",
 			"withdraw_prices_unavailable": "价格暂时不可用。加载完成前，提取功能已禁用。",
+			"rail_minimum_unavailable": "无法加载此网络的最低金额。请稍后再试。",
 			"withdraw_risk_info": "提取抵押品会降低您的健康系数。如果降得太低，您剩余的抵押品可能会被清算。",
 			"withdraw_at_risk_warning": "此笔提取会明显降低您的健康系数。",
 			"withdraw_high_risk_warning": "此笔提取会使您的仓位接近清算。",
@@ -3031,8 +3034,8 @@
 		"info": {
 			"title": "什么是 Liquidium",
 			"description": "Liquidium 是一个去中心化、非托管的借贷协议，您可以在多个区块链网络中提供资产或借款。它构建在 Internet Computer 之上，无需中心化桥接或包装代币即可实现跨链借贷。",
-			"fact_1_title": "用您的 BTC 赚取收益",
-			"fact_1_description": "出借您的 Bitcoin，从超额抵押贷款中获得收益。",
+			"fact_1_title": "用您的 BTC 和 SOL 赚取收益",
+			"fact_1_description": "出借您的 Bitcoin 或 Solana，从超额抵押贷款中获得收益。",
 			"fact_2_title": "非托管",
 			"fact_2_description": "存款由链上智能合约保护，没有中心化控制。",
 			"fact_3_title": "原生、跨链",

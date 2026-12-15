@@ -1045,6 +1045,9 @@ impl Validate for SetFrontendApiKeysRequest {
         if let Some(key) = &self.etherscan_api_key {
             validate_frontend_api_key(key, "SetFrontendApiKeysRequest.etherscan_api_key")?;
         }
+        if let Some(key) = &self.coingecko_api_key {
+            validate_frontend_api_key(key, "SetFrontendApiKeysRequest.coingecko_api_key")?;
+        }
         Ok(())
     }
 }

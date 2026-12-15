@@ -2,7 +2,7 @@
 	"borrow": {
 		"text": {
 			"header_title": "Benvenuto nei Prestiti!",
-			"header_description": "Accedi a liquidità senza vendere. Prendi in prestito stablecoin contro i tuoi BTC, ICP e altro.",
+			"header_description": "Accedi a liquidità senza vendere. Prendi in prestito stablecoin contro i tuoi BTC, ICP, SOL e altro.",
 			"borrowing_options": "Opzioni di prestito",
 			"borrowing_potential": "Potenziale di prestito",
 			"borrowing_power_hint": "Una stima di quanto potresti prendere in prestito se fornissi i tuoi asset come garanzia, al miglior tasso disponibile.",
@@ -2985,6 +2985,8 @@
 			"minimum_borrow": "Prestito minimo",
 			"provider": "Fornitore",
 			"funds_delivered_to": "Fondi inviati a",
+			"payout_fee": "Commissione di rete",
+			"you_receive": "Ricevi",
 			"your_oisy_address": "Il tuo indirizzo $oisy_short",
 			"borrow_risk_info": "Prendere in prestito riduce il tuo fattore di salute. Se scende troppo, la tua garanzia può essere liquidata.",
 			"borrow_activation_fee_info": "Liquidium applica una commissione di attivazione del $fee% in aggiunta all'importo preso in prestito.",
@@ -3009,6 +3011,7 @@
 			"withdraw_exceeds_free_collateral": "Non puoi prelevare più della tua garanzia libera finché è aperto un debito.",
 			"withdraw_exceeds_supplied": "L'importo supera il tuo saldo fornito.",
 			"withdraw_prices_unavailable": "I prezzi non sono temporaneamente disponibili. Il prelievo è disabilitato finché non vengono caricati.",
+			"rail_minimum_unavailable": "Impossibile caricare l'importo minimo per questa rete. Riprova più tardi.",
 			"withdraw_risk_info": "Prelevare la garanzia riduce il tuo fattore di salute. Se scende troppo, la garanzia rimanente può essere liquidata.",
 			"withdraw_at_risk_warning": "Questo prelievo riduce notevolmente il tuo fattore di salute.",
 			"withdraw_high_risk_warning": "Questo prelievo avvicina la tua posizione alla liquidazione.",
@@ -3031,8 +3034,8 @@
 		"info": {
 			"title": "Cos'è Liquidium",
 			"description": "Liquidium è un protocollo di prestito decentralizzato e non-custodial in cui puoi fornire o prendere in prestito su più reti blockchain. Costruito su Internet Computer, consente prestiti cross-chain senza bridge centralizzati o token wrapped.",
-			"fact_1_title": "Guadagna sul tuo BTC",
-			"fact_1_description": "Presta il tuo Bitcoin per ottenere rendimento da prestiti sovracollateralizzati.",
+			"fact_1_title": "Guadagna sul tuo BTC e SOL",
+			"fact_1_description": "Presta il tuo Bitcoin o Solana per ottenere rendimento da prestiti sovracollateralizzati.",
 			"fact_2_title": "Non-Custodial",
 			"fact_2_description": "I depositi sono protetti da smart contract onchain, senza controllo centralizzato.",
 			"fact_3_title": "Nativo, Cross-Chain",

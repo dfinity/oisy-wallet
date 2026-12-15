@@ -2,7 +2,7 @@
 	"borrow": {
 		"text": {
 			"header_title": "Welcome to Borrow!",
-			"header_description": "Access liquidity without selling. Borrow stablecoins against your BTC, ICP, and more.",
+			"header_description": "Access liquidity without selling. Borrow stablecoins against your BTC, ICP, SOL, and more.",
 			"borrowing_options": "Borrowing options",
 			"borrowing_potential": "Borrowing potential",
 			"borrowing_power_hint": "An estimate of how much you could borrow if you supplied your assets as collateral, at the best available rate.",
@@ -16,7 +16,7 @@
 		"cards": {
 			"liquidium": {
 				"title": "Liquidium",
-				"description": "Borrow USDC, USDT or BTC against your supplied collateral.",
+				"description": "Borrow USDC, USDT, BTC or SOL against your supplied collateral.",
 				"action": "Borrow"
 			}
 		},
@@ -556,8 +556,8 @@
 			},
 			"liquidium": {
 				"name": "Liquidium",
-				"one_liner": "Borrow & lend native Bitcoin against USDT.",
-				"description": "Liquidium is a decentralized cross-chain lending protocol. Today it supports Bitcoin collateral and USDT on Ethereum, with Ethereum and Solana support coming soon. Unlike traditional DeFi protocols, Liquidium lets you use collateral on one chain to borrow on another—without centralized bridges or wrapping. Chain Fusion handles cross-chain operations securely behind the scenes."
+				"one_liner": "Borrow & lend native Bitcoin and Solana against USDT.",
+				"description": "Liquidium is a decentralized cross-chain lending protocol. It supports Bitcoin, Ethereum, the Internet Computer and Solana, as well as USDC and USDT on Ethereum. Unlike traditional DeFi protocols, Liquidium lets you use collateral on one chain to borrow on another, without centralized bridges or wrapping. Chain Fusion handles cross-chain operations securely behind the scenes."
 			},
 			"icpindex": {
 				"name": "ICP Index",
@@ -2985,6 +2985,8 @@
 			"minimum_borrow": "Minimum borrow",
 			"provider": "Provider",
 			"funds_delivered_to": "Funds delivered to",
+			"payout_fee": "Network fee",
+			"you_receive": "You receive",
 			"your_oisy_address": "Your $oisy_short address",
 			"borrow_risk_info": "Borrowing reduces your health factor. If it falls too far your collateral can be liquidated.",
 			"borrow_activation_fee_info": "Liquidium adds an activation fee of $fee% on top of the borrowed amount.",
@@ -3009,6 +3011,7 @@
 			"withdraw_exceeds_free_collateral": "Cannot withdraw more than your free collateral while debt is open.",
 			"withdraw_exceeds_supplied": "Amount exceeds your supplied balance.",
 			"withdraw_prices_unavailable": "Prices are temporarily unavailable. Withdrawing is disabled until they load.",
+			"rail_minimum_unavailable": "The minimum amount for this network could not be loaded. Please try again later.",
 			"withdraw_risk_info": "Withdrawing collateral lowers your health factor. If it falls too far your remaining collateral can be liquidated.",
 			"withdraw_at_risk_warning": "This withdrawal noticeably lowers your health factor.",
 			"withdraw_high_risk_warning": "This withdrawal puts your position close to liquidation.",
@@ -3031,8 +3034,8 @@
 		"info": {
 			"title": "What is Liquidium",
 			"description": "Liquidium is a decentralized, non-custodial lending protocol where you can supply or borrow across multiple blockchain networks. Built on the Internet Computer, it enables cross-chain lending without centralized bridges or wrapped tokens.",
-			"fact_1_title": "Earn on Your BTC",
-			"fact_1_description": "Lend your Bitcoin to earn yield from over-collateralized loans.",
+			"fact_1_title": "Earn on Your BTC and SOL",
+			"fact_1_description": "Lend your Bitcoin or Solana to earn yield from over-collateralized loans.",
 			"fact_2_title": "Non-Custodial",
 			"fact_2_description": "Deposits are secured by on-chain smart contracts, with no centralized control.",
 			"fact_3_title": "Native, Cross-Chain",

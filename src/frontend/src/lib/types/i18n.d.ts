@@ -2525,6 +2525,8 @@ interface I18nLiquidium {
 		minimum_borrow: string;
 		provider: string;
 		funds_delivered_to: string;
+		payout_fee: string;
+		you_receive: string;
 		your_oisy_address: string;
 		borrow_risk_info: string;
 		borrow_activation_fee_info: string;
@@ -2549,6 +2551,7 @@ interface I18nLiquidium {
 		withdraw_exceeds_free_collateral: string;
 		withdraw_exceeds_supplied: string;
 		withdraw_prices_unavailable: string;
+		rail_minimum_unavailable: string;
 		withdraw_risk_info: string;
 		withdraw_at_risk_warning: string;
 		withdraw_high_risk_warning: string;

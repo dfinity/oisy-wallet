@@ -2,7 +2,7 @@
 	"borrow": {
 		"text": {
 			"header_title": "대출에 오신 것을 환영합니다!",
-			"header_description": "매도하지 않고도 유동성을 확보하세요. BTC, ICP 등을 담보로 스테이블코인을 대출받으세요.",
+			"header_description": "매도하지 않고도 유동성을 확보하세요. BTC, ICP, SOL 등을 담보로 스테이블코인을 대출받으세요.",
 			"borrowing_options": "대출 옵션",
 			"borrowing_potential": "대출 가능 한도",
 			"borrowing_power_hint": "자산을 담보로 제공할 경우 최적의 금리로 대출받을 수 있는 예상 금액입니다.",
@@ -2985,6 +2985,8 @@
 			"minimum_borrow": "최소 대출 금액",
 			"provider": "제공업체",
 			"funds_delivered_to": "자금 전송 주소",
+			"payout_fee": "네트워크 수수료",
+			"you_receive": "받는 금액",
 			"your_oisy_address": "회원님의 $oisy_short 주소",
 			"borrow_risk_info": "대출을 받으면 건강 지수가 낮아집니다. 너무 낮아지면 담보가 청산될 수 있습니다.",
 			"borrow_activation_fee_info": "Liquidium은 대출 금액에 $fee%의 활성화 수수료를 추가로 부과합니다.",
@@ -3009,6 +3011,7 @@
 			"withdraw_exceeds_free_collateral": "부채가 남아 있는 동안에는 여유 담보보다 많이 출금할 수 없습니다.",
 			"withdraw_exceeds_supplied": "금액이 공급 잔액을 초과합니다.",
 			"withdraw_prices_unavailable": "가격 정보를 일시적으로 사용할 수 없습니다. 로드될 때까지 출금이 비활성화됩니다.",
+			"rail_minimum_unavailable": "이 네트워크의 최소 금액을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.",
 			"withdraw_risk_info": "담보를 출금하면 건강 지수가 낮아집니다. 너무 낮아지면 남은 담보가 청산될 수 있습니다.",
 			"withdraw_at_risk_warning": "이 출금으로 건강 지수가 눈에 띄게 낮아집니다.",
 			"withdraw_high_risk_warning": "이 출금으로 포지션이 청산에 가까워집니다.",
@@ -3031,8 +3034,8 @@
 		"info": {
 			"title": "Liquidium이란?",
 			"description": "Liquidium은 여러 블록체인 네트워크에서 공급하거나 대출받을 수 있는 탈중앙화된 비수탁형 대출 프로토콜입니다. Internet Computer 위에 구축되어 중앙화된 브리지나 래핑된 토큰 없이 크로스체인 대출을 가능하게 합니다.",
-			"fact_1_title": "BTC로 수익 창출",
-			"fact_1_description": "Bitcoin을 대출해 주고 초과 담보 대출에서 수익을 얻으세요.",
+			"fact_1_title": "BTC와 SOL로 수익 창출",
+			"fact_1_description": "Bitcoin이나 Solana를 대출해 주고 초과 담보 대출에서 수익을 얻으세요.",
 			"fact_2_title": "비수탁형",
 			"fact_2_description": "예치금은 온체인 스마트 컨트랙트로 보호되며 중앙화된 통제가 없습니다.",
 			"fact_3_title": "네이티브, 크로스체인",

@@ -72,6 +72,15 @@ export type ActiveUserTransactionData =
 	  }
 	| {
 			/**
+			 * Rift swap. A single variant covers both v1 directions (BTC → EVM,
+			 * EVM → BTC); the order id, deposit address, deposit tx and settlement refs
+			 * ride in `external_refs`. The two chains are those of `source_token` /
+			 * `dest_token`.
+			 */
+			Rift: LifiData;
+	  }
+	| {
+			/**
 			 * OISY Trade order-book swap. Both legs are Internet Computer ledgers, and
 			 * the row is opened *before* the deposit — it is the record that tells a
 			 * later session which token to pull back out of the DEX's custody: the
@@ -139,9 +148,10 @@ export type ActiveUserTransactionError =
 	| { InvalidId: null }
 	| {
 			/**
-			 * A non-terminal record already tracks the same subject, and the flow only
-			 * allows one at a time. Distinct from `AlreadyExists`, which is about the
-			 * record's own id: this one is about what the record is *for*.
+			 * A record already tracks the same subject, and the flow only allows one: a
+			 * non-terminal one for most flows, any record at all for a Rift order.
+			 * Distinct from `AlreadyExists`, which is about the record's own id: this one
+			 * is about what the record is *for*.
 			 */
 			AlreadyInFlight: null;
 	  }
@@ -366,7 +376,7 @@ export type BtcAddPendingTransactionError =
 	| {
 			/**
 			 * One of the UTXOs, or the txid with other UTXOs or at another address, is already reserved
-			 * by the caller, or a broadcast of this transaction is in flight.
+			 * by the caller.
 			 */
 			UtxosAlreadyReserved: null;
 	  };
@@ -1048,6 +1058,11 @@ export interface CreateTipRequest {
 	 */
 	tip_id: string;
 	/**
+	 * The sender's Internet Identity delegation chain, checked before the
+	 * limit shared by all senders. Controllers need none.
+	 */
+	ii_delegation_chain: [] | [IIDelegationChain];
+	/**
 	 * SHA-256 of the claim code held in the link fragment.
 	 */
 	claim_code_hash: Uint8Array;
@@ -1279,6 +1294,7 @@ export interface ExtV2Token {
  */
 export interface FrontendApiKeys {
 	etherscan_api_key: [] | [string];
+	coingecko_api_key: [] | [string];
 }
 export interface GetActiveUserTransactionsResponse {
 	/**
@@ -1900,6 +1916,13 @@ export type PersonalNoteError =
 	  }
 	| {
 			/**
+			 * The caller's Internet Identity delegation chain is missing or did not
+			 * pass the check that comes before a vetKD derivation.
+			 */
+			InvalidDelegationChain: { msg: string };
+	  }
+	| {
+			/**
 			 * The caller exceeded the per-caller write rate limit.
 			 */
 			RateLimited: RateLimitError;
@@ -2398,6 +2421,13 @@ export type TipError =
 			 * The `tip_id` is empty or exceeds [`MAX_TIP_ID_BYTES`].
 			 */
 			InvalidTipId: null;
+	  }
+	| {
+			/**
+			 * The caller's Internet Identity delegation chain is missing or did not
+			 * pass the check that comes before creating a tip or deriving its vetKey.
+			 */
+			InvalidDelegationChain: { msg: string };
 	  }
 	| { RateLimited: RateLimitError }
 	| {
@@ -3039,40 +3069,28 @@ export interface _SERVICE {
 		BtcAddPendingTransactionResult
 	>;
 	/**
-	 * Validates a signed transaction of the caller, reserves its inputs and broadcasts it, paying the
-	 * Bitcoin canister from the backend's own cycles.
+	 * Disabled: refuses every call with `BroadcastRejected`, and broadcasts nothing.
 	 *
-	 * The checks that need no paid call run first, so a bad request costs no Bitcoin canister call.
-	 * The inputs are reserved in the same synchronous block that checks them against the caller's
-	 * other pending transactions, before the broadcast. Sending the same bytes again is safe: after
-	 * a success it returns the txid without a second broadcast for as long as the inputs stay
-	 * reserved, and after an unclear outcome it broadcasts again, at most `MAX_BROADCAST_ATTEMPTS`
-	 * times in all. Once the reservation is pruned, the same bytes are handled as a new request.
-	 *
-	 * Requires a valid II delegation chain to verify the caller authenticated through Internet
-	 * Identity. Controllers bypass this check.
+	 * Only the frontend's BTC send through the backend called it, and OISY no longer uses that path.
+	 * It stays in the interface until it is removed, and returns before anything that costs more than
+	 * the call itself: no rate limit, no delegation check, no Bitcoin canister call.
 	 *
 	 * # Errors
-	 * Errors are enumerated by: `BtcBroadcastTransactionError`.
+	 * Always `BroadcastRejected`.
 	 */
 	btc_broadcast_transaction: ActorMethod<
 		[BtcBroadcastTransactionRequest],
 		BtcBroadcastTransactionResult
 	>;
 	/**
-	 * Returns the balance of the caller's P2WPKH address, counting only the outputs with at least
-	 * `min_confirmations` confirmations.
+	 * Disabled: refuses every call with `InternalError`.
 	 *
-	 * An update call, so the answer is certified. The backend pays for the Bitcoin canister call from
-	 * its own cycles. It used to pay the chain fusion signer's `btc_caller_balance` instead, from its
-	 * cycles ledger account and against the approval it grants each caller for signing, so every read
-	 * used up part of what the caller could sign.
-	 *
-	 * Requires a valid II delegation chain to verify the caller authenticated
-	 * through Internet Identity. Controllers bypass this check.
+	 * Only the frontend's BTC send through the backend called it, and OISY no longer uses that path.
+	 * It stays in the interface until it is removed, and returns before anything that costs more than
+	 * the call itself: no rate limit, no delegation check, no Bitcoin canister call.
 	 *
 	 * # Errors
-	 * Errors are enumerated by: `BtcGetBalanceError`.
+	 * Always `InternalError`.
 	 */
 	btc_get_balance: ActorMethod<[BtcGetBalanceRequest], BtcGetBalanceResult>;
 	/**
@@ -3109,21 +3127,14 @@ export interface _SERVICE {
 		BtcGetPendingTransactionsResult
 	>;
 	/**
-	 * Returns the caller's spendable UTXOs and pending transactions on the given network.
+	 * Disabled: refuses every call with `InternalError`.
 	 *
-	 * The UTXOs are those at the caller's address with at least 4 confirmations (1 on regtest), from
-	 * all pages, that no pending transaction of the caller reserves on any of its addresses: the
-	 * largest by value, largest first, at most 10 000 and fewer if the pending transactions leave less
-	 * room in the reply. The pending transactions are those at that address, as
-	 * `btc_get_pending_transactions` returns them.
-	 *
-	 * Requires a valid II delegation chain to verify the caller authenticated
-	 * through Internet Identity. Controllers bypass this check.
+	 * Only the frontend's BTC send through the backend called it, and OISY no longer uses that path.
+	 * It stays in the interface until it is removed, and returns before anything that costs more than
+	 * the call itself: no rate limit, no delegation check, no Bitcoin canister call.
 	 *
 	 * # Errors
-	 * Errors are enumerated by: `BtcGetSpendableUtxosError`. `InternalError` also covers pending
-	 * transactions too large for a reply, which only the caller's own reservations can cause, until
-	 * they are pruned.
+	 * Always `InternalError`.
 	 */
 	btc_get_spendable_utxos: ActorMethod<[BtcGetSpendableUtxosRequest], BtcGetSpendableUtxosResult>;
 	/**
@@ -3215,11 +3226,15 @@ export interface _SERVICE {
 	 * No tokens move here, and none are held: the amount stays in the caller's
 	 * account until someone claims it, and lapses in place if nobody does.
 	 *
+	 * The caller's own rate-limit tiers come first, then the Internet Identity check
+	 * on the request's `ii_delegation_chain` (controllers need none), then the
+	 * tiers shared by all senders.
+	 *
 	 * # Errors
 	 * Errors are enumerated by `TipError` (e.g. `Uncovered` when the allowance does
 	 * not cover the amount plus its fee, or the amount is wider than any allowance
 	 * can be, `TooManyTips`, `AmountTooSmall`, `InvalidExpiry`, `DuplicateTipId`,
-	 * `RateLimited`).
+	 * `RateLimited`, `InvalidDelegationChain`).
 	 */
 	create_tip: ActorMethod<[CreateTipRequest], CancelTipResult>;
 	/**
@@ -3413,6 +3428,9 @@ export interface _SERVICE {
 	 * a no-op on the non-certified query path. The row cap is what bounds the work
 	 * here, and a caller can only ever read their own tips.
 	 *
+	 * Refuses update calls (see [`called_as_query`]): the app reads it as a query
+	 * only.
+	 *
 	 * # Errors
 	 * Errors are enumerated by `TipError`.
 	 */
@@ -3459,16 +3477,25 @@ export interface _SERVICE {
 	 * This is an `update` because it makes an inter-canister call to the vetKD
 	 * system API.
 	 *
+	 * The caller's own rate-limit tiers come first, then the Internet Identity check
+	 * on `ii_delegation_chain` (controllers need none), then the tiers shared by all
+	 * callers.
+	 *
 	 * # Errors
-	 * Errors are enumerated by `PersonalNoteError`.
+	 * Errors are enumerated by `PersonalNoteError` (`RateLimited`,
+	 * `InvalidDelegationChain`, `InternalError`).
 	 */
-	get_personal_notes_encrypted_vetkey: ActorMethod<[Uint8Array], PersonalNotesVetkeyResult>;
+	get_personal_notes_encrypted_vetkey: ActorMethod<
+		[Uint8Array, [] | [IIDelegationChain]],
+		PersonalNotesVetkeyResult
+	>;
 	/**
 	 * Returns the personal-notes vetKey verification (public) key. The browser uses
-	 * it to verify the derived vetKey. Same value for every user.
+	 * it to verify the derived vetKey. Same value for every user, so the canister
+	 * fetches it once and caches it.
 	 *
-	 * This is an `update` because it makes an inter-canister call to the vetKD
-	 * system API.
+	 * This is an `update` because the first call makes an inter-canister call to
+	 * the vetKD system API.
 	 *
 	 * # Errors
 	 * Errors are enumerated by `PersonalNoteError`.
@@ -3510,10 +3537,15 @@ export interface _SERVICE {
 	 * Derives the caller's vetKey for the tip-secrets store, secured to a
 	 * browser-supplied transport public key.
 	 *
+	 * The caller's own rate-limit tiers come first, then the Internet Identity check
+	 * on `ii_delegation_chain` (controllers need none), then the tiers shared by all
+	 * callers.
+	 *
 	 * # Errors
-	 * Errors are enumerated by `TipError` (`RateLimited`, `InternalError`).
+	 * Errors are enumerated by `TipError` (`RateLimited`, `InvalidDelegationChain`,
+	 * `InternalError`).
 	 */
-	get_tip_encrypted_vetkey: ActorMethod<[Uint8Array], TipVetkeyResult>;
+	get_tip_encrypted_vetkey: ActorMethod<[Uint8Array, [] | [IIDelegationChain]], TipVetkeyResult>;
 	/**
 	 * The caller's encrypted claim code for one of their own tips, if stored.
 	 *
@@ -3717,7 +3749,7 @@ export interface _SERVICE {
 	 *
 	 * # Errors
 	 * Errors are enumerated by `TipError` (`RateLimited`, `InvalidTipId`,
-	 * `SecretCiphertextTooLarge`, `InternalError`).
+	 * `SecretCiphertextTooLarge`, `NotFound`, `NotYourTip`, `InternalError`).
 	 */
 	set_tip_secret: ActorMethod<[SetTipSecretRequest], CancelTipResult>;
 	/**
