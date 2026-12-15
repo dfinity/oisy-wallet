@@ -135,12 +135,7 @@
 		{#if currentStep?.name === WizardStepsSign.SIGNING}
 			<InProgressWizard progressStep={signProgressStep} steps={walletConnectSignSteps($i18n)} />
 		{:else if currentStep?.name === WizardStepsSign.REVIEW}
-			<WalletConnectSignReview
-				onApprove={approve}
-				onReject={reject}
-				{request}
-				bind:acknowledged
-			/>
+			<WalletConnectSignReview onApprove={approve} onReject={reject} {request} bind:acknowledged />
 		{/if}
 	{/key}
 </WizardModal>
