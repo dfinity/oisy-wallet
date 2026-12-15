@@ -83,6 +83,11 @@ export interface GetFrontendApiKeysParams {
 	iiDelegationChain: Nullable<IIDelegationChain>;
 }
 
+export interface GetEncryptedVetkeyParams {
+	transportPublicKey: Uint8Array;
+	iiDelegationChain: Nullable<IIDelegationChain>;
+}
+
 export type BtcGetSpendableUtxosParams = BtcGetPendingTransactionParams;
 
 export interface BtcGetBalanceParams extends BtcGetPendingTransactionParams {

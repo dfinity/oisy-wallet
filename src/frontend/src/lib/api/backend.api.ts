@@ -46,6 +46,7 @@ import type {
 	GetContactImagesParams,
 	GetContactParams,
 	GetContactsPageParams,
+	GetEncryptedVetkeyParams,
 	GetFrontendApiKeysParams,
 	GetPendingTransactionsOutcome,
 	GetUserProfileResponse,
@@ -466,12 +467,10 @@ export const getPersonalNotesCount = async ({
 
 export const getPersonalNotesEncryptedVetkey = async ({
 	identity,
-	transportPublicKey
-}: CanisterApiFunctionParams<{
-	transportPublicKey: Uint8Array;
-}>): Promise<Uint8Array | number[]> => {
+	...params
+}: CanisterApiFunctionParams<GetEncryptedVetkeyParams>): Promise<Uint8Array | number[]> => {
 	const { getPersonalNotesEncryptedVetkey } = await backendCanister({ identity });
-	return getPersonalNotesEncryptedVetkey(transportPublicKey);
+	return getPersonalNotesEncryptedVetkey(params);
 };
 
 export const getPersonalNotesVetkeyPublicKey = async ({
@@ -499,12 +498,10 @@ export const getTipSecret = async ({
 
 export const getTipEncryptedVetkey = async ({
 	identity,
-	transportPublicKey
-}: CanisterApiFunctionParams<{
-	transportPublicKey: Uint8Array;
-}>): Promise<Uint8Array | number[]> => {
+	...params
+}: CanisterApiFunctionParams<GetEncryptedVetkeyParams>): Promise<Uint8Array | number[]> => {
 	const { getTipEncryptedVetkey } = await backendCanister({ identity });
-	return getTipEncryptedVetkey(transportPublicKey);
+	return getTipEncryptedVetkey(params);
 };
 
 export const getTipVetkeyPublicKey = async ({
