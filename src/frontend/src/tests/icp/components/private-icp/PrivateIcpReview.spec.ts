@@ -57,4 +57,21 @@ describe('PrivateIcpReview', () => {
 
 		expect(container).toHaveTextContent(en.private_icp.text.first_deposit);
 	});
+
+	it('shows who is paid, what they receive, and that a payment to an account without a private balance waits to be claimed', () => {
+		const recipient = 'xlmdg-vkosz-ceopx-7wtgu-g3xmd-koiyc-awqaq-7modz-zf6r6-364rh-oqe';
+		const { container } = render(PrivateIcpReview, {
+			props: {
+				amount,
+				quote: mockPrivateIcpQuote({ claimable: true, privateFeesE8s: 30_000_000n }),
+				recipient,
+				onBack,
+				onConfirm
+			}
+		});
+
+		expect(container).toHaveTextContent(recipient);
+		expect(container).toHaveTextContent(en.private_icp.text.they_receive);
+		expect(container).toHaveTextContent(en.private_icp.text.claimable_note);
+	});
 });

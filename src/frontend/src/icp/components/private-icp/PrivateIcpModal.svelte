@@ -11,6 +11,7 @@
 		loadPrivateIcp,
 		makeIcpPrivate,
 		moveIcpOutOfPrivate,
+		sendIcpPrivately,
 		quotePrivateIcp
 	} from '$icp/services/private-icp.services';
 	import { privateIcpStore } from '$icp/stores/private-icp.store';
@@ -21,7 +22,10 @@
 	import { PLAUSIBLE_EVENT_RESULT_STATUSES } from '$lib/enums/plausible';
 	import { ProgressStepsPrivateIcp } from '$lib/enums/progress-steps';
 	import { WizardStepsPrivateIcp } from '$lib/enums/wizard-steps';
-	import { trackPrivateIcp } from '$lib/services/private-icp-analytics.services';
+	import {
+		trackPrivateIcp,
+		type PrivateIcpStep
+	} from '$lib/services/private-icp-analytics.services';
 	import { i18n } from '$lib/stores/i18n.store';
 	import { toastsError, toastsShow } from '$lib/stores/toasts.store';
 	import type { OptionAmount } from '$lib/types/send';
@@ -32,10 +36,11 @@
 	import { closeModal } from '$lib/utils/modal.utils';
 	import { parseToken } from '$lib/utils/parse.utils';
 
-	type Action = 'makePrivate' | 'moveOut';
+	type Action = 'makePrivate' | 'send' | 'moveOut';
 
 	let action = $state<Action>('makePrivate');
 	let sendAmount = $state<OptionAmount>();
+	let recipient = $state<string | undefined>();
 	let quote = $state<Quote | undefined>();
 	let quotedSteps = $state<StepId[]>([]);
 	let openError = $state<string | undefined>();
@@ -56,7 +61,9 @@
 	let actionTitle = $derived(
 		action === 'makePrivate'
 			? $i18n.private_icp.text.make_private_title
-			: $i18n.private_icp.text.move_out_title
+			: action === 'send'
+				? $i18n.private_icp.text.send_title
+				: $i18n.private_icp.text.move_out_title
 	);
 
 	let steps = $derived<WizardSteps<WizardStepsPrivateIcp>>([
@@ -100,6 +107,7 @@
 	const start = (next: Action) => {
 		action = next;
 		sendAmount = undefined;
+		recipient = undefined;
 		modal?.next();
 	};
 
@@ -115,7 +123,12 @@
 		quote = undefined;
 		modal?.next();
 
-		quotePrivateIcp({ identity: $authIdentity, kind: action, amount })
+		quotePrivateIcp({
+			identity: $authIdentity,
+			kind: action,
+			amount,
+			...(action === 'send' && { to: recipient })
+		})
 			.then((answer) => {
 				if (asked === quotes) {
 					quote = answer;
@@ -137,40 +150,65 @@
 			return;
 		}
 
-		const step = action === 'makePrivate' ? 'make_private' : 'move_out';
+		// A private send is never tracked: the event's time alone could tie this session to its entry
+		// on the shielded ledger's public log.
+		const step: PrivateIcpStep | undefined =
+			action === 'makePrivate' ? 'make_private' : action === 'moveOut' ? 'move_out' : undefined;
 		const params = {
 			identity: $authIdentity,
 			amount,
 			progress: (next: ProgressStepsPrivateIcp) => (progressStep = next)
+		};
+		const to = recipient;
+
+		// Runs the action and returns its confirmation.
+		const run = async (): Promise<string> => {
+			if (action === 'send' && nonNullish(to)) {
+				const sent = await sendIcpPrivately({ ...params, to });
+				return replacePlaceholders(
+					sent.claimable ? $i18n.private_icp.text.sent_claimable : $i18n.private_icp.text.sent,
+					{ $amount: formatPrivateIcp(amount), $reference: sent.reference }
+				);
+			}
+
+			if (action === 'makePrivate') {
+				await makeIcpPrivate(params);
+				return replacePlaceholders($i18n.private_icp.text.made_private, {
+					$amount: formatPrivateIcp(amount)
+				});
+			}
+
+			await moveIcpOutOfPrivate(params);
+			return replacePlaceholders($i18n.private_icp.text.moved_out, {
+				$amount: formatPrivateIcp(amount)
+			});
 		};
 
 		quotedSteps = quote.steps;
 		progressStep = ProgressStepsPrivateIcp.INITIALIZATION;
 		modal?.next();
 
-		trackPrivateIcp({ step, resultStatus: PLAUSIBLE_EVENT_RESULT_STATUSES.EXECUTING });
+		if (nonNullish(step)) {
+			trackPrivateIcp({ step, resultStatus: PLAUSIBLE_EVENT_RESULT_STATUSES.EXECUTING });
+		}
 
 		try {
-			await (action === 'makePrivate' ? makeIcpPrivate(params) : moveIcpOutOfPrivate(params));
+			const text = await run();
 
 			progressStep = ProgressStepsPrivateIcp.DONE;
 
-			trackPrivateIcp({ step, resultStatus: PLAUSIBLE_EVENT_RESULT_STATUSES.SUCCESS });
+			if (nonNullish(step)) {
+				trackPrivateIcp({ step, resultStatus: PLAUSIBLE_EVENT_RESULT_STATUSES.SUCCESS });
+			}
 
-			toastsShow({
-				text: replacePlaceholders(
-					action === 'makePrivate'
-						? $i18n.private_icp.text.made_private
-						: $i18n.private_icp.text.moved_out,
-					{ $amount: formatPrivateIcp(amount) }
-				),
-				level: 'success',
-				duration: 4000
-			});
+			// A send's toast carries its payment reference, which the user may want to copy.
+			toastsShow({ text, level: 'success', duration: action === 'send' ? 10000 : 4000 });
 
 			setTimeout(close, 750);
 		} catch (err: unknown) {
-			trackPrivateIcp({ step, resultStatus: PLAUSIBLE_EVENT_RESULT_STATUSES.ERROR });
+			if (nonNullish(step)) {
+				trackPrivateIcp({ step, resultStatus: PLAUSIBLE_EVENT_RESULT_STATUSES.ERROR });
+			}
 
 			// The engine's message says whether anything moved; Review is where to try again.
 			toastsError({
@@ -200,6 +238,7 @@
 				error={openError}
 				onMakePrivate={() => start('makePrivate')}
 				onMoveOut={() => start('moveOut')}
+				onSend={() => start('send')}
 				{snapshot}
 			/>
 		{:else if currentStep?.name === WizardStepsPrivateIcp.FORM}
@@ -209,6 +248,8 @@
 					: (snapshot?.privateE8s ?? ZERO)}
 				onCancel={() => modal?.back()}
 				onNext={review}
+				withRecipient={action === 'send'}
+				bind:recipient
 				bind:sendAmount
 			/>
 		{:else if currentStep?.name === WizardStepsPrivateIcp.REVIEW}
@@ -218,6 +259,7 @@
 				onBack={() => modal?.back()}
 				onConfirm={confirm}
 				{quote}
+				recipient={action === 'send' ? recipient : undefined}
 			/>
 		{:else if currentStep?.name === WizardStepsPrivateIcp.PROGRESS}
 			<PrivateIcpProgress {progressStep} steps={quotedSteps} />

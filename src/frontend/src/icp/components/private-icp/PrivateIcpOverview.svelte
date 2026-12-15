@@ -13,7 +13,8 @@
 		PRIVATE_ICP_BALANCE,
 		PRIVATE_ICP_MAKE_PRIVATE_BUTTON,
 		PRIVATE_ICP_MOVE_OUT_BUTTON,
-		PRIVATE_ICP_OVERVIEW
+		PRIVATE_ICP_OVERVIEW,
+		PRIVATE_ICP_SEND_BUTTON
 	} from '$lib/constants/test-ids.constants';
 	import { i18n } from '$lib/stores/i18n.store';
 
@@ -24,9 +25,10 @@
 		error?: string;
 		onMakePrivate: () => void;
 		onMoveOut: () => void;
+		onSend: () => void;
 	}
 
-	let { snapshot, error, onMakePrivate, onMoveOut }: Props = $props();
+	let { snapshot, error, onMakePrivate, onMoveOut, onSend }: Props = $props();
 </script>
 
 <ContentWithToolbar testId={PRIVATE_ICP_OVERVIEW}>
@@ -62,6 +64,15 @@
 				testId={PRIVATE_ICP_MOVE_OUT_BUTTON}
 			>
 				{$i18n.private_icp.text.move_out}
+			</Button>
+
+			<Button
+				colorStyle="secondary"
+				disabled={isNullish(snapshot) || snapshot.privateE8s === ZERO}
+				onclick={onSend}
+				testId={PRIVATE_ICP_SEND_BUTTON}
+			>
+				{$i18n.private_icp.text.send_privately}
 			</Button>
 
 			<Button

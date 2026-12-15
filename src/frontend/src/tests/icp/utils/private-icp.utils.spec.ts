@@ -1,6 +1,11 @@
-import { formatPrivateIcp, privateIcpProgressSteps } from '$icp/utils/private-icp.utils';
+import {
+	formatPrivateIcp,
+	isPrivateIcpRecipient,
+	privateIcpProgressSteps
+} from '$icp/utils/private-icp.utils';
 import { ProgressStepsPrivateIcp } from '$lib/enums/progress-steps';
 import en from '$tests/mocks/i18n.mock';
+import { mockPrincipalText } from '$tests/mocks/identity.mock';
 
 describe('private-icp.utils', () => {
 	describe('formatPrivateIcp', () => {
@@ -28,6 +33,24 @@ describe('private-icp.utils', () => {
 
 			expect(steps.map(({ step }) => step)).not.toContain(ProgressStepsPrivateIcp.KEYS);
 			expect(steps.map(({ step }) => step)).not.toContain(ProgressStepsPrivateIcp.APPROVE);
+		});
+	});
+
+	describe('isPrivateIcpRecipient', () => {
+		it('accepts a principal in its canonical form', () => {
+			expect(isPrivateIcpRecipient(mockPrincipalText)).toBeTruthy();
+		});
+
+		it('refuses the anonymous principal, which nobody can sign in as', () => {
+			expect(isPrivateIcpRecipient('2vxsx-fae')).toBeFalsy();
+		});
+
+		it('refuses text that is not exactly a principal', () => {
+			expect(isPrivateIcpRecipient(undefined)).toBeFalsy();
+			expect(isPrivateIcpRecipient('')).toBeFalsy();
+			expect(isPrivateIcpRecipient(` ${mockPrincipalText}`)).toBeFalsy();
+			expect(isPrivateIcpRecipient(mockPrincipalText.toUpperCase())).toBeFalsy();
+			expect(isPrivateIcpRecipient('not-a-principal')).toBeFalsy();
 		});
 	});
 });

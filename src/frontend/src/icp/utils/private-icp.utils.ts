@@ -2,6 +2,8 @@ import { ICP_TOKEN } from '$env/tokens/tokens.icp.env';
 import { ProgressStepsPrivateIcp } from '$lib/enums/progress-steps';
 import type { ProgressSteps } from '$lib/types/progress-steps';
 import { formatToken } from '$lib/utils/format.utils';
+import { isNullish } from '@dfinity/utils';
+import { Principal } from '@icp-sdk/core/principal';
 import type { StepId } from 'menese-shielded-icp';
 
 export const formatPrivateIcp = (value: bigint): string =>
@@ -44,4 +46,19 @@ export const privateIcpProgressSteps = ({
 		},
 		...steps.map((step) => ({ step: STEP_ID[step], text: text[step], state: 'next' as const }))
 	];
+};
+
+// A principal a private payment can go to: valid, written in its canonical form (so what the user
+// reviews is exactly what is paid), and not the anonymous principal, which nobody can sign in as.
+export const isPrivateIcpRecipient = (text: string | undefined): boolean => {
+	if (isNullish(text) || text.trim() !== text || text === '') {
+		return false;
+	}
+
+	try {
+		const principal = Principal.fromText(text);
+		return principal.toText() === text && !principal.isAnonymous();
+	} catch (_: unknown) {
+		return false;
+	}
 };
