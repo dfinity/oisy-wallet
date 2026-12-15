@@ -40,6 +40,7 @@ export enum PLAUSIBLE_EVENTS {
 	XDR_BASKET_EXPIRY = 'xdr_basket_expiry',
 	CYCLES_MINT = 'cycles_mint',
 	CYCLES_TOP_UP = 'cycles_top_up',
+	PRIVATE_ICP = 'private_icp',
 	// Sending a transaction, sent when something notable happens to it. The outcome is in
 	// `result_status`, never in the name.
 	TRANSACTION_SEND = 'transaction_send',
@@ -215,6 +216,7 @@ export enum PLAUSIBLE_EVENT_CONTEXTS {
 	LEARN_MORE = 'learn_more',
 	TRADING = 'trading',
 	PERSONAL_NOTES = 'personal_notes',
+	PRIVATE_ICP = 'private_icp',
 	HELP = 'help',
 	TIPS = 'tips',
 	COMPUTE = 'compute',

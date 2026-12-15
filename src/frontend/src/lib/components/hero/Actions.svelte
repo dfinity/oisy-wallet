@@ -5,6 +5,7 @@
 	import BtcReceive from '$btc/components/receive/BtcReceive.svelte';
 	import { CYCLES_MINT_ENABLED } from '$env/cycles-mint.env';
 	import { CYCLES_TOP_UP_ENABLED } from '$env/cycles-top-up.env';
+	import { PRIVATE_ICP_ENABLED } from '$env/private-icp.env';
 	import ConvertToCkEth from '$eth/components/convert/ConvertToCkEth.svelte';
 	import EthReceive from '$eth/components/receive/EthReceive.svelte';
 	import ConvertToCkErc20 from '$eth/components/send/ConvertToCkErc20.svelte';
@@ -13,9 +14,11 @@
 	import ConvertToEthereum from '$icp/components/convert/ConvertToEthereum.svelte';
 	import CyclesMintButton from '$icp/components/cycles-mint/CyclesMintButton.svelte';
 	import CyclesTopUpButton from '$icp/components/cycles-top-up/CyclesTopUpButton.svelte';
+	import PrivateIcpButton from '$icp/components/private-icp/PrivateIcpButton.svelte';
 	import IcReceive from '$icp/components/receive/IcReceive.svelte';
 	import { tokenCkBtcLedger } from '$icp/derived/ic-token.derived';
 	import { isTokenCyclesLedger } from '$icp/utils/cycles-mint.utils';
+	import { isTokenIcp } from '$icp/utils/icrc.utils';
 	import { erc20ToCkErc20Enabled, ethToCkETHEnabled } from '$icp-eth/derived/cketh.derived';
 	import Buy from '$lib/components/buy/Buy.svelte';
 	import CheckNewCollectionsButton from '$lib/components/nfts/CheckNewCollectionsButton.svelte';
@@ -66,6 +69,9 @@
 	// Only on the TCYCLES page, where it is the fourth button after Receive, Send and Swap.
 	let cyclesMintAction = $derived(CYCLES_MINT_ENABLED && isTransactionsPage);
 
+	// Only on the ICP page, after Swap.
+	let privateIcpAction = $derived(PRIVATE_ICP_ENABLED && isTransactionsPage);
+
 	// Only on the TCYCLES page, as the fifth button, after Mint.
 	let cyclesTopUpAction = $derived(CYCLES_TOP_UP_ENABLED && isTransactionsPage);
 
@@ -108,6 +114,10 @@
 
 		{#if swapAction}
 			<Swap />
+		{/if}
+
+		{#if privateIcpAction && nonNullish($pageToken) && isTokenIcp($pageToken)}
+			<PrivateIcpButton />
 		{/if}
 
 		{#if cyclesMintAction && isTokenCyclesLedger($pageToken)}

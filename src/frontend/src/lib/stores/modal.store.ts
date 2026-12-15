@@ -38,6 +38,7 @@ export interface Modal<T> {
 		| 'buy'
 		| 'convert-ckbtc-btc'
 		| 'cycles-mint'
+		| 'private-icp'
 		| 'cycles-top-up'
 		| 'canister-top-up'
 		| 'convert-btc-ckbtc'
@@ -129,6 +130,7 @@ export interface ModalStore<T> extends Readable<ModalData<T>> {
 	openSwap: (id: symbol) => void;
 	openConvertCkBTCToBTC: (id: symbol) => void;
 	openCyclesMint: (id: symbol) => void;
+	openPrivateIcp: (id: symbol) => void;
 	openCyclesTopUp: (id: symbol) => void;
 	openCanisterTopUp: (id: symbol) => void;
 	openConvertBTCToCkBTC: (id: symbol) => void;
@@ -212,6 +214,7 @@ const initModalStore = <T>(): ModalStore<T> => {
 		openSwap: setType('swap'),
 		openConvertCkBTCToBTC: setType('convert-ckbtc-btc'),
 		openCyclesMint: setType('cycles-mint'),
+		openPrivateIcp: setType('private-icp'),
 		openCyclesTopUp: setType('cycles-top-up'),
 		openCanisterTopUp: setType('canister-top-up'),
 		openConvertBTCToCkBTC: setType('convert-btc-ckbtc'),

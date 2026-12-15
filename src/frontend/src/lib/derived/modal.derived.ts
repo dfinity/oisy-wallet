@@ -135,6 +135,10 @@ export const modalCyclesMint: Readable<boolean> = derived(
 	modalStore,
 	($modalStore) => $modalStore?.type === 'cycles-mint'
 );
+export const modalPrivateIcp: Readable<boolean> = derived(
+	modalStore,
+	($modalStore) => $modalStore?.type === 'private-icp'
+);
 export const modalCyclesTopUp: Readable<boolean> = derived(
 	modalStore,
 	($modalStore) => $modalStore?.type === 'cycles-top-up'
