@@ -9,6 +9,7 @@ import {
 import {
 	assertLifiSolInstructions,
 	assertLifiSolSimulation,
+	assertLifiSolUserAccounts,
 	callsUnpinnedProgram,
 	lifiSolNetworkFee,
 	token2022AccountSize,
@@ -36,9 +37,12 @@ import { calculateAssociatedTokenAddress } from '$sol/services/spl-accounts.serv
 import type { SolAddress } from '$sol/types/address';
 import { SolanaNetworks } from '$sol/types/network';
 import { rentExemptMinimumFor } from '$sol/utils/sol-rent.utils';
-import { parseTokenAccountState } from '$sol/utils/sol-simulation.utils';
+import {
+	parseTokenAccountState,
+	selectSolSimulationAddresses
+} from '$sol/utils/sol-simulation.utils';
 import { parseSolBase64TransactionMessage } from '$sol/utils/sol-transactions.utils';
-import { isNullish } from '@dfinity/utils';
+import { isNullish, nonNullish } from '@dfinity/utils';
 import type { LiFiStep, QuoteRequestFromAmount } from '@lifi/sdk';
 import { getMintDecoder } from '@solana-program/token-2022';
 import { unwrapOption } from '@solana/kit';
@@ -139,8 +143,10 @@ const associatedTokenAccounts = async ({
 
 /**
  * A LI.FI Solana → Solana transaction read and pinned, short of simulating it: its top-level
- * instructions are the pinned ones (`assertLifiSolInstructions`), and its LI.FI ceiling is bounded.
- * Refuses with `LifiQuoteRejectedError` otherwise.
+ * instructions are the pinned ones (`assertLifiSolInstructions`), it names no token account of the
+ * user's holding a balance besides its source and destination, as its writable accounts read now
+ * (`assertLifiSolUserAccounts`), and its LI.FI ceiling is bounded. Refuses with
+ * `LifiQuoteRejectedError` otherwise; a read that fails rejects as it is.
  */
 const readLifiSolTransaction = async ({
 	quote,
@@ -191,19 +197,26 @@ const readLifiSolTransaction = async ({
 		getSolCreateAccountFee(network)
 	]);
 
-	const { computeUnitLimit, computeUnitPrice, createdAccounts, closesWrappedSolAccount } =
-		assertLifiSolInstructions({
-			instructions: transactionMessage.instructions,
-			binding,
-			accounts: {
-				wrappedSolAccount,
-				sourceTokenAccounts: sourceAccounts ?? { [TOKEN_PROGRAM_ADDRESS]: wrappedSolAccount },
-				destinationTokenAccounts: destinationAccounts ?? {
-					[TOKEN_PROGRAM_ADDRESS]: wrappedSolAccount
-				},
-				feeTokenAccounts: feeAccounts
-			}
-		});
+	const accounts = {
+		wrappedSolAccount,
+		sourceTokenAccounts: sourceAccounts ?? { [TOKEN_PROGRAM_ADDRESS]: wrappedSolAccount },
+		destinationTokenAccounts: destinationAccounts ?? {
+			[TOKEN_PROGRAM_ADDRESS]: wrappedSolAccount
+		},
+		feeTokenAccounts: feeAccounts
+	};
+
+	const {
+		computeUnitLimit,
+		computeUnitPrice,
+		createdAccounts,
+		closesWrappedSolAccount,
+		routePlanLength
+	} = assertLifiSolInstructions({
+		instructions: transactionMessage.instructions,
+		binding,
+		accounts
+	});
 
 	const networkFee = lifiSolNetworkFee({
 		computeUnitLimit,
@@ -212,10 +225,27 @@ const readLifiSolTransaction = async ({
 		instructionsCount: transactionMessage.instructions.length
 	});
 
-	const ceiling = await lifiSolTransactionCeiling({
-		networkFee,
-		createdAccounts,
-		rentExemptMinimum
+	const writableAccounts = selectSolSimulationAddresses(transactionMessage);
+
+	const [writableAccountsInfo, ceiling] = await Promise.all([
+		getMultipleAccountsInfo({ addresses: writableAccounts, network }),
+		lifiSolTransactionCeiling({
+			networkFee,
+			createdAccounts,
+			rentExemptMinimum
+		})
+	]);
+
+	assertLifiSolUserAccounts({
+		accounts: writableAccounts.map((address, index) => ({
+			address,
+			info: writableAccountsInfo[index] ?? null
+		})),
+		userAddress,
+		boundAccounts: [
+			...Object.values(accounts.sourceTokenAccounts),
+			...Object.values(accounts.destinationTokenAccounts)
+		].filter(nonNullish)
 	});
 
 	if (isNullish(ceiling)) {
@@ -230,7 +260,8 @@ const readLifiSolTransaction = async ({
 		rentExemptMinimum,
 		networkFee,
 		ceiling,
-		closesWrappedSolAccount
+		closesWrappedSolAccount,
+		routePlanLength
 	};
 };
 
@@ -246,10 +277,11 @@ const withNetworkFeeHeadroom = ({
 
 /**
  * Refuses a LI.FI Solana → Solana transaction unless it does what the request asked, before anything
- * is signed: its top-level instructions are the pinned ones (`assertLifiSolInstructions`), its LI.FI
- * ceiling is no higher than the one the user reviewed, and a simulation of its exact bytes, own
- * blockhash kept and pre-state read at the slot it ran at, bounds what it spends and receives
- * (`assertLifiSolSimulation`).
+ * is signed: its top-level instructions are the pinned ones (`assertLifiSolInstructions`), it names
+ * no token account of the user's holding a balance besides its source and destination
+ * (`assertLifiSolUserAccounts`), its LI.FI ceiling is no higher than the one the user reviewed, and
+ * a simulation of its exact bytes, own blockhash kept and pre-state read at the slot it ran at,
+ * bounds what it spends and receives (`assertLifiSolSimulation`).
  *
  * A ceiling above the reviewed one throws `LifiSolFeeChangedError` with it, for the review to show,
  * with the headroom on its network fee the displayed quote's has: without it, a retry would pass only
@@ -280,7 +312,8 @@ export const assertLifiSolTransaction = async ({
 		wrappedSolAccount,
 		rentExemptMinimum,
 		networkFee,
-		ceiling
+		ceiling,
+		routePlanLength
 	} = await readLifiSolTransaction({ quote, request, displayedToAmountMin });
 	const { userAddress } = binding;
 	const network = SolanaNetworks.mainnet;
@@ -299,7 +332,7 @@ export const assertLifiSolTransaction = async ({
 		consistentSnapshot: true
 	});
 
-	assertLifiSolSimulation({ result, binding, wrappedSolAccount, ceiling });
+	assertLifiSolSimulation({ result, binding, wrappedSolAccount, ceiling, routePlanLength });
 
 	return { simulationSlot: result?.slot };
 };

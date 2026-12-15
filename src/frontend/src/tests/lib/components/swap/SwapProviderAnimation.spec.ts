@@ -2,7 +2,7 @@ import SwapProviderAnimation from '$lib/components/swap/SwapProviderAnimation.sv
 import { SWAP_PROVIDER_ANIMATION } from '$lib/constants/test-ids.constants';
 import { MOTION_EASE_OUT_CSS } from '$lib/constants/transition.constants';
 import { SwapProvider } from '$lib/types/swap';
-import { findSwapProvider } from '$lib/utils/swap.utils';
+import { findSwapProvider } from '$lib/utils/swap-provider-details.utils';
 import { fireEvent, render } from '@testing-library/svelte';
 import { tick } from 'svelte';
 

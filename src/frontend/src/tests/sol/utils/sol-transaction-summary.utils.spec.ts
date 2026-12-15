@@ -1,3 +1,7 @@
+import {
+	SOLANA_DEVNET_NETWORK_ID,
+	SOLANA_MAINNET_NETWORK_ID
+} from '$env/networks/networks.sol.env';
 import { WSOL_TOKEN } from '$env/tokens/tokens-spl/tokens.wsol.env';
 import { SOLANA_DEFAULT_DECIMALS } from '$env/tokens/tokens.sol.env';
 import { ZERO } from '$lib/constants/app.constants';
@@ -11,11 +15,13 @@ import { mapSolInstructionSummaries } from '$sol/utils/sol-instruction-summary.u
 import { mapSolNetBalanceChanges } from '$sol/utils/sol-net-changes.utils';
 import {
 	deriveSolTransactionSummary,
+	formatSolCkSolConversion,
 	formatSolInstructionSummary,
 	formatSolTransactionSummary,
 	solAppAccountCost,
 	solAtaFee,
 	solClosesPayOthers,
+	solTransactionTokenAddresses,
 	solWalletLamportsStated
 } from '$sol/utils/sol-transaction-summary.utils';
 import en from '$tests/mocks/i18n.mock';
@@ -30,7 +36,7 @@ import {
 	mockSolAddress3,
 	mockSplAddress
 } from '$tests/mocks/sol.mock';
-import { nonNullish } from '@dfinity/utils';
+import { isNullish, nonNullish } from '@dfinity/utils';
 
 const USER = '5Dqoon9MdWRgwmJ839FJ2ZTpTAcc1MMprZeNyaxpaV1Q';
 
@@ -424,6 +430,60 @@ describe('sol-transaction-summary.utils', () => {
 			});
 
 			expect(result.kind).toBe('send');
+		});
+	});
+
+	describe('solTransactionTokenAddresses', () => {
+		it('should list the mints whose balance changed', () => {
+			expect(
+				solTransactionTokenAddresses({
+					netChanges: [{ delta: -5_000n }, { tokenAddress: mockSplAddress, delta: 7n }]
+				})
+			).toStrictEqual([mockSplAddress]);
+		});
+
+		it('should list the mint a transfer to self moved, which changed no balance', () => {
+			expect(
+				solTransactionTokenAddresses({
+					netChanges: [{ delta: -5_000n }],
+					summary: { kind: 'self', spent: { tokenAddress: mockSplAddress, delta: -7n } }
+				})
+			).toStrictEqual([mockSplAddress]);
+		});
+
+		it('should list the mint of an approval, made inside another instruction too', () => {
+			expect(
+				solTransactionTokenAddresses({
+					netChanges: [{ delta: -5_000n }],
+					instructions: [
+						{
+							kind: 'route',
+							program: mockSolAddress2,
+							children: [
+								{
+									kind: 'approve',
+									account: mockAtaAddress,
+									amount: 1n,
+									tokenAddress: mockSplAddress
+								}
+							]
+						}
+					]
+				})
+			).toStrictEqual([mockSplAddress]);
+		});
+
+		it('should list each mint once', () => {
+			expect(
+				solTransactionTokenAddresses({
+					netChanges: [{ tokenAddress: mockSplAddress, delta: 7n }],
+					summary: { kind: 'receive', received: { tokenAddress: mockSplAddress, delta: 7n } },
+					instructions: [
+						{ kind: 'receive', amount: 7n, tokenAddress: mockSplAddress },
+						{ kind: 'approve', account: mockAtaAddress, amount: 1n, tokenAddress: mockAtaAddress2 }
+					]
+				})
+			).toStrictEqual([mockSplAddress, mockAtaAddress2]);
 		});
 	});
 
@@ -1216,6 +1276,102 @@ describe('sol-transaction-summary.utils', () => {
 		});
 	});
 
+	describe('formatSolCkSolConversion', () => {
+		const minterAddress = mockSolAddress;
+		const depositAddress = mockSolAddress2;
+
+		const payout: SolTransactionSummary = {
+			kind: 'receive',
+			received: { delta: 1_000_000n },
+			counterparty: minterAddress
+		};
+
+		const deposit: SolTransactionSummary = {
+			kind: 'send',
+			spent: { delta: -20_000_000n },
+			counterparty: depositAddress
+		};
+
+		const format = (summary: SolTransactionSummary) =>
+			formatSolCkSolConversion({
+				summary,
+				networkId: SOLANA_MAINNET_NETWORK_ID,
+				minterAddress,
+				depositAddress,
+				i18n: en
+			});
+
+		it('should name SOL from the minter a conversion from ckSOL', () => {
+			expect(format(payout)).toBe('Converted from ckSOL');
+		});
+
+		it('should name SOL sent to the deposit address a conversion to ckSOL', () => {
+			expect(format(deposit)).toBe('Converted to ckSOL');
+		});
+
+		it('should leave a token other than SOL to its own sentence', () => {
+			expect(
+				format({ ...payout, received: { delta: 1n, tokenAddress: mockSplAddress } })
+			).toBeUndefined();
+			expect(
+				format({ ...deposit, spent: { delta: -1n, tokenAddress: mockSplAddress } })
+			).toBeUndefined();
+		});
+
+		it('should leave SOL from or to any other address to its own sentence', () => {
+			expect(format({ ...payout, counterparty: mockSolAddress3 })).toBeUndefined();
+			expect(format({ ...deposit, counterparty: mockSolAddress3 })).toBeUndefined();
+		});
+
+		// Only a payout arrives from the minter and only a deposit leaves for the deposit address.
+		it('should not read a send to the minter or a receive from the deposit address', () => {
+			expect(format({ ...deposit, counterparty: minterAddress })).toBeUndefined();
+			expect(format({ ...payout, counterparty: depositAddress })).toBeUndefined();
+		});
+
+		it('should leave a transaction without a counterparty to its own sentence', () => {
+			expect(format({ kind: 'receive', received: { delta: 1n } })).toBeUndefined();
+		});
+
+		it('should leave a swap or a self-transfer to its own sentence', () => {
+			expect(format({ ...payout, kind: 'swap', spent: { delta: -1n } })).toBeUndefined();
+			expect(format({ ...deposit, kind: 'self' })).toBeUndefined();
+		});
+
+		it('should leave another cluster, or none, to its own sentence', () => {
+			for (const networkId of [SOLANA_DEVNET_NETWORK_ID, undefined]) {
+				for (const summary of [payout, deposit]) {
+					expect(
+						formatSolCkSolConversion({
+							summary,
+							networkId,
+							minterAddress,
+							depositAddress,
+							i18n: en
+						})
+					).toBeUndefined();
+				}
+			}
+		});
+
+		it('should say nothing while the addresses are not loaded', () => {
+			expect(
+				formatSolCkSolConversion({
+					summary: payout,
+					networkId: SOLANA_MAINNET_NETWORK_ID,
+					i18n: en
+				})
+			).toBeUndefined();
+			expect(
+				formatSolCkSolConversion({
+					summary: deposit,
+					networkId: SOLANA_MAINNET_NETWORK_ID,
+					i18n: en
+				})
+			).toBeUndefined();
+		});
+	});
+
 	describe('formatSolInstructionSummary', () => {
 		const format = (
 			instruction: SolInstructionSummary
@@ -1323,6 +1479,84 @@ describe('sol-transaction-summary.utils', () => {
 						})
 					);
 				});
+			});
+		});
+
+		// Without decimals the figure is in the token's base units, and the line says so rather than
+		// stating it as an amount of the token.
+		describe('an amount nothing gives the decimals of', () => {
+			// Answers as the list does: a mint the wallet does not list has no decimals unless the line
+			// states them.
+			const textOf = (instruction: SolInstructionSummary): string =>
+				formatSolInstructionSummary({
+					instruction,
+					i18n: en,
+					symbolOf: (tokenAddress) => (isNullish(tokenAddress) ? 'SOL' : 'BONK'),
+					decimalsOf: (tokenAddress) =>
+						isNullish(tokenAddress) ? SOLANA_DEFAULT_DECIMALS : undefined,
+					userAddress: mockSolAddress
+				}).text;
+
+			const inTokenUnits = (template: string): string =>
+				replacePlaceholders(template, {
+					$amount: '1000000000',
+					$symbol: en.wallet_connect.text.token_units
+				});
+
+			// The mint is known, so the line still names it after the unit.
+			const inTokenUnitsOfBonk = (template: string): string =>
+				replacePlaceholders(template, {
+					$amount: '1000000000',
+					$symbol: `${en.wallet_connect.text.token_units} · BONK`
+				});
+
+			const unread: SolInstructionSummary = {
+				kind: 'send',
+				amount: 1_000_000_000n,
+				counterparty: mockSolAddress2,
+				own: false,
+				mintUnread: true
+			};
+
+			it('should state a transfer whose mint nobody read in token units', () => {
+				expect(textOf(unread)).toBe(inTokenUnits(en.transaction.text.instruction_send));
+				expect(textOf({ ...unread, kind: 'receive' })).toBe(
+					inTokenUnits(en.transaction.text.instruction_receive)
+				);
+			});
+
+			it('should state a transfer of a token without known decimals in token units of it', () => {
+				const { mintUnread: _, ...unlisted } = { ...unread, tokenAddress: mockSplAddress };
+
+				expect(textOf(unlisted)).toBe(inTokenUnitsOfBonk(en.transaction.text.instruction_send));
+			});
+
+			it.each([
+				{ kind: 'burn' as const, template: en.transaction.text.instruction_burn },
+				{ kind: 'mint' as const, template: en.transaction.text.instruction_mint }
+			])(
+				'should state a $kind of a token without known decimals in token units of it',
+				({ kind, template }) => {
+					expect(
+						textOf({
+							kind,
+							amount: 1_000_000_000n,
+							tokenAddress: mockSplAddress,
+							account: mockAtaAddress
+						})
+					).toBe(inTokenUnitsOfBonk(template));
+				}
+			);
+
+			it('should still scale a SOL transfer', () => {
+				const { mintUnread: _, ...sol } = unread;
+
+				expect(textOf(sol)).toBe(
+					replacePlaceholders(en.transaction.text.instruction_send, {
+						$amount: '1',
+						$symbol: 'SOL'
+					})
+				);
 			});
 		});
 

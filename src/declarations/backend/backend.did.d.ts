@@ -72,6 +72,15 @@ export type ActiveUserTransactionData =
 	  }
 	| {
 			/**
+			 * Rift swap. A single variant covers both v1 directions (BTC → EVM,
+			 * EVM → BTC); the order id, deposit address, deposit tx and settlement refs
+			 * ride in `external_refs`. The two chains are those of `source_token` /
+			 * `dest_token`.
+			 */
+			Rift: LifiData;
+	  }
+	| {
+			/**
 			 * OISY Trade order-book swap. Both legs are Internet Computer ledgers, and
 			 * the row is opened *before* the deposit — it is the record that tells a
 			 * later session which token to pull back out of the DEX's custody: the
@@ -112,11 +121,11 @@ export type ActiveUserTransactionData =
 	  }
 	| {
 			/**
-			 * Chain Fusion ck conversion (BTC↔ckBTC, ETH↔ckETH, ERC20↔ckERC20). A
-			 * single variant covers all six directions, discriminated by the
-			 * `direction` field; the minter block indices, the BTC txid and deposit
-			 * address, and the Ethereum deposit tx hash and block number ride in
-			 * `external_refs`.
+			 * Chain Fusion ck conversion (BTC↔ckBTC, ETH↔ckETH, ERC20↔ckERC20,
+			 * SOL↔ckSOL). A single variant covers all eight directions, discriminated
+			 * by the `direction` field; the minter block indices, the BTC txid and
+			 * deposit address, and the Ethereum deposit tx hash and block number ride
+			 * in `external_refs`.
 			 */
 			ChainFusion: ChainFusionData;
 	  }
@@ -139,9 +148,10 @@ export type ActiveUserTransactionError =
 	| { InvalidId: null }
 	| {
 			/**
-			 * A non-terminal record already tracks the same subject, and the flow only
-			 * allows one at a time. Distinct from `AlreadyExists`, which is about the
-			 * record's own id: this one is about what the record is *for*.
+			 * A record already tracks the same subject, and the flow only allows one: a
+			 * non-terminal one for most flows, any record at all for a Rift order.
+			 * Distinct from `AlreadyExists`, which is about the record's own id: this one
+			 * is about what the record is *for*.
 			 */
 			AlreadyInFlight: null;
 	  }
@@ -185,6 +195,7 @@ export type AddDappSettingsError =
 	| { UserNotFound: null };
 export type AddDismissedNotificationError =
 	| { TooManyNotifications: null }
+	| { QualifierTooLong: null }
 	| { VersionMismatch: null }
 	| { MaxDismissedNotifications: null }
 	| { UserNotFound: null };
@@ -365,7 +376,7 @@ export type BtcAddPendingTransactionError =
 	| {
 			/**
 			 * One of the UTXOs, or the txid with other UTXOs or at another address, is already reserved
-			 * by the caller, or a broadcast of this transaction is in flight.
+			 * by the caller.
 			 */
 			UtxosAlreadyReserved: null;
 	  };
@@ -878,7 +889,7 @@ export type CanisterStatusType =
  * Chain Fusion ck conversion payload. Every settlement pointer is learned
  * mid-flow — a minter block index, a BTC txid, an Ethereum deposit tx hash — so
  * those live in `external_refs`; only the canonical immutable fields are
- * captured here, which is why all six directions share one variant.
+ * captured here, which is why all eight directions share one variant.
  *
  * `direction` is explicit rather than inferred from the token pair: the poller
  * selects its settlement oracle from it, and re-deriving "is this a mint or a
@@ -896,16 +907,18 @@ export interface ChainFusionData {
 }
 /**
  * Which ck conversion an active transaction tracks. Determines which minter the
- * frontend asks about settlement, and how: the three withdrawal directions have
- * an exact status keyed by the minter's burn block index, while the mint
- * directions are observed from the deposit side.
+ * frontend asks about settlement, and how: the four withdrawal directions have
+ * an exact status keyed by the minter's burn block index, while each mint
+ * direction is followed the way its minter reports deposits.
  */
 export type ChainFusionDirection =
 	| { BtcToCkBtc: null }
 	| { CkBtcToBtc: null }
 	| { EthToCkEth: null }
 	| { CkErc20ToErc20: null }
+	| { SolToCkSol: null }
 	| { Erc20ToCkErc20: null }
+	| { CkSolToSol: null }
 	| { CkEthToEth: null };
 export type ClaimTipResult = { Ok: TipClaim } | { Err: TipError };
 export interface Config {
@@ -1044,6 +1057,11 @@ export interface CreateTipRequest {
 	 * the share link.
 	 */
 	tip_id: string;
+	/**
+	 * The sender's Internet Identity delegation chain, checked before the
+	 * limit shared by all senders. Controllers need none.
+	 */
+	ii_delegation_chain: [] | [IIDelegationChain];
 	/**
 	 * SHA-256 of the claim code held in the link fragment.
 	 */
@@ -1228,7 +1246,7 @@ export type EthAddress = {
 	Public: string;
 };
 /**
- * EVM / Ethereum-family transaction data.
+ * EVM / Ethereum-family transaction data: what the wallet shows for a transaction.
  */
 export interface EvmTransactionData {
 	/**
@@ -1236,12 +1254,9 @@ export interface EvmTransactionData {
 	 */
 	nft_token_id: [] | [bigint];
 	/**
-	 * Hex-encoded input data.
+	 * Hex-encoded input data, stored cut to `MAX_STORED_USER_TRANSACTION_DATA_LEN`.
 	 */
 	data: [] | [string];
-	chain_id: [] | [bigint];
-	nonce: [] | [bigint];
-	gas_limit: [] | [bigint];
 	gas_used: [] | [bigint];
 	gas_price: [] | [bigint];
 }
@@ -1269,6 +1284,17 @@ export interface ExperimentalFeaturesSettings {
  */
 export interface ExtV2Token {
 	canister_id: Principal;
+}
+/**
+ * The API keys the frontend uses, as `get_frontend_api_keys` returns them. `None` means the
+ * backend has no key for that provider, so the frontend uses the one built into it.
+ *
+ * Also the argument of `set_frontend_api_keys` in the Candid interface, which merges records of
+ * the same shape: there a key left as `None` keeps its stored value.
+ */
+export interface FrontendApiKeys {
+	etherscan_api_key: [] | [string];
+	coingecko_api_key: [] | [string];
 }
 export interface GetActiveUserTransactionsResponse {
 	/**
@@ -1376,6 +1402,15 @@ export type GetContactsResult =
 			 */
 			Err: ContactError;
 	  };
+export type GetFrontendApiKeysError =
+	| {
+			/**
+			 * The II delegation chain is missing or failed verification.
+			 */
+			InvalidDelegationChain: { msg: string };
+	  }
+	| { RateLimited: RateLimitError };
+export type GetFrontendApiKeysResult = { Ok: FrontendApiKeys } | { Err: GetFrontendApiKeysError };
 export type GetMyTipsResult = { Ok: Array<MyTip> } | { Err: TipError };
 export type GetPersonalNoteShareResult =
 	{ Ok: PersonalNoteShareContent } | { Err: PersonalNoteShareError };
@@ -1890,6 +1925,13 @@ export type PersonalNoteError =
 	  }
 	| {
 			/**
+			 * The caller's Internet Identity delegation chain is missing or did not
+			 * pass the check that comes before a vetKD derivation.
+			 */
+			InvalidDelegationChain: { msg: string };
+	  }
+	| {
+			/**
 			 * The caller exceeded the per-caller write rate limit.
 			 */
 			RateLimited: RateLimitError;
@@ -2042,6 +2084,25 @@ export interface SaveUserTransactionsRequest {
 	transactions: Array<UserTransaction>;
 }
 export type SaveUserTransactionsResult = { Ok: null } | { Err: UserTransactionError };
+/**
+ * The principals who may call `set_frontend_api_keys`, besides the controllers. Replaces the
+ * whole list: an empty list leaves the keys to the controllers.
+ *
+ * At most [`MAX_FRONTEND_API_KEY_ROTATORS`] principals, and never the anonymous one, which would
+ * let anyone replace the keys.
+ */
+export interface SetFrontendApiKeyRotatorsRequest {
+	rotators: Array<Principal>;
+}
+export type SetFrontendApiKeysError = { RateLimited: RateLimitError };
+export type SetFrontendApiKeysResult =
+	| {
+			/**
+			 * The keys given in the request were stored.
+			 */
+			Ok: null;
+	  }
+	| { Err: SetFrontendApiKeysError };
 /**
  * Errors returned by `set_onramper_signing_key`.
  */
@@ -2471,6 +2532,13 @@ export type TipError =
 			 */
 			InvalidTipId: null;
 	  }
+	| {
+			/**
+			 * The caller's Internet Identity delegation chain is missing or did not
+			 * pass the check that comes before creating a tip or deriving its vetKey.
+			 */
+			InvalidDelegationChain: { msg: string };
+	  }
 	| { RateLimited: RateLimitError }
 	| {
 			/**
@@ -2751,7 +2819,8 @@ export interface TopUpCyclesLedgerRequest {
 	 */
 	threshold: [] | [bigint];
 	/**
-	 * The percentage of the backend canister's own cycles to send to the cycles ledger.
+	 * The most to send to the cycles ledger, as a percentage of the backend canister's cycles
+	 * above its frozen reserve.
 	 */
 	percentage: [] | [number];
 }
@@ -2962,10 +3031,17 @@ export interface UserTransaction {
 export type UserTransactionError =
 	| {
 			/**
+			 * The user already stores transactions for `MAX_USER_TRANSACTION_TOKENS_PER_USER` tokens.
+			 */
+			TooManyTokens: null;
+	  }
+	| {
+			/**
 			 * Reserved — duplicates are currently silently skipped during save.
 			 */
 			DuplicateTransaction: { id: string };
 	  }
+	| { RateLimited: RateLimitError }
 	| { InternalError: { msg: string } }
 	| { TooManyTransactions: null }
 	| {
@@ -3046,8 +3122,8 @@ export interface _SERVICE {
 	 * present.
 	 *
 	 * # Errors
-	 * - Returns `Err` if the user profile is not found, the user profile version is not up-to-date, or
-	 * the batch is too large.
+	 * - Returns `Err` if the user profile is not found, the user profile version is not up-to-date,
+	 * the batch is too large, or a qualifier is too long.
 	 */
 	add_user_dismissed_notification: ActorMethod<
 		[AddDismissedNotificationRequest],
@@ -3103,40 +3179,28 @@ export interface _SERVICE {
 		BtcAddPendingTransactionResult
 	>;
 	/**
-	 * Validates a signed transaction of the caller, reserves its inputs and broadcasts it, paying the
-	 * Bitcoin canister from the backend's own cycles.
+	 * Disabled: refuses every call with `BroadcastRejected`, and broadcasts nothing.
 	 *
-	 * The checks that need no paid call run first, so a bad request costs no Bitcoin canister call.
-	 * The inputs are reserved in the same synchronous block that checks them against the caller's
-	 * other pending transactions, before the broadcast. Sending the same bytes again is safe: after
-	 * a success it returns the txid without a second broadcast for as long as the inputs stay
-	 * reserved, and after an unclear outcome it broadcasts again, at most `MAX_BROADCAST_ATTEMPTS`
-	 * times in all. Once the reservation is pruned, the same bytes are handled as a new request.
-	 *
-	 * Requires a valid II delegation chain to verify the caller authenticated through Internet
-	 * Identity. Controllers bypass this check.
+	 * Only the frontend's BTC send through the backend called it, and OISY no longer uses that path.
+	 * It stays in the interface until it is removed, and returns before anything that costs more than
+	 * the call itself: no rate limit, no delegation check, no Bitcoin canister call.
 	 *
 	 * # Errors
-	 * Errors are enumerated by: `BtcBroadcastTransactionError`.
+	 * Always `BroadcastRejected`.
 	 */
 	btc_broadcast_transaction: ActorMethod<
 		[BtcBroadcastTransactionRequest],
 		BtcBroadcastTransactionResult
 	>;
 	/**
-	 * Returns the balance of the caller's P2WPKH address, counting only the outputs with at least
-	 * `min_confirmations` confirmations.
+	 * Disabled: refuses every call with `InternalError`.
 	 *
-	 * An update call, so the answer is certified. The backend pays for the Bitcoin canister call from
-	 * its own cycles. It used to pay the chain fusion signer's `btc_caller_balance` instead, from its
-	 * cycles ledger account and against the approval it grants each caller for signing, so every read
-	 * used up part of what the caller could sign.
-	 *
-	 * Requires a valid II delegation chain to verify the caller authenticated
-	 * through Internet Identity. Controllers bypass this check.
+	 * Only the frontend's BTC send through the backend called it, and OISY no longer uses that path.
+	 * It stays in the interface until it is removed, and returns before anything that costs more than
+	 * the call itself: no rate limit, no delegation check, no Bitcoin canister call.
 	 *
 	 * # Errors
-	 * Errors are enumerated by: `BtcGetBalanceError`.
+	 * Always `InternalError`.
 	 */
 	btc_get_balance: ActorMethod<[BtcGetBalanceRequest], BtcGetBalanceResult>;
 	/**
@@ -3173,21 +3237,14 @@ export interface _SERVICE {
 		BtcGetPendingTransactionsResult
 	>;
 	/**
-	 * Returns the caller's spendable UTXOs and pending transactions on the given network.
+	 * Disabled: refuses every call with `InternalError`.
 	 *
-	 * The UTXOs are those at the caller's address with at least 4 confirmations (1 on regtest), from
-	 * all pages, that no pending transaction of the caller reserves on any of its addresses: the
-	 * largest by value, largest first, at most 10 000 and fewer if the pending transactions leave less
-	 * room in the reply. The pending transactions are those at that address, as
-	 * `btc_get_pending_transactions` returns them.
-	 *
-	 * Requires a valid II delegation chain to verify the caller authenticated
-	 * through Internet Identity. Controllers bypass this check.
+	 * Only the frontend's BTC send through the backend called it, and OISY no longer uses that path.
+	 * It stays in the interface until it is removed, and returns before anything that costs more than
+	 * the call itself: no rate limit, no delegation check, no Bitcoin canister call.
 	 *
 	 * # Errors
-	 * Errors are enumerated by: `BtcGetSpendableUtxosError`. `InternalError` also covers pending
-	 * transactions too large for a reply, which only the caller's own reservations can cause, until
-	 * they are pruned.
+	 * Always `InternalError`.
 	 */
 	btc_get_spendable_utxos: ActorMethod<[BtcGetSpendableUtxosRequest], BtcGetSpendableUtxosResult>;
 	/**
@@ -3214,6 +3271,16 @@ export interface _SERVICE {
 	 * `ClaimInProgress`, `TransferFailed`, `RateLimited`).
 	 */
 	claim_tip: ActorMethod<[TipClaimRequest], ClaimTipResult>;
+	/**
+	 * Removes every frontend API key the backend holds, so the frontend falls back to the keys built
+	 * into it, as before the backend held any.
+	 *
+	 * For the same callers as [`set_frontend_api_keys`], and counted against the same rate limit.
+	 *
+	 * # Errors
+	 * Errors are enumerated by: `SetFrontendApiKeysError`.
+	 */
+	clear_frontend_api_keys: ActorMethod<[], SetFrontendApiKeysResult>;
 	/**
 	 * Gets the canister configuration.
 	 */
@@ -3269,11 +3336,15 @@ export interface _SERVICE {
 	 * No tokens move here, and none are held: the amount stays in the caller's
 	 * account until someone claims it, and lapses in place if nobody does.
 	 *
+	 * The caller's own rate-limit tiers come first, then the Internet Identity check
+	 * on the request's `ii_delegation_chain` (controllers need none), then the
+	 * tiers shared by all senders.
+	 *
 	 * # Errors
 	 * Errors are enumerated by `TipError` (e.g. `Uncovered` when the allowance does
 	 * not cover the amount plus its fee, or the amount is wider than any allowance
 	 * can be, `TooManyTips`, `AmountTooSmall`, `InvalidExpiry`, `DuplicateTipId`,
-	 * `RateLimited`).
+	 * `RateLimited`, `InvalidDelegationChain`).
 	 */
 	create_tip: ActorMethod<[CreateTipRequest], CancelTipResult>;
 	/**
@@ -3438,12 +3509,37 @@ export interface _SERVICE {
 	 */
 	get_exchange_rates: ActorMethod<[], Array<[TokenId, [] | [ExchangeRate]]>>;
 	/**
+	 * Returns the list of principals who may call [`set_frontend_api_keys`].
+	 *
+	 * For the same callers as [`set_frontend_api_keys`], because the backend is the only record of
+	 * the list.
+	 */
+	get_frontend_api_key_rotators: ActorMethod<[], Array<Principal>>;
+	/**
+	 * Returns the API keys the frontend sends to third-party providers, where the backend has one.
+	 *
+	 * They are not secrets: every browser that runs OISY sends them. Still, only callers signed in
+	 * with Internet Identity get them, so that reading them takes an II sign-in rather than a key pair
+	 * a script makes. Requires a valid II delegation chain that runs no longer than an OISY sign-in,
+	 * counted from II's signature; controllers bypass this check.
+	 *
+	 * An update, so that a delegation chain checked once is remembered for its caller (checking a new
+	 * one costs about 1.15B cycles) and the per-caller rate limit holds.
+	 *
+	 * # Errors
+	 * Errors are enumerated by: `GetFrontendApiKeysError`.
+	 */
+	get_frontend_api_keys: ActorMethod<[AllowSigningRequest], GetFrontendApiKeysResult>;
+	/**
 	 * Returns the caller's own tips, newest first, for History. Bounded by
 	 * `MAX_TIPS_RETURNED`.
 	 *
 	 * Not rate-limited, for the same reason as [`get_tip`]: a stateful limiter is
 	 * a no-op on the non-certified query path. The row cap is what bounds the work
 	 * here, and a caller can only ever read their own tips.
+	 *
+	 * Refuses update calls (see [`called_as_query`]): the app reads it as a query
+	 * only.
 	 *
 	 * # Errors
 	 * Errors are enumerated by `TipError`.
@@ -3499,16 +3595,25 @@ export interface _SERVICE {
 	 * This is an `update` because it makes an inter-canister call to the vetKD
 	 * system API.
 	 *
+	 * The caller's own rate-limit tiers come first, then the Internet Identity check
+	 * on `ii_delegation_chain` (controllers need none), then the tiers shared by all
+	 * callers.
+	 *
 	 * # Errors
-	 * Errors are enumerated by `PersonalNoteError`.
+	 * Errors are enumerated by `PersonalNoteError` (`RateLimited`,
+	 * `InvalidDelegationChain`, `InternalError`).
 	 */
-	get_personal_notes_encrypted_vetkey: ActorMethod<[Uint8Array], PersonalNotesVetkeyResult>;
+	get_personal_notes_encrypted_vetkey: ActorMethod<
+		[Uint8Array, [] | [IIDelegationChain]],
+		PersonalNotesVetkeyResult
+	>;
 	/**
 	 * Returns the personal-notes vetKey verification (public) key. The browser uses
-	 * it to verify the derived vetKey. Same value for every user.
+	 * it to verify the derived vetKey. Same value for every user, so the canister
+	 * fetches it once and caches it.
 	 *
-	 * This is an `update` because it makes an inter-canister call to the vetKD
-	 * system API.
+	 * This is an `update` because the first call makes an inter-canister call to
+	 * the vetKD system API.
 	 *
 	 * # Errors
 	 * Errors are enumerated by `PersonalNoteError`.
@@ -3550,10 +3655,15 @@ export interface _SERVICE {
 	 * Derives the caller's vetKey for the tip-secrets store, secured to a
 	 * browser-supplied transport public key.
 	 *
+	 * The caller's own rate-limit tiers come first, then the Internet Identity check
+	 * on `ii_delegation_chain` (controllers need none), then the tiers shared by all
+	 * callers.
+	 *
 	 * # Errors
-	 * Errors are enumerated by `TipError` (`RateLimited`, `InternalError`).
+	 * Errors are enumerated by `TipError` (`RateLimited`, `InvalidDelegationChain`,
+	 * `InternalError`).
 	 */
-	get_tip_encrypted_vetkey: ActorMethod<[Uint8Array], TipVetkeyResult>;
+	get_tip_encrypted_vetkey: ActorMethod<[Uint8Array, [] | [IIDelegationChain]], TipVetkeyResult>;
 	/**
 	 * The caller's encrypted claim code for one of their own tips, if stored.
 	 *
@@ -3705,6 +3815,22 @@ export interface _SERVICE {
 	 * Restricted to canister controllers only.
 	 */
 	set_exchange_rate_replicated: ActorMethod<[boolean], undefined>;
+	/**
+	 * Replaces the list of principals who may call [`set_frontend_api_keys`].
+	 *
+	 * Restricted to canister controllers.
+	 */
+	set_frontend_api_key_rotators: ActorMethod<[SetFrontendApiKeyRotatorsRequest], undefined>;
+	/**
+	 * Replaces the frontend API keys the request gives; a key it leaves out keeps its stored value.
+	 *
+	 * For the principals on the rotators list and the controllers, so that rotating a key takes
+	 * neither a controller call nor a release.
+	 *
+	 * # Errors
+	 * Errors are enumerated by: `SetFrontendApiKeysError`.
+	 */
+	set_frontend_api_keys: ActorMethod<[FrontendApiKeys], SetFrontendApiKeysResult>;
 	set_many_custom_tokens: ActorMethod<[Array<CustomToken>], undefined>;
 	/**
 	 * Toggles whether sign-ups of new users are allowed. Restricted to canister controllers.
@@ -3750,7 +3876,7 @@ export interface _SERVICE {
 	 *
 	 * # Errors
 	 * Errors are enumerated by `TipError` (`RateLimited`, `InvalidTipId`,
-	 * `SecretCiphertextTooLarge`, `InternalError`).
+	 * `SecretCiphertextTooLarge`, `NotFound`, `NotYourTip`, `InternalError`).
 	 */
 	set_tip_secret: ActorMethod<[SetTipSecretRequest], CancelTipResult>;
 	/**

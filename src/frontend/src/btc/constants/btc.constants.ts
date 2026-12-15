@@ -19,6 +19,8 @@ export const UNCONFIRMED_BTC_TRANSACTION_MIN_CONFIRMATIONS = 1;
 // the backend re-checks the selected UTXOs at its own floor when the send registers as pending.
 export const CONFIRMED_BTC_TRANSACTION_MIN_CONFIRMATIONS = 4;
 
+export const BTC_TXID_REGEX = /^[0-9a-f]{64}$/i;
+
 export const BTC_CONVERT_FEE = ZERO;
 
 export const DEFAULT_BTC_AMOUNT_FOR_UTXOS_FEE = 0.00001;
@@ -42,6 +44,13 @@ export const BTC_LARGEST_OUTPUT_VSIZE = 43;
 // leaves, and signing does not run out halfway, after spending cycles on a transaction it never
 // broadcasts. The backend's own limit, `MAX_BROADCAST_TX_INPUTS`, is 100.
 export const BTC_SEND_MAX_INPUTS = 38;
+
+// The most UTXOs a BTC flow loads straight from the Bitcoin canister (without
+// `BTC_SEND_VIA_BACKEND_ENABLED`). The canister lists an address's UTXOs newest first, 1,000 a page;
+// the flow reads every page and keeps the largest of those no pending send reserves, so the wallet's
+// largest free UTXOs are there however many the address holds, and a send or Max spends at most as
+// many inputs as one page holds.
+export const BTC_LOADED_UTXOS_MAX = 1_000;
 
 // How many inputs of one transaction are signed at the same time. Each is a `btc_sign_prehash`
 // call, so one `sign_with_ecdsa` request. The subnet queues only 20 requests per key beyond the

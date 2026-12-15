@@ -48,11 +48,11 @@ describe('LiquidiumBorrowingCard', () => {
 	});
 
 	it('renders the Liquidium provider tag', () => {
-		const { container } = render(LiquidiumBorrowingCard, { props: { reserve: reserve() } });
+		const { getByRole } = render(LiquidiumBorrowingCard, { props: { reserve: reserve() } });
 
-		expect(container).toHaveTextContent(
-			lendBorrowProvidersConfig[LendBorrowProvider.LIQUIDIUM].name
-		);
+		expect(
+			getByRole('img', { name: lendBorrowProvidersConfig[LendBorrowProvider.LIQUIDIUM].name })
+		).toBeInTheDocument();
 	});
 
 	it('does not render a Repay action button', () => {

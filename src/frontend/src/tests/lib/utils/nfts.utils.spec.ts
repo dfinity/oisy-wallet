@@ -1133,7 +1133,10 @@ describe('nfts.utils', () => {
 		});
 
 		it('should fetch and cache value if not available', async () => {
-			const result = await getMediaStatusOrCache(mockUrl);
+			const result = await getMediaStatusOrCache({
+				mediaUrl: mockUrl,
+				allowExternalContentSource: true
+			});
 
 			expect(result).toBe(MediaStatusEnum.OK);
 
@@ -1152,9 +1155,49 @@ describe('nfts.utils', () => {
 				}
 			});
 
-			const result = await getMediaStatusOrCache(mockUrl);
+			const result = await getMediaStatusOrCache({
+				mediaUrl: mockUrl,
+				allowExternalContentSource: true
+			});
 
 			expect(result).toBe(MediaStatusEnum.OK);
+
+			expect(global.fetch).not.toHaveBeenCalled();
+		});
+
+		it.each([undefined, false])(
+			'should not check the media while media consent is %s',
+			async (allowExternalContentSource) => {
+				const result = await getMediaStatusOrCache({
+					mediaUrl: 'https://example.com/not-enabled.png',
+					allowExternalContentSource
+				});
+
+				expect(result).toBe(MediaStatusEnum.NOT_CHECKED);
+
+				expect(global.fetch).not.toHaveBeenCalled();
+			}
+		);
+
+		it('should check the media once the user enables media for the collection', async () => {
+			const mediaUrl = 'https://example.com/enabled-later.png';
+
+			await getMediaStatusOrCache({ mediaUrl, allowExternalContentSource: false });
+
+			const result = await getMediaStatusOrCache({ mediaUrl, allowExternalContentSource: true });
+
+			expect(result).toBe(MediaStatusEnum.OK);
+
+			expect(global.fetch).toHaveBeenCalledExactlyOnceWith(mediaUrl, { method: 'HEAD' });
+		});
+
+		it('should return invalid data for a missing URL', async () => {
+			const result = await getMediaStatusOrCache({
+				mediaUrl: undefined,
+				allowExternalContentSource: undefined
+			});
+
+			expect(result).toBe(MediaStatusEnum.INVALID_DATA);
 
 			expect(global.fetch).not.toHaveBeenCalled();
 		});

@@ -25,11 +25,19 @@ import {
 	SESSION_REQUEST_PERSONAL_SIGN
 } from '$eth/constants/wallet-connect.constants';
 import type { OptionEthAddress } from '$eth/types/address';
-import { WALLET_CONNECT_METADATA } from '$lib/constants/wallet-connect.constants';
+import { deleteIdbDatabase } from '$lib/api/idb.api';
+import {
+	WALLET_CONNECT_IDB_NAME,
+	WALLET_CONNECT_METADATA,
+	WALLET_CONNECT_SESSIONS_IN_USE_LOCK,
+	WALLET_CONNECT_SESSIONS_LOCK,
+	WALLET_CONNECT_SESSIONS_OWNER_KEY
+} from '$lib/constants/wallet-connect.constants';
 import {
 	WalletConnectListener,
 	type WalletConnectApproveRequestMessage
 } from '$lib/types/wallet-connect';
+import { del as delStorage, get as getStorage, set as setStorage } from '$lib/utils/storage.utils';
 import {
 	SESSION_REQUEST_SOL_SIGN_AND_SEND_TRANSACTION,
 	SESSION_REQUEST_SOL_SIGN_MESSAGE,
@@ -37,7 +45,7 @@ import {
 } from '$sol/constants/wallet-connect.constants';
 import type { OptionSolAddress } from '$sol/types/address';
 import { isNullish, nonNullish } from '@dfinity/utils';
-import type { Principal } from '@icp-sdk/core/principal';
+import { Principal } from '@icp-sdk/core/principal';
 import { WalletKit, type WalletKitTypes } from '@reown/walletkit';
 import { Core } from '@walletconnect/core';
 import {
@@ -52,21 +60,126 @@ const PROJECT_ID = import.meta.env.VITE_WALLET_CONNECT_PROJECT_ID;
 
 let globalWalletKit: Awaited<ReturnType<typeof WalletKit.init>> | undefined;
 
+// IndexedDB does not cancel a deletion that an open connection blocks: later opens wait behind it, and
+// it runs once that connection closes, even if the sessions belong to the signed-in identity by then.
+// So the sessions are deleted only while no tab uses them; otherwise this throws.
+const deleteSessionsUnlessInUse = async () => {
+	if (isNullish(navigator.locks)) {
+		await deleteIdbDatabase(WALLET_CONNECT_IDB_NAME);
+		return;
+	}
+
+	await navigator.locks.request(
+		WALLET_CONNECT_SESSIONS_IN_USE_LOCK,
+		{ ifAvailable: true },
+		async (lock) => {
+			if (isNullish(lock)) {
+				throw new Error('The saved WalletConnect sessions are in use in another tab.');
+			}
+
+			await deleteIdbDatabase(WALLET_CONNECT_IDB_NAME);
+		}
+	);
+};
+
+// WalletKit keeps the database of the saved sessions open, so a tab marks them in use until it closes.
+const markSessionsInUse = async () => {
+	if (isNullish(navigator.locks)) {
+		return;
+	}
+
+	await new Promise<void>((resolve, reject) => {
+		navigator.locks
+			.request(WALLET_CONNECT_SESSIONS_IN_USE_LOCK, { mode: 'shared' }, () => {
+				resolve();
+
+				// Never settles, so the lock is released only when the tab closes.
+				return new Promise<never>(() => {});
+			})
+			.catch(reject);
+	});
+};
+
+// The sessions WalletKit saves in the browser belong to the identity that approved them. When
+// another identity (or none) is signed in, they are dropped before WalletKit loads them, so a dApp
+// connected by one identity never reaches another one. If they cannot be dropped, this throws and
+// WalletKit is not started. Sessions saved before the owner was recorded have none and are dropped.
+const dropSessionsOfOtherIdentity = async (principal: Principal | undefined) => {
+	const owner = principal?.toText();
+
+	if (
+		nonNullish(owner) &&
+		getStorage<string>({ key: WALLET_CONNECT_SESSIONS_OWNER_KEY }) === owner
+	) {
+		return;
+	}
+
+	await deleteSessionsUnlessInUse();
+
+	if (nonNullish(owner)) {
+		// `setStorage` swallows write errors, so the previous owner is removed first: a failed write
+		// leaves no owner, and the sessions are dropped again on the next start.
+		delStorage({ key: WALLET_CONNECT_SESSIONS_OWNER_KEY });
+		setStorage({ key: WALLET_CONNECT_SESSIONS_OWNER_KEY, value: owner });
+	}
+};
+
+const startWalletKit = async (principal: Principal | undefined) => {
+	await dropSessionsOfOtherIdentity(principal);
+	await markSessionsInUse();
+
+	return await WalletKit.init({
+		core: new Core({
+			projectId: PROJECT_ID
+		}),
+		metadata: WALLET_CONNECT_METADATA
+	});
+};
+
 // During the initialisation of the WalletConnect object,
 // there are sometimes issues with retained values from the requestors.
 // For example, if we initialise it once to try and reconnect and then re-initialise it when really connecting,
 // some DEXes will see it fail (for example, https://magiceden.io/).
-const getWalletKit = async () => {
+const getWalletKit = async ({ principal }: { principal: Principal | undefined }) => {
 	if (isNullish(globalWalletKit)) {
-		globalWalletKit = await WalletKit.init({
-			core: new Core({
-				projectId: PROJECT_ID
-			}),
-			metadata: WALLET_CONNECT_METADATA
-		});
+		// Tabs share WalletKit's database, so the owner check and the start of WalletKit run under one
+		// origin-wide lock: a second tab starts only once the first holds the database open, so a tab of
+		// another identity cannot delete it and does not start. Browsers without Web Locks start unguarded.
+		globalWalletKit = isNullish(navigator.locks)
+			? await startWalletKit(principal)
+			: await navigator.locks.request(WALLET_CONNECT_SESSIONS_LOCK, async () => {
+					if (isNullish(globalWalletKit)) {
+						globalWalletKit = await startWalletKit(principal);
+					}
+
+					return globalWalletKit;
+				});
 	}
 
 	return globalWalletKit;
+};
+
+// Signing out asks the dApps of the saved sessions to disconnect. Where WalletKit runs in the page, its
+// listener does it. Where it does not, as on the lock page, WalletKit is started for the owner of the
+// saved sessions only to end them.
+export const disconnectSavedSessions = async () => {
+	if (nonNullish(globalWalletKit)) {
+		return;
+	}
+
+	const owner = getStorage<string>({ key: WALLET_CONNECT_SESSIONS_OWNER_KEY });
+
+	if (isNullish(owner)) {
+		return;
+	}
+
+	const walletKit = await getWalletKit({ principal: Principal.fromText(owner) });
+
+	await Promise.allSettled(
+		Object.values(walletKit.getActiveSessions()).map(({ topic }) =>
+			walletKit.disconnectSession({ topic, reason: getSdkError('USER_DISCONNECTED') })
+		)
+	);
 };
 
 export class WalletConnectClient extends WalletConnectListener {
@@ -138,7 +251,7 @@ export class WalletConnectClient extends WalletConnectListener {
 		// To address this, we clear the local storage of any WalletConnect keys to ensure the proper instantiation of a new Web3Wallet object.
 		clearLocalStorage();
 
-		const walletKit = await getWalletKit();
+		const walletKit = await getWalletKit({ principal: rest.btcPrincipal });
 
 		const client = new WalletConnectClient({
 			walletKit,
@@ -344,8 +457,10 @@ export class WalletConnectClient extends WalletConnectListener {
 			id: proposal.id,
 			namespaces,
 			// Per the Reown bitcoin spec, expose the account addresses as a session property so dApps
-			// can consume them without a `getAccountAddresses` round-trip.
-			...(btcAccountAddresses.length > 0
+			// can consume them without a `getAccountAddresses` round-trip. Only a session granted the
+			// `bip122` namespace gets them: the connection review lists the granted networks only, so a
+			// dApp approved for other networks must not receive the Bitcoin account.
+			...(nonNullish(namespaces.bip122) && btcAccountAddresses.length > 0
 				? {
 						sessionProperties: {
 							bip122_getAccountAddresses: JSON.stringify(btcAccountAddresses)

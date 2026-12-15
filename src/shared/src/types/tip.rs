@@ -11,7 +11,7 @@
 use candid::{CandidType, Deserialize, Nat, Principal};
 use serde_bytes::ByteBuf;
 
-use super::signer::RateLimitError;
+use super::{delegation::IIDelegationChain, signer::RateLimitError};
 
 /// Maximum number of *active* (unexpired, unclaimed, uncancelled) tips one
 /// sender may have outstanding. Each active tip holds an allowance against the
@@ -19,6 +19,42 @@ use super::signer::RateLimitError;
 /// user can encumber through this feature — and bounds our stored volume the
 /// way [`super::personal_note_share::MAX_PERSONAL_NOTE_SHARES_PER_USER`] does.
 pub const MAX_TIPS_PER_USER: usize = 100;
+
+/// Most calls the canister keeps open at once to the ledgers tips name, creates
+/// and claims together, in each of two shares: one for the ledgers the backend
+/// lists (ICP and the main ck tokens) and one for every other ledger. Calls to
+/// other ledgers never take a place from the listed ones, and at most twice this
+/// many are open in total.
+///
+/// The ledger is whichever canister the sender named, and every open call holds
+/// the cycles the system sets aside for its reply until the ledger answers or
+/// the call's deadline passes. How many calls are open follows the request rate,
+/// so this cap is what bounds what the feature holds at any moment, out of the
+/// same balance every other call of the canister draws on. A create or
+/// claim over it is answered with [`TipError::RateLimited`] before anything
+/// leaves the canister. `u32` because [`RateLimitError::max_calls`] carries it.
+pub const MAX_OPEN_TIP_LEDGER_CALLS: u32 = 50;
+
+/// Most of the [`MAX_OPEN_TIP_LEDGER_CALLS`] that may be open to one ledger the
+/// backend does not list. A listed ledger has no cap of its own.
+///
+/// A ledger is no longer called once a reply from it was over the size the
+/// backend accepts, but every call already open to it by then still pays for
+/// its reply. This bounds how many those can be, while leaving room for the
+/// tips of several users on the same token at once. A create or claim over it
+/// is answered with [`TipError::RateLimited`] before anything leaves the
+/// canister.
+pub const MAX_OPEN_CALLS_PER_TIP_LEDGER: u32 = 5;
+
+/// Most payouts of one sender's tips that may fail within an hour.
+///
+/// A refused payout puts the tip back, so its code can call the ledger again
+/// from any principal, and whether a payout pays is up to the sender. Each
+/// payout that does not pay out is therefore charged to the tip's sender, and a
+/// claim of one of their tips over this is answered with
+/// [`TipError::RateLimited`] before anything leaves the canister. `u32` because
+/// [`RateLimitError::max_calls`] carries it.
+pub const MAX_FAILED_TIP_PAYOUTS_PER_SENDER: u32 = 20;
 
 /// Upper bound on the stored `tip_id`, in bytes. The client generates a
 /// 128-bit random id, base64url-encoded (22 ASCII characters); this is
@@ -53,14 +89,14 @@ pub const MAX_TIP_SECRET_CIPHERTEXT_BYTES: usize = 512;
 
 pub const MAX_TIP_EXPIRY_NS: u64 = 7 * 24 * 60 * 60 * 1_000_000_000;
 
-/// How long a claim may stay in flight before another claimer may take it over.
+/// How long a claim may stay in flight before its claimer may retry it.
 ///
 /// A claim flips the record to "claiming" *before* awaiting the ledger, so two
 /// concurrent claims can never both pay out. If the canister is upgraded
 /// between that write and the ledger's reply, the record would otherwise be
-/// stranded in "claiming" forever. After this window a fresh claim may retry:
-/// the ledger is the authority on whether the earlier transfer happened, and a
-/// consumed allowance makes the retry fail rather than double-pay.
+/// stranded in "claiming" forever. After this window the same claimer may
+/// retry, and no one else: that retry is the same transaction to the ledger,
+/// which runs it once or names the block where it already ran.
 pub const TIP_CLAIM_IN_FLIGHT_TIMEOUT_NS: u64 = 5 * 60 * 1_000_000_000;
 
 /// How long a payout keeps one transaction identity before a claim starts a
@@ -75,8 +111,18 @@ pub const TIP_CLAIM_IN_FLIGHT_TIMEOUT_NS: u64 = 5 * 60 * 1_000_000_000;
 /// up to [`MAX_TIP_EXPIRY_NS`], so it cannot hold one identity for its whole
 /// life; an hour of headroom under the ledger's window means a retry is never
 /// refused merely for being stale, at the cost of the ledger no longer being
-/// able to say what became of an attempt older than this.
+/// able to say what became of an attempt older than this. A claim left without
+/// an answer is therefore not retried past it.
 pub const TIP_PAYOUT_DEDUP_WINDOW_NS: u64 = 23 * 60 * 60 * 1_000_000_000;
+
+/// How many payouts the ledger may refuse before the tip ends.
+///
+/// Every claim of a live tip is a ledger call, and a refused payout leaves the
+/// tip claimable. Ending it at this count caps the payouts one tip can ask its
+/// ledger for, so the ledger calls a tip can cause are bounded once it is
+/// created. A payout with no answer does not count: it may have gone through,
+/// and its claimer's retry has to stay possible.
+pub const MAX_FAILED_TIP_PAYOUTS: u8 = 3;
 
 /// How long a terminal tip (claimed, cancelled, or lapsed) is kept before the
 /// housekeeping sweep removes it.
@@ -123,6 +169,9 @@ pub struct CreateTipRequest {
     pub message: Option<String>,
     /// SHA-256 of the claim code held in the link fragment.
     pub claim_code_hash: ByteBuf,
+    /// The sender's Internet Identity delegation chain, checked before the
+    /// limit shared by all senders. Controllers need none.
+    pub ii_delegation_chain: Option<IIDelegationChain>,
 }
 
 /// Identifies a tip **and** proves the caller holds its link.
@@ -315,6 +364,11 @@ pub enum TipError {
     },
     RateLimited(RateLimitError),
     InternalError {
+        msg: String,
+    },
+    /// The caller's Internet Identity delegation chain is missing or did not
+    /// pass the check that comes before creating a tip or deriving its vetKey.
+    InvalidDelegationChain {
         msg: String,
     },
 }

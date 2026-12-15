@@ -28,6 +28,7 @@ import {
 	resolveNearIntentsSwapAssets,
 	slippagePercentToBasisPoints
 } from '$lib/utils/swap.utils';
+import { isSplScaledUiAmountToken } from '$sol/services/spl-scaled-ui-amount.services';
 import { isNullish, nonNullish } from '@dfinity/utils';
 
 let cachedTokens: NearIntentsToken[] | undefined = undefined;
@@ -149,6 +150,15 @@ export const fetchNearIntentsSwapQuote = async ({
 	const assets = resolveNearIntentsSwapAssets({ nearTokens, sourceToken, destinationToken });
 
 	if (isNullish(assets)) {
+		return;
+	}
+
+	// 1Click counts in raw amounts, and nothing converts an amount of a token with a scaled UI
+	// amount for it: such a pair gets no offer.
+	if (
+		(await isSplScaledUiAmountToken(sourceToken)) ||
+		(await isSplScaledUiAmountToken(destinationToken))
+	) {
 		return;
 	}
 

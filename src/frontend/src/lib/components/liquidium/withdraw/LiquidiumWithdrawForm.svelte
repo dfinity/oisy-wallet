@@ -1,7 +1,9 @@
 <script lang="ts">
-	import { nonNullish } from '@dfinity/utils';
+	import { isNullish, nonNullish } from '@dfinity/utils';
+	import { getMinimumWithdrawAmount } from '@liquidium/client';
 	import MaxBalanceButton from '$lib/components/common/MaxBalanceButton.svelte';
 	import LiquidiumHealthFactor from '$lib/components/liquidium/LiquidiumHealthFactor.svelte';
+	import LiquidiumPayoutFee from '$lib/components/liquidium/LiquidiumPayoutFee.svelte';
 	import TokenInput from '$lib/components/tokens/TokenInput.svelte';
 	import TokenInputAmountExchange from '$lib/components/tokens/TokenInputAmountExchange.svelte';
 	import Button from '$lib/components/ui/Button.svelte';
@@ -11,10 +13,15 @@
 	import ContentWithToolbar from '$lib/components/ui/ContentWithToolbar.svelte';
 	import MessageBox from '$lib/components/ui/MessageBox.svelte';
 	import ModalValue from '$lib/components/ui/ModalValue.svelte';
+	import SkeletonText from '$lib/components/ui/SkeletonText.svelte';
 	import { ZERO } from '$lib/constants/app.constants';
 	import type { LiquidiumWithdrawPreview } from '$lib/services/liquidium-withdraw.services';
 	import { i18n } from '$lib/stores/i18n.store';
-	import type { LiquidiumPortfolio, LiquidiumReserve } from '$lib/types/liquidium';
+	import type {
+		LiquidiumPortfolio,
+		LiquidiumRailMinimumState,
+		LiquidiumReserve
+	} from '$lib/types/liquidium';
 	import type { OptionAmount } from '$lib/types/send';
 	import type { DisplayUnit } from '$lib/types/swap';
 	import type { Token } from '$lib/types/token';
@@ -31,6 +38,12 @@
 		preview: LiquidiumWithdrawPreview;
 		amount: OptionAmount;
 		confirmChecked: boolean;
+		// The least the rail pays out, where it has a minimum: native SOL and ETH, through their ck minter.
+		railMinimum?: bigint;
+		// Set while the rail's minimum loads, or when it can't be read: Review waits for it.
+		railMinimumState?: LiquidiumRailMinimumState;
+		// Taken out of what arrives, where known exactly: native SOL, through the ckSOL minter.
+		payoutFee?: bigint;
 		// Opens the token-selection step; when set, the token logo becomes a selector.
 		onSelectToken?: () => void;
 		onClose: () => void;
@@ -45,6 +58,9 @@
 		preview,
 		amount = $bindable(),
 		confirmChecked = $bindable(),
+		railMinimum,
+		railMinimumState,
+		payoutFee,
 		onSelectToken,
 		onClose,
 		onNext
@@ -92,12 +108,27 @@
 		hasAmount && nonNullish(parsedAmount) && parsedAmount > maxWithdrawBaseUnits
 	);
 
+	// The SDK refuses a smaller withdrawal when it prepares it, even of the whole supply.
+	let minimumWithdraw = $derived.by(() => {
+		const protocolMinimum = getMinimumWithdrawAmount(reserve.asset);
+
+		return nonNullish(railMinimum) && railMinimum > protocolMinimum ? railMinimum : protocolMinimum;
+	});
+
+	let belowMinimum = $derived(
+		hasAmount && nonNullish(parsedAmount) && parsedAmount < minimumWithdraw
+	);
+
 	// With debt the cap needs a price to size it; without debt it doesn't.
 	let pricesUnavailable = $derived(hasDebt && withdrawPrice <= 0);
 
 	// Prices unavailable → the cap can't be computed (it collapses to 0); the dedicated
 	// MessageBox explains why, so skip the misleading "exceeds free collateral" inline.
 	const validateWithdrawAmount = (userAmount: bigint): Error | undefined => {
+		if (userAmount < minimumWithdraw) {
+			return new Error($i18n.liquidium.text.withdraw_below_minimum);
+		}
+
 		if (pricesUnavailable || userAmount <= maxWithdrawBaseUnits) {
 			return undefined;
 		}
@@ -109,10 +140,27 @@
 		);
 	};
 
-	let needsConfirm = $derived(hasAmount && !exceedsCap && preview.healthLevel !== 'healthy');
+	let needsConfirm = $derived(
+		hasAmount && !exceedsCap && !belowMinimum && preview.healthLevel !== 'healthy'
+	);
 
 	let canReview = $derived(
-		hasAmount && !exceedsCap && !pricesUnavailable && (!needsConfirm || confirmChecked)
+		hasAmount &&
+			!exceedsCap &&
+			!belowMinimum &&
+			!pricesUnavailable &&
+			isNullish(railMinimumState) &&
+			(!needsConfirm || confirmChecked)
+	);
+
+	// At full precision: rounded, a minimum such as native SOL's 0.002001 could read below what the
+	// check enforces.
+	let minWithdrawFormatted = $derived(
+		`${formatToken({
+			value: minimumWithdraw,
+			unitName: reserve.depositedDecimals,
+			displayDecimals: reserve.depositedDecimals
+		})} ${reserve.asset}`
 	);
 
 	let suppliedFormatted = $derived(
@@ -137,6 +185,7 @@
 			isSelectable={nonNullish(onSelectToken)}
 			onClick={onSelectToken}
 			onCustomErrorValidate={validateWithdrawAmount}
+			revalidateKey={minimumWithdraw}
 			showTokenNetwork
 			token={withdrawToken}
 			bind:amount
@@ -165,6 +214,19 @@
 		</TokenInput>
 	</div>
 
+	{#if minimumWithdraw > ZERO && railMinimumState !== 'unavailable'}
+		<ModalValue>
+			{#snippet label()}{$i18n.liquidium.text.minimum_withdraw}{/snippet}
+			{#snippet mainValue()}
+				{#if railMinimumState === 'loading'}
+					<span class="inline-block w-24"><SkeletonText /></span>
+				{:else}
+					{minWithdrawFormatted}
+				{/if}
+			{/snippet}
+		</ModalValue>
+	{/if}
+
 	<ModalValue>
 		{#snippet label()}{$i18n.liquidium.text.supplied_label}{/snippet}
 		{#snippet mainValue()}{suppliedFormatted}{/snippet}
@@ -177,9 +239,17 @@
 
 	<LiquidiumHealthFactor percent={preview.projectedHealthPercent} />
 
+	<LiquidiumPayoutFee {amount} {payoutFee} price={withdrawPrice} token={withdrawToken} />
+
 	{#if pricesUnavailable}
 		<MessageBox level="warning" styleClass="mt-3">
 			{$i18n.liquidium.text.withdraw_prices_unavailable}
+		</MessageBox>
+	{/if}
+
+	{#if railMinimumState === 'unavailable'}
+		<MessageBox level="warning" styleClass="mt-3">
+			{$i18n.liquidium.text.rail_minimum_unavailable}
 		</MessageBox>
 	{/if}
 

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { isNullish, nonNullish } from '@dfinity/utils';
 	import { SOLANA_TOKEN } from '$env/tokens/tokens.sol.env';
+	import { ckSolConversionAddresses } from '$icp/derived/cksol.derived';
 	import List from '$lib/components/common/List.svelte';
 	import ListItem from '$lib/components/common/ListItem.svelte';
 	import ModalHero from '$lib/components/common/ModalHero.svelte';
@@ -37,17 +38,21 @@
 	} from '$lib/utils/network.utils';
 	import SolInstructionsList from '$sol/components/transactions/SolInstructionsList.svelte';
 	import { splTokens } from '$sol/derived/spl.derived';
+	import { splScaledUiAmountStore } from '$sol/stores/spl-scaled-ui-amount.store';
 	import { splTokenMetadataStore } from '$sol/stores/spl-token-metadata.store';
 	import type { SolTransactionUi } from '$sol/types/sol-transaction';
 	import type { SolNetBalanceChange } from '$sol/types/sol-transaction-summary';
+	import { mapNetworkIdToNetwork } from '$sol/utils/network.utils';
 	import { solAccountExplorerUrl } from '$sol/utils/sol-explorer.utils';
+	import { toDisplayedSolTransaction } from '$sol/utils/sol-scaled-ui-amount-display.utils';
 	import { solTokenSymbol, solUnknownTokenAddresses } from '$sol/utils/sol-token-name.utils';
 	import {
+		formatSolCkSolConversion,
 		formatSolTransactionSummary,
 		isSolSwapRoute,
 		solAtaFee
 	} from '$sol/utils/sol-transaction-summary.utils';
-	import { findSplToken } from '$sol/utils/spl.utils';
+	import { findSplToken, isTokenSpl } from '$sol/utils/spl.utils';
 
 	interface Props {
 		transaction: SolTransactionUi;
@@ -57,6 +62,23 @@
 	const { transaction, token }: Props = $props();
 
 	let activeTab = $state('summary');
+
+	// What the details show: the record with each amount of a mint with a scaled UI amount in its
+	// scaled terms, as the row shows it. Scaled here rather than when the modal opens, so that it
+	// follows the multiplier while it is open.
+	let solanaNetwork = $derived(
+		nonNullish(token) ? mapNetworkIdToNetwork(token.network.id) : undefined
+	);
+
+	let displayedTransaction = $derived(
+		toDisplayedSolTransaction({
+			transaction,
+			tokenAddress: nonNullish(token) && isTokenSpl(token) ? token.address : undefined,
+			scaledUiAmounts: nonNullish(solanaNetwork)
+				? $splScaledUiAmountStore[solanaNetwork]
+				: undefined
+		})
+	);
 
 	let {
 		from: fromAddress,
@@ -73,7 +95,7 @@
 		summary,
 		netChanges,
 		instructions
-	} = $derived(transaction);
+	} = $derived(displayedTransaction);
 
 	const splToken = (tokenAddress: string) =>
 		nonNullish(token)
@@ -130,12 +152,18 @@
 	// old rendering.
 	let kindLabel = $derived(
 		nonNullish(summary)
-			? formatSolTransactionSummary({
+			? (formatSolCkSolConversion({
 					summary,
-					i18n: $i18n,
-					symbolOf,
-					amountOf: figureOf
-				})
+					networkId: token?.network.id,
+					...$ckSolConversionAddresses,
+					i18n: $i18n
+				}) ??
+					formatSolTransactionSummary({
+						summary,
+						i18n: $i18n,
+						symbolOf,
+						amountOf: figureOf
+					}))
 			: undefined
 	);
 

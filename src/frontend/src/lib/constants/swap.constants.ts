@@ -1,4 +1,5 @@
 import { CHAIN_FUSION_SWAP_ENABLED } from '$env/chain-fusion-swap.env';
+import { CKSOL_ENABLED } from '$env/cksol.env';
 import { ARBITRUM_MAINNET_NETWORK_ID } from '$env/networks/networks-evm/networks.evm.arbitrum.env';
 import { BASE_NETWORK_ID } from '$env/networks/networks-evm/networks.evm.base.env';
 import { BSC_MAINNET_NETWORK_ID } from '$env/networks/networks-evm/networks.evm.bsc.env';
@@ -38,6 +39,11 @@ export const SWAP_VALUE_DIFFERENCE_WARNING_VALUE = -1;
 export const SWAP_VALUE_DIFFERENCE_ERROR_VALUE = -5;
 
 export const ICP_SWAP_POOL_FEE = 3000n;
+
+// An ICPSwap pool answers `quote` with this in withdraw-only mode, where it takes no swaps
+// (observed 2026-12-15). The pool interface OISY pins has no `getMode`, so this text is how a
+// quote tells that mode apart from a failure.
+export const ICP_SWAP_POOL_WITHDRAW_ONLY_ERROR = 'Pool is in withdraw-only mode';
 
 // In-flight balance queries during a Help pool scan. The candidate count is the pools whose both
 // legs the user has enabled: 89 with only the tokens OISY ships, and up to the whole factory table
@@ -143,6 +149,9 @@ export const SWAP_BROADCAST_RETRY_DELAY_MILLIS = 1_000;
 // would stall every other provider's rows.
 export const LIFI_STATUS_TIMEOUT_MS = 10_000;
 
+// The deadline of the Relay status lookup the BTC payout binding makes before signing.
+export const RELAY_STATUS_TIMEOUT_MS = 10_000;
+
 // LI.FI's recommended `/status` cadence: every 10 s for the first minute after the row is created,
 // every 30 s until 10 minutes, then every minute.
 export const LIFI_STATUS_POLL_CADENCE: { maxAgeMillis: number; intervalMillis: number }[] = [
@@ -211,16 +220,7 @@ export const swapProvidersDetails: Partial<Record<SwapProvider, SwapProvidersCon
 				}
 			}
 		: {}),
-	...(ONESEC_SWAP_ENABLED
-		? {
-				[SwapProvider.ONE_SEC]: {
-					website: 'https://1sec.to/',
-					name: '1Sec',
-					logo: '/images/dapps/onesec-logo.svg'
-				}
-			}
-		: {}),
-	// Unconditional, unlike the flag-gated entries above: `ActiveUserTransactionItem`
+	// Unconditional, unlike the flag-gated entry above: `ActiveUserTransactionItem`
 	// resolves a row's provider name through this map, and an AUT row outlives a flag
 	// rollback — a gated entry would leave historical rows nameless. `website` is the
 	// docs page rather than an external venue, because this is the one in-house
@@ -236,6 +236,13 @@ export const swapProvidersDetails: Partial<Record<SwapProvider, SwapProvidersCon
 		website: 'https://li.fi',
 		name: 'LI.FI',
 		logo: '/images/dapps/lifi-logo.svg'
+	},
+	// Unconditional for the same reason as OISY Trade: a 1Sec active-transaction row outlives its
+	// swaps being switched off, and `ActiveUserTransactionItem` names it through this map.
+	[SwapProvider.ONE_SEC]: {
+		website: 'https://1sec.to/',
+		name: '1Sec',
+		logo: '/images/dapps/onesec-logo.svg'
 	}
 };
 
@@ -271,6 +278,10 @@ const CHAIN_FUSION_BTC_NETWORK_IDS: NetworkId[] = CHAIN_FUSION_SWAP_ENABLED
 	? [BTC_MAINNET_NETWORK_ID]
 	: [];
 
+// Solana and ckSOL reach each other through Chain Fusion, behind the ckSOL flag.
+const CHAIN_FUSION_SOL_NETWORK_IDS: NetworkId[] =
+	CHAIN_FUSION_SWAP_ENABLED && CKSOL_ENABLED ? [SOLANA_MAINNET_NETWORK_ID] : [];
+
 // NEAR Intents bridges BTC mainnet to and from every EVM and Solana chain in its map.
 const NEAR_INTENTS_BTC_NETWORK_IDS: NetworkId[] = NEAR_INTENTS_BTC_SWAP_ENABLED
 	? [BTC_MAINNET_NETWORK_ID]
@@ -300,7 +311,8 @@ export const SUPPORTED_CROSS_SWAP_NETWORKS: Record<NetworkId, NetworkId[]> = {
 	[ICP_NETWORK_ID]: [
 		ICP_NETWORK_ID,
 		...ICP_PAIRED_EVM_NETWORK_IDS,
-		...CHAIN_FUSION_BTC_NETWORK_IDS
+		...CHAIN_FUSION_BTC_NETWORK_IDS,
+		...CHAIN_FUSION_SOL_NETWORK_IDS
 	],
 	[BTC_MAINNET_NETWORK_ID]: [
 		...(CHAIN_FUSION_BTC_NETWORK_IDS.length > 0 ? [ICP_NETWORK_ID] : []),
@@ -315,6 +327,7 @@ export const SUPPORTED_CROSS_SWAP_NETWORKS: Record<NetworkId, NetworkId[]> = {
 	[BASE_NETWORK_ID]: withIcpIfPaired(BASE_NETWORK_ID),
 	[ROBINHOOD_MAINNET_NETWORK_ID]: withIcpIfPaired(ROBINHOOD_MAINNET_NETWORK_ID),
 	[SOLANA_MAINNET_NETWORK_ID]: [
+		...(CHAIN_FUSION_SOL_NETWORK_IDS.length > 0 ? [ICP_NETWORK_ID] : []),
 		...SUPPORTED_CROSS_SWAP_NETWORK_IDS,
 		...NEAR_INTENTS_BTC_NETWORK_IDS,
 		...NEAR_INTENTS_XRP_NETWORK_IDS

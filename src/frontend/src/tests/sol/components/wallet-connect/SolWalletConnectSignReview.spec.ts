@@ -1,3 +1,4 @@
+import { NFLXX_TOKEN } from '$env/tokens/tokens-spl/tokens.nflxx.env';
 import { SOLANA_TOKEN } from '$env/tokens/tokens.sol.env';
 import { balancesStore } from '$lib/stores/balances.store';
 import { exchangeStore } from '$lib/stores/exchange.store';
@@ -5,11 +6,19 @@ import { shortenWithMiddleEllipsis } from '$lib/utils/format.utils';
 import { replacePlaceholders } from '$lib/utils/i18n.utils';
 import SolWalletConnectSignReview from '$sol/components/wallet-connect/SolWalletConnectSignReview.svelte';
 import { STAKE_PROGRAM_ADDRESS } from '$sol/constants/sol.constants';
+import { splScaledUiAmountStore } from '$sol/stores/spl-scaled-ui-amount.store';
 import { splTokenMetadataStore } from '$sol/stores/spl-token-metadata.store';
 import { SolanaNetworks } from '$sol/types/network';
 import en from '$tests/mocks/i18n.mock';
-import { mockAtaAddress, mockSolAddress, mockSolAddress2 } from '$tests/mocks/sol.mock';
+import {
+	mockAtaAddress,
+	mockAtaAddress3,
+	mockSolAddress,
+	mockSolAddress2
+} from '$tests/mocks/sol.mock';
 import { fireEvent, render } from '@testing-library/svelte';
+import { tick } from 'svelte';
+import { get } from 'svelte/store';
 
 describe('SolWalletConnectSignReview', () => {
 	const props = {
@@ -41,6 +50,126 @@ describe('SolWalletConnectSignReview', () => {
 	});
 
 	describe('balance changes', () => {
+		it('should show a change of a mint that scales its amounts in its scaled terms', () => {
+			splScaledUiAmountStore.set({
+				network: SolanaNetworks.mainnet,
+				reads: {
+					[NFLXX_TOKEN.address]: {
+						config: {
+							multiplier: 1,
+							newMultiplier: 10,
+							newMultiplierEffectiveTimestamp: 0,
+							decimals: NFLXX_TOKEN.decimals
+						},
+						slot: 1n
+					}
+				}
+			});
+
+			const { getByTestId } = render(SolWalletConnectSignReview, {
+				props: {
+					...props,
+					parties: { sources: [], destinations: [], partial: false },
+					preview: {
+						solDelta: -5_000n,
+						tokenDeltas: [
+							{
+								account: mockAtaAddress,
+								tokenAddress: NFLXX_TOKEN.address,
+								decimals: NFLXX_TOKEN.decimals,
+								delta: -150_000_000n
+							}
+						],
+						controlChanges: []
+					}
+				}
+			});
+
+			// 1.5 raw tokens, 15 in the scaled terms. The test lists no tokens, so the mint goes unnamed.
+			expect(getByTestId('simulated-token-delta')).toHaveTextContent(/^-15 /);
+		});
+
+		// The network has no account of a mint the request creates, and the store holds nothing for it.
+		it("should show a change of a mint the request creates with the run's read of it", () => {
+			const createdMint = mockAtaAddress3;
+
+			const { getByTestId } = render(SolWalletConnectSignReview, {
+				props: {
+					...props,
+					parties: { sources: [], destinations: [], partial: false },
+					preview: {
+						solDelta: -5_000n,
+						tokenDeltas: [
+							{ account: mockAtaAddress, tokenAddress: createdMint, decimals: 6, delta: 1_500_000n }
+						],
+						controlChanges: []
+					},
+					createdMints: {
+						[createdMint]: {
+							multiplier: 10,
+							newMultiplier: 10,
+							newMultiplierEffectiveTimestamp: 0,
+							decimals: 6
+						}
+					}
+				}
+			});
+
+			// 1.5 raw tokens, 15 in the scaled terms.
+			expect(getByTestId('simulated-token-delta')).toHaveTextContent(/^\+15 /);
+		});
+
+		// The store notifies its readers when a scheduled multiplier takes effect, but holds none of the
+		// mints a request creates.
+		describe('a created mint whose multiplier switches while the review is open', () => {
+			beforeEach(() => {
+				vi.useFakeTimers();
+			});
+
+			afterEach(() => {
+				vi.useRealTimers();
+			});
+
+			it('should state its amounts again at the switch', async () => {
+				const createdMint = mockAtaAddress3;
+
+				const { getByTestId } = render(SolWalletConnectSignReview, {
+					props: {
+						...props,
+						parties: { sources: [], destinations: [], partial: false },
+						preview: {
+							solDelta: -5_000n,
+							tokenDeltas: [
+								{
+									account: mockAtaAddress,
+									tokenAddress: createdMint,
+									decimals: 6,
+									delta: 1_500_000n
+								}
+							],
+							controlChanges: []
+						},
+						createdMints: {
+							[createdMint]: {
+								multiplier: 1,
+								newMultiplier: 10,
+								newMultiplierEffectiveTimestamp: Math.floor(Date.now() / 1000) + 60,
+								decimals: 6
+							}
+						}
+					}
+				});
+
+				expect(getByTestId('simulated-token-delta')).toHaveTextContent(/^\+1\.5 /);
+
+				await vi.advanceTimersByTimeAsync(60_000);
+				await tick();
+
+				expect(getByTestId('simulated-token-delta')).toHaveTextContent(/^\+15 /);
+				expect(get(splScaledUiAmountStore).mainnet?.[createdMint]).toBeUndefined();
+			});
+		});
+
 		it('should state that it could not determine them when there is no simulation', () => {
 			// An absent section is indistinguishable from a transaction that moves nothing.
 			const { getByText } = render(SolWalletConnectSignReview, {

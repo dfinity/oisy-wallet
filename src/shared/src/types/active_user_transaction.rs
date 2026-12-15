@@ -56,15 +56,22 @@ pub const XRP_TX_HASH_LEN: usize = 64;
 
 /// The `external_refs` a LI.FI row is polled with. The row is opened once the
 /// source transaction is broadcast, so all of them are known to the caller and
-/// can be required: the source transaction hash (an EVM tx hash or a Solana
-/// signature) keys both the source-chain check and LI.FI's status endpoint; an
-/// EVM source's nonce is what tells a dropped or replaced transaction from a
-/// pending one; a Solana source's recent blockhash is what tells an expired
-/// transaction from one that can still land. Without them a row could never
-/// reach a terminal status.
+/// can be required: the source transaction hash (an EVM tx hash, a Solana
+/// signature or a BTC txid) keys both the source-chain check and LI.FI's status
+/// endpoint; an EVM source's nonce is what tells a dropped or replaced
+/// transaction from a pending one; a Solana source's recent blockhash is what
+/// tells an expired transaction from one that can still land. Without them a row
+/// could never reach a terminal status.
 pub const LIFI_REF_TX_HASH: &str = "lifi_tx_hash";
 pub const LIFI_REF_NONCE: &str = "lifi_nonce";
 pub const LIFI_REF_BLOCKHASH: &str = "lifi_blockhash";
+
+/// The Rift order a row tracks: the `id` from Rift's `POST /order`, a UUID. It is
+/// the row's only poll key — the poller reads `GET /order/{id}` — so a row without
+/// it could never reach a terminal status. It is also what keeps one row per
+/// order: Rift answers a repeated `POST /order` with the same order, whose deposit
+/// address takes a second deposit as readily as the first.
+pub const RIFT_REF_ORDER_ID: &str = "rift_order_id";
 
 /// Length bounds of an XRPL classic address. It is base58check over a 21-byte
 /// payload — the `0x00` version byte plus the 20-byte `AccountID` — with a
@@ -131,11 +138,11 @@ pub enum ActiveUserTransactionData {
     /// modes, discriminated by the `mode` field; the auction id, order hash,
     /// transaction hash and nonce ride in `external_refs`.
     Velora(VeloraData),
-    /// Chain Fusion ck conversion (BTC↔ckBTC, ETH↔ckETH, ERC20↔ckERC20). A
-    /// single variant covers all six directions, discriminated by the
-    /// `direction` field; the minter block indices, the BTC txid and deposit
-    /// address, and the Ethereum deposit tx hash and block number ride in
-    /// `external_refs`.
+    /// Chain Fusion ck conversion (BTC↔ckBTC, ETH↔ckETH, ERC20↔ckERC20,
+    /// SOL↔ckSOL). A single variant covers all eight directions, discriminated
+    /// by the `direction` field; the minter block indices, the BTC txid and
+    /// deposit address, and the Ethereum deposit tx hash and block number ride
+    /// in `external_refs`.
     ChainFusion(ChainFusionData),
     /// OISY Trade order-book swap. Both legs are Internet Computer ledgers, and
     /// the row is opened *before* the deposit — it is the record that tells a
@@ -170,6 +177,11 @@ pub enum ActiveUserTransactionData {
     /// two calls. The ICP block index, learned once the transfer returns, rides
     /// in `external_refs`.
     CyclesTopUp(CyclesTopUpData),
+    /// Rift swap. A single variant covers both v1 directions (BTC → EVM,
+    /// EVM → BTC); the order id, deposit address, deposit tx and settlement refs
+    /// ride in `external_refs`. The two chains are those of `source_token` /
+    /// `dest_token`.
+    Rift(RiftData),
 }
 
 #[derive(CandidType, Deserialize, Clone, Debug, Eq, PartialEq)]
@@ -249,9 +261,9 @@ pub struct VeloraData {
 }
 
 /// Which ck conversion an active transaction tracks. Determines which minter the
-/// frontend asks about settlement, and how: the three withdrawal directions have
-/// an exact status keyed by the minter's burn block index, while the mint
-/// directions are observed from the deposit side.
+/// frontend asks about settlement, and how: the four withdrawal directions have
+/// an exact status keyed by the minter's burn block index, while each mint
+/// direction is followed the way its minter reports deposits.
 #[derive(CandidType, Deserialize, Clone, Debug, Eq, PartialEq)]
 pub enum ChainFusionDirection {
     BtcToCkBtc,
@@ -260,25 +272,29 @@ pub enum ChainFusionDirection {
     CkEthToEth,
     Erc20ToCkErc20,
     CkErc20ToErc20,
+    SolToCkSol,
+    CkSolToSol,
 }
 
 impl ChainFusionDirection {
     /// Every direction, in declaration order. Tests iterate this instead of
     /// hand-spelling the list, so a new direction is added in one place.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 8] = [
         Self::BtcToCkBtc,
         Self::CkBtcToBtc,
         Self::EthToCkEth,
         Self::CkEthToEth,
         Self::Erc20ToCkErc20,
         Self::CkErc20ToErc20,
+        Self::SolToCkSol,
+        Self::CkSolToSol,
     ];
 }
 
 /// Chain Fusion ck conversion payload. Every settlement pointer is learned
 /// mid-flow — a minter block index, a BTC txid, an Ethereum deposit tx hash — so
 /// those live in `external_refs`; only the canonical immutable fields are
-/// captured here, which is why all six directions share one variant.
+/// captured here, which is why all eight directions share one variant.
 ///
 /// `direction` is explicit rather than inferred from the token pair: the poller
 /// selects its settlement oracle from it, and re-deriving "is this a mint or a
@@ -392,6 +408,18 @@ pub struct CyclesTopUpData {
     pub transfer_created_at_ns: Timestamp,
 }
 
+/// Rift swap payload. Settlement is tracked off-chain, by Rift's order endpoint,
+/// so the order id and everything learned from it live in `external_refs`; only
+/// the values fixed at creation are captured here. As for LI.FI, no chain id is
+/// stored: the token ids already carry both chains.
+#[derive(CandidType, Deserialize, Clone, Debug, Eq, PartialEq)]
+pub struct RiftData {
+    pub source_token: TokenId,
+    pub dest_token: TokenId,
+    /// Source-token amount in base units: the order's `amount_in`.
+    pub amount: Nat,
+}
+
 /// In-flight high-level user operation, persisted so the FE can resume polling
 /// across logout / tab close.
 #[derive(CandidType, Deserialize, Clone, Debug, Eq, PartialEq)]
@@ -452,9 +480,10 @@ pub enum ActiveUserTransactionError {
     InvalidId,
     InvalidData(String),
     IllegalStatusTransition,
-    /// A non-terminal record already tracks the same subject, and the flow only
-    /// allows one at a time. Distinct from `AlreadyExists`, which is about the
-    /// record's own id: this one is about what the record is *for*.
+    /// A record already tracks the same subject, and the flow only allows one: a
+    /// non-terminal one for most flows, any record at all for a Rift order.
+    /// Distinct from `AlreadyExists`, which is about the record's own id: this one
+    /// is about what the record is *for*.
     AlreadyInFlight,
 }
 
@@ -469,7 +498,7 @@ mod tests {
         ChainFusionDirection, CreateActiveUserTransactionRequest, CyclesMintData, CyclesTopUpData,
         GetActiveUserTransactionsResponse, LifiData, LiquidiumAction, LiquidiumData,
         NearIntentsData, OisyTradeData, OisyTradeSide, OneSecEvmToIcpData, OneSecIcpToEvmData,
-        UpdateActiveUserTransactionRequest, VeloraData, VeloraSwapMode, XrpData,
+        RiftData, UpdateActiveUserTransactionRequest, VeloraData, VeloraSwapMode, XrpData,
     };
     use crate::types::{
         custom_token::{ErcTokenId, SplTokenId},
@@ -630,6 +659,7 @@ mod tests {
     const CKBTC_LEDGER: &str = "mxzaz-hqaaa-aaaar-qaada-cai";
     const CKETH_LEDGER: &str = "ss2fx-dyaaa-aaaar-qacoq-cai";
     const CKUSDC_LEDGER: &str = "xevnm-gaaaa-aaaar-qafnq-cai";
+    const CKSOL_LEDGER: &str = "ls5lp-lqaaa-aaaar-qb5oa-cai";
     const USDC_ETHEREUM: &str = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48";
 
     fn icrc(ledger: &str) -> TokenId {
@@ -648,12 +678,14 @@ mod tests {
             ChainFusionDirection::CkEthToEth => (icrc(CKETH_LEDGER), TokenId::EvmNative(1)),
             ChainFusionDirection::Erc20ToCkErc20 => (erc20(USDC_ETHEREUM, 1), icrc(CKUSDC_LEDGER)),
             ChainFusionDirection::CkErc20ToErc20 => (icrc(CKUSDC_LEDGER), erc20(USDC_ETHEREUM, 1)),
+            ChainFusionDirection::SolToCkSol => (TokenId::SolNativeMainnet, icrc(CKSOL_LEDGER)),
+            ChainFusionDirection::CkSolToSol => (icrc(CKSOL_LEDGER), TokenId::SolNativeMainnet),
         }
     }
 
     #[test]
     fn chain_fusion_variant_roundtrips() {
-        // All six directions share one variant, so each must survive the
+        // All eight directions share one variant, so each must survive the
         // round-trip untouched — the direction is what the FE poller routes on.
         for direction in ChainFusionDirection::ALL {
             let (source_token, dest_token) = chain_fusion_leg(&direction);
@@ -775,6 +807,24 @@ mod tests {
                 source_token,
                 dest_token,
                 amount: Nat::from(1_000_000u64),
+            });
+            assert_eq!(roundtrip(&original), original);
+        }
+    }
+
+    #[test]
+    fn rift_variant_roundtrips() {
+        // Both v1 directions, with a native coin and an ERC-20 on the EVM side.
+        for (source_token, dest_token) in [
+            (TokenId::BtcNativeMainnet, TokenId::EvmNative(8453)),
+            (TokenId::BtcNativeMainnet, erc20(USDC_ETHEREUM, 1)),
+            (erc20(USDC_ETHEREUM, 1), TokenId::BtcNativeMainnet),
+            (TokenId::EvmNative(42161), TokenId::BtcNativeMainnet),
+        ] {
+            let original = ActiveUserTransactionData::Rift(RiftData {
+                source_token,
+                dest_token,
+                amount: Nat::from(100_000u64),
             });
             assert_eq!(roundtrip(&original), original);
         }

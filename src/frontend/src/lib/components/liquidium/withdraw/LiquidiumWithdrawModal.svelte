@@ -10,12 +10,14 @@
 	import LiquidiumWithdrawTokensList from '$lib/components/liquidium/withdraw/LiquidiumWithdrawTokensList.svelte';
 	import WizardModal from '$lib/components/ui/WizardModal.svelte';
 	import { liquidiumWithdrawWizardSteps } from '$lib/config/lend-borrow.config';
-	import { btcAddressMainnet, ethAddress } from '$lib/derived/address.derived';
+	import { btcAddressMainnet, ethAddress, solAddressMainnet } from '$lib/derived/address.derived';
 	import { authIdentity } from '$lib/derived/auth.derived';
 	import { liquidiumAssetPrices, liquidiumPortfolio } from '$lib/derived/liquidium.derived';
 	import { tokens } from '$lib/derived/tokens.derived';
 	import { ProgressStepsLiquidiumWithdraw } from '$lib/enums/progress-steps';
 	import { WizardStepsLiquidiumWithdraw } from '$lib/enums/wizard-steps';
+	import { getLiquidiumEthNativeOutflowMinimum } from '$lib/services/liquidium-eth.services';
+	import { getLiquidiumSolNativeOutflow } from '$lib/services/liquidium-sol.services';
 	import {
 		computeLiquidiumWithdrawPreview,
 		executeLiquidiumWithdraw
@@ -27,9 +29,10 @@
 		type ModalTokensListContext
 	} from '$lib/stores/modal-tokens-list.store';
 	import { toastsError } from '$lib/stores/toasts.store';
-	import type { LiquidiumReserve } from '$lib/types/liquidium';
+	import type { LiquidiumRailMinimumState, LiquidiumReserve } from '$lib/types/liquidium';
 	import type { OptionAmount } from '$lib/types/send';
 	import type { WizardStep, WizardSteps } from '$lib/types/wizard';
+	import { consoleError } from '$lib/utils/console.utils';
 	import { invalidAmount } from '$lib/utils/input.utils';
 	import { liquidiumMarketToken } from '$lib/utils/liquidium.utils';
 	import { closeModal } from '$lib/utils/modal.utils';
@@ -91,15 +94,65 @@
 			: undefined
 	);
 
-	// Withdrawn asset is delivered to the user's own oisy address on the pool's chain:
-	// native BTC address for a BTC pool, ICRC account for an ICP-chain pool, else ETH.
+	// Withdrawn asset is delivered to the user's own oisy address on the rail's chain: native BTC
+	// address, ICRC account for an ICP rail, ETH address, mainnet SOL address. Any other chain has no
+	// receiver yet, so it can never fall through to an address of another chain.
 	let receiverAddress = $derived(
 		selectedReserve?.chain === 'BTC'
 			? $btcAddressMainnet
 			: selectedReserve?.chain === 'ICP'
 				? $icrcAccountIdentifierText
-				: $ethAddress
+				: selectedReserve?.chain === 'ETH'
+					? $ethAddress
+					: selectedReserve?.chain === 'SOL'
+						? $solAddressMainnet
+						: undefined
 	);
+
+	// Native SOL and ETH only: the least their minter pays out and, for SOL, the fee it takes out of
+	// the payout. Review waits for the minimum, as Convert does for the ckETH minimum, and stays
+	// blocked if it can't be read: Liquidium takes less ETH and the payout stays stuck in the pool.
+	let nativeOutflow = $state<{ minimum?: bigint; fee?: bigint } | undefined>();
+	let nativeOutflowMinimumState = $state<LiquidiumRailMinimumState | undefined>();
+
+	$effect(() => {
+		nativeOutflow = undefined;
+		nativeOutflowMinimumState = undefined;
+
+		const loadOutflow =
+			selectedReserve?.asset === 'SOL' && selectedReserve.chain === 'SOL'
+				? getLiquidiumSolNativeOutflow
+				: selectedReserve?.asset === 'ETH' && selectedReserve.chain === 'ETH'
+					? async () => ({ minimum: await getLiquidiumEthNativeOutflowMinimum() })
+					: undefined;
+
+		if (isNullish(loadOutflow)) {
+			return;
+		}
+
+		nativeOutflowMinimumState = 'loading';
+
+		let cancelled = false;
+
+		loadOutflow()
+			.then((outflow) => {
+				if (!cancelled) {
+					nativeOutflow = outflow;
+					nativeOutflowMinimumState = undefined;
+				}
+			})
+			.catch((err: unknown) => {
+				if (!cancelled) {
+					nativeOutflowMinimumState = 'unavailable';
+				}
+
+				consoleError(err);
+			});
+
+		return () => {
+			cancelled = true;
+		};
+	});
 
 	const goToStep = (stepName: WizardStepsLiquidiumWithdraw) => {
 		if (nonNullish(modal)) {
@@ -211,6 +264,7 @@
 				{amount}
 				onBack={() => modal?.back()}
 				onConfirm={withdraw}
+				payoutFee={nativeOutflow?.fee}
 				{preview}
 				reserve={selectedReserve}
 				{withdrawPrice}
@@ -222,8 +276,11 @@
 				onClose={close}
 				onNext={() => modal?.next()}
 				onSelectToken={enterTokensList}
+				payoutFee={nativeOutflow?.fee}
 				portfolio={$liquidiumPortfolio}
 				{preview}
+				railMinimum={nativeOutflow?.minimum}
+				railMinimumState={nativeOutflowMinimumState}
 				reserve={selectedReserve}
 				{withdrawPrice}
 				{withdrawToken}

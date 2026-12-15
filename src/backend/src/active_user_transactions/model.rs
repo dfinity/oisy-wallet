@@ -13,7 +13,7 @@ use shared::types::{
         MAX_ACTIVE_USER_TRANSACTION_EXTERNAL_REF_KEY_LEN,
         MAX_ACTIVE_USER_TRANSACTION_EXTERNAL_REF_VALUE_LEN, MAX_ACTIVE_USER_TRANSACTION_ID_LEN,
         MAX_ACTIVE_USER_TRANSACTION_PROGRESS_STEP_LEN, MAX_EVM_ADDRESS_LEN,
-        MAX_LIQUIDIUM_POOL_ID_LEN, MAX_XRP_ADDRESS_LEN, MIN_XRP_ADDRESS_LEN,
+        MAX_LIQUIDIUM_POOL_ID_LEN, MAX_XRP_ADDRESS_LEN, MIN_XRP_ADDRESS_LEN, RIFT_REF_ORDER_ID,
         XRP_LEDGER_RESULT_EXPIRED, XRP_LEDGER_RESULT_SUCCESS, XRP_REF_LAST_LEDGER_SEQUENCE,
         XRP_REF_LEDGER_RESULT, XRP_REF_TX_HASH, XRP_TX_HASH_LEN,
     },
@@ -71,12 +71,36 @@ pub fn create(
         }
     }
 
+    // The ckSOL minter takes one deposit per account at a time, and a SOL → ckSOL row takes the
+    // first deposit above the latest one before its transfer, so two open rows would both take the
+    // same deposit. As for XRP, the frontend refuses early too, but a second tab can pass its own
+    // check before the first row exists, and only this call sees the check and the write at once.
+    if is_sol_mint(&request.data) && has_sol_mint_in_flight(map, principal) {
+        return Err(ActiveUserTransactionError::AlreadyInFlight);
+    }
+
     if let ActiveUserTransactionData::Lifi(data) = &request.data {
         // Required here and not only in `validate_data`, which cannot see the
         // refs: the row is opened after the source transaction is broadcast, so
         // a row arriving without its poll keys describes a swap nothing could
         // ever drive to a terminal status.
         require_lifi_refs(data, &request.external_refs)?;
+    }
+
+    if let ActiveUserTransactionData::Rift(_) = &request.data {
+        // Required for the same reason as LI.FI's poll keys: the order id is the
+        // only thing the poller reads.
+        let order_id = require_rift_order_id(&request.external_refs)?;
+
+        // Rift answers a repeated `POST /order` with the same order, and until it
+        // sees the first deposit that order still reads `awaiting_deposit`. So a
+        // retry after an unclear broadcast, or a second tab on the same quote,
+        // would pass every frontend check and send a second deposit to the same
+        // address. As for XRP, only this call sees the check and the write at
+        // once, so this is what actually holds the invariant.
+        if has_rift_order(map, principal, order_id) {
+            return Err(ActiveUserTransactionError::AlreadyInFlight);
+        }
     }
 
     make_room(map, principal)?;
@@ -129,6 +153,21 @@ pub fn update(
         // just as well.
         if let ActiveUserTransactionData::Lifi(data) = &current.data {
             require_lifi_refs(data, refs)?;
+        }
+        // And for a Rift row, whose order id is also what the one-row-per-order
+        // guard is keyed by: swapping it for another order's would let that order
+        // be paid twice, so it can be neither stripped nor changed. Compared
+        // without case, as `has_rift_order` does: a UUID is hex, so a change of
+        // case alone still names the same order.
+        if let ActiveUserTransactionData::Rift(_) = &current.data {
+            let order_id = require_rift_order_id(refs)?;
+            if !rift_order_id(&current.external_refs)
+                .is_some_and(|id| id.eq_ignore_ascii_case(order_id))
+            {
+                return Err(ActiveUserTransactionError::InvalidData(format!(
+                    "{RIFT_REF_ORDER_ID} cannot change"
+                )));
+            }
         }
     }
     if let Some(err) = request.error.as_deref() {
@@ -255,6 +294,45 @@ fn holds_xrp_address(tx: &ActiveUserTransaction) -> bool {
         }
         _ => false,
     }
+}
+
+/// Whether the caller has a SOL → ckSOL conversion that is not terminal yet.
+///
+/// Per user rather than per minter: OISY converts through one ckSOL minter.
+fn has_sol_mint_in_flight(map: &ActiveUserTransactionsMap, principal: Principal) -> bool {
+    scan_principal(map, principal)
+        .any(|(_, Candid(tx))| is_sol_mint(&tx.data) && !tx.status.is_terminal())
+}
+
+/// Whether any of the caller's Rift rows, **in any status**, already tracks
+/// `order_id`. A finished one counts too: a delivered or refunded order's deposit
+/// address must not be paid again either. A row the frontend deleted after a
+/// definitive broadcast refusal no longer counts, rightly, since nothing was sent.
+///
+/// Nor does a finished row the user dismissed, or `make_room` evicted at the cap.
+/// Both happen only once the first deposit has settled, so a tab that stalled
+/// before broadcasting could then pass this check. The frontend covers that gap
+/// by re-reading the order right before it broadcasts, and sends nothing unless
+/// the order still awaits its first deposit. Keeping used order ids here past
+/// their row would need state of its own, which the spec chose not to add.
+///
+/// Per user, like every other check here: rows are principal-scoped, and an order
+/// is created for one user's addresses. Compared without case, since a UUID is hex.
+fn has_rift_order(map: &ActiveUserTransactionsMap, principal: Principal, order_id: &str) -> bool {
+    scan_principal(map, principal).any(|(_, Candid(tx))| {
+        matches!(tx.data, ActiveUserTransactionData::Rift(_))
+            && rift_order_id(&tx.external_refs).is_some_and(|id| id.eq_ignore_ascii_case(order_id))
+    })
+}
+
+fn is_sol_mint(data: &ActiveUserTransactionData) -> bool {
+    matches!(
+        data,
+        ActiveUserTransactionData::ChainFusion(ChainFusionData {
+            direction: ChainFusionDirection::SolToCkSol,
+            ..
+        })
+    )
 }
 
 /// Make room for one more of the caller's records. Below the cap this does
@@ -442,6 +520,9 @@ fn validate_data(data: &ActiveUserTransactionData) -> Result<(), ActiveUserTrans
             require_valid_amount(&d.amount, "amount")?;
             require_cycles_top_up(d)?;
         }
+        ActiveUserTransactionData::Rift(d) => {
+            require_valid_amount(&d.amount, "amount")?;
+        }
     }
     Ok(())
 }
@@ -488,6 +569,7 @@ fn require_chain_fusion_pair(data: &ChainFusionData) -> Result<(), ActiveUserTra
     let is_btc = |t: &TokenId| matches!(t, TokenId::BtcNativeMainnet | TokenId::BtcNativeTestnet);
     let is_eth = |t: &TokenId| matches!(t, TokenId::EvmNative(_));
     let is_erc20 = |t: &TokenId| matches!(t, TokenId::Erc20(..));
+    let is_sol = |t: &TokenId| matches!(t, TokenId::SolNativeMainnet | TokenId::SolNativeDevnet);
     let is_ck = |t: &TokenId| matches!(t, TokenId::Icrc(_));
 
     let ok = match data.direction {
@@ -501,6 +583,8 @@ fn require_chain_fusion_pair(data: &ChainFusionData) -> Result<(), ActiveUserTra
         ChainFusionDirection::CkErc20ToErc20 => {
             is_ck(&data.source_token) && is_erc20(&data.dest_token)
         }
+        ChainFusionDirection::SolToCkSol => is_sol(&data.source_token) && is_ck(&data.dest_token),
+        ChainFusionDirection::CkSolToSol => is_ck(&data.source_token) && is_sol(&data.dest_token),
     };
 
     if ok {
@@ -600,17 +684,19 @@ const LIFI_EVM_CHAIN_IDS: [u64; 6] = [
 /// The LI.FI poller derives both chains from the token ids, then asks the source
 /// chain and LI.FI's status endpoint about them. A pair LI.FI cannot swap for the
 /// wallet — an EVM chain without a pinned Diamond, a devnet, an NFT, a chain
-/// LI.FI does not serve, or Solana → EVM, which is not executed yet — could never
-/// reach a terminal status, and `data` is immutable after creation, so the row
-/// would occupy one of the user's slots forever. Reject it up front. Unlike the
-/// kind-only checks above, the EVM chains are pinned: they are exactly the
-/// chains LI.FI can be called on.
+/// LI.FI does not serve, Solana → EVM, which is not executed yet, or anything
+/// into BTC or from BTC testnet — could never reach a terminal status, and
+/// `data` is immutable after creation, so the row would occupy one of the user's
+/// slots forever. Reject it up front. Unlike the kind-only checks above, the EVM
+/// chains are pinned: they are exactly the chains LI.FI can be called on. Native
+/// BTC on mainnet is a source only, toward the same destinations as an EVM one.
 fn require_lifi_pair(data: &LifiData) -> Result<(), ActiveUserTransactionError> {
-    let supported = if is_lifi_evm_token(&data.source_token) {
-        is_lifi_evm_token(&data.dest_token) || is_lifi_solana_token(&data.dest_token)
-    } else {
-        is_lifi_solana_token(&data.source_token) && is_lifi_solana_token(&data.dest_token)
-    };
+    let supported =
+        if is_lifi_evm_token(&data.source_token) || is_lifi_btc_token(&data.source_token) {
+            is_lifi_evm_token(&data.dest_token) || is_lifi_solana_token(&data.dest_token)
+        } else {
+            is_lifi_solana_token(&data.source_token) && is_lifi_solana_token(&data.dest_token)
+        };
 
     if !supported {
         return Err(ActiveUserTransactionError::InvalidData(
@@ -655,12 +741,16 @@ fn is_lifi_solana_token(token: &TokenId) -> bool {
     matches!(token, TokenId::SplMainnet(_) | TokenId::SolNativeMainnet)
 }
 
+fn is_lifi_btc_token(token: &TokenId) -> bool {
+    matches!(token, TokenId::BtcNativeMainnet)
+}
+
 /// The poll keys a LI.FI row needs (see `LIFI_REF_TX_HASH`), required because a
 /// row without them could never reach a terminal status and would occupy one of
 /// the user's slots forever. Which keys apply follows from the source chain,
-/// which `require_lifi_pair` has already confined to a pinned EVM chain or
-/// Solana mainnet. Shape checks only: the frontend reads every value from the
-/// transaction it just broadcast.
+/// which `require_lifi_pair` has already confined to a pinned EVM chain, Solana
+/// mainnet or Bitcoin mainnet. Shape checks only: the frontend reads every value
+/// from the transaction it just signed.
 fn require_lifi_refs(
     data: &LifiData,
     refs: &[ActiveUserTransactionRef],
@@ -689,6 +779,14 @@ fn require_lifi_refs(
         if !is_base58_of_len(blockhash, SOLANA_BLOCKHASH_LEN) {
             return invalid(format!("{LIFI_REF_BLOCKHASH} must be a Solana blockhash"));
         }
+    } else if is_lifi_btc_token(&data.source_token) {
+        // A BTC txid as block explorers and LI.FI write it, without `0x`. There is
+        // no nonce: a BTC transaction that never lands is told apart by its txid.
+        if tx_hash.len() != BTC_TXID_LEN || !tx_hash.chars().all(|c| c.is_ascii_hexdigit()) {
+            return invalid(format!(
+                "{LIFI_REF_TX_HASH} must be {BTC_TXID_LEN} hex characters for a BTC source"
+            ));
+        }
     } else {
         let is_evm_tx_hash = tx_hash.len() == EVM_TX_HASH_LEN
             && tx_hash
@@ -713,8 +811,49 @@ fn require_lifi_refs(
     Ok(())
 }
 
+fn rift_order_id(refs: &[ActiveUserTransactionRef]) -> Option<&str> {
+    refs.iter()
+        .find(|ActiveUserTransactionRef { key, .. }| key == RIFT_REF_ORDER_ID)
+        .map(|ActiveUserTransactionRef { value, .. }| value.as_str())
+}
+
+/// The order id a Rift row needs (see `RIFT_REF_ORDER_ID`), in the shape Rift's
+/// API gives it: a UUID. Shape only: the frontend reads it from the order it has
+/// just checked against the reviewed quote.
+fn require_rift_order_id(
+    refs: &[ActiveUserTransactionRef],
+) -> Result<&str, ActiveUserTransactionError> {
+    let Some(order_id) = rift_order_id(refs) else {
+        return Err(ActiveUserTransactionError::InvalidData(format!(
+            "{RIFT_REF_ORDER_ID} is required"
+        )));
+    };
+    if !is_uuid(order_id) {
+        return Err(ActiveUserTransactionError::InvalidData(format!(
+            "{RIFT_REF_ORDER_ID} must be a UUID"
+        )));
+    }
+    Ok(order_id)
+}
+
+/// The textual form of a UUID: 32 hex digits in groups of 8, 4, 4, 4 and 12,
+/// joined by hyphens.
+fn is_uuid(value: &str) -> bool {
+    const GROUP_LENS: [usize; 5] = [8, 4, 4, 4, 12];
+
+    let mut groups = value.split('-');
+    let groups_match = GROUP_LENS.iter().all(|len| {
+        groups.next().is_some_and(|group| {
+            group.len() == *len && group.chars().all(|c| c.is_ascii_hexdigit())
+        })
+    });
+    groups_match && groups.next().is_none()
+}
+
 /// `0x` plus the 32-byte hash in hex.
 const EVM_TX_HASH_LEN: usize = 66;
+/// A 32-byte BTC txid in hex.
+const BTC_TXID_LEN: usize = 64;
 /// An Ed25519 signature.
 const SOLANA_SIGNATURE_LEN: usize = 64;
 /// A SHA-256 hash.
@@ -983,10 +1122,10 @@ mod tests {
             ActiveUserTransactionRef, ActiveUserTransactionStatus, ChainFusionData,
             ChainFusionDirection, CreateActiveUserTransactionRequest, CyclesMintData,
             CyclesTopUpData, LifiData, LiquidiumAction, LiquidiumData, NearIntentsData,
-            OisyTradeData, OisyTradeSide, OneSecEvmToIcpData, OneSecIcpToEvmData,
+            OisyTradeData, OisyTradeSide, OneSecEvmToIcpData, OneSecIcpToEvmData, RiftData,
             UpdateActiveUserTransactionRequest, VeloraData, VeloraSwapMode, XrpData,
             LIFI_REF_BLOCKHASH, LIFI_REF_NONCE, LIFI_REF_TX_HASH,
-            MAX_ACTIVE_USER_TRANSACTIONS_PER_USER, MAX_LIQUIDIUM_POOL_ID_LEN,
+            MAX_ACTIVE_USER_TRANSACTIONS_PER_USER, MAX_LIQUIDIUM_POOL_ID_LEN, RIFT_REF_ORDER_ID,
             XRP_REF_LAST_LEDGER_SEQUENCE, XRP_REF_LEDGER_RESULT, XRP_REF_TX_HASH, XRP_TX_HASH_LEN,
         },
         custom_token::{ErcTokenId, SplTokenId},
@@ -1329,6 +1468,7 @@ mod tests {
     const CKBTC_LEDGER: &str = "mxzaz-hqaaa-aaaar-qaada-cai";
     const CKETH_LEDGER: &str = "ss2fx-dyaaa-aaaar-qacoq-cai";
     const CKUSDC_LEDGER: &str = "xevnm-gaaaa-aaaar-qafnq-cai";
+    const CKSOL_LEDGER: &str = "ls5lp-lqaaa-aaaar-qb5oa-cai";
     const USDC_ETHEREUM: &str = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48";
 
     fn icrc(ledger: &str) -> TokenId {
@@ -1355,6 +1495,8 @@ mod tests {
                 icrc(CKUSDC_LEDGER),
                 TokenId::Erc20(ErcTokenId(USDC_ETHEREUM.to_string()), 1),
             ),
+            ChainFusionDirection::SolToCkSol => (TokenId::SolNativeMainnet, icrc(CKSOL_LEDGER)),
+            ChainFusionDirection::CkSolToSol => (icrc(CKSOL_LEDGER), TokenId::SolNativeMainnet),
         };
         ActiveUserTransactionData::ChainFusion(ChainFusionData {
             direction,
@@ -1366,7 +1508,7 @@ mod tests {
 
     #[test]
     fn chain_fusion_create_roundtrip() {
-        // All six directions share one variant, so each must survive create —
+        // All eight directions share one variant, so each must survive create —
         // and the stable-memory read path — unchanged; the direction is what
         // the FE poller routes on.
         for direction in ChainFusionDirection::ALL {
@@ -1412,6 +1554,134 @@ mod tests {
             });
             let err = create(&mut map, principal(), req, 1).unwrap_err();
             assert!(matches!(err, ActiveUserTransactionError::InvalidData(_)));
+        }
+    }
+
+    #[test]
+    fn chain_fusion_sol_devnet_accepted() {
+        // Only kinds are checked, so Devnet SOL passes as Bitcoin testnet does.
+        for (direction, source_token, dest_token) in [
+            (
+                ChainFusionDirection::SolToCkSol,
+                TokenId::SolNativeDevnet,
+                icrc(CKSOL_LEDGER),
+            ),
+            (
+                ChainFusionDirection::CkSolToSol,
+                icrc(CKSOL_LEDGER),
+                TokenId::SolNativeDevnet,
+            ),
+        ] {
+            let (mut map, _mm) = setup();
+            let mut req = create_req("ck-1");
+            req.data = ActiveUserTransactionData::ChainFusion(ChainFusionData {
+                direction,
+                source_token,
+                dest_token,
+                amount: Nat::from(1_000u64),
+            });
+            create(&mut map, principal(), req, 1).expect("create");
+        }
+    }
+
+    #[test]
+    fn chain_fusion_spl_token_rejected_as_sol() {
+        // An SPL token is not SOL, so it never stands in for the SOL side.
+        for (direction, source_token, dest_token) in [
+            (
+                ChainFusionDirection::SolToCkSol,
+                spl(USDC_SOLANA),
+                icrc(CKSOL_LEDGER),
+            ),
+            (
+                ChainFusionDirection::CkSolToSol,
+                icrc(CKSOL_LEDGER),
+                spl(USDC_SOLANA),
+            ),
+        ] {
+            let (mut map, _mm) = setup();
+            let mut req = create_req("ck-1");
+            req.data = ActiveUserTransactionData::ChainFusion(ChainFusionData {
+                direction,
+                source_token,
+                dest_token,
+                amount: Nat::from(1_000u64),
+            });
+            let err = create(&mut map, principal(), req, 1).unwrap_err();
+            assert!(matches!(err, ActiveUserTransactionError::InvalidData(_)));
+        }
+    }
+
+    fn sol_mint_req(id: &str) -> CreateActiveUserTransactionRequest {
+        let mut req = create_req(id);
+        req.data = chain_fusion_data(1_000, ChainFusionDirection::SolToCkSol);
+        req
+    }
+
+    // The invariant the SOL → ckSOL guard exists for, enforced here because the frontend's own
+    // check cannot be atomic with this create.
+    #[test]
+    fn chain_fusion_second_sol_mint_rejected_while_the_first_is_open() {
+        for status in [
+            ActiveUserTransactionStatus::Pending,
+            ActiveUserTransactionStatus::Executing,
+        ] {
+            let (mut map, _mm) = setup();
+            create(&mut map, principal(), sol_mint_req("ck-1"), 1).expect("first mint");
+            set_status(&mut map, "ck-1", status);
+
+            let err = create(&mut map, principal(), sol_mint_req("ck-2"), 3).unwrap_err();
+
+            assert_eq!(err, ActiveUserTransactionError::AlreadyInFlight);
+        }
+    }
+
+    #[test]
+    fn chain_fusion_second_sol_mint_allowed_once_the_first_is_terminal() {
+        for status in [
+            ActiveUserTransactionStatus::Succeeded,
+            ActiveUserTransactionStatus::Failed,
+        ] {
+            let (mut map, _mm) = setup();
+            create(&mut map, principal(), sol_mint_req("ck-1"), 1).expect("first mint");
+            set_status(&mut map, "ck-1", status);
+
+            create(&mut map, principal(), sol_mint_req("ck-2"), 3).expect("second mint");
+        }
+    }
+
+    #[test]
+    fn chain_fusion_second_sol_mint_allowed_once_the_first_is_deleted() {
+        // The frontend deletes the row of a transfer the node refused.
+        let (mut map, _mm) = setup();
+        create(&mut map, principal(), sol_mint_req("ck-1"), 1).expect("first mint");
+        delete(&mut map, principal(), "ck-1".to_string()).expect("delete");
+
+        create(&mut map, principal(), sol_mint_req("ck-2"), 2).expect("second mint");
+    }
+
+    #[test]
+    fn chain_fusion_open_sol_mint_does_not_block_another_user() {
+        let (mut map, _mm) = setup();
+        create(&mut map, principal(), sol_mint_req("ck-1"), 1).expect("first mint");
+
+        create(&mut map, other_principal(), sol_mint_req("ck-1"), 2).expect("other user");
+    }
+
+    #[test]
+    fn chain_fusion_open_sol_mint_does_not_block_other_conversions() {
+        // Only the deposit side carries the minter's one-deposit limit.
+        let (mut map, _mm) = setup();
+        create(&mut map, principal(), sol_mint_req("ck-1"), 1).expect("first mint");
+
+        for (i, direction) in ChainFusionDirection::ALL
+            .into_iter()
+            .filter(|direction| *direction != ChainFusionDirection::SolToCkSol)
+            .enumerate()
+        {
+            let mut req = create_req(&format!("other-{i}"));
+            req.data = chain_fusion_data(1_000, direction);
+            create(&mut map, principal(), req, 2).expect("other conversion");
         }
     }
 
@@ -1768,6 +2038,8 @@ mod tests {
     const LIFI_SOLANA_SIGNATURE: &str =
         "2Ana1pUpv2ZbMVkwF5FXapYeBEjdxDatLn7nvJkhgTSXbs59SyZSx866bXirPgj8QQVB57uxHJBG1YFvkRbFj4T";
     const LIFI_SOLANA_BLOCKHASH: &str = "7ppk9w8NHnH6ehajvJyU31VcMafwZ3ybRtJWumSyD2wd";
+    // The genesis block's coinbase txid.
+    const LIFI_BTC_TXID: &str = "4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b";
 
     fn lifi_ref(key: &str, value: &str) -> ActiveUserTransactionRef {
         ActiveUserTransactionRef {
@@ -1787,6 +2059,8 @@ mod tests {
                 lifi_ref(LIFI_REF_BLOCKHASH, LIFI_SOLANA_BLOCKHASH),
                 lifi_ref(LIFI_REF_TX_HASH, LIFI_SOLANA_SIGNATURE),
             ]
+        } else if *source_token == TokenId::BtcNativeMainnet {
+            vec![lifi_ref(LIFI_REF_TX_HASH, LIFI_BTC_TXID)]
         } else {
             vec![
                 lifi_ref(LIFI_REF_NONCE, "7"),
@@ -1834,6 +2108,10 @@ mod tests {
             (TokenId::EvmNative(4663), spl(USDC_SOLANA)),
             // Solana → Solana.
             (TokenId::SolNativeMainnet, spl(USDC_SOLANA)),
+            // BTC → EVM and BTC → Solana, with a txid and no nonce.
+            (TokenId::BtcNativeMainnet, TokenId::EvmNative(1)),
+            (TokenId::BtcNativeMainnet, erc20(USDC_ETHEREUM, 8453)),
+            (TokenId::BtcNativeMainnet, spl(USDC_SOLANA)),
         ] {
             let (mut map, _mm) = setup();
             let req = lifi_req(source_token.clone(), dest_token.clone());
@@ -1910,11 +2188,37 @@ mod tests {
             TokenId::Erc1155(address(), 1),
             TokenId::IcpNative,
             icrc(CKUSDC_LEDGER),
-            TokenId::BtcNativeMainnet,
+            TokenId::BtcNativeTestnet,
             TokenId::XrpNativeMainnet,
         ] {
             assert_lifi_pair_rejected(token.clone(), TokenId::EvmNative(1), LIFI_PAIR_ERROR);
             assert_lifi_pair_rejected(TokenId::EvmNative(1), token, LIFI_PAIR_ERROR);
+        }
+    }
+
+    #[test]
+    fn lifi_btc_destination_rejected() {
+        // BTC is a LI.FI source only: no swap into it is executed.
+        for source_token in [
+            TokenId::EvmNative(1),
+            erc20(USDC_ETHEREUM, 1),
+            TokenId::SolNativeMainnet,
+            spl(USDC_SOLANA),
+            TokenId::BtcNativeMainnet,
+        ] {
+            assert_lifi_pair_rejected(source_token, TokenId::BtcNativeMainnet, LIFI_PAIR_ERROR);
+        }
+    }
+
+    #[test]
+    fn lifi_btc_source_toward_unsupported_destinations_rejected() {
+        for dest_token in [
+            // A chain without a pinned Diamond, a Solana devnet, and ICP.
+            TokenId::EvmNative(10),
+            TokenId::SolNativeDevnet,
+            TokenId::IcpNative,
+        ] {
+            assert_lifi_pair_rejected(TokenId::BtcNativeMainnet, dest_token, LIFI_PAIR_ERROR);
         }
     }
 
@@ -2031,6 +2335,43 @@ mod tests {
     }
 
     #[test]
+    fn lifi_btc_source_poll_keys() {
+        assert_lifi_refs_rejected(
+            TokenId::BtcNativeMainnet,
+            TokenId::EvmNative(1),
+            vec![lifi_ref(LIFI_REF_NONCE, "7")],
+            "lifi_tx_hash is required",
+        );
+
+        // An EVM hash, `0x` and all, one digit short, a non-hex digit, and a
+        // Solana signature on a BTC row.
+        for tx_hash in [
+            LIFI_EVM_TX_HASH,
+            &LIFI_BTC_TXID[..63],
+            &LIFI_BTC_TXID.replacen('a', "g", 1),
+            LIFI_SOLANA_SIGNATURE,
+        ] {
+            assert_lifi_refs_rejected(
+                TokenId::BtcNativeMainnet,
+                TokenId::EvmNative(1),
+                vec![lifi_ref(LIFI_REF_TX_HASH, tx_hash)],
+                "lifi_tx_hash must be 64 hex characters for a BTC source",
+            );
+        }
+
+        // Upper-case hex is still hex.
+        let (mut map, _mm) = setup();
+        let req = CreateActiveUserTransactionRequest {
+            external_refs: vec![lifi_ref(
+                LIFI_REF_TX_HASH,
+                &LIFI_BTC_TXID.to_ascii_uppercase(),
+            )],
+            ..lifi_req(TokenId::BtcNativeMainnet, TokenId::EvmNative(1))
+        };
+        create(&mut map, principal(), req, 1).expect("create");
+    }
+
+    #[test]
     fn lifi_solana_source_malformed_poll_keys_rejected() {
         // An EVM hash on a Solana row, base58 of the wrong length, and a
         // character outside the base58 alphabet.
@@ -2067,7 +2408,11 @@ mod tests {
     fn lifi_update_cannot_strip_poll_keys() {
         // `external_refs` is replaced wholesale, so an update that drops a poll
         // key would leave the same row `create` refuses.
-        for source_token in [TokenId::EvmNative(1), TokenId::SolNativeMainnet] {
+        for source_token in [
+            TokenId::EvmNative(1),
+            TokenId::SolNativeMainnet,
+            TokenId::BtcNativeMainnet,
+        ] {
             let (mut map, _mm) = setup();
             let req = lifi_req(source_token.clone(), spl(USDC_SOLANA));
             create(&mut map, principal(), req, 1).expect("create");
@@ -3609,5 +3954,345 @@ mod tests {
             ids
         };
         assert_eq!(after_write, vec!["a".to_string(), "b".to_string()]);
+    }
+
+    const RIFT_ORDER_ID: &str = "0f8fad5b-d9cb-469f-a165-70867728950e";
+    const OTHER_RIFT_ORDER_ID: &str = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
+
+    fn rift_data(
+        amount: u64,
+        source_token: TokenId,
+        dest_token: TokenId,
+    ) -> ActiveUserTransactionData {
+        ActiveUserTransactionData::Rift(RiftData {
+            source_token,
+            dest_token,
+            amount: Nat::from(amount),
+        })
+    }
+
+    fn rift_order_ref(order_id: &str) -> ActiveUserTransactionRef {
+        ActiveUserTransactionRef {
+            key: RIFT_REF_ORDER_ID.to_string(),
+            value: order_id.to_string(),
+        }
+    }
+
+    fn rift_req(id: &str, order_id: &str) -> CreateActiveUserTransactionRequest {
+        CreateActiveUserTransactionRequest {
+            data: rift_data(100_000, TokenId::BtcNativeMainnet, erc20(USDC_ETHEREUM, 1)),
+            external_refs: vec![rift_order_ref(order_id)],
+            ..create_req(id)
+        }
+    }
+
+    fn rift_update_refs(
+        id: &str,
+        refs: Vec<ActiveUserTransactionRef>,
+    ) -> UpdateActiveUserTransactionRequest {
+        UpdateActiveUserTransactionRequest {
+            id: id.to_string(),
+            status: None,
+            progress_step: None,
+            external_refs: Some(refs),
+            error: None,
+        }
+    }
+
+    #[test]
+    fn rift_create_roundtrip() {
+        // Both v1 directions, with a native coin and an ERC-20 on the EVM side.
+        for (i, (source_token, dest_token)) in [
+            (TokenId::BtcNativeMainnet, TokenId::EvmNative(8453)),
+            (TokenId::BtcNativeMainnet, erc20(USDC_ETHEREUM, 1)),
+            (erc20(USDC_ETHEREUM, 1), TokenId::BtcNativeMainnet),
+            (TokenId::EvmNative(42161), TokenId::BtcNativeMainnet),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let (mut map, _mm) = setup();
+            let data = rift_data(100_000, source_token, dest_token);
+            let refs = vec![rift_order_ref(RIFT_ORDER_ID)];
+            let req = CreateActiveUserTransactionRequest {
+                data: data.clone(),
+                external_refs: refs.clone(),
+                ..create_req(&format!("rift-{i}"))
+            };
+
+            let tx = create(&mut map, principal(), req, 1).expect("create");
+
+            assert_eq!(tx.data, data);
+            assert_eq!(tx.external_refs, refs);
+            assert_eq!(list(&map, principal())[0].data, data);
+        }
+    }
+
+    #[test]
+    fn rift_zero_amount_rejected() {
+        let (mut map, _mm) = setup();
+        let req = CreateActiveUserTransactionRequest {
+            data: rift_data(0, TokenId::BtcNativeMainnet, TokenId::EvmNative(1)),
+            ..rift_req("rift-1", RIFT_ORDER_ID)
+        };
+
+        let err = create(&mut map, principal(), req, 1).unwrap_err();
+
+        assert_eq!(
+            err,
+            ActiveUserTransactionError::InvalidData("amount must be greater than zero".to_string())
+        );
+    }
+
+    #[test]
+    fn rift_without_order_id_rejected() {
+        let (mut map, _mm) = setup();
+        let req = CreateActiveUserTransactionRequest {
+            external_refs: vec![],
+            ..rift_req("rift-1", RIFT_ORDER_ID)
+        };
+
+        let err = create(&mut map, principal(), req, 1).unwrap_err();
+
+        assert_eq!(
+            err,
+            ActiveUserTransactionError::InvalidData("rift_order_id is required".to_string())
+        );
+        assert_eq!(list(&map, principal()).len(), 0);
+    }
+
+    #[test]
+    fn rift_malformed_order_id_rejected() {
+        for order_id in [
+            "",
+            "0f8fad5bd9cb469fa16570867728950e",
+            "{0f8fad5b-d9cb-469f-a165-70867728950e}",
+            "0f8fad5b-d9cb-469f-a165-70867728950",
+            "0f8fad5b-d9cb-469f-a165-70867728950e0",
+            "0f8fad5b-d9cb-469f-a165-70867728950e-",
+            "0f8fad5b-d9cb-469f-a16-570867728950e",
+            "0f8fad5g-d9cb-469f-a165-70867728950e",
+            "+f8fad5b-d9cb-469f-a165-70867728950e",
+        ] {
+            let (mut map, _mm) = setup();
+
+            let err = create(&mut map, principal(), rift_req("rift-1", order_id), 1).unwrap_err();
+
+            assert_eq!(
+                err,
+                ActiveUserTransactionError::InvalidData("rift_order_id must be a UUID".to_string()),
+                "{order_id:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn rift_order_id_accepted_in_either_case() {
+        let (mut map, _mm) = setup();
+        let upper = RIFT_ORDER_ID.to_ascii_uppercase();
+
+        create(&mut map, principal(), rift_req("rift-1", &upper), 1).expect("create");
+    }
+
+    // The invariant the guard exists for: a second row, and so a second deposit, for
+    // an order that already has one. Refused whatever the first row's status, since
+    // a settled order's deposit address must not be paid again either.
+    #[test]
+    fn rift_second_row_for_the_same_order_rejected_in_any_status() {
+        for status in [
+            None,
+            Some(ActiveUserTransactionStatus::Executing),
+            Some(ActiveUserTransactionStatus::Succeeded),
+            Some(ActiveUserTransactionStatus::Failed),
+        ] {
+            let (mut map, _mm) = setup();
+            create(&mut map, principal(), rift_req("rift-1", RIFT_ORDER_ID), 1).expect("first");
+            if let Some(status) = status.clone() {
+                set_status(&mut map, "rift-1", status);
+            }
+
+            let err =
+                create(&mut map, principal(), rift_req("rift-2", RIFT_ORDER_ID), 3).unwrap_err();
+
+            assert_eq!(
+                err,
+                ActiveUserTransactionError::AlreadyInFlight,
+                "{status:?}"
+            );
+            assert_eq!(list(&map, principal()).len(), 1);
+        }
+    }
+
+    #[test]
+    fn rift_second_row_for_the_same_order_rejected_in_another_case() {
+        let (mut map, _mm) = setup();
+        create(&mut map, principal(), rift_req("rift-1", RIFT_ORDER_ID), 1).expect("first");
+        let upper = RIFT_ORDER_ID.to_ascii_uppercase();
+
+        let err = create(&mut map, principal(), rift_req("rift-2", &upper), 2).unwrap_err();
+
+        assert_eq!(err, ActiveUserTransactionError::AlreadyInFlight);
+    }
+
+    #[test]
+    fn rift_second_row_for_the_same_order_allowed_once_the_first_is_deleted() {
+        // The frontend deletes the row of a deposit the network refused outright,
+        // which sent nothing.
+        let (mut map, _mm) = setup();
+        create(&mut map, principal(), rift_req("rift-1", RIFT_ORDER_ID), 1).expect("first");
+        delete(&mut map, principal(), "rift-1".to_string()).expect("delete");
+
+        create(&mut map, principal(), rift_req("rift-2", RIFT_ORDER_ID), 2).expect("retry");
+    }
+
+    #[test]
+    fn rift_order_freed_once_its_finished_row_is_dismissed() {
+        // By design (spec, "Re-check before broadcast"): the guard lives with the
+        // row. A finished row is dismissed only after the first deposit settled,
+        // and the frontend re-reads the order right before broadcasting, which is
+        // what stops a stalled tab from paying the order again.
+        let (mut map, _mm) = setup();
+        create(&mut map, principal(), rift_req("rift-1", RIFT_ORDER_ID), 1).expect("first");
+        set_status(&mut map, "rift-1", ActiveUserTransactionStatus::Succeeded);
+        delete(&mut map, principal(), "rift-1".to_string()).expect("dismiss");
+
+        create(&mut map, principal(), rift_req("rift-2", RIFT_ORDER_ID), 3).expect("recreate");
+    }
+
+    #[test]
+    fn rift_rows_for_different_orders_allowed() {
+        let (mut map, _mm) = setup();
+        create(&mut map, principal(), rift_req("rift-1", RIFT_ORDER_ID), 1).expect("first");
+
+        create(
+            &mut map,
+            principal(),
+            rift_req("rift-2", OTHER_RIFT_ORDER_ID),
+            2,
+        )
+        .expect("second");
+
+        assert_eq!(list(&map, principal()).len(), 2);
+    }
+
+    #[test]
+    fn rift_order_does_not_block_another_user() {
+        let (mut map, _mm) = setup();
+        create(&mut map, principal(), rift_req("rift-1", RIFT_ORDER_ID), 1).expect("first");
+
+        create(
+            &mut map,
+            other_principal(),
+            rift_req("rift-1", RIFT_ORDER_ID),
+            2,
+        )
+        .expect("other user");
+    }
+
+    #[test]
+    fn rift_order_id_ref_on_another_variant_does_not_count() {
+        // Only a Rift row tracks a Rift order, whatever refs another row carries.
+        let (mut map, _mm) = setup();
+        let other = CreateActiveUserTransactionRequest {
+            external_refs: vec![rift_order_ref(RIFT_ORDER_ID)],
+            ..create_req("other-1")
+        };
+        create(&mut map, principal(), other, 1).expect("other variant");
+
+        create(&mut map, principal(), rift_req("rift-1", RIFT_ORDER_ID), 2).expect("rift row");
+    }
+
+    #[test]
+    fn rift_duplicate_order_at_the_cap_deletes_nothing() {
+        // `AlreadyInFlight` precedes the cap, so a refused create never evicts the
+        // finished rows `make_room` would otherwise delete.
+        let (mut map, _mm) = setup();
+        create(&mut map, principal(), rift_req("rift-1", RIFT_ORDER_ID), 1).expect("first");
+        for i in 1..MAX_ACTIVE_USER_TRANSACTIONS_PER_USER {
+            let id = format!("done-{i}");
+            create(&mut map, principal(), create_req(&id), 1).expect("filler");
+            set_status(&mut map, &id, ActiveUserTransactionStatus::Succeeded);
+        }
+
+        let err = create(&mut map, principal(), rift_req("rift-2", RIFT_ORDER_ID), 3).unwrap_err();
+
+        assert_eq!(err, ActiveUserTransactionError::AlreadyInFlight);
+        assert_eq!(
+            list(&map, principal()).len(),
+            MAX_ACTIVE_USER_TRANSACTIONS_PER_USER
+        );
+    }
+
+    #[test]
+    fn rift_update_cannot_strip_or_change_the_order_id() {
+        let (mut map, _mm) = setup();
+        create(&mut map, principal(), rift_req("rift-1", RIFT_ORDER_ID), 1).expect("create");
+
+        let err = update(&mut map, principal(), rift_update_refs("rift-1", vec![]), 2).unwrap_err();
+        assert_eq!(
+            err,
+            ActiveUserTransactionError::InvalidData("rift_order_id is required".to_string())
+        );
+
+        let err = update(
+            &mut map,
+            principal(),
+            rift_update_refs("rift-1", vec![rift_order_ref(OTHER_RIFT_ORDER_ID)]),
+            3,
+        )
+        .unwrap_err();
+        assert_eq!(
+            err,
+            ActiveUserTransactionError::InvalidData("rift_order_id cannot change".to_string())
+        );
+
+        // Learned refs merged onto the creation ones are accepted.
+        let learned = vec![
+            rift_order_ref(RIFT_ORDER_ID),
+            ActiveUserTransactionRef {
+                key: "rift_status".to_string(),
+                value: "executing".to_string(),
+            },
+        ];
+        let tx = update(
+            &mut map,
+            principal(),
+            rift_update_refs("rift-1", learned.clone()),
+            4,
+        )
+        .expect("update keeping the order id");
+        assert_eq!(tx.external_refs, learned);
+    }
+
+    #[test]
+    fn rift_update_accepts_the_order_id_in_another_case() {
+        let (mut map, _mm) = setup();
+        create(&mut map, principal(), rift_req("rift-1", RIFT_ORDER_ID), 1).expect("create");
+
+        let upper = vec![rift_order_ref(&RIFT_ORDER_ID.to_ascii_uppercase())];
+        let tx = update(
+            &mut map,
+            principal(),
+            rift_update_refs("rift-1", upper.clone()),
+            2,
+        )
+        .expect("update with the same order id in upper case");
+        assert_eq!(tx.external_refs, upper);
+
+        // Ignoring case does not let another order through.
+        let err = update(
+            &mut map,
+            principal(),
+            rift_update_refs(
+                "rift-1",
+                vec![rift_order_ref(&OTHER_RIFT_ORDER_ID.to_ascii_uppercase())],
+            ),
+            3,
+        )
+        .unwrap_err();
+        assert_eq!(
+            err,
+            ActiveUserTransactionError::InvalidData("rift_order_id cannot change".to_string())
+        );
     }
 }

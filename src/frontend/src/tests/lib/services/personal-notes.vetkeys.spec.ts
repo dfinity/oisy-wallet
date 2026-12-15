@@ -9,6 +9,7 @@ import {
 } from '$lib/services/personal-notes.vetkeys';
 import type { PersonalNoteEnvelope } from '$lib/types/personal-note';
 import { mockIdentity } from '$tests/mocks/identity.mock';
+import { mockIIDelegationChain, mockIIDelegationIdentity } from '$tests/mocks/ii-delegation.mock';
 import { DerivedKeyMaterial } from '@dfinity/vetkeys';
 import * as idbKeyval from 'idb-keyval';
 
@@ -114,6 +115,23 @@ describe('personal-notes.vetkeys', () => {
 			expect(decrypted).toEqual(envelope);
 			expect(publicKeySpy).toHaveBeenCalledOnce();
 			expect(vetkeySpy).toHaveBeenCalledOnce();
+		});
+
+		it('sends the Internet Identity delegation chain with the derivation', async () => {
+			vi.spyOn(backendApi, 'getPersonalNotesVetkeyPublicKey').mockResolvedValue(
+				new Uint8Array([4])
+			);
+			const vetkeySpy = vi
+				.spyOn(backendApi, 'getPersonalNotesEncryptedVetkey')
+				.mockResolvedValue(new Uint8Array([7]));
+
+			await encryptPersonalNote({ envelope, noteId, identity: mockIIDelegationIdentity });
+
+			expect(vetkeySpy).toHaveBeenCalledExactlyOnceWith({
+				identity: mockIIDelegationIdentity,
+				transportPublicKey: expect.any(Uint8Array),
+				iiDelegationChain: mockIIDelegationChain
+			});
 		});
 
 		it('reuses the in-session cache without re-deriving', async () => {

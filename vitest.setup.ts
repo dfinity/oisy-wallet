@@ -35,14 +35,13 @@ Element.prototype.animate = (
 		abort: vi.fn(),
 		cancel: vi.fn(),
 		finished: Promise.resolve()
-		// Svelte v5 register onfinish
-		// Source: https://github.com/sveltejs/svelte/blob/75f81991c27e9602d4bb3eb44aec8775de0713af/packages/svelte/src/internal/client/dom/elements/transitions.js#L386
-		// onfinish: () => undefined
 	} as unknown as Animation;
 
 	setTimeout(
-		// @ts-expect-error We are omitting the parameter of onfinish for simplicity reason and because Svelte v5 do not use those.
-		() => animation.onfinish(),
+		() =>
+			animation.onfinish?.(
+				Object.assign(new Event('finish'), { currentTime: null, timelineTime: null })
+			),
 		typeof options === 'number' ? options : Number(options?.duration ?? 0)
 	);
 
@@ -86,6 +85,13 @@ vi.mock('$lib/services/analytics-wrapper', () => ({
 		init: vi.fn(),
 		track: vi.fn()
 	}))
+}));
+
+// The real service sends HEAD requests and draws on a canvas, which specs must not reach. Specs rendering NFT media
+// get the original URL; the service's own spec unmocks it.
+vi.mock('$lib/services/nft-thumbnail.services', () => ({
+	loadNftThumbnail: vi.fn(() => Promise.resolve(undefined)),
+	resetNftThumbnails: vi.fn()
 }));
 
 vi.mock('ethers/providers', () => {

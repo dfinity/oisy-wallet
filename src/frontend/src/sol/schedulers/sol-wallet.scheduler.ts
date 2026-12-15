@@ -16,7 +16,10 @@ import {
 	resolveSolSignatures
 } from '$sol/services/sol-resolve-signatures.services';
 import { getSolSignatures, mergeSignatureSources } from '$sol/services/sol-signatures.services';
+import { waitForSolTransactionMints } from '$sol/services/sol-transactions.services';
 import { saveSolFinalizedTransactions } from '$sol/services/sol-user-transactions.services';
+import { splScaledUiAmountStore } from '$sol/stores/spl-scaled-ui-amount.store';
+import { splTokenMetadataStore } from '$sol/stores/spl-token-metadata.store';
 import type { SolAddress } from '$sol/types/address';
 import type { SolanaNetworkType } from '$sol/types/network';
 import type { GetSolSignaturesParams, SolSignaturesCursor } from '$sol/types/sol-api';
@@ -29,9 +32,11 @@ import type {
 	SolTransactionUi,
 	SolUnreadableTransaction
 } from '$sol/types/sol-transaction';
-import type { SplTokenAddress } from '$sol/types/spl';
+import type { SplScaledUiAmountRead, SplTokenAddress } from '$sol/types/spl';
+import { solTransactionTokenAddresses } from '$sol/utils/sol-transaction-summary.utils';
 import { solBackendTokenId } from '$sol/utils/user-transactions.utils';
 import { assertNonNullish, isNullish, jsonReplacer, nonNullish } from '@dfinity/utils';
+import { get } from 'svelte/store';
 
 interface LoadSolWalletParams {
 	address: SolAddress;
@@ -160,6 +165,19 @@ const dataKey = ({
 		tokens.map(({ address: tokenAddress, owner }) => `${tokenAddress}:${owner}`).sort()
 	]);
 
+const scaledUiAmountConfigs = ({ scaledUiAmounts }: SolNetworkBalances): string =>
+	JSON.stringify(Object.entries(scaledUiAmounts ?? {}).map(([mint, read]) => [mint, read?.config]));
+
+const amountsEqual = ({
+	current = {},
+	next = {}
+}: {
+	current?: Partial<Record<SplTokenAddress, bigint>>;
+	next?: Partial<Record<SplTokenAddress, bigint>>;
+}): boolean =>
+	Object.keys(current).length === Object.keys(next).length &&
+	Object.entries(current).every(([mint, amount]) => next[mint] === amount);
+
 const balancesEqual = ({
 	current,
 	next
@@ -168,8 +186,59 @@ const balancesEqual = ({
 	next: SolNetworkBalances;
 }): boolean =>
 	current.sol === next.sol &&
-	Object.keys(current.spl).length === Object.keys(next.spl).length &&
-	Object.entries(current.spl).every(([mint, balance]) => next.spl[mint] === balance);
+	amountsEqual({ current: current.spl, next: next.spl }) &&
+	// The UI states a scaled balance from its raw amount, which can change while the scaled one, rounded
+	// down, stays the same.
+	amountsEqual({ current: current.rawAmounts, next: next.rawAmounts }) &&
+	// A new multiplier can be scheduled while every balance stays the same, and the UI converts what
+	// the user types with it. The UI may also hold an intervening read that this worker has never
+	// seen, so a newer slot must reach it even when the worker's configuration is unchanged.
+	scaledUiAmountConfigs(current) === scaledUiAmountConfigs(next) &&
+	Object.entries(current.scaledUiAmounts ?? {}).every(
+		([mint, read]) => read?.slot === next.scaledUiAmounts?.[mint]?.slot
+	);
+
+/**
+ * What this worker read about the mints `transactions` mention, taken from one of its stores. The
+ * stores are its own, so the UI holds what they read only once it is posted.
+ */
+const readForRecords = <T>({
+	transactions,
+	read
+}: {
+	transactions: SolResolvedTransaction[];
+	read: Partial<Record<SplTokenAddress, T>>;
+}): Partial<Record<SplTokenAddress, T>> =>
+	transactions
+		.flatMap(({ transaction }) => solTransactionTokenAddresses(transaction))
+		.reduce<Partial<Record<SplTokenAddress, T>>>((acc, mint) => {
+			const entry = read[mint];
+
+			if (entry !== undefined) {
+				acc[mint] = entry;
+			}
+
+			return acc;
+		}, {});
+
+/**
+ * The scaled UI amounts this worker's store holds, each with the slot it was read at, which the
+ * UI's store needs to keep the latest read of each mint.
+ */
+const scaledUiAmountReads = (
+	network: SolanaNetworkType
+): Partial<Record<SplTokenAddress, SplScaledUiAmountRead>> =>
+	Object.entries(get(splScaledUiAmountStore)[network] ?? {}).reduce<
+		Partial<Record<SplTokenAddress, SplScaledUiAmountRead>>
+	>((acc, [mint, config]) => {
+		const slot = splScaledUiAmountStore.slotOf({ network, address: mint });
+
+		if (config !== undefined && nonNullish(slot)) {
+			acc[mint] = { config, slot };
+		}
+
+		return acc;
+	}, {});
 
 /**
  * Syncs every balance and the newest history of one Solana network: the wallet and the associated
@@ -383,10 +452,31 @@ export class SolWalletScheduler implements Scheduler<PostMessageDataRequestSol> 
 			}).catch((err) => consoleError('Background save of finalized SOL transactions failed:', err));
 		}
 
+		// Resolving the records returns before the read of a mint the stores hold is done, and what that
+		// read brings goes out with the records that asked for it.
+		await waitForSolTransactionMints({
+			tokenAddresses: head.transactions.flatMap(({ transaction }) =>
+				solTransactionTokenAddresses(transaction)
+			),
+			network
+		});
+
+		const transactionsScaledUiAmounts = readForRecords({
+			transactions: head.transactions,
+			read: scaledUiAmountReads(network)
+		});
+
+		const transactionsTokenMetadata = readForRecords({
+			transactions: head.transactions,
+			read: get(splTokenMetadataStore)[network] ?? {}
+		});
+
 		this.postMessageWallet({
 			wallet: {
 				balances,
 				newTransactions: JSON.stringify(head.transactions, jsonReplacer),
+				...(Object.keys(transactionsScaledUiAmounts).length > 0 && { transactionsScaledUiAmounts }),
+				...(Object.keys(transactionsTokenMetadata).length > 0 && { transactionsTokenMetadata }),
 				...(head.unreadable.length > 0 && { unreadableTransactions: head.unreadable })
 			}
 		});

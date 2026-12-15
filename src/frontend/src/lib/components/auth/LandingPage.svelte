@@ -1,61 +1,71 @@
 <script lang="ts">
 	import { nonNullish } from '@dfinity/utils';
-	import mainImageDark from '$lib/assets/main-image-dark.webp';
-	import mainImageLight from '$lib/assets/main-image-light.webp';
 	import AuthHelpModal from '$lib/components/auth/AuthHelpModal.svelte';
-	import FeatureCards from '$lib/components/auth/FeatureCards.svelte';
+	import LandingSectionMenu from '$lib/components/auth/LandingSectionMenu.svelte';
 	import SignupsClosedBanner from '$lib/components/auth/SignupsClosedBanner.svelte';
 	import HeroSignIn from '$lib/components/hero/HeroSignIn.svelte';
-	import Img from '$lib/components/ui/Img.svelte';
+	import {
+		LANDING_HERO_STEP,
+		LANDING_REVEAL_DURATION,
+		LANDING_REVEAL_STAGGER
+	} from '$lib/constants/landing.constants';
 	import { MOTION_REDUCED_FADE_DURATION } from '$lib/constants/transition.constants';
 	import { modalAuthHelp, modalAuthHelpData } from '$lib/derived/modal.derived';
-	import { i18n } from '$lib/stores/i18n.store';
-	import { themeStore } from '$lib/stores/theme.store';
-	import { Theme } from '$lib/types/theme';
-	import { replaceOisyPlaceholders } from '$lib/utils/i18n.utils';
-
-	const artworkSrc = $derived($themeStore === Theme.DARK ? mainImageDark : mainImageLight);
-
-	const ariaLabel = $derived(replaceOisyPlaceholders($i18n.auth.alt.preview));
+	import { landingBackgroundFade } from '$lib/utils/landing.utils';
 </script>
 
-<div
+<!-- Signed out, AuthGuard shows this page instead of SplitPane, so it carries the main landmark. -->
+<main
+	style:--landing-duration={`${LANDING_REVEAL_DURATION}ms`}
+	style:--landing-stagger={`${LANDING_REVEAL_STAGGER}ms`}
 	style:--landing-reduced-duration={`${MOTION_REDUCED_FADE_DURATION}ms`}
 	class="mx-auto flex w-full max-w-screen-xl flex-1 flex-col items-center gap-8 px-5 md:gap-12 md:px-8"
+	{@attach landingBackgroundFade}
 >
-	<div class="landing-enter flex w-full max-w-screen-md flex-col items-center">
+	<!-- First in the main landmark, so it is the first stop after the header's controls. -->
+	<LandingSectionMenu />
+
+	<div class="hero flex w-full max-w-screen-md flex-col items-center">
 		<SignupsClosedBanner />
 
 		<HeroSignIn />
 	</div>
 
-	<div class="landing-enter artwork flex w-full justify-center">
-		<Img
-			alt={ariaLabel}
-			height="1504"
-			loading="eager"
-			role="img"
-			src={artworkSrc}
-			styleClass="h-auto w-[90%] object-contain"
-			width="2160"
-		/>
+	<div
+		style:--landing-step={LANDING_HERO_STEP.artwork}
+		class="landing-enter artwork flex w-full justify-center"
+	>
+		<div class="aspect-[1080/752] w-[90%]">
+			{#await import('$lib/components/auth/LandingWalletPreview.svelte') then { default: LandingWalletPreview }}
+				<LandingWalletPreview />
+			{:catch}
+				<!-- Keep the reserved space if the decorative artwork fails to load. -->
+			{/await}
+		</div>
 	</div>
 
-	<div class="landing-enter features w-full sm:-mt-48">
-		<FeatureCards />
+	<div class="flex w-full flex-col items-center">
+		{#await import('$lib/components/auth/LandingSections.svelte') then { default: LandingSections }}
+			<LandingSections />
+		{:catch}
+			<!-- The hero and its sign-in buttons stay usable if the sections fail to load. -->
+		{/await}
 	</div>
-</div>
+</main>
 
 {#if $modalAuthHelp && nonNullish($modalAuthHelpData)}
 	<AuthHelpModal usesIdentityHelp={$modalAuthHelpData} />
 {/if}
 
 <style lang="scss">
-	/* Start with the page, without waiting for artwork. Keyboard focus reveals
-	   controls immediately; intrinsic image dimensions keep the layout stable. */
-	.landing-enter {
+	/* Keyboard focus reveals the controls immediately. */
+	// The hero's title, description and sign-in buttons (HeroSignIn's `landing-step` blocks) enter
+	// one stagger apart, then the artwork.
+	.landing-enter,
+	.hero :global(.landing-step) {
 		// A one-time landing entrance deliberately settles more slowly than in-app controls.
-		animation: landing-enter 300ms ease-out backwards;
+		animation: landing-enter var(--landing-duration) ease-out backwards;
+		animation-delay: calc(var(--landing-step, 0) * var(--landing-stagger));
 
 		&:focus-within {
 			// Reveal focused controls without removing/restarting the animation timeline.
@@ -67,13 +77,13 @@
 	}
 
 	.artwork {
-		animation-delay: 100ms;
+		animation-name: none;
 	}
 
-	.features {
-		// Opacity/filter on an ancestor prevent Chrome from blurring the cards' backdrop.
-		animation-name: landing-rise;
-		animation-delay: 200ms;
+	@media (prefers-reduced-motion: no-preference) {
+		.artwork:has(:global(svg)) {
+			animation-name: landing-rise;
+		}
 	}
 
 	@keyframes landing-enter {
@@ -108,10 +118,11 @@
 	}
 
 	@media (prefers-reduced-motion: reduce) {
-		.landing-enter {
+		.landing-enter,
+		.hero :global(.landing-step) {
 			animation: landing-fade var(--landing-reduced-duration) ease-out backwards;
 		}
-		.features {
+		.artwork {
 			animation: none;
 		}
 	}
