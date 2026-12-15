@@ -299,50 +299,8 @@ impl TipEnv {
             .collect()
     }
 
-    /// Deploys `count` ledgers that cover a tip and pay it out: a create on one
-    /// succeeds, and a claim of that tip is paid with block 7.
-    fn deploy_paying_ledgers(&self, count: usize) -> Vec<Principal> {
-        (0..count)
-            .map(|_| {
-                scripted_ledger::deploy(
-                    &self.pic_setup.pic,
-                    Answer::Bytes(encode_one(Nat::from(TRANSFER_FEE)).unwrap()),
-                    Answer::Bytes(
-                        encode_one(Allowance {
-                            allowance: Nat::from(TIP_AMOUNT + TRANSFER_FEE),
-                            expires_at: None,
-                        })
-                        .unwrap(),
-                    ),
-                    Answer::Bytes(
-                        encode_one(Ok::<Nat, TransferFromError>(Nat::from(7u64))).unwrap(),
-                    ),
-                )
-            })
-            .collect()
-    }
-
-    /// Submits a claim of each of `tips` together, taking `claimers` in turn, with
-    /// the tip id as the claim code, and returns each one's claimer, tip and
-    /// message.
-    fn submit_claims_spread(
-        &self,
-        claimers: &[Principal],
-        tips: &[String],
-    ) -> Vec<(Principal, String, RawMessageId)> {
-        tips.iter()
-            .zip(claimers.iter().cycle())
-            .map(|(tip, &claimer)| (claimer, tip.clone(), self.submit_claim(claimer, tip, tip)))
-            .collect()
-    }
-
     /// What a submitted `create_tip` answered.
     fn create_reply(&self, message: RawMessageId) -> Result<(), TipError> {
-        decode_one(&self.pic_setup.pic.await_call(message).unwrap()).unwrap()
-    }
-
-    /// What a submitted `claim_tip` answered.
-    fn claim_reply(&self, message: RawMessageId) -> Result<TipClaim, TipError> {
         decode_one(&self.pic_setup.pic.await_call(message).unwrap()).unwrap()
     }
 
@@ -1691,21 +1649,20 @@ fn a_ledger_read_past_its_deadline_fails_that_create_alone() {
 #[test]
 fn ledger_calls_open_at_once_are_capped_for_creates_and_claims_together() {
     // A create or a claim takes one of `MAX_OPEN_TIP_LEDGER_CALLS` places before
-    // its first ledger call and keeps it until the ledger has answered. One
-    // request per place and one more are submitted together; each runs up to its
-    // first ledger call before any ledger answers, so exactly one of them finds
-    // every place taken, whichever one that is. A minute's shared budget of
-    // creates on unlisted ledgers is smaller than the places, so claims of tips
-    // made a minute earlier make up the rest. Each request uses a ledger of its
-    // own often enough that none reaches the cap per ledger.
+    // its first ledger call and keeps it until the ledger has answered. One claim
+    // and one create per place are submitted together; each runs up to its first
+    // ledger call before any ledger answers, so exactly one of them finds every
+    // place taken, whichever one that is. The creates are spread over ledgers
+    // that answer with no allowance, so none of them reaches the cap per ledger.
     //
     // A ledger the backend lists has places of its own: creates on one, more of
     // them than an unlisted ledger may have open, all get a place while every
     // other place is taken.
-    //
-    // The shared budget of creates on unlisted ledgers, a minute.
-    const CREATES_A_MINUTE: usize = 150;
     let env = setup_tips();
+    let tip_id = "tip-cap";
+    let claim_code = "code-cap";
+    let claimer = Principal::self_authenticating("tip-claimer-cap");
+    env.reserve(tip_id, claim_code, TIP_AMOUNT);
 
     // Production keeps tens of T cycles. The test default leaves too little liquid for this many
     // open calls, so the system would turn the last ones away for lack of cycles before the cap.
@@ -1715,74 +1672,74 @@ fn ledger_calls_open_at_once_are_capped_for_creates_and_claims_together() {
 
     let places = usize::try_from(MAX_OPEN_TIP_LEDGER_CALLS).unwrap();
     let places_per_ledger = usize::try_from(MAX_OPEN_CALLS_PER_TIP_LEDGER).unwrap();
-    // Spread over fresh accounts to stay well inside the per-caller limits of 20 a minute.
-    let senders: Vec<Principal> = (0..CREATES_A_MINUTE.div_ceil(15))
+    // Spread over fresh senders to stay well inside the per-caller limit of 20 a minute.
+    let senders: Vec<Principal> = (0..places.div_ceil(15))
         .map(|i| env.ii_sender(&format!("tip-cap-sender-{i}")))
         .collect();
-    let claimers: Vec<Principal> = (0..4)
-        .map(|i| Principal::self_authenticating(format!("tip-cap-claimer-{i}")))
-        .collect();
-    let ledgers = env.deploy_uncovered_ledgers(CREATES_A_MINUTE.div_ceil(places_per_ledger));
-    let paying = env.deploy_paying_ledgers(places.div_ceil(places_per_ledger));
+    let ledgers = env.deploy_uncovered_ledgers(places.div_ceil(places_per_ledger));
+    // A sender's first create pays for checking their Internet Identity chain,
+    // far more work than a create, so the first creates of this many senders
+    // would not all run before the first ledger answers. Paid here, one each.
+    for (i, &sender) in senders.iter().enumerate() {
+        let reply = env
+            .pic_setup
+            .pic
+            .await_call(env.submit_create_on(ledgers[0], sender, &format!("tip-cap-first-{i}")))
+            .unwrap();
+        assert_eq!(
+            decode_one::<Result<(), TipError>>(&reply).unwrap(),
+            Err(TipError::Uncovered)
+        );
+    }
     // The ckBTC ledger's id, which the backend lists.
     let listed = env.deploy_uncovered_ledger_at(
         Principal::from_text("mxzaz-hqaaa-aaaar-qaada-cai").expect("the ckBTC ledger's id"),
     );
 
-    // The tips to claim: one set for the full round, one for the round after.
-    // Made a minute before either, as every sender's first create, which pays
-    // for checking their Internet Identity chain: it would not fit in the round.
-    let first_claims = places - CREATES_A_MINUTE + 1;
-    let second_claims = places - CREATES_A_MINUTE;
-    let made = env.submit_creates_spread(
-        &senders,
-        &paying,
-        first_claims + second_claims,
-        "tip-cap-claimed",
-    );
-    for (_, message) in made {
-        assert_eq!(env.create_reply(message), Ok(()));
-    }
-    assert_eq!(
-        env.create_on(paying[0], "tip-cap-first-of-the-sender"),
-        Ok(())
-    );
-    let tips: Vec<String> = (0..first_claims + second_claims)
-        .map(|i| format!("tip-cap-claimed-{i}"))
-        .collect();
-    let (first_tips, second_tips) = tips.split_at(first_claims);
-    env.pic_setup.pic.advance_time(Duration::from_secs(61));
-
-    let creates = env.submit_creates_spread(&senders, &ledgers, CREATES_A_MINUTE, "tip-cap");
+    let creates = env.submit_creates_spread(&senders, &ledgers, places, "tip-cap");
     let listed_creates: Vec<RawMessageId> = (0..=places_per_ledger)
         .map(|i| env.submit_create_on(listed, env.sender, &format!("tip-cap-listed-{i}")))
         .collect();
-    let claims = env.submit_claims_spread(&claimers, first_tips);
+    let claim = env
+        .pic_setup
+        .pic
+        .submit_call(
+            env.pic_setup.canister_id(),
+            claimer,
+            "claim_tip",
+            encode_one(TipClaimRequest {
+                tip_id: tip_id.to_string(),
+                claim_code: claim_code.to_string(),
+            })
+            .unwrap(),
+        )
+        .expect("claim_tip should be accepted");
 
     let mut turned_away = Vec::new();
     for (sender, message) in creates {
-        match env.create_reply(message) {
+        let reply = env.pic_setup.pic.await_call(message).unwrap();
+        match decode_one::<Result<(), TipError>>(&reply).unwrap() {
             Err(TipError::Uncovered) => {}
-            Err(TipError::RateLimited(limit)) => turned_away.push((sender, None, limit)),
+            Err(TipError::RateLimited(limit)) => turned_away.push((sender, limit)),
             other => panic!("a create with a place reads an allowance of zero: {other:?}"),
         }
     }
-    for (claimer, tip, message) in claims {
-        match env.claim_reply(message) {
-            Ok(_) => {}
-            Err(TipError::RateLimited(limit)) => turned_away.push((claimer, Some(tip), limit)),
-            other => panic!("a claim with a place pays: {other:?}"),
-        }
+    let reply = env.pic_setup.pic.await_call(claim).unwrap();
+    match decode_one::<Result<TipClaim, TipError>>(&reply).unwrap() {
+        Ok(_) => {}
+        Err(TipError::RateLimited(limit)) => turned_away.push((claimer, limit)),
+        other => panic!("a claim with a place pays: {other:?}"),
     }
     for message in listed_creates {
+        let reply = env.pic_setup.pic.await_call(message).unwrap();
         assert_eq!(
-            env.create_reply(message),
+            decode_one::<Result<(), TipError>>(&reply).unwrap(),
             Err(TipError::Uncovered),
             "every create on the listed ledger got a place"
         );
     }
 
-    let [(caller, tip, limit)] = turned_away.as_slice() else {
+    let [(caller, limit)] = turned_away.as_slice() else {
         panic!(
             "exactly one request finds every place taken, not {}",
             turned_away.len()
@@ -1798,26 +1755,26 @@ fn ledger_calls_open_at_once_are_capped_for_creates_and_claims_together() {
         "and is told the cap and the longest a place can stay taken"
     );
 
-    // A claim turned away left its tip as it was, so it is claimable again.
-    if let Some(tip) = tip {
-        env.claim(*caller, tip, tip)
+    // A claim turned away left the tip as it was, so it is claimable again.
+    // Either way the claimer is paid exactly once.
+    if *caller == claimer {
+        assert_eq!(env.balance(claimer), Nat::from(0u64));
+        env.claim(claimer, tip_id, claim_code)
             .expect("the tip is still claimable");
     }
+    assert_eq!(env.balance(claimer), Nat::from(TIP_AMOUNT));
 
-    // Every place came back: a minute later, a full set of requests submitted
-    // together all get one.
+    // Every place came back: a minute later, past the per-caller limit, a full
+    // set of creates submitted together all get one.
     env.pic_setup.pic.advance_time(Duration::from_secs(61));
-    let creates = env.submit_creates_spread(&senders, &ledgers, CREATES_A_MINUTE, "tip-cap-again");
-    let claims = env.submit_claims_spread(&claimers, second_tips);
-    for (_, message) in creates {
+    let again = env.submit_creates_spread(&senders, &ledgers, places, "tip-cap-again");
+    for (_, message) in again {
+        let reply = env.pic_setup.pic.await_call(message).unwrap();
         assert_eq!(
-            env.create_reply(message),
+            decode_one::<Result<(), TipError>>(&reply).unwrap(),
             Err(TipError::Uncovered),
             "no place was lost"
         );
-    }
-    for (_, _, message) in claims {
-        assert!(env.claim_reply(message).is_ok(), "no place was lost");
     }
 }
 
@@ -1838,9 +1795,15 @@ fn creates_on_other_ledgers_cannot_use_up_the_create_budget_of_listed_ledgers() 
     let places_per_ledger = usize::try_from(MAX_OPEN_CALLS_PER_TIP_LEDGER).unwrap();
     let ledgers = env.deploy_uncovered_ledgers(CREATES_A_MINUTE.div_ceil(places_per_ledger));
 
-    // A minute's creates on unlisted ledgers use up their shared budget.
-    for (_, message) in env.submit_creates_spread(&senders, &ledgers, CREATES_A_MINUTE, "pool") {
-        assert_eq!(env.create_reply(message), Err(TipError::Uncovered));
+    // A minute's creates on unlisted ledgers use up their shared budget. Sent in
+    // batches that fit the open-call places, so none is turned away for those.
+    let places = usize::try_from(MAX_OPEN_TIP_LEDGER_CALLS).unwrap();
+    for batch in 0..CREATES_A_MINUTE.div_ceil(places) {
+        let count = places.min(CREATES_A_MINUTE - batch * places);
+        let prefix = format!("pool-{batch}");
+        for (_, message) in env.submit_creates_spread(&senders, &ledgers, count, &prefix) {
+            assert_eq!(env.create_reply(message), Err(TipError::Uncovered));
+        }
     }
     let late = env.ii_sender("create-pool-late");
     let Err(TipError::RateLimited(limit)) =
