@@ -1204,45 +1204,45 @@ fn a_senders_failed_payouts_stop_reaching_the_ledger_once_their_budget_is_used()
     // the sender's tips stop before the ledger, while another sender's tip still
     // pays, and an hour on the budget is back.
     let env = setup_tips();
-    let tip_id = "tip-failing-payouts";
     let claim_code = "claim-code-failing-payouts";
     // Live past the hour the budget runs for.
     let expires_at_ns = now_ns(&env.pic_setup) + 2 * ONE_HOUR_NS;
-    env.approve(tip_id, TIP_AMOUNT + TRANSFER_FEE, Some(expires_at_ns));
-    assert_eq!(
-        env.create(tip_id, claim_code, TIP_AMOUNT, expires_at_ns),
-        Ok(())
-    );
-    env.approve(tip_id, 0, None);
-    // A second tip of the same sender, for the last payout the budget allows.
-    let second_tip_id = "tip-failing-payouts-second";
-    env.approve(
-        second_tip_id,
-        TIP_AMOUNT + TRANSFER_FEE,
-        Some(expires_at_ns),
-    );
-    assert_eq!(
-        env.create(second_tip_id, claim_code, TIP_AMOUNT, expires_at_ns),
-        Ok(())
-    );
-    env.approve(second_tip_id, 0, None);
+    // The budget is the sender's across all of their tips. The failures are
+    // spread so that no tip reaches the refusals that end it
+    // (`MAX_FAILED_TIP_PAYOUTS`), with one tip more for the last payout the
+    // budget allows.
+    let per_tip = u32::from(MAX_FAILED_TIP_PAYOUTS - 1);
+    let tips: Vec<String> = (0..=MAX_FAILED_TIP_PAYOUTS_PER_SENDER / per_tip)
+        .map(|i| format!("tip-failing-payouts-{i}"))
+        .collect();
+    for tip in &tips {
+        env.approve(tip, TIP_AMOUNT + TRANSFER_FEE, Some(expires_at_ns));
+        assert_eq!(
+            env.create(tip, claim_code, TIP_AMOUNT, expires_at_ns),
+            Ok(())
+        );
+        env.approve(tip, 0, None);
+    }
+    let tip_id = tips[0].as_str();
 
     // Each from a principal of its own, so no claimer's own limit holds them back.
     for i in 0..MAX_FAILED_TIP_PAYOUTS_PER_SENDER - 1 {
         let claimer = Principal::self_authenticating(format!("failing-payout-{i}"));
+        let tip = &tips[usize::try_from(i / per_tip).unwrap()];
         assert_eq!(
-            env.claim(claimer, tip_id, claim_code),
+            env.claim(claimer, tip, claim_code),
             Err(TipError::Uncovered),
             "a payout within the sender's budget reaches the ledger"
         );
     }
 
-    // The last payout the budget allows, and a claim of the other tip started
+    // The last payout the budget allows, and a claim of another tip started
     // together with it: the first one in is charged before its ledger call, so
     // the other finds the budget used up.
+    let last = tips.len() - 1;
     let together = [
-        (tip_id, "failing-payout-last"),
-        (second_tip_id, "failing-payout-together"),
+        (&tips[last - 1], "failing-payout-last"),
+        (&tips[last], "failing-payout-together"),
     ]
     .map(|(tip, claimer)| {
         env.submit_claim(Principal::self_authenticating(claimer), tip, claim_code)
