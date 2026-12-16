@@ -96,12 +96,11 @@ impl TipRecord {
     /// or left in flight by a claim that never came back (see
     /// [`TIP_CLAIM_IN_FLIGHT_TIMEOUT_NS`]).
     ///
-    /// A claim left in flight only while its payout's stamp is inside
-    /// [`TIP_PAYOUT_DEDUP_WINDOW_NS`]: a retry with that stamp is the same
-    /// transaction to the ledger, and one past it would be a new one that could
-    /// pay a second time if the first payout landed. Past the window the tip is
-    /// claimable by nobody and ends at its deadline; if the first payout did not
-    /// land, the tokens stay with the sender.
+    /// A claim left in flight stays claimable past [`TIP_PAYOUT_DEDUP_WINDOW_NS`].
+    /// Its retry then carries a new stamp, so the ledger sees a new transaction,
+    /// but the allowance the app grants a tip covers one payout: if the first one
+    /// landed, the retry is refused for a used-up allowance, and that refusal
+    /// ends the tip ([`Self::returned_to_unanswered_claim`]).
     pub fn is_claimable(&self, now_ns: u64) -> bool {
         if self.is_expired(now_ns) {
             return false;
@@ -110,9 +109,6 @@ impl TipRecord {
             TipState::Reserved => true,
             TipState::Claiming { started_at_ns, .. } => {
                 now_ns.saturating_sub(*started_at_ns) >= TIP_CLAIM_IN_FLIGHT_TIMEOUT_NS
-                    && self.payout_created_at_ns.is_some_and(|pinned| {
-                        now_ns.saturating_sub(pinned) < TIP_PAYOUT_DEDUP_WINDOW_NS
-                    })
             }
             TipState::Claimed { .. } | TipState::Cancelled => false,
         }
@@ -168,10 +164,9 @@ impl TipRecord {
     /// deduplicate against it, and renewed once it has aged past
     /// [`TIP_PAYOUT_DEDUP_WINDOW_NS`] — a stamp the ledger would answer `TooOld`
     /// for is worse than no stamp, since it refuses the retry instead of
-    /// resolving it. Only a tip with no payout in doubt gets this far with an old
-    /// stamp: every earlier attempt was answered with a refusal, so none of them
-    /// landed. A claim left without an answer is not claimable past the window
-    /// ([`Self::is_claimable`]), because its retry would then be a new transaction.
+    /// resolving it. A claim left without an answer gets this far with an old
+    /// stamp too; its retry is then a new transaction, which
+    /// [`Self::is_claimable`] explains cannot pay twice.
     ///
     /// What the stamp cannot cover alone: a transaction's identity also covers the
     /// `to` account, so only a retry by the *same claimer* is recognised. That is
@@ -245,6 +240,12 @@ impl TipRecord {
     ///
     /// The failure does not count toward [`MAX_FAILED_TIP_PAYOUTS`]: the earlier
     /// payout may have landed, and a tip that paid must not end as expired.
+    ///
+    /// A refusal for a used-up allowance ends the tip, by moving its deadline to
+    /// `at_ns`, never later than it was: either the earlier payout landed and
+    /// used the allowance, or the sender took it back, and in both cases nothing
+    /// is left to pay out. Left to the claim instead, it could be retried at once
+    /// and again, each refusal counting against the sender's failed payouts.
     pub fn returned_to_unanswered_claim(
         self,
         unanswered: TipState,
@@ -252,8 +253,14 @@ impl TipRecord {
         at_ns: u64,
         retire_payout_stamp: bool,
     ) -> Self {
+        let nothing_left = matches!(reason, TipClaimFailureReason::Uncovered);
         Self {
             state: unanswered,
+            expires_at_ns: if nothing_left {
+                self.expires_at_ns.min(at_ns)
+            } else {
+                self.expires_at_ns
+            },
             last_claim_failure: Some(TipClaimFailure { at_ns, reason }),
             payout_created_at_ns: if retire_payout_stamp {
                 None
@@ -745,10 +752,11 @@ mod tests {
         );
     }
 
-    /// A claim left without an answer is retried only while the ledger can match
-    /// the retry to it; past the stamp's window nobody can claim the tip.
+    /// A claim left without an answer stays with its claimer past its stamp's
+    /// window: the retry is a new transaction then, which the allowance keeps
+    /// from paying twice.
     #[test]
-    fn a_claim_left_without_an_answer_is_not_retried_past_its_stamps_window() {
+    fn a_claim_left_without_an_answer_stays_with_its_claimer_past_its_stamps_window() {
         let claimer = principal(2);
         let started = 1_000 * ONE_SEC;
         let tip = TipRecord {
@@ -767,11 +775,11 @@ mod tests {
             "its retry is still the same transaction"
         );
         let past = started + TIP_PAYOUT_DEDUP_WINDOW_NS;
+        assert!(tip.is_claimable_by(claimer, past), "and past it");
         assert!(
-            !tip.is_claimable_by(claimer, past),
-            "past the window a retry would be a new transaction"
+            !tip.is_claimable_by(principal(3), past),
+            "still by its own claimer only"
         );
-        assert!(!tip.is_claimable(past));
         assert!(!tip.has_claim_in_flight(past));
 
         let unstamped = TipRecord {
@@ -779,8 +787,8 @@ mod tests {
             ..tip
         };
         assert!(
-            !unstamped.is_claimable(started + TIP_CLAIM_IN_FLIGHT_TIMEOUT_NS),
-            "a claim with no stamp to match is not retried either"
+            unstamped.is_claimable_by(claimer, started + TIP_CLAIM_IN_FLIGHT_TIMEOUT_NS),
+            "nor a claim with no stamp to match, whose retry is a new transaction too"
         );
     }
 
@@ -983,6 +991,50 @@ mod tests {
         let ended = tip.released_after_failure(TipClaimFailureReason::TransferFailed, 150, false);
         assert_eq!(ended.failed_payouts, Some(MAX_FAILED_TIP_PAYOUTS));
         assert_eq!(ended.expires_at_ns, 100);
+    }
+
+    /// A retry of a payout with no answer refused for a used-up allowance ends
+    /// the tip: nothing is left to pay out, whether the earlier payout used the
+    /// allowance or the sender took it back.
+    #[test]
+    fn a_used_up_allowance_ends_a_tip_whose_payout_had_no_answer() {
+        let unanswered = TipState::Claiming {
+            claimer: principal(2),
+            started_at_ns: 5,
+        };
+        let retrying = TipRecord {
+            failed_payouts: Some(1),
+            payout_created_at_ns: Some(400),
+            ..record(
+                TipState::Claiming {
+                    claimer: principal(2),
+                    started_at_ns: 400,
+                },
+                1_000,
+            )
+        };
+
+        let ended = retrying.clone().returned_to_unanswered_claim(
+            unanswered.clone(),
+            TipClaimFailureReason::Uncovered,
+            401,
+            false,
+        );
+        assert_eq!(
+            ended.expires_at_ns, 401,
+            "the deadline moves to the refusal"
+        );
+        assert_eq!(ended.failed_payouts, Some(1), "without counting it");
+        assert!(!ended.is_claimable_by(principal(2), 401));
+        assert_eq!(ended.status(401), TipStatus::Expired);
+
+        let late = retrying.returned_to_unanswered_claim(
+            unanswered,
+            TipClaimFailureReason::Uncovered,
+            2_000,
+            false,
+        );
+        assert_eq!(late.expires_at_ns, 1_000, "never later than it was");
     }
 
     /// A failed retry of a payout with no answer goes back to that claim and
