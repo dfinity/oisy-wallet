@@ -100,25 +100,25 @@ const hideTokenByKey = (token: SaveCustomTokenWithKey) => {
 	assertNever(token.networkKey, `Unexpected networkKey: ${token.networkKey}`);
 };
 
-const processAllCustomTokens = (params: LoadCustomTokenParams) =>
-	Promise.all([
-		processErc20CustomTokens(params),
-		processErc4626CustomTokens(params),
-		processErc721CustomTokens(params),
-		processErc1155CustomTokens(params),
-		processIcrcCustomTokens(params),
-		processExtCustomTokens(params),
-		// TODO: add Dip721 here (and in the tests)
-		processIcPunksCustomTokens(params),
-		processIcrc7CustomTokens(params),
-		processSplCustomTokens(params)
-	]);
+const customTokenProcessors: ((params: LoadCustomTokenParams) => Promise<void>)[] = [
+	processErc20CustomTokens,
+	processErc4626CustomTokens,
+	processErc721CustomTokens,
+	processErc1155CustomTokens,
+	processIcrcCustomTokens,
+	processExtCustomTokens,
+	// TODO: add Dip721 here (and in the tests)
+	processIcPunksCustomTokens,
+	processIcrc7CustomTokens,
+	processSplCustomTokens
+];
 
 // Loads the list once for every standard, as `LoaderTokens` does. Each standard gets an uncertified
 // pass and then a certified one, in the order `queryAndUpdate` gives them: some keep the result of
-// the uncertified pass for the certified one. A list that fails to load leaves the tokens as they
-// are and does not fail the save, which has already run. A failed cache write does not count as a
-// failed load, since the list has arrived.
+// the uncertified pass for the certified one. The standards run side by side, so a slow one does not
+// hold up the others. A list that fails to load leaves the tokens as they are and does not fail the
+// save, which has already run. A failed cache write does not count as a failed load, since the list
+// has arrived.
 const reloadAllCustomTokens = async ({ identity }: { identity: Identity }) => {
 	let tokens: CustomToken[];
 
@@ -134,8 +134,12 @@ const reloadAllCustomTokens = async ({ identity }: { identity: Identity }) => {
 		return;
 	}
 
-	await processAllCustomTokens({ identity, tokens, certified: false });
-	await processAllCustomTokens({ identity, tokens, certified: true });
+	await Promise.all(
+		customTokenProcessors.map(async (processTokens) => {
+			await processTokens({ identity, tokens, certified: false });
+			await processTokens({ identity, tokens, certified: true });
+		})
+	);
 };
 
 export const saveCustomTokens = async ({

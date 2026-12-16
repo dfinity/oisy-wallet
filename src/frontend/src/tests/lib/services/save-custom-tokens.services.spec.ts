@@ -280,17 +280,36 @@ describe('save-custom-tokens.services', () => {
 			expectAllCustomTokensReloaded();
 		});
 
-		it('should process every standard uncertified before any certified pass', async () => {
-			await saveCustomTokens(mockParams);
+		it('should start the certified pass of a standard once its own uncertified pass settles, not after all of them', async () => {
+			let settleErc20Uncertified: () => void = () => {};
 
-			const lastUncertified = Math.max(
-				...processors.map((process) => vi.mocked(process).mock.invocationCallOrder[0])
-			);
-			const firstCertified = Math.min(
-				...processors.map((process) => vi.mocked(process).mock.invocationCallOrder[1])
+			vi.mocked(processErc20CustomTokens).mockImplementationOnce(
+				() =>
+					new Promise<void>((resolve) => {
+						settleErc20Uncertified = resolve;
+					})
 			);
 
-			expect(lastUncertified).toBeLessThan(firstCertified);
+			const saving = saveCustomTokens(mockParams);
+
+			await vi.waitFor(() => expect(processIcrcCustomTokens).toHaveBeenCalledTimes(2));
+
+			expect(processIcrcCustomTokens).toHaveBeenNthCalledWith(2, {
+				identity: mockIdentity,
+				tokens: mockListedTokens,
+				certified: true
+			});
+			expect(processErc20CustomTokens).toHaveBeenCalledExactlyOnceWith({
+				identity: mockIdentity,
+				tokens: mockListedTokens,
+				certified: false
+			});
+
+			settleErc20Uncertified();
+
+			await saving;
+
+			expectAllCustomTokensReloaded();
 		});
 
 		it('should keep the tokens and not fail the save when the list fails to load', async () => {
