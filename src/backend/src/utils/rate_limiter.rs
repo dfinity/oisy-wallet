@@ -88,9 +88,9 @@ thread_local! {
     pub(crate) static CUSTOM_TOKEN_WRITE_RATE_LIMITER: RateLimiter =
         RateLimiter::new(30, 60 * 1_000_000_000);
 
-    /// Rate-limits `list_custom_tokens`: max 120 calls per caller per minute. After a save the
-    /// wallet loads the list again for every token standard, as a query and as an update, which
-    /// is about 16 calls for one save.
+    /// Rate-limits `list_custom_tokens`: max 120 calls per caller per minute. The wallet loads
+    /// the list once or twice when it starts and once after each save, for every token standard
+    /// together.
     pub(crate) static LIST_CUSTOM_TOKENS_RATE_LIMITER: RateLimiter =
         RateLimiter::new(120, 60 * 1_000_000_000);
 

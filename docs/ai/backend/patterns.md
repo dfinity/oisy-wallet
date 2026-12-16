@@ -153,10 +153,11 @@ principals, and principals cost nothing to make, so:
 - A value that is the same for every caller is cached after the first call and
   gets an ordinary per-caller `RateLimiter`: `get_personal_notes_vetkey_public_key`,
   `get_tip_vetkey_public_key`.
-- Size a per-caller limit by the wallet's own peak, not by one call per user
-  action: one token save makes the wallet load the custom token list about 16
-  times, so `LIST_CUSTOM_TOKENS_RATE_LIMITER` allows 120 calls a minute. An
-  endpoint whose interface has no error to return traps when its limiter
+- Size a per-caller limit by the wallet's own peak, and have the wallet load
+  what several loaders need once per action: after a token save,
+  `reloadAllCustomTokens` loads the custom token list once for every
+  standard, and `LIST_CUSTOM_TOKENS_RATE_LIMITER` allows 120 calls a minute.
+  An endpoint whose interface has no error to return traps when its limiter
   turns a call away; the refused call is not counted (`list_custom_tokens`).
 
 ## Ingress inspection — refuse before the canister pays

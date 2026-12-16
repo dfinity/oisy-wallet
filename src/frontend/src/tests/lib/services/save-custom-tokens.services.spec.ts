@@ -1,25 +1,27 @@
 import { BASE_NETWORK } from '$env/networks/networks-evm/networks.evm.base.env';
 import { ETHEREUM_NETWORK, SEPOLIA_NETWORK } from '$env/networks/networks.eth.env';
-import { loadCustomTokens as loadCustomErc1155Tokens } from '$eth/services/erc1155.services';
-import { loadCustomTokens as loadCustomErc20Tokens } from '$eth/services/erc20.services';
-import { loadCustomErc4626Tokens } from '$eth/services/erc4626.services';
-import { loadCustomTokens as loadCustomErc721Tokens } from '$eth/services/erc721.services';
+import { processCustomTokens as processErc1155CustomTokens } from '$eth/services/erc1155.services';
+import { processCustomTokens as processErc20CustomTokens } from '$eth/services/erc20.services';
+import { processCustomTokens as processErc4626CustomTokens } from '$eth/services/erc4626.services';
+import { processCustomTokens as processErc721CustomTokens } from '$eth/services/erc721.services';
 import { erc1155CustomTokensStore } from '$eth/stores/erc1155-custom-tokens.store';
 import { erc20CustomTokensStore } from '$eth/stores/erc20-custom-tokens.store';
 import { erc4626CustomTokensStore } from '$eth/stores/erc4626-custom-tokens.store';
 import { erc721CustomTokensStore } from '$eth/stores/erc721-custom-tokens.store';
-import { loadCustomTokens as loadCustomExtTokens } from '$icp/services/ext.services';
-import { loadCustomTokens as loadCustomIcPunksTokens } from '$icp/services/icpunks.services';
-import { loadCustomTokens as loadCustomIcrcTokens } from '$icp/services/icrc.services';
-import { loadCustomTokens as loadCustomIcrc7Tokens } from '$icp/services/icrc7.services';
+import { processCustomTokens as processExtCustomTokens } from '$icp/services/ext.services';
+import { processCustomTokens as processIcPunksCustomTokens } from '$icp/services/icpunks.services';
+import { processCustomTokens as processIcrcCustomTokens } from '$icp/services/icrc.services';
+import { processCustomTokens as processIcrc7CustomTokens } from '$icp/services/icrc7.services';
 import { dip721CustomTokensStore } from '$icp/stores/dip721-custom-tokens.store';
 import { extCustomTokensStore } from '$icp/stores/ext-custom-tokens.store';
 import { icPunksCustomTokensStore } from '$icp/stores/icpunks-custom-tokens.store';
 import { icrcCustomTokensStore } from '$icp/stores/icrc-custom-tokens.store';
 import { setManyCustomTokens } from '$lib/api/backend.api';
 import { ProgressStepsAddToken } from '$lib/enums/progress-steps';
+import { loadNetworkCustomTokens } from '$lib/services/custom-tokens.services';
 import type { SaveTokensParams } from '$lib/services/manage-tokens.services';
 import { saveCustomTokens } from '$lib/services/save-custom-tokens.services';
+import { toastsError } from '$lib/stores/toasts.store';
 import type {
 	Dip721SaveCustomToken,
 	ErcSaveCustomToken,
@@ -31,7 +33,7 @@ import type {
 } from '$lib/types/custom-token';
 import type { NonEmptyArray } from '$lib/types/utils';
 import { toCustomToken } from '$lib/utils/custom-token.utils';
-import { loadCustomTokens as loadCustomSplTokens } from '$sol/services/spl.services';
+import { processCustomTokens as processSplCustomTokens } from '$sol/services/spl.services';
 import { splCustomTokensStore } from '$sol/stores/spl-custom-tokens.store';
 import { mockDip721TokenCanisterId } from '$tests/mocks/dip721-tokens.mock';
 import {
@@ -51,40 +53,48 @@ vi.mock('$lib/api/backend.api', () => ({
 	setManyCustomTokens: vi.fn()
 }));
 
+vi.mock('$lib/services/custom-tokens.services', () => ({
+	loadNetworkCustomTokens: vi.fn()
+}));
+
+vi.mock('$lib/stores/toasts.store', () => ({
+	toastsError: vi.fn()
+}));
+
 vi.mock('$eth/services/erc20.services', () => ({
-	loadCustomTokens: vi.fn()
+	processCustomTokens: vi.fn()
 }));
 
 vi.mock('$eth/services/erc721.services', () => ({
-	loadCustomTokens: vi.fn()
+	processCustomTokens: vi.fn()
 }));
 
 vi.mock('$eth/services/erc4626.services', () => ({
-	loadCustomErc4626Tokens: vi.fn()
+	processCustomTokens: vi.fn()
 }));
 
 vi.mock('$eth/services/erc1155.services', () => ({
-	loadCustomTokens: vi.fn()
+	processCustomTokens: vi.fn()
 }));
 
 vi.mock('$icp/services/icrc.services', () => ({
-	loadCustomTokens: vi.fn()
+	processCustomTokens: vi.fn()
 }));
 
 vi.mock('$icp/services/ext.services', () => ({
-	loadCustomTokens: vi.fn()
+	processCustomTokens: vi.fn()
 }));
 
 vi.mock('$icp/services/icpunks.services', () => ({
-	loadCustomTokens: vi.fn()
+	processCustomTokens: vi.fn()
 }));
 
 vi.mock('$icp/services/icrc7.services', () => ({
-	loadCustomTokens: vi.fn()
+	processCustomTokens: vi.fn()
 }));
 
 vi.mock('$sol/services/spl.services', () => ({
-	loadCustomTokens: vi.fn()
+	processCustomTokens: vi.fn()
 }));
 
 describe('save-custom-tokens.services', () => {
@@ -143,8 +153,12 @@ describe('save-custom-tokens.services', () => {
 			tokens: mockTokens as NonEmptyArray<SaveCustomTokenWithKey>
 		};
 
+		const mockListedTokens = mockTokens.map(toCustomToken);
+
 		beforeEach(() => {
 			vi.clearAllMocks();
+
+			vi.mocked(loadNetworkCustomTokens).mockResolvedValue(mockListedTokens);
 
 			vi.spyOn(icrcCustomTokensStore, 'resetByIdentifier');
 			vi.spyOn(extCustomTokensStore, 'resetByIdentifier');
@@ -157,24 +171,37 @@ describe('save-custom-tokens.services', () => {
 			vi.spyOn(splCustomTokensStore, 'resetByIdentifier');
 		});
 
+		const processors = [
+			processErc20CustomTokens,
+			processErc4626CustomTokens,
+			processErc721CustomTokens,
+			processErc1155CustomTokens,
+			processIcrcCustomTokens,
+			processExtCustomTokens,
+			processIcPunksCustomTokens,
+			processIcrc7CustomTokens,
+			processSplCustomTokens
+		];
+
 		const expectAllCustomTokensReloaded = () => {
-			expect(loadCustomErc20Tokens).toHaveBeenCalledExactlyOnceWith({ identity: mockIdentity });
-			expect(loadCustomErc721Tokens).toHaveBeenCalledExactlyOnceWith({ identity: mockIdentity });
-			expect(loadCustomErc1155Tokens).toHaveBeenCalledExactlyOnceWith({
-				identity: mockIdentity
+			expect(loadNetworkCustomTokens).toHaveBeenCalledExactlyOnceWith({
+				identity: mockIdentity,
+				certified: true
 			});
-			expect(loadCustomErc4626Tokens).toHaveBeenCalledExactlyOnceWith({
-				identity: mockIdentity
+
+			processors.forEach((process) => {
+				expect(process).toHaveBeenCalledTimes(2);
+				expect(process).toHaveBeenNthCalledWith(1, {
+					identity: mockIdentity,
+					tokens: mockListedTokens,
+					certified: false
+				});
+				expect(process).toHaveBeenNthCalledWith(2, {
+					identity: mockIdentity,
+					tokens: mockListedTokens,
+					certified: true
+				});
 			});
-			expect(loadCustomIcrcTokens).toHaveBeenCalledExactlyOnceWith({ identity: mockIdentity });
-			expect(loadCustomExtTokens).toHaveBeenCalledExactlyOnceWith({ identity: mockIdentity });
-			expect(loadCustomIcPunksTokens).toHaveBeenCalledExactlyOnceWith({
-				identity: mockIdentity
-			});
-			expect(loadCustomIcrc7Tokens).toHaveBeenCalledExactlyOnceWith({
-				identity: mockIdentity
-			});
-			expect(loadCustomSplTokens).toHaveBeenCalledExactlyOnceWith({ identity: mockIdentity });
 		};
 
 		it('should call the endpoint to set many custom tokens', async () => {
@@ -252,12 +279,33 @@ describe('save-custom-tokens.services', () => {
 			expectAllCustomTokensReloaded();
 		});
 
-		it('should fail if any loadCustomTokens fails', async () => {
-			const mockError = new Error('Mocked error when loading tokens');
+		it('should process every standard uncertified before any certified pass', async () => {
+			await saveCustomTokens(mockParams);
 
-			vi.mocked(loadCustomErc20Tokens).mockRejectedValueOnce(mockError);
+			const lastUncertified = Math.max(
+				...processors.map((process) => vi.mocked(process).mock.invocationCallOrder[0])
+			);
+			const firstCertified = Math.min(
+				...processors.map((process) => vi.mocked(process).mock.invocationCallOrder[1])
+			);
 
-			await expect(saveCustomTokens(mockParams)).rejects.toThrow(mockError);
+			expect(lastUncertified).toBeLessThan(firstCertified);
+		});
+
+		it('should keep the tokens and not fail the save when the list fails to load', async () => {
+			const mockError = new Error('Mocked error when loading the list');
+
+			vi.mocked(loadNetworkCustomTokens).mockRejectedValueOnce(mockError);
+
+			await expect(saveCustomTokens(mockParams)).resolves.toBeUndefined();
+
+			expect(setManyCustomTokens).toHaveBeenCalledOnce();
+			expect(toastsError).toHaveBeenCalledExactlyOnceWith({
+				msg: { text: en.init.error.load_token_list },
+				err: mockError
+			});
+
+			processors.forEach((process) => expect(process).not.toHaveBeenCalled());
 		});
 	});
 });

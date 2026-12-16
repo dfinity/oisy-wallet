@@ -1,15 +1,16 @@
-import { loadCustomTokens as loadCustomErc1155Tokens } from '$eth/services/erc1155.services';
-import { loadCustomTokens as loadCustomErc20Tokens } from '$eth/services/erc20.services';
-import { loadCustomErc4626Tokens } from '$eth/services/erc4626.services';
-import { loadCustomTokens as loadCustomErc721Tokens } from '$eth/services/erc721.services';
+import type { CustomToken } from '$declarations/backend/backend.did';
+import { processCustomTokens as processErc1155CustomTokens } from '$eth/services/erc1155.services';
+import { processCustomTokens as processErc20CustomTokens } from '$eth/services/erc20.services';
+import { processCustomTokens as processErc4626CustomTokens } from '$eth/services/erc4626.services';
+import { processCustomTokens as processErc721CustomTokens } from '$eth/services/erc721.services';
 import { erc1155CustomTokensStore } from '$eth/stores/erc1155-custom-tokens.store';
 import { erc20CustomTokensStore } from '$eth/stores/erc20-custom-tokens.store';
 import { erc4626CustomTokensStore } from '$eth/stores/erc4626-custom-tokens.store';
 import { erc721CustomTokensStore } from '$eth/stores/erc721-custom-tokens.store';
-import { loadCustomTokens as loadCustomExtTokens } from '$icp/services/ext.services';
-import { loadCustomTokens as loadCustomIcPunksTokens } from '$icp/services/icpunks.services';
-import { loadCustomTokens as loadCustomIcrcTokens } from '$icp/services/icrc.services';
-import { loadCustomTokens as loadCustomIcrc7Tokens } from '$icp/services/icrc7.services';
+import { processCustomTokens as processExtCustomTokens } from '$icp/services/ext.services';
+import { processCustomTokens as processIcPunksCustomTokens } from '$icp/services/icpunks.services';
+import { processCustomTokens as processIcrcCustomTokens } from '$icp/services/icrc.services';
+import { processCustomTokens as processIcrc7CustomTokens } from '$icp/services/icrc7.services';
 import { dip721CustomTokensStore } from '$icp/stores/dip721-custom-tokens.store';
 import { extCustomTokensStore } from '$icp/stores/ext-custom-tokens.store';
 import { icPunksCustomTokensStore } from '$icp/stores/icpunks-custom-tokens.store';
@@ -17,11 +18,17 @@ import { icrcCustomTokensStore } from '$icp/stores/icrc-custom-tokens.store';
 import { icrc7CustomTokensStore } from '$icp/stores/icrc7-custom-tokens.store';
 import { setManyCustomTokens } from '$lib/api/backend.api';
 import { ProgressStepsAddToken } from '$lib/enums/progress-steps';
+import { loadNetworkCustomTokens } from '$lib/services/custom-tokens.services';
 import type { SaveTokensParams } from '$lib/services/manage-tokens.services';
 import { i18n } from '$lib/stores/i18n.store';
-import type { SaveCustomErcVariant, SaveCustomTokenWithKey } from '$lib/types/custom-token';
+import { toastsError } from '$lib/stores/toasts.store';
+import type {
+	LoadCustomTokenParams,
+	SaveCustomErcVariant,
+	SaveCustomTokenWithKey
+} from '$lib/types/custom-token';
 import { toCustomToken } from '$lib/utils/custom-token.utils';
-import { loadCustomTokens as loadCustomSplTokens } from '$sol/services/spl.services';
+import { processCustomTokens as processSplCustomTokens } from '$sol/services/spl.services';
 import { splCustomTokensStore } from '$sol/stores/spl-custom-tokens.store';
 import { assertNever } from '@dfinity/utils';
 import type { Identity } from '@icp-sdk/core/agent';
@@ -93,19 +100,38 @@ const hideTokenByKey = (token: SaveCustomTokenWithKey) => {
 	assertNever(token.networkKey, `Unexpected networkKey: ${token.networkKey}`);
 };
 
-const reloadAllCustomTokens = ({ identity }: { identity: Identity }) =>
+const processAllCustomTokens = (params: LoadCustomTokenParams) =>
 	Promise.all([
-		loadCustomErc20Tokens({ identity }),
-		loadCustomErc4626Tokens({ identity }),
-		loadCustomErc721Tokens({ identity }),
-		loadCustomErc1155Tokens({ identity }),
-		loadCustomIcrcTokens({ identity }),
-		loadCustomExtTokens({ identity }),
-		// TODO: add loadCustomDip721Tokens here (and in the tests)
-		loadCustomIcPunksTokens({ identity }),
-		loadCustomIcrc7Tokens({ identity }),
-		loadCustomSplTokens({ identity })
+		processErc20CustomTokens(params),
+		processErc4626CustomTokens(params),
+		processErc721CustomTokens(params),
+		processErc1155CustomTokens(params),
+		processIcrcCustomTokens(params),
+		processExtCustomTokens(params),
+		// TODO: add Dip721 here (and in the tests)
+		processIcPunksCustomTokens(params),
+		processIcrc7CustomTokens(params),
+		processSplCustomTokens(params)
 	]);
+
+// Loads the list once for every standard, as `LoaderTokens` does. Each standard gets an uncertified
+// pass and then a certified one, in the order `queryAndUpdate` gives them: some keep the result of
+// the uncertified pass for the certified one. A list that fails to load leaves the tokens as they
+// are and does not fail the save, which has already run.
+const reloadAllCustomTokens = async ({ identity }: { identity: Identity }) => {
+	let tokens: CustomToken[];
+
+	try {
+		tokens = await loadNetworkCustomTokens({ identity, certified: true });
+	} catch (err: unknown) {
+		toastsError({ msg: { text: get(i18n).init.error.load_token_list }, err });
+
+		return;
+	}
+
+	await processAllCustomTokens({ identity, tokens, certified: false });
+	await processAllCustomTokens({ identity, tokens, certified: true });
+};
 
 export const saveCustomTokens = async ({
 	progress,
