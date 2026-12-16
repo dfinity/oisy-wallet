@@ -23,7 +23,7 @@
 		TRACK_COUNT_SWAP_ERROR,
 		TRACK_COUNT_SWAP_SUBMITTED
 	} from '$lib/constants/analytics.constants';
-	import { btcAddressMainnet } from '$lib/derived/address.derived';
+	import { btcAddressMainnet, ethAddress } from '$lib/derived/address.derived';
 	import { authIdentity } from '$lib/derived/auth.derived';
 	import { userProfileVersion } from '$lib/derived/user-profile.derived';
 	import { hasAcknowledgedNearIntentsSwap } from '$lib/derived/user-provider-agreements.derived';
@@ -34,6 +34,7 @@
 	import { fetchLifiBtcSwap } from '$lib/services/lifi-btc-swap.services';
 	import { isSlippageExceeded } from '$lib/services/lifi-swap-execution.services';
 	import { acceptProviderAgreement } from '$lib/services/provider-agreements.services';
+	import { fetchRiftBtcSwap } from '$lib/services/rift-swap.services';
 	import { enableSwapDestinationToken, fetchNearIntentsBtcSwap } from '$lib/services/swap.services';
 	import { i18n } from '$lib/stores/i18n.store';
 	import {
@@ -52,6 +53,7 @@
 	import { isNullishOrEmpty } from '$lib/utils/input.utils';
 	import { toLifiSwapErrorType } from '$lib/utils/lifi-swap-error.utils';
 	import { mapNetworkIdToBitcoinNetwork } from '$lib/utils/network.utils';
+	import { riftSwapRefusedMessage, toRiftSwapErrorType } from '$lib/utils/rift.utils';
 	import { nearIntentsQuoteRejectedMessage } from '$lib/utils/swap.utils';
 
 	interface Props {
@@ -129,6 +131,11 @@
 
 	let isNearIntentsProvider = $derived(
 		$swapAmountsStore?.selectedProvider?.provider === SwapProvider.NEAR_INTENTS
+	);
+
+	// A Rift deposit is a plain transfer, as a NEAR Intents one is.
+	let isRiftProvider = $derived(
+		$swapAmountsStore?.selectedProvider?.provider === SwapProvider.RIFT
 	);
 
 	const swap = async () => {
@@ -261,6 +268,32 @@
 					network,
 					utxosFee
 				});
+			} else if (selectedProvider?.provider === SwapProvider.RIFT) {
+				// Rift pays out to the user's EVM address, which the order binds.
+				if (isNullish($ethAddress)) {
+					toastsError({
+						msg: { text: $i18n.swap.error.unexpected_missing_data }
+					});
+
+					onBack();
+
+					onStartTriggerAmount();
+
+					return;
+				}
+
+				await fetchRiftBtcSwap({
+					identity: $authIdentity,
+					progress: (step: ProgressStep) => (swapProgressStep = step),
+					sourceToken: $sourceToken,
+					destinationToken: $destinationToken,
+					swapAmount,
+					userAddress: sourceAddress,
+					recipientAddress: $ethAddress,
+					network,
+					offer: selectedProvider,
+					utxosFee
+				});
 			} else if (nonNullish(lifiOffer)) {
 				await fetchLifiBtcSwap({
 					identity: $authIdentity,
@@ -334,11 +367,13 @@
 				name: TRACK_COUNT_SWAP_ERROR,
 				metadata: {
 					...swapTrackingMetadata,
-					// LI.FI's error text can carry the user's addresses: only an allow-listed category is
-					// reported, as from EVM and Solana.
+					// LI.FI's and Rift's error text can carry the user's addresses: only an allow-listed
+					// category is reported, as from EVM and Solana.
 					...(nonNullish(lifiOffer)
 						? { result_error_type: toLifiSwapErrorType(err) }
-						: { error: errorDetailToString(err) ?? '' })
+						: selectedProvider?.provider === SwapProvider.RIFT
+							? { result_error_type: toRiftSwapErrorType(err) }
+							: { error: errorDetailToString(err) ?? '' })
 				}
 			});
 
@@ -365,6 +400,18 @@
 					),
 					variant: 'info'
 				});
+
+				onBack();
+				onStartTriggerAmount();
+				return;
+			}
+
+			// Rift stopped the swap before its deposit: nothing was sent, and the form comes back with a
+			// fresh quote.
+			const riftRefused = riftSwapRefusedMessage({ err, i18n: $i18n });
+
+			if (nonNullish(riftRefused)) {
+				toastsError({ msg: { text: riftRefused } });
 
 				onBack();
 				onStartTriggerAmount();
@@ -429,9 +476,9 @@
 	{:else if currentStep?.name === WizardStepsSwap.SWAPPING}
 		<!-- Every provider settles as an active user transaction once the deposit is broadcast,
 		     so the stepper says the swap starts here and finishes in the background. NEAR
-		     Intents additionally signs a plain BTC transfer, hence the extra signing step. -->
+		     Intents and Rift additionally sign a plain BTC transfer, hence the extra signing step. -->
 		<SwapProgress
-			sendWithTransfer={isNearIntentsProvider}
+			sendWithTransfer={isNearIntentsProvider || isRiftProvider}
 			{swapProgressStep}
 			swapWithActiveTransaction
 		/>
