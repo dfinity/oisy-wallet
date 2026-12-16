@@ -2905,9 +2905,9 @@
 				"action": "Autopilot으로 이동"
 			},
 			"liquidium": {
-				"title": "",
-				"description": "",
-				"action": ""
+				"title": "Liquidium",
+				"description": "자산을 빌려주고 수익을 얻거나, 이를 담보로 대출받으세요.",
+				"action": "빌려주기 및 대출받기"
 			}
 		},
 		"card_fields": {

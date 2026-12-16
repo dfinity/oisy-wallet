@@ -2905,9 +2905,9 @@
 				"action": "Ir para o Autopilot"
 			},
 			"liquidium": {
-				"title": "",
-				"description": "",
-				"action": ""
+				"title": "Liquidium",
+				"description": "Empresta os teus ativos para obter rendimento, ou pede emprestado usando-os como garantia.",
+				"action": "Emprestar e pedir emprestado"
 			}
 		},
 		"card_fields": {

@@ -2905,9 +2905,9 @@
 				"action": "Перейти к Autopilot"
 			},
 			"liquidium": {
-				"title": "",
-				"description": "",
-				"action": ""
+				"title": "Liquidium",
+				"description": "Одалживай свои активы, чтобы получать доход, или занимай под их залог.",
+				"action": "Одолжить и занять"
 			}
 		},
 		"card_fields": {

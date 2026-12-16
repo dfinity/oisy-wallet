@@ -2905,9 +2905,9 @@
 				"action": "Przejdź do Autopilot"
 			},
 			"liquidium": {
-				"title": "",
-				"description": "",
-				"action": ""
+				"title": "Liquidium",
+				"description": "Pożyczaj swoje aktywa, aby uzyskać zysk, lub pożycz pod ich zastaw.",
+				"action": "Dostarcz i pożycz"
 			}
 		},
 		"card_fields": {

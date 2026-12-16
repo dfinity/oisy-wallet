@@ -2905,9 +2905,9 @@
 				"action": "Přejít na Autopilot"
 			},
 			"liquidium": {
-				"title": "",
-				"description": "",
-				"action": ""
+				"title": "Liquidium",
+				"description": "Půjčuj svá aktiva a získávej výnos, nebo si proti nim půjč.",
+				"action": "Poskytnout a půjčit si"
 			}
 		},
 		"card_fields": {

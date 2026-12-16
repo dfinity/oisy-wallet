@@ -2905,9 +2905,9 @@
 				"action": "前往Autopilot"
 			},
 			"liquidium": {
-				"title": "",
-				"description": "",
-				"action": ""
+				"title": "Liquidium",
+				"description": "出借您的资产以赚取收益，或以其为抵押借款。",
+				"action": "出借与借款"
 			}
 		},
 		"card_fields": {

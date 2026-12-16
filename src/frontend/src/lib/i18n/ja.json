@@ -2905,9 +2905,9 @@
 				"action": "Autopilotへ移動"
 			},
 			"liquidium": {
-				"title": "",
-				"description": "",
-				"action": ""
+				"title": "Liquidium",
+				"description": "資産を貸し出して利回りを得るか、それを担保に借り入れできます。",
+				"action": "貸し出し・借入"
 			}
 		},
 		"card_fields": {

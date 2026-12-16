@@ -2905,9 +2905,9 @@
 				"action": "Đi đến Autopilot"
 			},
 			"liquidium": {
-				"title": "",
-				"description": "",
-				"action": ""
+				"title": "Liquidium",
+				"description": "Cho vay tài sản của bạn để kiếm lợi suất, hoặc vay dựa trên chúng.",
+				"action": "Cho vay & Vay"
 			}
 		},
 		"card_fields": {

@@ -2905,9 +2905,9 @@
 				"action": "Vai all'Autopilot"
 			},
 			"liquidium": {
-				"title": "",
-				"description": "",
-				"action": ""
+				"title": "Liquidium",
+				"description": "Presta i tuoi asset per ottenere rendimento, o prendi in prestito usandoli come garanzia.",
+				"action": "Presta e prendi in prestito"
 			}
 		},
 		"card_fields": {

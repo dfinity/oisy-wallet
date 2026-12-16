@@ -2905,9 +2905,9 @@
 				"action": "Aller à l'Autopilot"
 			},
 			"liquidium": {
-				"title": "",
-				"description": "",
-				"action": ""
+				"title": "Liquidium",
+				"description": "Prêtez vos actifs pour obtenir un rendement, ou empruntez en les utilisant comme garantie.",
+				"action": "Prêter et emprunter"
 			}
 		},
 		"card_fields": {

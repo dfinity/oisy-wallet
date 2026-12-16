@@ -2905,9 +2905,9 @@
 				"action": "Autopilot पर जाएं"
 			},
 			"liquidium": {
-				"title": "",
-				"description": "",
-				"action": ""
+				"title": "Liquidium",
+				"description": "अपने एसेट्स उधार देकर यील्ड कमाएं, या उनके बदले उधार लें।",
+				"action": "उधार दें और उधार लें"
 			}
 		},
 		"card_fields": {

@@ -2905,9 +2905,9 @@
 				"action": "Zum Autopilot"
 			},
 			"liquidium": {
-				"title": "",
-				"description": "",
-				"action": ""
+				"title": "Liquidium",
+				"description": "Verleihe deine Assets, um Rendite zu erzielen, oder leihe gegen sie.",
+				"action": "Verleihen & Ausleihen"
 			}
 		},
 		"card_fields": {
