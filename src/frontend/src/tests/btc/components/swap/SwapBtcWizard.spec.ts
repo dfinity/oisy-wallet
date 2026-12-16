@@ -12,6 +12,7 @@ import { IC_CKBTC_LEDGER_CANISTER_ID } from '$env/tokens/tokens-icrc/tokens.icrc
 import { BTC_MAINNET_TOKEN } from '$env/tokens/tokens.btc.env';
 import { btcAddressStore } from '$icp/stores/btc.store';
 import { BtcBroadcastTransactionCanisterError } from '$lib/canisters/errors';
+import { mapSignerCanisterSendBtcError } from '$lib/canisters/signer.errors';
 import {
 	TRACK_COUNT_SWAP_ERROR,
 	TRACK_COUNT_SWAP_SUBMITTED,
@@ -1035,6 +1036,36 @@ describe('SwapBtcWizard', () => {
 			);
 			expect(metadata).not.toHaveProperty('error');
 			expect(JSON.stringify(metadata)).not.toContain(mockEthAddress);
+		});
+
+		// The signer's refusal to build the deposit can name the user's address.
+		it('reports any other failure as an allow-listed category, never its text', async () => {
+			vi.mocked(fetchRiftBtcSwap).mockRejectedValue(
+				mapSignerCanisterSendBtcError({
+					BuildP2wpkhError: { InvalidSourceAddress: { address: mockBtcAddress } }
+				})
+			);
+
+			const { getByText } = renderExecution();
+
+			await confirm(getByText);
+
+			const errorEvent = vi
+				.mocked(analytics.trackEvent)
+				.mock.calls.find(([{ name }]) => name === TRACK_COUNT_SWAP_ERROR);
+
+			assertNonNullish(errorEvent);
+
+			const [{ metadata }] = errorEvent;
+
+			expect(metadata).toEqual(
+				expect.objectContaining({
+					dApp: SwapProvider.RIFT,
+					result_error_type: PLAUSIBLE_EVENT_SWAP_ERROR_TYPES.UNKNOWN
+				})
+			);
+			expect(metadata).not.toHaveProperty('error');
+			expect(JSON.stringify(metadata)).not.toContain(mockBtcAddress);
 		});
 	});
 });

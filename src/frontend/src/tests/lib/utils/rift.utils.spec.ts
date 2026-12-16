@@ -1,3 +1,4 @@
+import { BtcSendValidationError, BtcValidationError } from '$btc/types/btc-send';
 import { ARBITRUM_MAINNET_NETWORK } from '$env/networks/networks-evm/networks.evm.arbitrum.env';
 import { BSC_MAINNET_NETWORK } from '$env/networks/networks-evm/networks.evm.bsc.env';
 import { POLYGON_MAINNET_NETWORK } from '$env/networks/networks-evm/networks.evm.polygon.env';
@@ -14,6 +15,8 @@ import { ETHEREUM_TOKEN, SEPOLIA_TOKEN } from '$env/tokens/tokens.eth.env';
 import { ICP_TOKEN } from '$env/tokens/tokens.icp.env';
 import { SOLANA_TOKEN } from '$env/tokens/tokens.sol.env';
 import type { Erc20Token } from '$eth/types/erc20';
+import { mapSignerCanisterSendBtcError } from '$lib/canisters/signer.errors';
+import { PLAUSIBLE_EVENT_SWAP_ERROR_TYPES } from '$lib/enums/plausible';
 import { RiftSwapRefusedError } from '$lib/types/errors';
 import type { RiftOrder, RiftQuote } from '$lib/types/rift';
 import {
@@ -24,8 +27,10 @@ import {
 	isSameRiftAssetId,
 	riftRouteVenues,
 	riftSwapRefusedMessage,
-	toRiftAssetId
+	toRiftAssetId,
+	toRiftSwapErrorType
 } from '$lib/utils/rift.utils';
+import { mockBtcAddress } from '$tests/mocks/btc.mock';
 import { mockValidErc20Token } from '$tests/mocks/erc20-tokens.mock';
 import en from '$tests/mocks/i18n.mock';
 import {
@@ -279,6 +284,35 @@ describe('rift.utils', () => {
 
 		it('says nothing of any other failure', () => {
 			expect(riftSwapRefusedMessage({ err: new Error('boom'), i18n: en })).toBeUndefined();
+		});
+	});
+
+	describe('toRiftSwapErrorType', () => {
+		it.each([
+			{
+				label: 'a refusal before the deposit',
+				err: new RiftSwapRefusedError('orderRefused', { cause: new Error('0xabc failed') }),
+				expected: PLAUSIBLE_EVENT_SWAP_ERROR_TYPES.QUOTE_REJECTED
+			},
+			{
+				label: 'a BTC balance too low',
+				err: new BtcValidationError(BtcSendValidationError.InsufficientBalance),
+				expected: PLAUSIBLE_EVENT_SWAP_ERROR_TYPES.INSUFFICIENT_FUNDS
+			},
+			{
+				label: 'a BTC balance too low for the fee',
+				err: new BtcValidationError(BtcSendValidationError.InsufficientBalanceForFee),
+				expected: PLAUSIBLE_EVENT_SWAP_ERROR_TYPES.INSUFFICIENT_FUNDS
+			},
+			{
+				label: "the signer's refusal to build the deposit, which names an address",
+				err: mapSignerCanisterSendBtcError({
+					BuildP2wpkhError: { InvalidSourceAddress: { address: mockBtcAddress } }
+				}),
+				expected: PLAUSIBLE_EVENT_SWAP_ERROR_TYPES.UNKNOWN
+			}
+		])('reports $label as $expected', ({ err, expected }) => {
+			expect(toRiftSwapErrorType(err)).toBe(expected);
 		});
 	});
 
