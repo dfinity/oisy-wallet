@@ -88,9 +88,10 @@ in the same PR — that's the
 - **Bound what one user stores in total, not only each item.** Limits per
   item multiply with the number of items. Check the whole list as it will be
   written, the stored and the incoming items together, before writing it:
-  `MAX_EXTERNAL_CONTENT_SOURCE_URL_BYTES_PER_USER` in
-  [`token/service.rs`](../../../src/backend/src/token/service.rs), passed as
-  the `check_list` argument of `add_to_user_token`.
+  `validate_allowed_external_content_source_url_total` in
+  [`token/service.rs`](../../../src/backend/src/token/service.rs) enforces
+  `MAX_EXTERNAL_CONTENT_SOURCE_URL_BYTES_PER_USER` and is passed as the
+  `check_list` argument of `add_to_user_token`.
 - **Keys must decode cheaply.** A `StableBTreeMap` decodes every key it
   compares, so a lookup decodes a few keys in every node on its path.
   Write a key's bytes by hand, as `StoredTokenId` and
