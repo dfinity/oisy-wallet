@@ -41,8 +41,9 @@ multiplier wherever OISY shows or takes an amount of it (see "EVM tokens with a 
 - Balances are scaled where they are read (`loadErc20Balances`), so every reader of `balancesStore`
   already works in the scaled terms. The multiplier of each token read so far is in
   `erc20ScaledUiAmountStore`, keyed by `TokenId`, and `null` for a token without one.
-- An amount returns to raw units where it leaves OISY: `erc20PrepareTransaction` converts with
-  `toErc20TransferAmount`, the fee estimate with `toErc20RawAmount`
+- An amount returns to raw units where it leaves OISY: `send` converts typed amounts with
+  `toErc20TransferAmount`, while `erc20PrepareTransaction` takes raw units. The fee estimate uses
+  `toErc20RawAmount`
   (`$eth/services/erc20-scaled-ui-amount.services.ts`). A provider that takes tokens of several
   chains, as a swap does, is asked with `toRawTokenAmount` and shown with `toScaledTokenAmount`
   (`$lib/services/scaled-ui-amount.services.ts`), which hand each token to its chain's service.
