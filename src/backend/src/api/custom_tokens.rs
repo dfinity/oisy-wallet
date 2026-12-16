@@ -27,13 +27,18 @@ use crate::{
 /// A refused call is not counted, so the trap takes nothing back. A write that is counted and then
 /// turned down is answered with a reject instead ([`reply_or_reject`]), which keeps the count.
 fn check_rate_limit(limiter: &'static LocalKey<RateLimiter>) {
-    if let Err(e) = limiter.with(RateLimiter::check_caller) {
-        ic_cdk::trap(format!(
-            "Rate limit reached: at most {} calls per {} seconds",
-            e.max_calls,
-            e.window_ns / 1_000_000_000
-        ));
-    }
+    let caller = msg_caller();
+    let now_ns = time();
+    limiter.with(|limiter| {
+        if let Err(e) = limiter.check_only(caller, now_ns) {
+            ic_cdk::trap(format!(
+                "Rate limit reached: at most {} calls per {} seconds",
+                e.max_calls,
+                e.window_ns / 1_000_000_000
+            ));
+        }
+        limiter.record(caller, now_ns);
+    });
 }
 
 /// Answers a write made with `manual_reply = true`. When `result` is `Ok`, it sends what
