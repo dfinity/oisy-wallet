@@ -134,6 +134,10 @@ export interface SolSimulationResult {
 	// the keys signing for a multisig: it acts on an account the review does not count as the user's,
 	// so the review refuses it, as it does such a call the message makes itself.
 	signsForMultisig?: boolean;
+	// Whether the run pays into a token account of the user's that someone else can close: such an
+	// account can be closed and opened again for another owner before the transaction runs, which
+	// nothing the review shows would reveal, so the review refuses it.
+	paysAccountOthersCanClose?: boolean;
 	parties: SolTransferParties;
 	// The programs the run calls from inside another program's instruction that are not among the
 	// known ones. Such a call can act on what the user holds in an application, which neither the

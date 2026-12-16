@@ -38,6 +38,7 @@ import {
 	selectSolSimulationAddresses,
 	solClosedAccountsReachWallet,
 	solOpenAppAccountsLostLamports,
+	solPaysAccountOthersCanClose,
 	sortSolProgramsByRun
 } from '$sol/utils/sol-simulation.utils';
 import { solWalletLamportsStated } from '$sol/utils/sol-transaction-summary.utils';
@@ -533,6 +534,9 @@ const simulate = async ({
 			innerInstructions: innerInstructionGroups,
 			userAddress: address
 		}) && { signsForMultisig: true }),
+		...(solPaysAccountOthersCanClose({ preAccounts, postAccounts, userAddress: address }) && {
+			paysAccountOthersCanClose: true
+		}),
 		parties: {
 			...deriveSolTransferParties({
 				legs,

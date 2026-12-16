@@ -641,6 +641,22 @@ describe('wallet-connect.services', () => {
 				expect(result).toEqual(expect.objectContaining({ signsForMultisig: true }));
 			});
 
+			it('should pass on that the run pays into a token account someone else can close', async () => {
+				vi.mocked(simulateSolTransaction).mockResolvedValue({
+					parties: mockParties,
+					unreadPrograms: [],
+					paysAccountOthersCanClose: true
+				});
+
+				const result = await decode({
+					base64EncodedTransactionMessage,
+					networkId,
+					address: mockSolAddress
+				});
+
+				expect(result).toEqual(expect.objectContaining({ paysAccountOthersCanClose: true }));
+			});
+
 			it('should decode without a preview when the simulation yields none', async () => {
 				vi.mocked(simulateSolTransaction).mockResolvedValue({
 					parties: mockParties,
@@ -1457,6 +1473,7 @@ describe('wallet-connect.services', () => {
 			opensAccountBeyondRent: false,
 			keepsBatchWhole: false,
 			signsForMultisig: false,
+			paysAccountOthersCanClose: false,
 			reassignsWallet: false
 		};
 
@@ -1485,6 +1502,7 @@ describe('wallet-connect.services', () => {
 				opensAccountBeyondRent: false,
 				keepsBatchWhole: false,
 				signsForMultisig: false,
+				paysAccountOthersCanClose: false,
 				reassignsWallet: false
 			};
 
@@ -1689,6 +1707,7 @@ describe('wallet-connect.services', () => {
 				opensAccountBeyondRent: false,
 				keepsBatchWhole: false,
 				signsForMultisig: false,
+				paysAccountOthersCanClose: false,
 				reassignsWallet: false
 			};
 
@@ -2409,6 +2428,30 @@ describe('wallet-connect.services', () => {
 		describe('with a token call signed for a multisig inside an instruction', () => {
 			it('should refuse to sign and reject the request', async () => {
 				const result = await sign({ ...mockParams, signsForMultisig: true });
+
+				expect(result).toEqual({ success: false });
+
+				expect(spyToastsError).toHaveBeenCalledWith({
+					msg: { text: en.wallet_connect.error.ambiguous_transaction }
+				});
+
+				expect(executeSign).not.toHaveBeenCalled();
+				expect(sendSignedTransaction).not.toHaveBeenCalled();
+				expect(mockListener.approveRequest).not.toHaveBeenCalled();
+
+				expect(mockListener.rejectRequest).toHaveBeenCalledExactlyOnceWith({
+					topic: mockRequest.topic,
+					id: mockRequest.id,
+					error: UNEXPECTED_ERROR
+				});
+			});
+		});
+
+		// An account somebody else can close can be closed and opened again for another owner before
+		// the message runs, so the run that read it as the user's says nothing about who gets paid.
+		describe('with a payment into a token account someone else can close', () => {
+			it('should refuse to sign and reject the request', async () => {
+				const result = await sign({ ...mockParams, paysAccountOthersCanClose: true });
 
 				expect(result).toEqual({ success: false });
 
