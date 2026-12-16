@@ -24,6 +24,7 @@ import {
 	requoteAtLeast
 } from '$lib/services/lifi-swap-execution.services';
 import { fetchLifiSwapQuote } from '$lib/services/lifi-swap.services';
+import { toScaledTokenAmount } from '$lib/services/scaled-ui-amount.services';
 import { enableSwapDestinationToken } from '$lib/services/swap.services';
 import { i18n } from '$lib/stores/i18n.store';
 import type { LifiBtcOutput } from '$lib/types/lifi';
@@ -210,6 +211,19 @@ export const fetchLifiBtcSwap = async ({
 	// Snapshotted rather than derived at settlement, as for the other providers: the row's terminal
 	// analytics report the value the user swapped at.
 	const sourceTokenExchangeRate = get(exchanges)?.[sourceToken.id]?.usd;
+
+	// The offer stated the minimum in the destination's scaled terms. It is read again right before
+	// signing, as the EVM execution does: with a multiplier changed since the quote, the swap would
+	// guarantee less than the minimum shown.
+	const guaranteedToAmountMin = await toScaledTokenAmount({
+		token: destinationToken,
+		amount: BigInt(quote.estimate.toAmountMin),
+		maxAgeMillis: 0
+	});
+
+	if (guaranteedToAmountMin < offer.receiveOutMinimum) {
+		throw new Error(get(i18n).swap.error.unexpected);
+	}
 
 	let rowId: string | undefined;
 

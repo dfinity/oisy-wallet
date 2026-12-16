@@ -32,6 +32,7 @@ import {
 	lifiBtcSupportedDestinations
 } from '$lib/services/lifi-btc-swap.services';
 import { fetchLifiSwapQuote } from '$lib/services/lifi-swap.services';
+import { toScaledTokenAmount } from '$lib/services/scaled-ui-amount.services';
 import { enableSwapDestinationToken } from '$lib/services/swap.services';
 import { LifiQuoteRejectedError, LifiRouteUnsupportedError } from '$lib/types/errors';
 import { LIFI_EXTERNAL_REF_KEYS } from '$lib/types/lifi';
@@ -86,6 +87,15 @@ vi.mock('$lib/services/active-user-transactions.services', () => ({
 	createActiveUserTransaction: vi.fn(),
 	deleteActiveUserTransaction: vi.fn()
 }));
+
+// Every destination reads as one without a scaled UI amount, unless a case says otherwise.
+vi.mock('$lib/services/scaled-ui-amount.services', async (importOriginal) => {
+	const actual = await importOriginal();
+	return {
+		...(actual as Record<string, unknown>),
+		toScaledTokenAmount: vi.fn()
+	};
+});
 
 vi.mock('$lib/services/swap.services', () => ({
 	enableSwapDestinationToken: vi.fn()
@@ -161,7 +171,40 @@ describe('lifi-btc-swap.services', () => {
 		vi.mocked(deleteActiveUserTransaction).mockResolvedValue(undefined);
 		vi.mocked(bindLifiBtcPayout).mockResolvedValue(undefined);
 		vi.mocked(hasLifiBtcPayoutBinding).mockReturnValue(true);
+		vi.mocked(toScaledTokenAmount).mockImplementation(({ amount }) => Promise.resolve(amount));
 		sendSigned();
+	});
+
+	it('should read the destination again right before signing, on the re-quoted minimum', async () => {
+		const toAmountMin = BigInt(quote.estimate.toAmountMin) + 1n;
+
+		vi.mocked(fetchLifiQuote).mockResolvedValue({
+			...quote,
+			estimate: { ...quote.estimate, toAmountMin: `${toAmountMin}` }
+		});
+
+		await fetchLifiBtcSwap(params);
+
+		expect(toScaledTokenAmount).toHaveBeenCalledExactlyOnceWith({
+			token: ETHEREUM_TOKEN,
+			amount: toAmountMin,
+			maxAgeMillis: 0
+		});
+		expect(vi.mocked(validateBtcSend).mock.invocationCallOrder[0]).toBeLessThan(
+			vi.mocked(toScaledTokenAmount).mock.invocationCallOrder[0]
+		);
+		expect(vi.mocked(toScaledTokenAmount).mock.invocationCallOrder[0]).toBeLessThan(
+			vi.mocked(sendBtcScriptOutputs).mock.invocationCallOrder[0]
+		);
+	});
+
+	it('should sign nothing when the destination now states less than the minimum shown', async () => {
+		vi.mocked(toScaledTokenAmount).mockImplementation(({ amount }) => Promise.resolve(amount / 2n));
+
+		await expect(fetchLifiBtcSwap(params)).rejects.toThrow(en.swap.error.unexpected);
+
+		expect(sendBtcScriptOutputs).not.toHaveBeenCalled();
+		expect(createActiveUserTransaction).not.toHaveBeenCalled();
 	});
 
 	it("should bind the re-quoted deposit's payout before checking its fee", async () => {
