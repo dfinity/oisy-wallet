@@ -361,6 +361,13 @@ it when the selected provider is Rift (transfer-style, as for NEAR Intents).
 5. `enableSwapDestinationToken`, so the payout lands in a token the user can see.
 6. Track `TRACK_COUNT_SWAP_SUBMITTED`. The modal closes and the AUT poller takes over.
 
+A swap that stops before its deposit (`RiftSwapRefusedError`: an expired quote, a refused, unverified
+or in-flight order) says why, and the form comes back with a fresh quote. Every failed Rift swap, in
+either direction, reports an allow-listed category in its `TRACK_COUNT_SWAP_ERROR` event
+(`toRiftSwapErrorType`: `quote_rejected` for those refusals, `insufficient_funds`, else `unknown`),
+never the error's text: Rift's can name the user's addresses, and so can the signer's refusal to build
+the BTC deposit; a node's refusal of an EVM deposit can carry the signed transaction.
+
 ### Execution: EVM → BTC
 
 `fetchRiftEvmSwap`; `SwapEthWizard.svelte` dispatches to it like NEAR Intents (`isTransferNeeded`).
@@ -370,12 +377,16 @@ it when the selected provider is Rift (transfer-style, as for NEAR Intents).
    ERC-20 `transfer`.
    - `send` gains an optional `beforeBroadcast({ hash, nonce })`, as `swap()` has: after signing,
      hash the signed bytes and run the hook before broadcasting; if it rejects, nothing is
-     broadcast. This lands as its own refactor PR with no behaviour change.
+     broadcast. It runs for the send only, never for an approval the send needs first, and stays
+     out of the request the signer signs. This lands as its own refactor PR with no behaviour
+     change.
    - Create the row there, with refs for the deposit hash, nonce and chain id. A second row for the
      same order is refused, and nothing is broadcast
      ([one row per order](#active-user-transactions)). Then re-read the order and broadcast only if
      it still awaits its deposit ([re-check before broadcast](#active-user-transactions)).
    - On `isDefinitiveTransactionRefusal` (`eth/utils/eth-error.utils.ts`), delete the row.
+   - Any other broadcast failure may have relayed the deposit. As on LI.FI's EVM path, the swap goes
+     on as sent and the row settles it: signing again would read the next nonce and could pay twice.
 3. The BTC destination token is native BTC, which is always enabled; no token enabling is needed.
 4. Track `TRACK_COUNT_SWAP_SUBMITTED`. The modal closes.
 
@@ -424,8 +435,9 @@ alone is the same order, so it is accepted.
   frontend check cannot be atomic with the create.
 
 On that refusal, nothing is broadcast. The existing row is kept and **never deleted**, and the swap
-stops with `swap.error.rift_order_in_flight`. After any attempt whose outcome is unclear, the
-reviewed quote is dropped, so a new swap starts from a fresh quote and therefore a new order. A row
+stops with `swap.error.rift_order_in_flight`. After any attempt, whether its deposit went
+out, failed or is unclear, the reviewed quote is dropped, so a new swap, even one with the same
+inputs, starts from a fresh quote and therefore a new order. A row
 deleted after a definitive refusal no longer counts, so a retry on that order is allowed: nothing
 was sent.
 
@@ -439,7 +451,8 @@ once its row is created and right before the deposit is sent, the swap re-reads 
 - It broadcasts only if the order still reads `awaiting_deposit` with no `deposit_tx`.
 - Otherwise it deletes its own row (nothing was sent), broadcasts nothing, and stops with
   `swap.error.rift_order_in_flight`. If the order cannot be read, it does the same but stops with
-  `swap.error.rift_order_refused`.
+  `swap.error.rift_order_refused`. If the order's `deposit_deadline` has passed since its checks
+  (signing takes time), it does the same but stops with `swap.error.rift_quote_expired`.
 
 That closes the gap without new backend state. A row is only terminal once Rift or the source chain
 has settled the first deposit. If Rift saw it, the order no longer reads `awaiting_deposit` with no
@@ -465,7 +478,8 @@ retention policy.
 | `rift_payout_tx`        | learned (`delivered` / `refunded`) | `payout_tx`                            |
 
 `rift_amount_out` is stored **formatted** in the token it was paid in, as `lifi_received_amount` is:
-with `rift_dest_decimals` for a delivery and `rift_source_decimals` for a refund. The decimals are
+with `rift_dest_decimals` for a delivery and `rift_source_decimals` for a refund. It keeps the token's
+full precision, so a refund never reads, rounded, as the whole amount sent. The decimals are
 saved at creation because a disabled custom token's metadata may be gone by the time the order
 settles. An amount that fails to parse or format is left out. The row then shows the destination
 token's symbol with no received amount, as a LI.FI row does without its received pair; the quote's
@@ -488,13 +502,19 @@ disabled.
 The poller runs for every non-terminal Rift row, whatever `RIFT_SWAP_ENABLED` says.
 
 - Each row is read with one `GET /order/{rift_order_id}`, through the
-  [limiter](#rest-client-no-sdk-no-new-dependency), one after another.
-- A tick (every 5 s, `ACTIVE_USER_TRANSACTIONS_POLL_INTERVAL_MILLIS`) reads at most
-  `RIFT_MAX_ORDER_READS_PER_TICK` (3) rows, **least recently read first**. The other providers'
-  pollers run in the same tick, so one provider's round must stay short.
-- A 429 ends the round. The rows it did not reach are the least recently read, so the next round,
-  once `Retry-After` has elapsed, starts with them. No row is starved by one that keeps waiting for
-  its deposit.
+  [limiter](#rest-client-no-sdk-no-new-dependency), one after another. An answer about another
+  order is ignored. The last status seen is stored as `rift_status`, in the same write as any
+  status change, so a terminal row is never written again.
+- A round, at most one per tick (every 5 s, `ACTIVE_USER_TRANSACTIONS_POLL_INTERVAL_MILLIS`), reads
+  at most `RIFT_MAX_ORDER_READS_PER_TICK` (3) rows, **least recently read first**, so that polling
+  never takes all of Rift's budget of one request a second.
+- A 429 ends the round. The row that got it counts as read, so the next round starts with the rows
+  this one did not reach, and no row keeps the others waiting, whether for its deposit or for Rift's
+  rate limit.
+- While the limiter holds requests back after a 429 (`isRiftRateLimited`), a round reads nothing.
+- The loader runs the Rift round beside its tick, behind a guard of its own, rather than awaiting it
+  inside the tick: a read that was already waiting for its turn when a 429 came in waits out the
+  `Retry-After`, which must not hold back the other providers' pollers.
 
 Status mapping (decided 2026-11-25):
 
@@ -508,10 +528,11 @@ Status mapping (decided 2026-11-25):
 | `frozen`                             | `Failed`, `swap.error.rift_order_frozen` (contact Rift support; the order id stays on the row) |
 | network error, 404, unparseable      | no change                                                                                      |
 
-- **An EVM deposit that never reaches Rift.** While the order is `awaiting_deposit`, an EVM row's
-  deposit is also read with `readEvmSourceTxOutcome` (from `rift_deposit_tx`, `rift_deposit_nonce`
-  and `rift_deposit_chain_id`), sharing the tick's `confirmedNonceByChainId`, as the NEAR Intents
-  poller does. A mined deposit that reverted consumed its nonce but sent Rift nothing, and a
+- **An EVM deposit that never reaches Rift.** While the order is `awaiting_deposit`, or once Rift
+  calls it `expired`, an EVM row's deposit is also read with `readEvmSourceTxOutcome` (from
+  `rift_deposit_tx`, `rift_deposit_nonce` and `rift_deposit_chain_id`), as the NEAR Intents poller
+  does, with a `confirmedNonceByChainId` of the Rift round's own, since the round runs beside the
+  tick. A read that fails leaves the row to Rift's status. A mined deposit that reverted consumed its nonce but sent Rift nothing, and a
   replaced one never will. Mapped as `nearIntentsDepositOutcomeToUpdate` maps them:
   - `reverted` → `Failed`, `swap.error.failed_unexpectedly`;
   - `replaced` → `Failed`, `swap.error.swap_replaced_or_dropped`;
@@ -570,8 +591,9 @@ Each PR is atomic and updates `docs/ai/PRODUCT.md` when it changes behaviour.
    `rift.rest.ts` and `rift.ts` types, `rift.utils.ts` asset ids (native ids pinned from a live call),
    the `swapService` stub, `swapProvidersDetails` entry and placeholder logo. No behaviour change.
 3. **BTC → EVM quoting and presentation:** the `btcSwapProviders` entry, quote checks, offer
-   mapping, cadence, `SwapDetailsRift`, `SwapRiftEstimateWarning`, the BTC fee row, their three
-   [i18n keys](#i18n) and the widened gates. The flag is still `false`.
+   mapping, cadence, `SwapDetailsRift`,
+   `SwapRiftEstimateWarning`, the BTC fee row, their three [i18n keys](#i18n) and the widened gates.
+   The flag is still `false`.
 4. **BTC → EVM execution and tracking:** pre-send checks, `fetchRiftBtcSwap`, `SwapBtcWizard`
    dispatch, the poller and utils, loader and item branches, analytics and the error
    [i18n keys](#i18n). The flag becomes `LOCAL || STAGING`.
