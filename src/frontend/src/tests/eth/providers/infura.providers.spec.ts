@@ -153,6 +153,7 @@ describe('infura.providers', () => {
 
 		describe('getTransaction', () => {
 			const hash = `0x${'ab'.repeat(32)}`;
+			const transaction = { hash } as TransactionResponse;
 			const mockGetTransaction = vi.fn();
 
 			beforeEach(() => {
@@ -161,15 +162,69 @@ describe('infura.providers', () => {
 				mockProvider.prototype.getTransaction = mockGetTransaction;
 			});
 
-			// `null` is the node's answer for a transaction it does not know.
-			it.each([null, { hash }])('should return what Infura answers: %o', async (answer) => {
-				mockGetTransaction.mockResolvedValue(answer);
+			it('should return a transaction Infura knows without asking Alchemy', async () => {
+				const { provider, infura } = buildProvider();
 
-				const provider = new InfuraProvider(ETHEREUM_NETWORK);
+				mockGetTransaction.mockResolvedValueOnce(transaction);
 
-				await expect(provider.getTransaction(hash)).resolves.toEqual(answer);
+				await expect(provider.getTransaction(hash)).resolves.toBe(transaction);
 
 				expect(mockGetTransaction).toHaveBeenCalledExactlyOnceWith(hash);
+				expect(mockGetTransaction.mock.contexts[0]).toBe(infura);
+			});
+
+			// The broadcast may have reached the network through Alchemy alone.
+			it('should ask Alchemy when Infura does not know the transaction', async () => {
+				const { provider, infura, alchemy } = buildProvider();
+
+				mockGetTransaction.mockResolvedValueOnce(null).mockResolvedValueOnce(transaction);
+
+				await expect(provider.getTransaction(hash)).resolves.toBe(transaction);
+
+				expect(mockGetTransaction.mock.calls).toEqual([[hash], [hash]]);
+				expect(mockGetTransaction.mock.contexts[0]).toBe(infura);
+				expect(mockGetTransaction.mock.contexts[1]).toBe(alchemy);
+			});
+
+			it('should answer null only when neither provider knows the transaction', async () => {
+				const { provider } = buildProvider();
+
+				mockGetTransaction.mockResolvedValue(null);
+
+				await expect(provider.getTransaction(hash)).resolves.toBeNull();
+
+				expect(mockGetTransaction).toHaveBeenCalledTimes(2);
+			});
+
+			it('should look up once on a network with no second provider', async () => {
+				const { provider } = buildProvider(ROBINHOOD_MAINNET_NETWORK);
+
+				mockGetTransaction.mockResolvedValue(null);
+
+				await expect(provider.getTransaction(hash)).resolves.toBeNull();
+
+				expect(mockGetTransaction).toHaveBeenCalledOnce();
+			});
+
+			// A failed lookup says nothing either way, so it is never turned into "unknown".
+			it('should reject when Infura fails, without asking Alchemy', async () => {
+				const { provider } = buildProvider();
+
+				mockGetTransaction.mockRejectedValueOnce(internalError);
+
+				await expect(provider.getTransaction(hash)).rejects.toBe(internalError);
+
+				expect(mockGetTransaction).toHaveBeenCalledOnce();
+			});
+
+			it('should reject when Alchemy fails after Infura does not know the transaction', async () => {
+				const { provider } = buildProvider();
+
+				mockGetTransaction.mockResolvedValueOnce(null).mockRejectedValueOnce(internalError);
+
+				await expect(provider.getTransaction(hash)).rejects.toBe(internalError);
+
+				expect(mockGetTransaction).toHaveBeenCalledTimes(2);
 			});
 		});
 

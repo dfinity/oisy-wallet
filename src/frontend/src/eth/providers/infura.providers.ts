@@ -270,10 +270,17 @@ export class InfuraProvider {
 	getTransactionReceipt = (hash: string): Promise<TransactionReceipt | null> =>
 		this.provider.getTransactionReceipt(hash);
 
-	// `null` only while the node does not know the transaction at all: one in its mempool is returned
-	// as well as a mined one.
-	getTransaction = (hash: string): Promise<TransactionResponse | null> =>
-		this.provider.getTransaction(hash);
+	// Absence requires both possible submission providers to report the transaction unknown.
+	// Lookup failures propagate so callers cannot count them as evidence of absence.
+	getTransaction = async (hash: string): Promise<TransactionResponse | null> => {
+		const transaction = await this.provider.getTransaction(hash);
+
+		if (nonNullish(transaction) || isNullish(this.fallbackProvider)) {
+			return transaction;
+		}
+
+		return await this.fallbackProvider.getTransaction(hash);
+	};
 
 	// The pending count is the nonce a send signs with, so it falls back when Infura fails it. The
 	// latest count is a confirmed-history read — the one that tells whether a Velora swap was replaced
