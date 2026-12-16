@@ -682,6 +682,27 @@ describe('liquidium-repay.services', () => {
 				);
 			});
 
+			// The same, when the broadcast ends without telling whether the transfer went out.
+			it('records the row again when a poller deleted it before an unclear broadcast', async () => {
+				const unclear = new BtcBroadcastUnconfirmedError({ cause: new Error('timeout') });
+				updateActiveUserTransaction
+					.mockResolvedValueOnce(undefined)
+					.mockRejectedValueOnce({ NotFound: null });
+				broadcastThroughBackend(unclear);
+
+				await expect(run()).rejects.toBe(unclear);
+
+				expect(createActiveUserTransaction).toHaveBeenCalledTimes(2);
+				expect(createActiveUserTransaction.mock.calls[1][0]).toEqual(
+					expect.objectContaining({
+						id: rowId(),
+						externalRefs: expect.arrayContaining([
+							{ key: LIQUIDIUM_EXTERNAL_REF_KEYS.TXID, value: '0xhash' }
+						])
+					})
+				);
+			});
+
 			// The write may have committed with only its answer lost, leaving the txid on the row,
 			// where the poller's cleanup of rows without one could not remove it.
 			it('broadcasts nothing and deletes the row, with retries, when the txid write fails', async () => {
@@ -930,6 +951,31 @@ describe('liquidium-repay.services', () => {
 				expect(
 					activeUserTransactionsServices.deleteUnbroadcastActiveUserTransaction
 				).toHaveBeenCalledExactlyOnceWith({ identity: mockIdentity, id: rowId() });
+				expect(updateActiveUserTransaction).toHaveBeenCalledOnce();
+				expect(submit).not.toHaveBeenCalled();
+			});
+
+			// A poller in another tab read the row before the txid write and deleted it just after: its
+			// delete is not conditional on what it read.
+			it('records the row again, with the txid and nonce, when it was deleted before an unclear broadcast', async () => {
+				const unclear = new EthSubmissionUnconfirmedError(new Error('timeout'));
+				updateActiveUserTransaction
+					.mockResolvedValueOnce(undefined)
+					.mockRejectedValueOnce({ NotFound: null });
+				broadcastEth(unclear);
+
+				await expect(runOn('ETH')).rejects.toBe(unclear);
+
+				expect(createActiveUserTransaction).toHaveBeenCalledTimes(2);
+				expect(createActiveUserTransaction.mock.calls[1][0]).toEqual(
+					expect.objectContaining({
+						id: rowId(),
+						externalRefs: expect.arrayContaining([
+							{ key: LIQUIDIUM_EXTERNAL_REF_KEYS.TXID, value: hash },
+							{ key: LIQUIDIUM_EXTERNAL_REF_KEYS.ETH_NONCE, value: '7' }
+						])
+					})
+				);
 				expect(submit).not.toHaveBeenCalled();
 			});
 
