@@ -1,6 +1,7 @@
 import type {
 	ClaimedVipReward,
 	EligibilityReport,
+	IIDelegationChain,
 	NewVipRewardResponse,
 	ReferrerInfo,
 	_SERVICE as RewardService,
@@ -20,6 +21,7 @@ import {
 	createServices,
 	fromNullable,
 	toNullable,
+	type Nullable,
 	type QueryParams
 } from '@dfinity/utils';
 
@@ -75,21 +77,36 @@ export class RewardCanister extends Canister<RewardService> {
 		return { claimRewardResponse, claimedVipReward: fromNullable(claimedVipReward) };
 	};
 
-	getReferrerInfo = ({ certified = true }: QueryParams): Promise<ReferrerInfo> => {
+	getReferrerInfo = ({
+		certified = true,
+		iiDelegationChain
+	}: QueryParams & { iiDelegationChain: Nullable<IIDelegationChain> }): Promise<ReferrerInfo> => {
 		const { referrer_info } = this.caller({ certified });
 
-		return referrer_info();
+		return referrer_info(iiDelegationChain);
 	};
 
-	setReferrer = (referralCode: number): Promise<SetReferrerResponse> => {
+	setReferrer = ({
+		referralCode,
+		iiDelegationChain
+	}: {
+		referralCode: number;
+		iiDelegationChain: Nullable<IIDelegationChain>;
+	}): Promise<SetReferrerResponse> => {
 		const { set_referrer } = this.caller({ certified: true });
 
-		return set_referrer(referralCode);
+		return set_referrer(referralCode, iiDelegationChain);
 	};
 
-	registerAirdropRecipient = (userSnapshot: UserSnapshot): Promise<void> => {
+	registerAirdropRecipient = ({
+		userSnapshot,
+		iiDelegationChain
+	}: {
+		userSnapshot: UserSnapshot;
+		iiDelegationChain: Nullable<IIDelegationChain>;
+	}): Promise<void> => {
 		const { register_airdrop_recipient } = this.caller({ certified: true });
 
-		return register_airdrop_recipient(userSnapshot);
+		return register_airdrop_recipient(userSnapshot, iiDelegationChain);
 	};
 }

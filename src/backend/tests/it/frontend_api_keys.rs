@@ -18,11 +18,14 @@ use shared::types::{
 use crate::utils::{
     ii::IICanister,
     mock::{CALLER, USER_1},
-    pocketic::{controller, setup, setup_with_ii, PicBackend, PicCanisterTrait},
+    pocketic::{
+        controller, setup, setup_with_ii, PicBackend, PicCanisterTrait, REFUSED_BY_INSPECTION,
+    },
 };
 
 const ETHERSCAN_KEY: &str = "ETHERSCANKEY1234567890ABCDEFGHIJKL";
 const NEXT_ETHERSCAN_KEY: &str = "ETHERSCANKEY0987654321LKJIHGFEDCBA";
+const COINGECKO_KEY: &str = "CG-COINGECKOKEY1234567890A";
 
 fn rotator() -> Principal {
     Principal::from_text(CALLER).expect("valid caller principal")
@@ -35,6 +38,14 @@ fn user() -> Principal {
 fn etherscan_key(key: &str) -> SetFrontendApiKeysRequest {
     SetFrontendApiKeysRequest {
         etherscan_api_key: Some(key.to_string()),
+        coingecko_api_key: None,
+    }
+}
+
+fn coingecko_key(key: &str) -> SetFrontendApiKeysRequest {
+    SetFrontendApiKeysRequest {
+        etherscan_api_key: None,
+        coingecko_api_key: Some(key.to_string()),
     }
 }
 
@@ -79,14 +90,17 @@ fn get_keys(
     )
 }
 
-/// The stored Etherscan key, read by a controller, which needs no delegation chain.
-fn stored_etherscan_key(pic_setup: &PicBackend) -> Option<String> {
+/// The stored keys, read by a controller, which needs no delegation chain.
+fn stored_keys(pic_setup: &PicBackend) -> FrontendApiKeys {
     match get_keys(pic_setup, controller(), None) {
-        Ok(GetFrontendApiKeysResult::Ok(FrontendApiKeys { etherscan_api_key })) => {
-            etherscan_api_key
-        }
+        Ok(GetFrontendApiKeysResult::Ok(keys)) => keys,
         other => panic!("a controller should read the keys; got {other:?}"),
     }
+}
+
+/// The stored Etherscan key, read by a controller, which needs no delegation chain.
+fn stored_etherscan_key(pic_setup: &PicBackend) -> Option<String> {
+    stored_keys(pic_setup).etherscan_api_key
 }
 
 const HOUR_NS: u64 = 60 * 60 * 1_000_000_000;
@@ -123,9 +137,9 @@ fn get_frontend_api_keys_rejects_anonymous_caller() {
 
     assert!(
         result
-            .expect_err("anonymous caller should be rejected by the guard")
-            .contains("Anonymous caller not authorized"),
-        "error message should mention anonymous-caller rejection"
+            .expect_err("anonymous caller should be refused")
+            .contains(REFUSED_BY_INSPECTION),
+        "anonymous reads must be refused by message inspection"
     );
 }
 
@@ -148,6 +162,7 @@ fn get_frontend_api_keys_gives_the_keys_to_a_caller_signed_in_with_ii() {
             get_keys(&pic_setup, caller, Some(chain.clone())),
             Ok(GetFrontendApiKeysResult::Ok(FrontendApiKeys {
                 etherscan_api_key: Some(ETHERSCAN_KEY.to_string()),
+                coingecko_api_key: None,
             }))
         );
     }
@@ -179,6 +194,7 @@ fn get_frontend_api_keys_gives_the_keys_late_in_a_one_hour_delegation() {
         get_keys(&pic_setup, caller, Some(chain)),
         Ok(GetFrontendApiKeysResult::Ok(FrontendApiKeys {
             etherscan_api_key: Some(ETHERSCAN_KEY.to_string()),
+            coingecko_api_key: None,
         }))
     );
 }
@@ -326,6 +342,7 @@ fn set_frontend_api_keys_keeps_a_key_the_request_leaves_out() {
         rotator(),
         SetFrontendApiKeysRequest {
             etherscan_api_key: None,
+            coingecko_api_key: None,
         },
     );
 
@@ -333,6 +350,35 @@ fn set_frontend_api_keys_keeps_a_key_the_request_leaves_out() {
     assert_eq!(
         stored_etherscan_key(&pic_setup),
         Some(ETHERSCAN_KEY.to_string())
+    );
+}
+
+#[test]
+fn set_frontend_api_keys_sets_the_coingecko_key_apart_from_the_etherscan_key() {
+    let pic_setup = setup();
+    set_rotators(&pic_setup, vec![rotator()]).expect("controller should set the rotators");
+    set_keys(&pic_setup, rotator(), etherscan_key(ETHERSCAN_KEY)).expect("rotator should set");
+
+    assert_eq!(
+        set_keys(&pic_setup, rotator(), coingecko_key(COINGECKO_KEY)),
+        Ok(SetFrontendApiKeysResult::Ok)
+    );
+    assert_eq!(
+        stored_keys(&pic_setup),
+        FrontendApiKeys {
+            etherscan_api_key: Some(ETHERSCAN_KEY.to_string()),
+            coingecko_api_key: Some(COINGECKO_KEY.to_string()),
+        }
+    );
+
+    set_keys(&pic_setup, rotator(), etherscan_key(NEXT_ETHERSCAN_KEY))
+        .expect("rotator should replace the Etherscan key");
+    assert_eq!(
+        stored_keys(&pic_setup),
+        FrontendApiKeys {
+            etherscan_api_key: Some(NEXT_ETHERSCAN_KEY.to_string()),
+            coingecko_api_key: Some(COINGECKO_KEY.to_string()),
+        }
     );
 }
 
@@ -438,6 +484,20 @@ fn clear_frontend_api_keys_lets_a_rotator_remove_the_key() {
         Ok(SetFrontendApiKeysResult::Ok)
     );
     assert_eq!(stored_etherscan_key(&pic_setup), None);
+}
+
+#[test]
+fn clear_frontend_api_keys_removes_the_coingecko_key_too() {
+    let pic_setup = setup();
+    set_rotators(&pic_setup, vec![rotator()]).expect("controller should set the rotators");
+    set_keys(&pic_setup, rotator(), etherscan_key(ETHERSCAN_KEY)).expect("rotator should set");
+    set_keys(&pic_setup, rotator(), coingecko_key(COINGECKO_KEY)).expect("rotator should set");
+
+    assert_eq!(
+        clear_keys(&pic_setup, rotator()),
+        Ok(SetFrontendApiKeysResult::Ok)
+    );
+    assert_eq!(stored_keys(&pic_setup), FrontendApiKeys::default());
 }
 
 #[test]
@@ -569,5 +629,120 @@ fn frontend_api_keys_and_rotators_survive_an_upgrade() {
         set_keys(&pic_setup, rotator(), etherscan_key(NEXT_ETHERSCAN_KEY)),
         Ok(SetFrontendApiKeysResult::Ok),
         "the rotator should still be on the list after the upgrade"
+    );
+}
+
+// -------------------------------------------------------------------------------------------------
+// - The cache of checked delegation chains, which every endpoint that requires one shares
+// -------------------------------------------------------------------------------------------------
+
+/// The cycles the backend spends on one read of the keys with `chain`, which must succeed.
+fn cycles_of_a_read(pic_setup: &PicBackend, caller: Principal, chain: &IIDelegationChain) -> u128 {
+    let before = pic_setup.pic.cycle_balance(pic_setup.canister_id);
+    let result = get_keys(pic_setup, caller, Some(chain.clone()));
+    assert!(
+        matches!(result, Ok(GetFrontendApiKeysResult::Ok(_))),
+        "the read should succeed; got {result:?}"
+    );
+    before - pic_setup.pic.cycle_balance(pic_setup.canister_id)
+}
+
+fn assert_refused_as_invalid_chain(result: &Result<GetFrontendApiKeysResult, String>, why: &str) {
+    assert!(
+        matches!(
+            result,
+            Ok(GetFrontendApiKeysResult::Err(
+                GetFrontendApiKeysError::InvalidDelegationChain { .. }
+            ))
+        ),
+        "{why}; got {result:?}"
+    );
+}
+
+/// Verifying Internet Identity's canister signature costs about 1.15B cycles. The backend checks a
+/// session's chain once and remembers it until it expires.
+#[test]
+fn a_sessions_delegation_chain_is_checked_once() {
+    let (pic_setup, ii) = setup_with_ii();
+    // Otherwise the cycles of the start-up work can land in a read measured below.
+    pic_setup.wait_for_startup_work();
+    let (chain, caller) = ii_user(&ii, "checked-once");
+
+    let first = cycles_of_a_read(&pic_setup, caller, &chain);
+    let second = cycles_of_a_read(&pic_setup, caller, &chain);
+
+    assert!(
+        first > 1_000_000_000,
+        "the first read checks the signature: {first}"
+    );
+    assert!(
+        second < 100_000_000,
+        "a later read with the same chain skips it: {second}"
+    );
+}
+
+/// A user signed in on two devices has one principal but a chain per session. Both stay
+/// remembered, so reads that alternate between the sessions skip the check too.
+#[test]
+fn each_of_a_users_sessions_is_checked_once() {
+    let (pic_setup, ii) = setup_with_ii();
+    // Otherwise the cycles of the start-up work can land in a read measured below.
+    pic_setup.wait_for_startup_work();
+
+    let (user_number, device_principal) = ii.register_identity(b"two-sessions-device");
+    let session = |session_pubkey: &[u8]| {
+        ii.get_delegation_chain(
+            user_number,
+            device_principal,
+            session_pubkey,
+            "https://oisy.com",
+            None,
+        )
+    };
+    let laptop = session(b"two-sessions-laptop");
+    let phone = session(b"two-sessions-phone");
+
+    let caller = Principal::self_authenticating(&laptop.public_key);
+    assert_eq!(caller, Principal::self_authenticating(&phone.public_key));
+    assert_ne!(laptop, phone);
+
+    // Each session's first read checks its chain.
+    cycles_of_a_read(&pic_setup, caller, &laptop);
+    cycles_of_a_read(&pic_setup, caller, &phone);
+
+    for (i, chain) in [&laptop, &phone, &laptop].into_iter().enumerate() {
+        let spent = cycles_of_a_read(&pic_setup, caller, chain);
+        assert!(
+            spent < 100_000_000,
+            "read {i} alternating between the sessions skips the check: {spent}"
+        );
+    }
+}
+
+#[test]
+fn a_changed_or_expired_delegation_chain_is_checked_again() {
+    let (pic_setup, ii) = setup_with_ii();
+    // Otherwise the cycles of the start-up work can land in a read measured below.
+    pic_setup.wait_for_startup_work();
+    let (chain, caller) = ii_user(&ii, "checked-again");
+    cycles_of_a_read(&pic_setup, caller, &chain);
+
+    // An earlier expiration keeps the delegation short enough, but II never signed it.
+    let mut changed = chain.clone();
+    changed.delegations[0].delegation.expiration -= 1;
+    assert_refused_as_invalid_chain(
+        &get_keys(&pic_setup, caller, Some(changed)),
+        "a changed chain is checked again",
+    );
+
+    let expiration_ns = chain.delegations[0].delegation.expiration;
+    let now_ns = pic_setup.pic.get_time().as_nanos_since_unix_epoch();
+    pic_setup
+        .pic
+        .advance_time(Duration::from_nanos(expiration_ns - now_ns + 1));
+
+    assert_refused_as_invalid_chain(
+        &get_keys(&pic_setup, caller, Some(chain)),
+        "an expired chain is refused though it passed before",
     );
 }

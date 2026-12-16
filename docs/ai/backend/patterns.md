@@ -112,6 +112,65 @@ Apply with `#[update(guard = "caller_is_X")]` /
 `#[query(guard = "caller_is_X")]`. New guards live in
 `utils/guards.rs`.
 
+## Rate limits — a shared tier only behind the Internet Identity check
+
+Rate-limit every update per caller, in
+[`utils/rate_limiter.rs`](../../../src/backend/src/utils/rate_limiter.rs). A
+tier shared by all callers is what bounds a flood spread over many
+principals, and principals cost nothing to make, so:
+
+- Give a shared tier only to paid work (a vetKD derivation, ledger or HTTP
+  calls), and check it with `TieredRateLimiter::check_caller_verified`. It
+  checks the caller's own tiers, then the shared ones, then runs the Internet
+  Identity check (`delegation::require_caller_ii_delegation`), and records the
+  call in the shared tiers only once that passes. A full shared tier turns a
+  call away before the check runs. A caller the check refuses spends one call
+  of its own budget and none of the shared one, so keys made by a script cannot
+  use the shared tier up for every other caller. The frontend sends
+  `extractIIDelegationChain(identity)` with these calls. Examples: `create_tip`,
+  `get_personal_notes_encrypted_vetkey`, `get_tip_encrypted_vetkey`.
+- When one group of calls must not use up another group's shared budget, give
+  each group a `SharedPool` of its own with
+  `TieredRateLimiter::check_caller_verified_in`. Each pool has the full shared
+  tiers, and the caller's own tiers stay one budget across all pools. Example:
+  `create_tip` counts creates on the ledgers in `LISTED_TIP_LEDGERS` in
+  `SharedPool::ListedLedgers` and every other create in `SharedPool::Common`.
+- Cheap work, or work only on the caller's own records, gets per-caller tiers
+  only (`TieredRateLimiter::without_shared_tiers`): a shared tier there bounds
+  no cost and only lets one person with many principals turn every other caller
+  away. Examples: `claim_tip`, `cancel_tip`, `set_tip_secret`.
+- When someone other than the caller decides whether paid work fails and can
+  be tried again, key its limit by that party. A refused tip payout puts the
+  tip back for its code to be claimed again from any principal, so `claim_tip`
+  charges each payout that does not pay out to the tip's sender
+  (`FAILED_TIP_PAYOUT_RATE_LIMITER`), not to the claimer.
+- A value that is the same for every caller is cached after the first call and
+  gets an ordinary per-caller `RateLimiter`: `get_personal_notes_vetkey_public_key`,
+  `get_tip_vetkey_public_key`.
+
+## Ingress inspection — refuse before the canister pays
+
+The canister pays to accept an ingress message, more for a larger one, before
+the guard runs. `inspect_message` in [`lib.rs`](../../../src/backend/src/lib.rs)
+runs before that at no cost to the canister. It refuses, by the rules in
+[`shared::ingress`](../../../src/shared/src/ingress.rs):
+
+- the anonymous principal, except on `ANONYMOUS_METHODS`, the endpoints
+  without a guard;
+- an argument above `MAX_INGRESS_ARG_BYTES` (160 KiB), on any method.
+
+An endpoint without a guard goes into `ANONYMOUS_METHODS`. An endpoint whose
+valid requests can exceed the cap should take smaller requests (pages,
+batches): the frontend's `splitByBackendArgBytes` splits a batch until each
+call fits, so the largest valid item has to fit on its own, as the transaction
+and custom-token tests check. If an endpoint can't take smaller requests, raise
+the cap together with a test that encodes its largest valid request, as the
+contact test does.
+
+Keep the guards: inspection runs on one node only and never for calls from
+other canisters. It doesn't check registration either, because that node may
+not yet have applied a user's sign-up.
+
 ## Endpoint shape
 
 ```rust
@@ -175,6 +234,15 @@ is nothing to match it against.
   (`TIP_PAYOUT_DEDUP_WINDOW_NS`).
 - `CreatedInFuture` is a plain failure: nothing was written, and the same stamp
   is accepted once the ledger's clock passes it.
+- After an attempt with no answer, let only a retry the ledger can deduplicate
+  follow it: the same stamp **and** the same `to` account. A transfer to
+  another account is a new transaction, so the first payout and the second
+  would both execute. Tips hand a claim left without an answer to its own
+  claimer only (`TipRecord::is_claimable_by`). Past
+  `TIP_PAYOUT_DEDUP_WINDOW_NS` its retry carries a fresh stamp and is a new
+  transaction, which the allowance below keeps from paying twice; a refusal for
+  a used-up allowance then ends the tip, since nothing is left to pay out
+  (`TipRecord::returned_to_unanswered_claim`).
 - Deduplication narrows the ambiguous window; it does not replace the invariant
   that makes a second payout impossible. For tips that is the allowance covering
   exactly one payout. Keep both.
@@ -198,20 +266,42 @@ answers when it likes and with what it likes, so:
 
 - Use `Call::bounded_wait` with a deadline of its own, well below the 300 s
   default. The deadline bounds how long one call holds its reservation.
+  Shorten it as the calls open at once near their cap, gradually rather than
+  in one step, so places come back sooner when they are scarce.
+- Stop calling a canister that missed a deadline for a while, and turn its
+  requests away before any call: a minute the first time, twice as long after
+  each further miss, with misses by calls sent before the pause began counting
+  as one. An answer an hour after the pause last changed halves it, so a
+  canister that recovers, as after a subnet upgrade, is soon back to a short
+  pause. Cap the pause well inside any window in which a request must still be
+  retried, such as the ledger's window for recognising a payout it already
+  holds, or the pause alone can close it.
 - Cap how many such calls are open at once, and turn a request away before its
   call leaves the canister when the cap is reached. How many calls are open
   follows the request rate, so only a cap bounds what is held in total.
+- Keep the calls to canisters you trust, such as well-known ledgers, apart: give
+  them a cap of their own, so calls to other canisters can never take their
+  places.
 - Check the reply's size before decoding it, and stop calling a canister whose
   reply was over the limit. The caller pays for every byte of a reply when it
   arrives (up to 2 MiB, over 5B cycles on a 34-node subnet), so turning the
   reply down saves nothing; not calling that canister again does. Calls already
-  open to it by then still pay, so also cap the calls open to any one canister.
+  open to it by then still pay, so also cap the calls open to any one canister
+  you do not trust. A trusted one needs no such cap: its replies are small, and
+  a cap would only hold back its most used token.
+- Decode the reply with a decoding and a skipping quota (a `DecoderConfig` for
+  `decode_one_with_config`), not with `Response::candid`, which sets neither.
+  The size check bounds the bytes; the quotas bound the work of reading them.
 
-Worked example: `LEDGER_CALL_TIMEOUT_SECONDS`, `LedgerCallSlot` and
-`MAX_LEDGER_REPLY_BYTES` with `check_reply_size` in
-[`tips/icrc2.rs`](../../../src/backend/src/tips/icrc2.rs), with the caps
-`MAX_OPEN_TIP_LEDGER_CALLS` and `MAX_OPEN_CALLS_PER_TIP_LEDGER` in
-[`shared::types::tip`](../../../src/shared/src/types/tip.rs).
+Worked example: `LEDGER_CALL_TIMEOUT_SECONDS`, `LedgerCallSlot`,
+`MAX_LEDGER_REPLY_BYTES` with `check_reply_size`, and `decode_reply` with its
+two quotas in [`tips/icrc2.rs`](../../../src/backend/src/tips/icrc2.rs).
+`LedgerCallSlot` gives the ledgers in `LISTED_TIP_LEDGERS` one share of
+`MAX_OPEN_TIP_LEDGER_CALLS` and every other ledger another, so at most twice
+that is open in total, and holds only unlisted ledgers to
+`MAX_OPEN_CALLS_PER_TIP_LEDGER`. Both caps are in
+[`shared::types::tip`](../../../src/shared/src/types/tip.rs). The deadline per
+call is `ledger_call_timeout_seconds`, and `LedgerPauses` keeps the pauses.
 
 ## Threshold signatures — chain-fusion signer only
 

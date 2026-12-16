@@ -11,8 +11,7 @@ import { ETHEREUM_TOKEN } from '$env/tokens/tokens.eth.env';
 import { ICP_TOKEN } from '$env/tokens/tokens.icp.env';
 import type { Erc20Token } from '$eth/types/erc20';
 import * as backendApi from '$lib/api/backend.api';
-import { ONRAMPER_IDS_GRACE_MS } from '$lib/constants/onramper.constants';
-import { Currency } from '$lib/enums/currency';
+import { ONRAMPER_IDS_WAIT_MS } from '$lib/constants/onramper.constants';
 import type {
 	OnramperIdsByAddress,
 	OnramperIdsLoading,
@@ -27,7 +26,6 @@ import {
 	mapOnramperNetworkWallets,
 	needsOnramperIdLookup,
 	toOnramperTokenParams,
-	type BuildOnramperLinkParams,
 	type OnramperLinkParams
 } from '$lib/utils/onramper.utils';
 import type { SplToken } from '$sol/types/spl';
@@ -42,293 +40,161 @@ import type { Nullish } from '@dfinity/zod-schemas';
 describe('onramper.utils', () => {
 	describe('buildOnramperLink', () => {
 		const mockSignature = 'a'.repeat(64);
+		const mockV2Query =
+			'apiKey=pk_test_x&mode=buy&sigV2=v2%3Aabc%3D%3D&sigV2Timestamp=2026-12-15T10%3A00%3A00.000Z' +
+			'&sigV2Nonce=550e8400-e29b-41d4-a716-446655440000&sigV2Fields=apiKey%2Cmode';
 
-		const linkParams = ({
-			identity,
-			wallets,
-			networkWallets,
-			...params
-		}: Pick<BuildOnramperLinkParams, 'identity' | 'wallets' | 'networkWallets'> &
-			OnramperLinkParams): BuildOnramperLinkParams => ({
-			identity,
-			wallets,
-			networkWallets,
-			toParams: () => params
-		});
+		const networkWallets: OnramperNetworkWallet[] = [
+			{ networkId: 'bitcoin', wallet: mockBtcAddress },
+			{ networkId: 'icp', wallet: mockAccountIdentifierText }
+		];
 
-		// The backend is now the single authority for the signed params: it returns both the
-		// signature and the exact canonical query fragment (`signed_query`) it HMAC'd. buildOnramperLink
-		// appends `signed_query` verbatim, so these specs assert that fragment flows through unchanged
-		// rather than being re-derived from `wallets`/`networkWallets` on the frontend.
-		const mockSignOnramperWidgetUrl = (signedQuery: string) =>
+		const allParams: OnramperLinkParams = {
+			mode: 'buy,sell',
+			defaultCrypto: 'icp',
+			defaultPaymentMethod: 'creditcard',
+			onlyCryptos: ['btc', 'eth', 'icp'],
+			onlyCryptoNetworks: ['bitcoin', 'ethereum'],
+			sell_defaultCrypto: 'eth',
+			sell_onlyCryptos: ['eth'],
+			sell_onlyCryptoNetworks: ['ethereum'],
+			supportRecurringPayments: true,
+			enableCountrySelector: false,
+			themeName: 'dark'
+		};
+
+		const minimalParams: OnramperLinkParams = {
+			mode: 'buy',
+			onlyCryptos: [],
+			onlyCryptoNetworks: [],
+			sell_onlyCryptos: [],
+			supportRecurringPayments: false,
+			enableCountrySelector: true,
+			themeName: 'dark'
+		};
+
+		const mockSignedV2 = () =>
 			vi
-				.spyOn(backendApi, 'signOnramperWidgetUrl')
-				.mockResolvedValue({ signature: mockSignature, signed_query: signedQuery });
+				.spyOn(backendApi, 'signOnramperWidgetUrlV2')
+				.mockResolvedValue({ V2: { query: mockV2Query } });
+
+		// The backend signs with V1 until it holds a V2 key: only the network wallets, which it returns
+		// as the exact fragment it signed.
+		const mockSignedV1 = (signedQuery: string) =>
+			vi
+				.spyOn(backendApi, 'signOnramperWidgetUrlV2')
+				.mockResolvedValue({ V1: { signature: mockSignature, signed_query: signedQuery } });
 
 		afterEach(() => {
 			vi.restoreAllMocks();
 		});
 
-		it('should build the correct URL with all parameters', async () => {
-			const signedQuery =
-				`networkWallets=bitcoin:${mockBtcAddress},icp:${mockAccountIdentifierText}` +
-				`&wallets=btc:${mockBtcAddress},icp:${mockAccountIdentifierText}`;
-			mockSignOnramperWidgetUrl(signedQuery);
+		it('sends the API key and every parameter but the theme to be signed', async () => {
+			mockSignedV2();
 
-			const params = linkParams({
+			await buildOnramperLink({
 				identity: mockIdentity,
-				mode: 'buy',
-				defaultFiat: Currency.USD,
-				defaultCrypto: 'icp',
-				onlyCryptos: ['btc', 'eth', 'icp'],
-				onlyCryptoNetworks: ['bitcoin', 'ethereum'],
-				wallets: [
-					{ cryptoId: 'btc', wallet: mockBtcAddress },
-					{ cryptoId: 'icp', wallet: mockAccountIdentifierText }
-				],
-				networkWallets: [
-					{ networkId: 'bitcoin', wallet: mockBtcAddress },
-					{ networkId: 'icp', wallet: mockAccountIdentifierText }
-				],
-				supportRecurringPayments: true,
-				enableCountrySelector: false,
-				themeName: 'dark'
+				networkWallets,
+				toParams: () => allParams
 			});
 
-			const expectedUrl =
-				`${ONRAMPER_BASE_URL}?apiKey=${ONRAMPER_API_KEY}` +
-				`&mode=buy&defaultFiat=usd&defaultCrypto=icp` +
-				`&onlyCryptos=btc,eth,icp&onlyCryptoNetworks=bitcoin,ethereum` +
-				`&supportRecurringPayments=true&enableCountrySelector=false` +
-				`&themeName=dark` +
-				`&${signedQuery}` +
-				`&signature=${mockSignature}`;
-
-			const result = await buildOnramperLink(params);
-
-			expect(result).toBe(expectedUrl);
-			expect(backendApi.signOnramperWidgetUrl).toHaveBeenCalledWith({
+			expect(backendApi.signOnramperWidgetUrlV2).toHaveBeenCalledExactlyOnceWith({
 				identity: mockIdentity,
-				wallets: params.wallets,
-				networkWallets: params.networkWallets
+				networkWallets,
+				params: {
+					apiKey: ONRAMPER_API_KEY,
+					mode: 'buy,sell',
+					defaultCrypto: 'icp',
+					defaultPaymentMethod: 'creditcard',
+					onlyCryptos: 'btc,eth,icp',
+					onlyCryptoNetworks: 'bitcoin,ethereum',
+					sell_defaultCrypto: 'eth',
+					sell_onlyCryptos: 'eth',
+					sell_onlyCryptoNetworks: 'ethereum',
+					supportRecurringPayments: 'true',
+					enableCountrySelector: 'false'
+				}
 			});
 		});
 
-		it('should build the correct URL with only required parameters', async () => {
-			const signedQuery = `networkWallets=bitcoin:${mockBtcAddress}&wallets=btc:${mockBtcAddress}`;
-			mockSignOnramperWidgetUrl(signedQuery);
+		it('leaves out the parameters without a value and the empty lists', async () => {
+			mockSignedV2();
 
-			const params = linkParams({
+			await buildOnramperLink({
 				identity: mockIdentity,
-				mode: 'buy',
-				defaultFiat: Currency.EUR,
-				onlyCryptos: ['btc'],
-				onlyCryptoNetworks: ['bitcoin'],
-				wallets: [{ cryptoId: 'btc', wallet: mockBtcAddress }],
-				networkWallets: [{ networkId: 'bitcoin', wallet: mockBtcAddress }],
-				supportRecurringPayments: false,
-				enableCountrySelector: true,
-				themeName: 'dark'
-			});
-
-			const expectedUrl =
-				`${ONRAMPER_BASE_URL}?apiKey=${ONRAMPER_API_KEY}` +
-				`&mode=buy&defaultFiat=eur` +
-				`&onlyCryptos=btc&onlyCryptoNetworks=bitcoin` +
-				`&supportRecurringPayments=false&enableCountrySelector=true` +
-				`&themeName=dark` +
-				`&${signedQuery}` +
-				`&signature=${mockSignature}`;
-
-			const result = await buildOnramperLink(params);
-
-			expect(result).toBe(expectedUrl);
-		});
-
-		it('should add the sell_* parameters for the Sell tab', async () => {
-			const signedQuery = `networkWallets=bitcoin:${mockBtcAddress}&wallets=btc:${mockBtcAddress}`;
-			mockSignOnramperWidgetUrl(signedQuery);
-
-			const params = linkParams({
-				identity: mockIdentity,
-				mode: 'buy,sell',
-				defaultFiat: Currency.EUR,
-				defaultCrypto: 'eth',
-				onlyCryptos: ['btc', 'eth'],
-				onlyCryptoNetworks: ['bitcoin', 'ethereum'],
-				sell_defaultFiat: Currency.EUR,
-				sell_defaultCrypto: 'eth',
-				sell_onlyCryptos: ['btc', 'eth'],
-				sell_onlyCryptoNetworks: ['bitcoin', 'ethereum'],
-				wallets: [{ cryptoId: 'btc', wallet: mockBtcAddress }],
-				networkWallets: [{ networkId: 'bitcoin', wallet: mockBtcAddress }],
-				supportRecurringPayments: true,
-				enableCountrySelector: true,
-				themeName: 'dark'
-			});
-
-			const expectedUrl =
-				`${ONRAMPER_BASE_URL}?apiKey=${ONRAMPER_API_KEY}` +
-				`&mode=buy,sell&defaultFiat=eur&defaultCrypto=eth` +
-				`&onlyCryptos=btc,eth&onlyCryptoNetworks=bitcoin,ethereum` +
-				`&sell_defaultFiat=eur&sell_defaultCrypto=eth` +
-				`&sell_onlyCryptos=btc,eth&sell_onlyCryptoNetworks=bitcoin,ethereum` +
-				`&supportRecurringPayments=true&enableCountrySelector=true` +
-				`&themeName=dark` +
-				`&${signedQuery}` +
-				`&signature=${mockSignature}`;
-
-			const result = await buildOnramperLink(params);
-
-			expect(result).toBe(expectedUrl);
-		});
-
-		it('should handle empty wallets array', async () => {
-			mockSignOnramperWidgetUrl('');
-
-			const params = linkParams({
-				identity: mockIdentity,
-				mode: 'buy',
-				defaultFiat: Currency.EUR,
-				onlyCryptos: ['btc', 'eth'],
-				onlyCryptoNetworks: ['bitcoin', 'ethereum'],
-				wallets: [],
 				networkWallets: [],
-				supportRecurringPayments: false,
-				enableCountrySelector: true,
-				themeName: 'dark'
+				toParams: () => minimalParams
 			});
 
-			const expectedUrl =
-				`${ONRAMPER_BASE_URL}?apiKey=${ONRAMPER_API_KEY}` +
-				`&mode=buy&defaultFiat=eur` +
-				`&onlyCryptos=btc,eth&onlyCryptoNetworks=bitcoin,ethereum` +
-				`&supportRecurringPayments=false&enableCountrySelector=true` +
-				`&themeName=dark` +
-				`&signature=${mockSignature}`;
-
-			const result = await buildOnramperLink(params);
-
-			expect(result).toBe(expectedUrl);
-		});
-
-		it('should handle only crypto wallets array', async () => {
-			const signedQuery = `wallets=btc:${mockBtcAddress}`;
-			mockSignOnramperWidgetUrl(signedQuery);
-
-			const params = linkParams({
+			expect(backendApi.signOnramperWidgetUrlV2).toHaveBeenCalledExactlyOnceWith({
 				identity: mockIdentity,
-				mode: 'buy',
-				defaultFiat: Currency.EUR,
-				onlyCryptos: ['btc', 'eth'],
-				onlyCryptoNetworks: ['bitcoin', 'ethereum'],
-				wallets: [{ cryptoId: 'btc', wallet: mockBtcAddress }],
 				networkWallets: [],
-				supportRecurringPayments: false,
-				enableCountrySelector: true,
-				themeName: 'dark'
+				params: {
+					apiKey: ONRAMPER_API_KEY,
+					mode: 'buy',
+					supportRecurringPayments: 'false',
+					enableCountrySelector: 'true'
+				}
 			});
-
-			const expectedUrl =
-				`${ONRAMPER_BASE_URL}?apiKey=${ONRAMPER_API_KEY}` +
-				`&mode=buy&defaultFiat=eur` +
-				`&onlyCryptos=btc,eth&onlyCryptoNetworks=bitcoin,ethereum` +
-				`&supportRecurringPayments=false&enableCountrySelector=true` +
-				`&themeName=dark` +
-				`&${signedQuery}` +
-				`&signature=${mockSignature}`;
-
-			const result = await buildOnramperLink(params);
-
-			expect(result).toBe(expectedUrl);
 		});
 
-		it('should handle only network wallets array', async () => {
-			const signedQuery = `networkWallets=bitcoin:${mockBtcAddress}`;
-			mockSignOnramperWidgetUrl(signedQuery);
+		it('builds the link from the V2-signed query and the theme', async () => {
+			mockSignedV2();
 
-			const params = linkParams({
-				identity: mockIdentity,
-				mode: 'buy',
-				defaultFiat: Currency.EUR,
-				onlyCryptos: ['btc', 'eth'],
-				onlyCryptoNetworks: ['bitcoin', 'ethereum'],
-				wallets: [],
-				networkWallets: [{ networkId: 'bitcoin', wallet: mockBtcAddress }],
-				supportRecurringPayments: false,
-				enableCountrySelector: true,
-				themeName: 'dark'
-			});
-
-			const expectedUrl =
-				`${ONRAMPER_BASE_URL}?apiKey=${ONRAMPER_API_KEY}` +
-				`&mode=buy&defaultFiat=eur` +
-				`&onlyCryptos=btc,eth&onlyCryptoNetworks=bitcoin,ethereum` +
-				`&supportRecurringPayments=false&enableCountrySelector=true` +
-				`&themeName=dark` +
-				`&${signedQuery}` +
-				`&signature=${mockSignature}`;
-
-			const result = await buildOnramperLink(params);
-
-			expect(result).toBe(expectedUrl);
+			await expect(
+				buildOnramperLink({ identity: mockIdentity, networkWallets, toParams: () => allParams })
+			).resolves.toBe(`${ONRAMPER_BASE_URL}?${mockV2Query}&themeName=dark`);
 		});
 
-		it('should handle empty onlyCryptos and onlyCryptoNetworks arrays', async () => {
-			const signedQuery = `networkWallets=bitcoin:${mockBtcAddress}&wallets=btc:${mockBtcAddress}`;
-			mockSignOnramperWidgetUrl(signedQuery);
+		it('builds the link from the V1 signature while the backend holds no V2 key', async () => {
+			const signedQuery = `networkWallets=bitcoin:${mockBtcAddress},icp:${mockAccountIdentifierText}`;
+			mockSignedV1(signedQuery);
 
-			const params = linkParams({
-				identity: mockIdentity,
-				mode: 'buy',
-				defaultFiat: Currency.USD,
-				onlyCryptos: [],
-				onlyCryptoNetworks: [],
-				wallets: [{ cryptoId: 'btc', wallet: mockBtcAddress }],
-				networkWallets: [{ networkId: 'bitcoin', wallet: mockBtcAddress }],
-				supportRecurringPayments: false,
-				enableCountrySelector: true,
-				themeName: 'dark'
-			});
-
-			const expectedUrl =
+			await expect(
+				buildOnramperLink({ identity: mockIdentity, networkWallets, toParams: () => allParams })
+			).resolves.toBe(
 				`${ONRAMPER_BASE_URL}?apiKey=${ONRAMPER_API_KEY}` +
-				`&mode=buy&defaultFiat=usd` +
-				`&supportRecurringPayments=false&enableCountrySelector=true` +
-				`&themeName=dark` +
-				`&${signedQuery}` +
-				`&signature=${mockSignature}`;
+					`&mode=buy,sell&defaultCrypto=icp&defaultPaymentMethod=creditcard` +
+					`&onlyCryptos=btc,eth,icp&onlyCryptoNetworks=bitcoin,ethereum` +
+					`&sell_defaultCrypto=eth&sell_onlyCryptos=eth&sell_onlyCryptoNetworks=ethereum` +
+					`&supportRecurringPayments=true&enableCountrySelector=false&themeName=dark` +
+					`&${signedQuery}` +
+					`&signature=${mockSignature}`
+			);
+		});
 
-			const result = await buildOnramperLink(params);
+		it('adds no signed fragment with V1 when there are no network wallets', async () => {
+			mockSignedV1('');
 
-			expect(result).toBe(expectedUrl);
+			await expect(
+				buildOnramperLink({
+					identity: mockIdentity,
+					networkWallets: [],
+					toParams: () => minimalParams
+				})
+			).resolves.toBe(
+				`${ONRAMPER_BASE_URL}?apiKey=${ONRAMPER_API_KEY}` +
+					`&mode=buy&supportRecurringPayments=false&enableCountrySelector=true&themeName=dark` +
+					`&signature=${mockSignature}`
+			);
 		});
 
 		it('propagates errors from the backend signing call', async () => {
-			vi.spyOn(backendApi, 'signOnramperWidgetUrl').mockRejectedValue(
-				new Error('OnRamper signing secret is not configured on the backend canister.')
+			vi.spyOn(backendApi, 'signOnramperWidgetUrlV2').mockRejectedValue(
+				new Error('No OnRamper signing key or secret is configured on the backend canister.')
 			);
 
-			const params = linkParams({
-				identity: mockIdentity,
-				mode: 'buy',
-				defaultFiat: Currency.USD,
-				onlyCryptos: [],
-				onlyCryptoNetworks: [],
-				wallets: [{ cryptoId: 'btc', wallet: mockBtcAddress }],
-				networkWallets: [],
-				supportRecurringPayments: false,
-				enableCountrySelector: true,
-				themeName: 'dark'
-			});
-
-			await expect(buildOnramperLink(params)).rejects.toThrow(
-				/OnRamper signing secret is not configured/
-			);
+			await expect(
+				buildOnramperLink({
+					identity: mockIdentity,
+					networkWallets,
+					toParams: () => minimalParams
+				})
+			).rejects.toThrow(/No OnRamper signing key or secret is configured/);
 		});
 
 		describe('with ids from OnRamper lists', () => {
-			const minimalParams: OnramperLinkParams = {
+			const listParams: OnramperLinkParams = {
 				mode: 'buy,sell',
 				onlyCryptos: ['aave_ethereum'],
 				onlyCryptoNetworks: ['ethereum'],
@@ -348,7 +214,7 @@ describe('onramper.utils', () => {
 			beforeEach(() => {
 				vi.useFakeTimers();
 
-				mockSignOnramperWidgetUrl('');
+				mockSignedV2();
 			});
 
 			afterEach(() => {
@@ -356,13 +222,12 @@ describe('onramper.utils', () => {
 			});
 
 			const build = (onramperIds?: OnramperIdsLoading) => {
-				const toParams = vi.fn(() => minimalParams);
+				const toParams = vi.fn(() => listParams);
 
 				const state: { url?: string } = {};
 
 				const link = buildOnramperLink({
 					identity: mockIdentity,
-					wallets: [],
 					networkWallets: [],
 					onramperIds,
 					toParams
@@ -374,23 +239,18 @@ describe('onramper.utils', () => {
 				return { toParams, state, link };
 			};
 
-			it('passes the lists that came in while the backend signed', async () => {
+			it('signs with the lists that came in', async () => {
 				const { toParams, link } = build({
 					buy: Promise.resolve(buyIds),
 					sell: Promise.resolve(sellIds)
 				});
 
-				await expect(link).resolves.toBe(
-					`${ONRAMPER_BASE_URL}?apiKey=${ONRAMPER_API_KEY}` +
-						`&mode=buy,sell&onlyCryptos=aave_ethereum&onlyCryptoNetworks=ethereum` +
-						`&supportRecurringPayments=false&enableCountrySelector=false&themeName=dark` +
-						`&signature=${mockSignature}`
-				);
+				await expect(link).resolves.toBe(`${ONRAMPER_BASE_URL}?${mockV2Query}&themeName=dark`);
 
 				expect(toParams).toHaveBeenCalledExactlyOnceWith({ buy: buyIds, sell: sellIds });
 			});
 
-			it('builds the link right away when no list is loading', async () => {
+			it('signs right away when no list is loading', async () => {
 				const { toParams, link } = build();
 
 				await link;
@@ -398,40 +258,44 @@ describe('onramper.utils', () => {
 				expect(toParams).toHaveBeenCalledExactlyOnceWith(undefined);
 			});
 
-			it('uses lists that arrive within the grace after the signing', async () => {
+			it('waits for lists that arrive in time before signing', async () => {
 				const { toParams, state, link } = build({
-					buy: arriving({ ids: buyIds, after: ONRAMPER_IDS_GRACE_MS - 1 }),
-					sell: arriving({ ids: sellIds, after: ONRAMPER_IDS_GRACE_MS - 1 })
+					buy: arriving({ ids: buyIds, after: ONRAMPER_IDS_WAIT_MS - 1 }),
+					sell: arriving({ ids: sellIds, after: ONRAMPER_IDS_WAIT_MS - 1 })
 				});
 
-				await vi.advanceTimersByTimeAsync(ONRAMPER_IDS_GRACE_MS - 2);
+				await vi.advanceTimersByTimeAsync(ONRAMPER_IDS_WAIT_MS - 2);
 
 				expect(state.url).toBeUndefined();
+				expect(backendApi.signOnramperWidgetUrlV2).not.toHaveBeenCalled();
 
 				await vi.advanceTimersByTimeAsync(1);
 				await link;
 
 				expect(toParams).toHaveBeenCalledExactlyOnceWith({ buy: buyIds, sell: sellIds });
+				expect(backendApi.signOnramperWidgetUrlV2).toHaveBeenCalledOnce();
 			});
 
-			it('builds the link without the lists once the grace is over', async () => {
+			it('signs without the lists once the wait is over', async () => {
 				const { toParams, state, link } = build({ buy: never, sell: never });
 
-				await vi.advanceTimersByTimeAsync(ONRAMPER_IDS_GRACE_MS - 1);
+				await vi.advanceTimersByTimeAsync(ONRAMPER_IDS_WAIT_MS - 1);
 
 				expect(state.url).toBeUndefined();
 				expect(toParams).not.toHaveBeenCalled();
+				expect(backendApi.signOnramperWidgetUrlV2).not.toHaveBeenCalled();
 
 				await vi.advanceTimersByTimeAsync(1);
 				await link;
 
 				expect(toParams).toHaveBeenCalledExactlyOnceWith({ buy: undefined, sell: undefined });
+				expect(backendApi.signOnramperWidgetUrlV2).toHaveBeenCalledOnce();
 			});
 
 			it('keeps a list that came in when the other is late', async () => {
 				const { toParams, state, link } = build({ buy: Promise.resolve(buyIds), sell: never });
 
-				await vi.advanceTimersByTimeAsync(ONRAMPER_IDS_GRACE_MS - 1);
+				await vi.advanceTimersByTimeAsync(ONRAMPER_IDS_WAIT_MS - 1);
 
 				expect(state.url).toBeUndefined();
 
