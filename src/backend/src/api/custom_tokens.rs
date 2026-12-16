@@ -1,3 +1,5 @@
+use std::thread::LocalKey;
+
 use ic_cdk::{
     api::{msg_caller, time},
     update,
@@ -12,8 +14,28 @@ use crate::{
     state::{mutate_state, read_state},
     token::{self, MAX_EXTERNAL_CONTENT_SOURCE_URL_BYTES_PER_USER, MAX_TOKEN_LIST_LENGTH},
     types::StoredPrincipal,
-    utils::guards::caller_is_registered_user,
+    utils::{
+        guards::caller_is_registered_user,
+        rate_limiter::{
+            RateLimiter, CUSTOM_TOKEN_WRITE_RATE_LIMITER, LIST_CUSTOM_TOKENS_RATE_LIMITER,
+        },
+    },
 };
+
+/// Traps when the caller has no calls left in `limiter`.
+///
+/// A refused call is not counted. A call that is counted and traps later (version, length or size
+/// checks) has its count taken back with the trap; the work before those checks is bounded by
+/// [`MAX_EXTERNAL_CONTENT_SOURCE_URL_BYTES_PER_USER`] and [`MAX_TOKEN_LIST_LENGTH`].
+fn check_rate_limit(limiter: &'static LocalKey<RateLimiter>) {
+    if let Err(e) = limiter.with(RateLimiter::check_caller) {
+        ic_cdk::trap(format!(
+            "Rate limit reached: at most {} calls per {} seconds",
+            e.max_calls,
+            e.window_ns / 1_000_000_000
+        ));
+    }
+}
 
 /// Traps when `tokens`, the caller's whole list as it would be written, hold more than
 /// [`MAX_EXTERNAL_CONTENT_SOURCE_URL_BYTES_PER_USER`] bytes of
@@ -71,6 +93,8 @@ fn validate_allowed_external_content_source_urls(token: &CustomToken) {
 /// Add or update custom token for the user.
 #[update(guard = "caller_is_registered_user")]
 pub fn set_custom_token(token: CustomToken) {
+    check_rate_limit(&CUSTOM_TOKEN_WRITE_RATE_LIMITER);
+
     validate_allowed_external_content_source_urls(&token);
 
     let stored_principal = StoredPrincipal(msg_caller());
@@ -92,6 +116,8 @@ pub fn set_custom_token(token: CustomToken) {
 
 #[update(guard = "caller_is_registered_user")]
 pub fn set_many_custom_tokens(tokens: Vec<CustomToken>) {
+    check_rate_limit(&CUSTOM_TOKEN_WRITE_RATE_LIMITER);
+
     let tokens = tokens.into_boxed_slice();
 
     if tokens.len() > MAX_TOKEN_LIST_LENGTH {
@@ -124,6 +150,8 @@ pub fn set_many_custom_tokens(tokens: Vec<CustomToken>) {
 /// Remove custom token for the user.
 #[update(guard = "caller_is_registered_user")]
 pub fn remove_custom_token(token: CustomToken) {
+    check_rate_limit(&CUSTOM_TOKEN_WRITE_RATE_LIMITER);
+
     let CustomToken { token, .. } = token;
 
     let stored_principal = StoredPrincipal(msg_caller());
@@ -153,6 +181,8 @@ pub fn remove_custom_token(token: CustomToken) {
 #[update(guard = "caller_is_registered_user")]
 #[must_use]
 pub fn list_custom_tokens() -> Vec<CustomToken> {
+    check_rate_limit(&LIST_CUSTOM_TOKENS_RATE_LIMITER);
+
     let stored_principal = StoredPrincipal(msg_caller());
 
     let tokens = read_state(|s| s.custom_token.get(&stored_principal).unwrap_or_default().0);

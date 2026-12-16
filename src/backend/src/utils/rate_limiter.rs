@@ -81,6 +81,18 @@ thread_local! {
     pub(crate) static SAVE_USER_TRANSACTIONS_RATE_LIMITER: RateLimiter =
         RateLimiter::new(30, 60 * 1_000_000_000);
 
+    /// Rate-limits `set_custom_token`, `set_many_custom_tokens` and `remove_custom_token`
+    /// together: max 30 calls per caller per minute. The wallet saves a set of tokens in one
+    /// call, and the suggested tokens (at most 15) in one call each.
+    pub(crate) static CUSTOM_TOKEN_WRITE_RATE_LIMITER: RateLimiter =
+        RateLimiter::new(30, 60 * 1_000_000_000);
+
+    /// Rate-limits `list_custom_tokens`: max 120 calls per caller per minute. After a save the
+    /// wallet loads the list again for every token standard, as a query and as an update, which
+    /// is about 16 calls for one save.
+    pub(crate) static LIST_CUSTOM_TOKENS_RATE_LIMITER: RateLimiter =
+        RateLimiter::new(120, 60 * 1_000_000_000);
+
     /// Rate-limits `set_personal_note`: max 30 calls per caller per minute.
     /// Generous — a single `set` covers both add and edit — while bounding write
     /// abuse of the encrypted store.
