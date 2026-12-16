@@ -101,24 +101,6 @@ const hideTokenByKey = (token: SaveCustomTokenWithKey) => {
 	assertNever(token.networkKey, `Unexpected networkKey: ${token.networkKey}`);
 };
 
-// They load their metadata with a query first and then certified.
-const icCustomTokenProcessors: ((params: LoadCustomTokenParams) => Promise<void>)[] = [
-	processIcrcCustomTokens,
-	processExtCustomTokens,
-	// TODO: add Dip721 here (and in the tests)
-	processIcPunksCustomTokens,
-	processIcrc7CustomTokens
-];
-
-// Their metadata does not depend on the certified flag.
-const ercSplCustomTokenProcessors: ((params: ProcessCustomTokenParams) => Promise<void>)[] = [
-	processErc20CustomTokens,
-	processErc4626CustomTokens,
-	processErc721CustomTokens,
-	processErc1155CustomTokens,
-	processSplCustomTokens
-];
-
 // Loads the list once for every standard, as `LoaderTokens` does; the list call is certified. The
 // ICRC, EXT, ICPunks and ICRC-7 processors get an uncertified pass and then a certified one, for their
 // metadata, side by side, so a slow one does not hold up the others. The ERC and SPL processors get one
@@ -127,6 +109,26 @@ const ercSplCustomTokenProcessors: ((params: ProcessCustomTokenParams) => Promis
 // fail the save, which has already run. A failed cache write does not count as a failed load, since
 // the list has arrived.
 const reloadAllCustomTokens = async ({ identity }: { identity: Identity }) => {
+	// Built here, not when the module loads: `erc4626.services` imports this module, so an import
+	// could still be unset at that point.
+	// They load their metadata with a query first and then certified.
+	const icCustomTokenProcessors: ((params: LoadCustomTokenParams) => Promise<void>)[] = [
+		processIcrcCustomTokens,
+		processExtCustomTokens,
+		// TODO: add Dip721 here (and in the tests)
+		processIcPunksCustomTokens,
+		processIcrc7CustomTokens
+	];
+
+	// Their metadata does not depend on the certified flag.
+	const ercSplCustomTokenProcessors: ((params: ProcessCustomTokenParams) => Promise<void>)[] = [
+		processErc20CustomTokens,
+		processErc4626CustomTokens,
+		processErc721CustomTokens,
+		processErc1155CustomTokens,
+		processSplCustomTokens
+	];
+
 	let tokens: CustomToken[];
 
 	try {
