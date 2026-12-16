@@ -1003,6 +1003,7 @@ mod save_user_transactions_request {
     use candid::{Decode, Encode, Nat, Principal};
 
     use crate::{
+        ingress::MAX_INGRESS_ARG_BYTES,
         types::{
             custom_token::{ErcTokenId, SplTokenId},
             token_id::TokenId,
@@ -1391,6 +1392,25 @@ mod save_user_transactions_request {
         .flatten()
         .collect::<Vec<_>>()
     );
+
+    /// Message inspection refuses a `save_user_transactions` argument above
+    /// `MAX_INGRESS_ARG_BYTES` before the backend decodes it. The frontend splits a batch until
+    /// each call fits, down to a single transaction, so the largest valid transaction has to fit on
+    /// its own: every field at its cap, under the longest token id of its chain.
+    #[test]
+    fn the_largest_valid_transaction_fits_the_ingress_cap() {
+        for (vector, token_id) in accepted_at_caps().into_iter().zip([erc20(), spl()]) {
+            let request = save(token_id, vector.input.transactions);
+            request.validate().expect(vector.description);
+
+            let bytes = Encode!(&request).unwrap().len();
+            assert!(
+                bytes <= MAX_INGRESS_ARG_BYTES,
+                "{}: {bytes} bytes, above the ingress cap of {MAX_INGRESS_ARG_BYTES}.",
+                vector.description
+            );
+        }
+    }
 }
 
 mod frontend_api_keys {

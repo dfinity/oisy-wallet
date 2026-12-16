@@ -90,8 +90,8 @@
 				: PLAUSIBLE_EVENT_ONRAMPER_ERROR_TYPES.SIGNING_FAILED;
 
 	// Resolve the signed widget URL through the backend canister whenever the inputs change. Build
-	// the link asynchronously (the canister returns the HMAC over the sensitive parameters) and
-	// guard against late resolutions overwriting newer state via a cancellation token.
+	// the link asynchronously (the canister signs the parameters) and guard against late
+	// resolutions overwriting newer state via a cancellation token.
 	$effect(() => {
 		const currentIdentity = $authIdentity;
 		if (isNullish(currentIdentity)) {
@@ -116,9 +116,8 @@
 
 		buildOnramperLink({
 			identity: currentIdentity,
-			wallets: [],
 			networkWallets,
-			// Started before the signing call, so that the lists load while the backend signs.
+			// The token ids are signed, so the signing call waits for these lists, for a while.
 			onramperIds: needsOnramperIdLookup([...allEnabledTokens, ...openTokens])
 				? loadOnramperIds()
 				: undefined,

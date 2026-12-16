@@ -91,6 +91,17 @@ export class IcpSwapPoolPausedError extends Error {
 }
 
 /**
+ * OISY Trade has no offer for the amount, but would have one from `minAmount` up, in the source
+ * token's smallest units: a minimum that the book's current prices and the pair's lot size set,
+ * rather than the pair alone.
+ */
+export class OisyTradeMinimumAmountError extends Error {
+	constructor(readonly minAmount: bigint) {
+		super('The amount is below the OISY Trade minimum at current prices');
+	}
+}
+
+/**
  * A LI.FI quote failed OISY's own checks: it names a target or spender other than the pinned
  * Diamond, or echoes a request other than the one sent. LI.FI quotes are unsigned, so such a quote
  * is never shown nor acted on.
@@ -168,6 +179,33 @@ export class LifiSolFeeChangedError extends Error {
  * answers are unsigned, so such a swap is never signed.
  */
 export class VeloraSwapRejectedError extends Error {}
+
+/**
+ * Rift answered a request with an error status. `status` lets callers tell a missing route (422) or
+ * an expired quote (410) apart from a failure; the message is Rift's own text, which is never shown or
+ * reported as is.
+ */
+export class RiftApiError extends Error {
+	readonly status: number;
+
+	constructor({ status, message }: { status: number; message: string }) {
+		super(`Rift request failed (${status}): ${message}`);
+
+		this.status = status;
+	}
+}
+
+/**
+ * Rift answered with a body that is not the one its API describes, or not in the `raw` format OISY
+ * asked for. Rift's answers are unsigned, so such an answer is never acted on.
+ */
+export class RiftInvalidResponseError extends Error {}
+
+/**
+ * A quote request was still waiting for its turn under Rift's rate limit when a newer one replaced it:
+ * only the latest inputs are worth quoting. Nothing was sent to Rift.
+ */
+export class RiftRequestSupersededError extends Error {}
 
 /**
  * Why a SOL → ckSOL conversion stopped at the minter's `watch_deposit_address`, before any SOL was

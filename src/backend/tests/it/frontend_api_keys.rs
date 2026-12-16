@@ -18,7 +18,9 @@ use shared::types::{
 use crate::utils::{
     ii::IICanister,
     mock::{CALLER, USER_1},
-    pocketic::{controller, setup, setup_with_ii, PicBackend, PicCanisterTrait},
+    pocketic::{
+        controller, setup, setup_with_ii, PicBackend, PicCanisterTrait, REFUSED_BY_INSPECTION,
+    },
 };
 
 const ETHERSCAN_KEY: &str = "ETHERSCANKEY1234567890ABCDEFGHIJKL";
@@ -135,9 +137,9 @@ fn get_frontend_api_keys_rejects_anonymous_caller() {
 
     assert!(
         result
-            .expect_err("anonymous caller should be rejected by the guard")
-            .contains("Anonymous caller not authorized"),
-        "error message should mention anonymous-caller rejection"
+            .expect_err("anonymous caller should be refused")
+            .contains(REFUSED_BY_INSPECTION),
+        "anonymous reads must be refused by message inspection"
     );
 }
 

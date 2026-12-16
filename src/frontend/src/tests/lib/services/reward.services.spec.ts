@@ -20,6 +20,7 @@ import {
 	getUserRewardsTokenAmounts,
 	getUserRoles,
 	loadRewardResult,
+	setPendingReferrer,
 	setReferrer
 } from '$lib/services/reward.services';
 import { i18n } from '$lib/stores/i18n.store';
@@ -28,7 +29,8 @@ import { AlreadyClaimedError, InvalidCampaignError, InvalidCodeError } from '$li
 import type { RewardClaimApiResponse, RewardResponseInfo } from '$lib/types/reward';
 import { INITIAL_REWARD_RESULT } from '$lib/utils/rewards.utils';
 import en from '$tests/mocks/i18n.mock';
-import { mockIdentity } from '$tests/mocks/identity.mock';
+import { mockIdentity, mockPrincipal } from '$tests/mocks/identity.mock';
+import { mockIIDelegationChain, mockIIDelegationIdentity } from '$tests/mocks/ii-delegation.mock';
 import { fromNullable, toNullable } from '@dfinity/utils';
 import { get } from 'svelte/store';
 
@@ -45,8 +47,8 @@ describe('reward.services', () => {
 			eligible: true,
 			available: true,
 			criteria: [],
-			probability_multiplier_enabled: [false],
-			probability_multiplier: toNullable(1)
+			probability_multiplier_enabled: false,
+			probability_multiplier: 1
 		};
 		const mockEligibilityReport: EligibilityReport = {
 			campaigns: [[campaignId, campaign]]
@@ -356,10 +358,26 @@ describe('reward.services', () => {
 			expect(getReferrerInfoSpy).toHaveBeenCalledWith({
 				identity: mockIdentity,
 				certified: false,
+				iiDelegationChain: [],
 				nullishIdentityErrorMessage
 			});
 
 			expect(result).toEqual({ referralCode: mockedReferrerInfo.referral_code, numberOfReferrals });
+		});
+
+		it('should send the Internet Identity delegation chain', async () => {
+			const getReferrerInfoSpy = vi
+				.spyOn(rewardApi, 'getReferrerInfo')
+				.mockResolvedValueOnce(mockedReferrerInfo);
+
+			await getReferrerInfo({ identity: mockIIDelegationIdentity });
+
+			expect(getReferrerInfoSpy).toHaveBeenCalledWith({
+				identity: mockIIDelegationIdentity,
+				certified: false,
+				iiDelegationChain: mockIIDelegationChain,
+				nullishIdentityErrorMessage
+			});
 		});
 
 		it('should return zero for number of referrals if not provided', async () => {
@@ -372,6 +390,7 @@ describe('reward.services', () => {
 			expect(getReferrerInfoSpy).toHaveBeenCalledWith({
 				identity: mockIdentity,
 				certified: false,
+				iiDelegationChain: [],
 				nullishIdentityErrorMessage
 			});
 
@@ -391,12 +410,25 @@ describe('reward.services', () => {
 			expect(getReferrerInfoSpy).toHaveBeenCalledWith({
 				identity: mockIdentity,
 				certified: false,
+				iiDelegationChain: [],
 				nullishIdentityErrorMessage
 			});
 			expect(spyToastsError).toHaveBeenNthCalledWith(1, {
 				msg: { text: get(i18n).referral.invitation.error.loading_referrer_info },
 				err
 			});
+		});
+
+		it('should return rateLimited without an error toast if the rewards canister rate limits the call', async () => {
+			vi.spyOn(rewardApi, 'getReferrerInfo').mockRejectedValue(
+				new Error('Rate limited: too many calls; try again later')
+			);
+			const spyToastsError = vi.spyOn(toastsStore, 'toastsError');
+
+			const result = await getReferrerInfo({ identity: mockIdentity });
+
+			expect(result).toEqual({ rateLimited: true });
+			expect(spyToastsError).not.toHaveBeenCalled();
 		});
 	});
 
@@ -414,10 +446,24 @@ describe('reward.services', () => {
 			expect(setReferrerSpy).toHaveBeenCalledWith({
 				identity: mockIdentity,
 				referrerCode: mockedReferrerCode,
+				iiDelegationChain: [],
 				nullishIdentityErrorMessage
 			});
 
 			expect(result).toEqual({ success: true });
+		});
+
+		it('should send the Internet Identity delegation chain', async () => {
+			const setReferrerSpy = vi.spyOn(rewardApi, 'setReferrer').mockResolvedValueOnce({ Ok: null });
+
+			await setReferrer({ identity: mockIIDelegationIdentity, referrerCode: mockedReferrerCode });
+
+			expect(setReferrerSpy).toHaveBeenCalledWith({
+				identity: mockIIDelegationIdentity,
+				referrerCode: mockedReferrerCode,
+				iiDelegationChain: mockIIDelegationChain,
+				nullishIdentityErrorMessage
+			});
 		});
 
 		it('should display an error message', async () => {
@@ -430,12 +476,86 @@ describe('reward.services', () => {
 			expect(setReferrerSpy).toHaveBeenCalledWith({
 				identity: mockIdentity,
 				referrerCode: mockedReferrerCode,
+				iiDelegationChain: [],
 				nullishIdentityErrorMessage
 			});
 			expect(spyToastsError).toHaveBeenNthCalledWith(1, {
 				msg: { text: get(i18n).referral.invitation.error.setting_referrer },
 				err
 			});
+		});
+
+		describe('kept referral code', () => {
+			const key = `oisy_pending_referrer_code_${mockPrincipal.toText()}`;
+			const rateLimitedError = new Error('Rate limited: too many new profiles; try again later');
+
+			beforeEach(() => {
+				localStorage.clear();
+			});
+
+			it('should keep the code without an error toast if the rewards canister rate limits the call', async () => {
+				vi.spyOn(rewardApi, 'setReferrer').mockRejectedValue(rateLimitedError);
+				const spyToastsError = vi.spyOn(toastsStore, 'toastsError');
+
+				const result = await setReferrer({
+					identity: mockIdentity,
+					referrerCode: mockedReferrerCode
+				});
+
+				expect(result).toEqual({ success: false, err: rateLimitedError });
+				expect(spyToastsError).not.toHaveBeenCalled();
+				expect(JSON.parse(localStorage.getItem(key) ?? 'null')).toBe(mockedReferrerCode);
+			});
+
+			it('should drop a kept code once the referrer is set', async () => {
+				localStorage.setItem(key, JSON.stringify(mockedReferrerCode));
+				vi.spyOn(rewardApi, 'setReferrer').mockResolvedValueOnce({ Ok: null });
+
+				await setReferrer({ identity: mockIdentity, referrerCode: mockedReferrerCode });
+
+				expect(localStorage.getItem(key)).toBeNull();
+			});
+
+			it('should drop a kept code on any other error', async () => {
+				localStorage.setItem(key, JSON.stringify(mockedReferrerCode));
+				vi.spyOn(rewardApi, 'setReferrer').mockRejectedValue(new Error('test'));
+
+				await setReferrer({ identity: mockIdentity, referrerCode: mockedReferrerCode });
+
+				expect(localStorage.getItem(key)).toBeNull();
+			});
+		});
+	});
+
+	describe('setPendingReferrer', () => {
+		const key = `oisy_pending_referrer_code_${mockPrincipal.toText()}`;
+		const referrerCode = 123456;
+
+		beforeEach(() => {
+			localStorage.clear();
+		});
+
+		it('should do nothing without a kept code', async () => {
+			const setReferrerSpy = vi.spyOn(rewardApi, 'setReferrer');
+
+			await setPendingReferrer({ identity: mockIdentity });
+
+			expect(setReferrerSpy).not.toHaveBeenCalled();
+		});
+
+		it('should send the kept code and drop it once the referrer is set', async () => {
+			localStorage.setItem(key, JSON.stringify(referrerCode));
+			const setReferrerSpy = vi.spyOn(rewardApi, 'setReferrer').mockResolvedValueOnce({ Ok: null });
+
+			await setPendingReferrer({ identity: mockIdentity });
+
+			expect(setReferrerSpy).toHaveBeenCalledWith({
+				identity: mockIdentity,
+				referrerCode,
+				iiDelegationChain: [],
+				nullishIdentityErrorMessage
+			});
+			expect(localStorage.getItem(key)).toBeNull();
 		});
 	});
 
