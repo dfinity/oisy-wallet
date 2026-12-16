@@ -105,8 +105,8 @@ export default defineConfig((): UserConfig => ({
 				autoUpdate: true,
 				statements: 89.4,
 				branches: 84.7,
-				functions: 87.7,
-				lines: 89.9
+				functions: 87.8,
+				lines: 90.0
 			}
 		}
 	}
