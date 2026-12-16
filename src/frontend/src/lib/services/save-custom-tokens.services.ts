@@ -24,6 +24,7 @@ import { i18n } from '$lib/stores/i18n.store';
 import { toastsError } from '$lib/stores/toasts.store';
 import type {
 	LoadCustomTokenParams,
+	ProcessCustomTokenParams,
 	SaveCustomErcVariant,
 	SaveCustomTokenWithKey
 } from '$lib/types/custom-token';
@@ -100,25 +101,31 @@ const hideTokenByKey = (token: SaveCustomTokenWithKey) => {
 	assertNever(token.networkKey, `Unexpected networkKey: ${token.networkKey}`);
 };
 
-const customTokenProcessors: ((params: LoadCustomTokenParams) => Promise<void>)[] = [
-	processErc20CustomTokens,
-	processErc4626CustomTokens,
-	processErc721CustomTokens,
-	processErc1155CustomTokens,
+// They load their metadata with a query first and then certified.
+const icCustomTokenProcessors: ((params: LoadCustomTokenParams) => Promise<void>)[] = [
 	processIcrcCustomTokens,
 	processExtCustomTokens,
 	// TODO: add Dip721 here (and in the tests)
 	processIcPunksCustomTokens,
-	processIcrc7CustomTokens,
+	processIcrc7CustomTokens
+];
+
+// Their metadata does not depend on the certified flag.
+const ercSplCustomTokenProcessors: ((params: ProcessCustomTokenParams) => Promise<void>)[] = [
+	processErc20CustomTokens,
+	processErc4626CustomTokens,
+	processErc721CustomTokens,
+	processErc1155CustomTokens,
 	processSplCustomTokens
 ];
 
-// Loads the list once for every standard, as `LoaderTokens` does. Each standard gets an uncertified
-// pass and then a certified one, in the order `queryAndUpdate` gives them: some keep the result of
-// the uncertified pass for the certified one. The standards run side by side, so a slow one does not
-// hold up the others. A list that fails to load leaves the tokens as they are and does not fail the
-// save, which has already run. A failed cache write does not count as a failed load, since the list
-// has arrived.
+// Loads the list once for every standard, as `LoaderTokens` does; the list call is certified. The
+// ICRC, EXT, ICPunks and ICRC-7 processors get an uncertified pass and then a certified one, for their
+// metadata, side by side, so a slow one does not hold up the others. The ERC and SPL processors get one
+// certified pass, without the response they keep between the passes of `LoaderTokens`, which another
+// refresh may have replaced. A list that fails to load leaves the tokens as they are and does not
+// fail the save, which has already run. A failed cache write does not count as a failed load, since
+// the list has arrived.
 const reloadAllCustomTokens = async ({ identity }: { identity: Identity }) => {
 	let tokens: CustomToken[];
 
@@ -134,12 +141,15 @@ const reloadAllCustomTokens = async ({ identity }: { identity: Identity }) => {
 		return;
 	}
 
-	await Promise.all(
-		customTokenProcessors.map(async (processTokens) => {
+	await Promise.all([
+		...icCustomTokenProcessors.map(async (processTokens) => {
 			await processTokens({ identity, tokens, certified: false });
 			await processTokens({ identity, tokens, certified: true });
-		})
-	);
+		}),
+		...ercSplCustomTokenProcessors.map((processTokens) =>
+			processTokens({ identity, tokens, certified: true, reuseQueryResponse: false })
+		)
+	]);
 };
 
 export const saveCustomTokens = async ({

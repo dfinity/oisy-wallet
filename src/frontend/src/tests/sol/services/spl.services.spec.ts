@@ -412,5 +412,53 @@ describe('spl.services', () => {
 
 			expect(toastsSpy).not.toHaveBeenCalled();
 		});
+
+		it('should load anew on a certified call with reuseQueryResponse off', async () => {
+			vi.mocked(customTokensServices.loadNetworkCustomTokens).mockResolvedValue([]);
+
+			await processCustomTokens({ ...baseParams, certified: false });
+
+			vi.mocked(customTokensServices.loadNetworkCustomTokens).mockClear();
+
+			await processCustomTokens({ ...baseParams, certified: true, reuseQueryResponse: false });
+
+			expect(customTokensServices.loadNetworkCustomTokens).toHaveBeenCalledOnce();
+		});
+
+		it('should not keep the response of a call with reuseQueryResponse off', async () => {
+			vi.mocked(customTokensServices.loadNetworkCustomTokens).mockResolvedValue([]);
+			vi.mocked(customTokensServices.loadNetworkCustomTokens).mockRejectedValueOnce(
+				new Error('fail')
+			);
+
+			// An uncertified failure clears the kept response.
+			await processCustomTokens({ ...baseParams, certified: false });
+
+			await processCustomTokens({ ...baseParams, certified: false, reuseQueryResponse: false });
+
+			vi.mocked(customTokensServices.loadNetworkCustomTokens).mockClear();
+
+			await processCustomTokens({ ...baseParams, certified: true });
+
+			expect(customTokensServices.loadNetworkCustomTokens).toHaveBeenCalledOnce();
+		});
+
+		it('should keep the kept response when a call with reuseQueryResponse off fails', async () => {
+			vi.mocked(customTokensServices.loadNetworkCustomTokens).mockResolvedValue([]);
+
+			await processCustomTokens({ ...baseParams, certified: false });
+
+			vi.mocked(customTokensServices.loadNetworkCustomTokens).mockRejectedValueOnce(
+				new Error('fail')
+			);
+
+			await processCustomTokens({ ...baseParams, certified: true, reuseQueryResponse: false });
+
+			vi.mocked(customTokensServices.loadNetworkCustomTokens).mockClear();
+
+			await processCustomTokens({ ...baseParams, certified: true });
+
+			expect(customTokensServices.loadNetworkCustomTokens).not.toHaveBeenCalled();
+		});
 	});
 });

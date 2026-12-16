@@ -171,15 +171,18 @@ describe('save-custom-tokens.services', () => {
 			vi.spyOn(splCustomTokensStore, 'resetByIdentifier');
 		});
 
-		const processors = [
+		const icProcessors = [
+			processIcrcCustomTokens,
+			processExtCustomTokens,
+			processIcPunksCustomTokens,
+			processIcrc7CustomTokens
+		];
+
+		const ercSplProcessors = [
 			processErc20CustomTokens,
 			processErc4626CustomTokens,
 			processErc721CustomTokens,
 			processErc1155CustomTokens,
-			processIcrcCustomTokens,
-			processExtCustomTokens,
-			processIcPunksCustomTokens,
-			processIcrc7CustomTokens,
 			processSplCustomTokens
 		];
 
@@ -190,7 +193,7 @@ describe('save-custom-tokens.services', () => {
 				ignoreCacheWriteError: true
 			});
 
-			processors.forEach((process) => {
+			icProcessors.forEach((process) => {
 				expect(process).toHaveBeenCalledTimes(2);
 				expect(process).toHaveBeenNthCalledWith(1, {
 					identity: mockIdentity,
@@ -203,6 +206,15 @@ describe('save-custom-tokens.services', () => {
 					certified: true
 				});
 			});
+
+			ercSplProcessors.forEach((process) =>
+				expect(process).toHaveBeenCalledExactlyOnceWith({
+					identity: mockIdentity,
+					tokens: mockListedTokens,
+					certified: true,
+					reuseQueryResponse: false
+				})
+			);
 		};
 
 		it('should call the endpoint to set many custom tokens', async () => {
@@ -281,31 +293,31 @@ describe('save-custom-tokens.services', () => {
 		});
 
 		it('should start the certified pass of a standard once its own uncertified pass settles, not after all of them', async () => {
-			let settleErc20Uncertified: () => void = () => {};
+			let settleIcrcUncertified: () => void = () => {};
 
-			vi.mocked(processErc20CustomTokens).mockImplementationOnce(
+			vi.mocked(processIcrcCustomTokens).mockImplementationOnce(
 				() =>
 					new Promise<void>((resolve) => {
-						settleErc20Uncertified = resolve;
+						settleIcrcUncertified = resolve;
 					})
 			);
 
 			const saving = saveCustomTokens(mockParams);
 
-			await vi.waitFor(() => expect(processIcrcCustomTokens).toHaveBeenCalledTimes(2));
+			await vi.waitFor(() => expect(processExtCustomTokens).toHaveBeenCalledTimes(2));
 
-			expect(processIcrcCustomTokens).toHaveBeenNthCalledWith(2, {
+			expect(processExtCustomTokens).toHaveBeenNthCalledWith(2, {
 				identity: mockIdentity,
 				tokens: mockListedTokens,
 				certified: true
 			});
-			expect(processErc20CustomTokens).toHaveBeenCalledExactlyOnceWith({
+			expect(processIcrcCustomTokens).toHaveBeenCalledExactlyOnceWith({
 				identity: mockIdentity,
 				tokens: mockListedTokens,
 				certified: false
 			});
 
-			settleErc20Uncertified();
+			settleIcrcUncertified();
 
 			await saving;
 
@@ -325,7 +337,9 @@ describe('save-custom-tokens.services', () => {
 				err: mockError
 			});
 
-			processors.forEach((process) => expect(process).not.toHaveBeenCalled());
+			[...icProcessors, ...ercSplProcessors].forEach((process) =>
+				expect(process).not.toHaveBeenCalled()
+			);
 		});
 	});
 });
