@@ -351,7 +351,9 @@ fn bench_list_custom_tokens_with_count(count: u8) -> BenchResult {
 
     bench_fn(|| {
         std::hint::black_box(read_state(|s| {
-            s.custom_token.get(&sp).unwrap_or_default().0
+            let mut tokens = s.custom_token.get(&sp).unwrap_or_default().0;
+            token::strip_entries_above_bound(&mut tokens);
+            tokens
         }));
     })
 }
