@@ -189,13 +189,13 @@ benches:
     scopes: {}
   bench_list_custom_tokens_200:
     total:
-      instructions: 5455983
+      instructions: 5471116
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
   bench_list_custom_tokens_5:
     total:
-      instructions: 425840
+      instructions: 425201
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
