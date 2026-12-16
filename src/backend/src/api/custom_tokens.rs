@@ -24,9 +24,8 @@ use crate::{
 
 /// Traps when the caller has no calls left in `limiter`.
 ///
-/// A refused call is not counted. A call that is counted and traps later (version, length or size
-/// checks) has its count taken back with the trap; the work before those checks is bounded by
-/// [`MAX_EXTERNAL_CONTENT_SOURCE_URL_BYTES_PER_USER`] and [`MAX_TOKEN_LIST_LENGTH`].
+/// A refused call is not counted, so the trap takes nothing back. A write that is counted and then
+/// turned down is answered with a reject instead ([`reply_or_reject`]), which keeps the count.
 fn check_rate_limit(limiter: &'static LocalKey<RateLimiter>) {
     if let Err(e) = limiter.with(RateLimiter::check_caller) {
         ic_cdk::trap(format!(
@@ -37,17 +36,35 @@ fn check_rate_limit(limiter: &'static LocalKey<RateLimiter>) {
     }
 }
 
-/// Traps when `tokens`, the caller's whole list as it would be written, hold more than
+/// Answers a write made with `manual_reply = true`: an empty reply when `result` is `Ok`, a reject
+/// with its error otherwise.
+///
+/// Unlike a trap, a reject keeps the state changes of the call, so the limiter's count of a write
+/// that is turned down stays. Nothing else is written before such an error.
+fn reply_or_reject(result: Result<(), String>) {
+    match result {
+        Ok(()) => match candid::encode_one(()) {
+            Ok(bytes) => ic_cdk::api::msg_reply(bytes),
+            Err(err) => ic_cdk::trap(format!("Failed to encode the reply: {err}")),
+        },
+        Err(err) => ic_cdk::api::msg_reject(err),
+    }
+}
+
+/// Turns down `tokens`, the caller's whole list as it would be written, when they hold more than
 /// [`MAX_EXTERNAL_CONTENT_SOURCE_URL_BYTES_PER_USER`] bytes of
 /// [`CustomToken::allowed_external_content_source_urls`] entries.
-fn validate_allowed_external_content_source_url_total(tokens: &[CustomToken]) {
+fn validate_allowed_external_content_source_url_total(
+    tokens: &[CustomToken],
+) -> Result<(), String> {
     if token::external_content_source_url_bytes(tokens)
         > MAX_EXTERNAL_CONTENT_SOURCE_URL_BYTES_PER_USER
     {
-        ic_cdk::trap(format!(
+        return Err(format!(
             "allowed_external_content_source_urls of all custom tokens should not exceed {MAX_EXTERNAL_CONTENT_SOURCE_URL_BYTES_PER_USER} bytes"
         ));
     }
+    Ok(())
 }
 
 /// Maximum number of entries allowed in
@@ -69,13 +86,13 @@ const MAX_ALLOWED_EXTERNAL_CONTENT_SOURCE_URL_LENGTH: usize = 2048;
 /// [`CustomToken::allowed_external_content_source_urls`] field before
 /// persisting it, to prevent unbounded growth of stable memory and cycle
 /// costs on `set_custom_token` / `set_many_custom_tokens`.
-fn validate_allowed_external_content_source_urls(token: &CustomToken) {
+fn validate_allowed_external_content_source_urls(token: &CustomToken) -> Result<(), String> {
     let Some(urls) = token.allowed_external_content_source_urls.as_ref() else {
-        return;
+        return Ok(());
     };
 
     if urls.len() > MAX_ALLOWED_EXTERNAL_CONTENT_SOURCE_URLS {
-        ic_cdk::trap(format!(
+        return Err(format!(
             "allowed_external_content_source_urls length should not exceed {MAX_ALLOWED_EXTERNAL_CONTENT_SOURCE_URLS}"
         ));
     }
@@ -84,55 +101,27 @@ fn validate_allowed_external_content_source_urls(token: &CustomToken) {
         .iter()
         .any(|url| url.len() > MAX_ALLOWED_EXTERNAL_CONTENT_SOURCE_URL_LENGTH)
     {
-        ic_cdk::trap(format!(
+        return Err(format!(
             "allowed_external_content_source_urls entry length should not exceed {MAX_ALLOWED_EXTERNAL_CONTENT_SOURCE_URL_LENGTH}"
         ));
     }
+
+    Ok(())
 }
 
-/// Add or update custom token for the user.
-#[update(guard = "caller_is_registered_user")]
-pub fn set_custom_token(token: CustomToken) {
-    check_rate_limit(&CUSTOM_TOKEN_WRITE_RATE_LIMITER);
-
-    validate_allowed_external_content_source_urls(&token);
-
-    let stored_principal = StoredPrincipal(msg_caller());
-
-    mutate_state(|s| {
-        token::add_to_user_token(
-            stored_principal,
-            &mut s.custom_token,
-            std::slice::from_ref(&token),
-            |t: &CustomToken| CustomTokenId::from(&t.token),
-            validate_allowed_external_content_source_url_total,
-        );
-    });
-
-    let CustomToken { token, .. } = token;
-
-    exchange::record_token_activity(msg_caller(), &[TokenId::from(&token)], time());
-}
-
-#[update(guard = "caller_is_registered_user")]
-pub fn set_many_custom_tokens(tokens: Vec<CustomToken>) {
-    check_rate_limit(&CUSTOM_TOKEN_WRITE_RATE_LIMITER);
-
-    let tokens = tokens.into_boxed_slice();
-
+/// Checks `tokens`, merges them into the caller's list and records their activity.
+fn save_custom_tokens(tokens: Vec<CustomToken>) -> Result<(), String> {
     if tokens.len() > MAX_TOKEN_LIST_LENGTH {
-        ic_cdk::trap(format!(
+        return Err(format!(
             "Token list length should not exceed {MAX_TOKEN_LIST_LENGTH}"
         ));
     }
 
     for token in &tokens {
-        validate_allowed_external_content_source_urls(token);
+        validate_allowed_external_content_source_urls(token)?;
     }
 
     let stored_principal = StoredPrincipal(msg_caller());
-
-    let ids: Vec<TokenId> = tokens.iter().map(|t| TokenId::from(&t.token)).collect();
 
     mutate_state(|s| {
         token::add_to_user_token(
@@ -141,10 +130,32 @@ pub fn set_many_custom_tokens(tokens: Vec<CustomToken>) {
             &tokens,
             |t: &CustomToken| CustomTokenId::from(&t.token),
             validate_allowed_external_content_source_url_total,
-        );
-    });
+        )
+    })?;
+
+    let ids: Vec<TokenId> = tokens
+        .into_iter()
+        .map(|CustomToken { token, .. }| TokenId::from(&token))
+        .collect();
 
     exchange::record_token_activity(msg_caller(), &ids, time());
+
+    Ok(())
+}
+
+/// Add or update custom token for the user.
+#[update(guard = "caller_is_registered_user", manual_reply = true)]
+pub fn set_custom_token(token: CustomToken) {
+    check_rate_limit(&CUSTOM_TOKEN_WRITE_RATE_LIMITER);
+
+    reply_or_reject(save_custom_tokens(vec![token]));
+}
+
+#[update(guard = "caller_is_registered_user", manual_reply = true)]
+pub fn set_many_custom_tokens(tokens: Vec<CustomToken>) {
+    check_rate_limit(&CUSTOM_TOKEN_WRITE_RATE_LIMITER);
+
+    reply_or_reject(save_custom_tokens(tokens));
 }
 
 /// Remove custom token for the user.

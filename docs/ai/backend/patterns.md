@@ -159,6 +159,10 @@ principals, and principals cost nothing to make, so:
   standard, and `LIST_CUSTOM_TOKENS_RATE_LIMITER` allows 120 calls a minute.
   An endpoint whose interface has no error to return traps when its limiter
   turns a call away; the refused call is not counted (`list_custom_tokens`).
+  A call such an endpoint turns down after the limiter counted it is answered
+  with `ic_cdk::api::msg_reject` from a `manual_reply = true` endpoint: unlike
+  a trap, a reject keeps the count, and the Candid signature stays as it is
+  (`set_custom_token` with `reply_or_reject`).
 
 ## Ingress inspection — refuse before the canister pays
 

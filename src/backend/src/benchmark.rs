@@ -263,8 +263,9 @@ fn bench_set_custom_token() -> BenchResult {
                 &mut s.custom_token,
                 std::slice::from_ref(&token),
                 |t: &CustomToken| CustomTokenId::from(&t.token),
-                |_| (),
-            );
+                |_| Ok(()),
+            )
+            .unwrap_or_else(|err| ic_cdk::trap(err));
         });
     })
 }
@@ -283,8 +284,9 @@ fn bench_set_many_custom_tokens_with_count(count: u8) -> BenchResult {
                 &mut s.custom_token,
                 &tokens,
                 |t: &CustomToken| CustomTokenId::from(&t.token),
-                |_| (),
-            );
+                |_| Ok(()),
+            )
+            .unwrap_or_else(|err| ic_cdk::trap(err));
         });
     })
 }
@@ -311,8 +313,9 @@ fn bench_list_custom_tokens_with_count(count: u8) -> BenchResult {
                 &mut s.custom_token,
                 std::slice::from_ref(&token),
                 |t: &CustomToken| CustomTokenId::from(&t.token),
-                |_| (),
-            );
+                |_| Ok(()),
+            )
+            .unwrap_or_else(|err| ic_cdk::trap(err));
         });
     }
 
@@ -343,8 +346,9 @@ fn bench_remove_custom_token() -> BenchResult {
             &mut s.custom_token,
             std::slice::from_ref(&token),
             |t: &CustomToken| CustomTokenId::from(&t.token),
-            |_| (),
-        );
+            |_| Ok(()),
+        )
+        .unwrap_or_else(|err| ic_cdk::trap(err));
     });
 
     bench_fn(|| {

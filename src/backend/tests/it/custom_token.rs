@@ -1048,6 +1048,31 @@ fn test_custom_token_writes_are_limited_per_caller() {
 }
 
 #[test]
+fn test_refused_custom_token_writes_count_against_the_limit() {
+    let pic_setup = setup();
+    let caller = Principal::from_text(CALLER).unwrap();
+    pic_setup.ensure_user_profile(caller);
+
+    assert_eq!(
+        pic_setup.update::<()>(caller, "set_custom_token", USER_TOKEN.clone()),
+        Ok(())
+    );
+
+    // The token is stored with a version now, so the same call without one is turned down.
+    for _ in 0..29 {
+        let refused = pic_setup.update::<()>(caller, "set_custom_token", USER_TOKEN.clone());
+        assert!(refused
+            .unwrap_err()
+            .contains("Version mismatch, token update not allowed"));
+    }
+
+    let limited = pic_setup.update::<()>(caller, "set_custom_token", ANOTHER_USER_TOKEN.clone());
+    assert!(limited
+        .unwrap_err()
+        .contains("Rate limit reached: at most 30 calls per 60 seconds"));
+}
+
+#[test]
 fn test_list_custom_tokens_is_limited_per_caller() {
     let pic_setup = setup();
     let caller = Principal::from_text(CALLER).unwrap();

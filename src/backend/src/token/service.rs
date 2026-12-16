@@ -27,18 +27,25 @@ pub fn external_content_source_url_bytes(tokens: &[CustomToken]) -> usize {
 
 /// Adds `incoming` to the caller's list, or updates the entries with the same id.
 ///
-/// `check_list` sees the whole list as it will be written and traps to turn it down.
+/// `check_list` sees the whole list as it will be written and returns an error to turn it down.
+///
+/// # Errors
+///
+/// Returns an error, and writes nothing, when an update carries another version than the stored
+/// entry, when the list would pass [`MAX_TOKEN_LIST_LENGTH`], or when `check_list` turns the list
+/// down.
 pub fn add_to_user_token<T, Id, F, C>(
     stored_principal: StoredPrincipal,
     user_token: &mut StableBTreeMap<StoredPrincipal, Candid<Vec<T>>, VMem>,
     incoming: &[T],
     id_of: F,
     check_list: C,
-) where
+) -> Result<(), String>
+where
     T: for<'de> Deserialize<'de> + CandidType + Clone + TokenVersion,
     Id: Eq,
     F: Fn(&T) -> Id,
-    C: FnOnce(&[T]),
+    C: FnOnce(&[T]) -> Result<(), String>,
 {
     let Candid(mut tokens) = user_token.get(&stored_principal).unwrap_or_default();
 
@@ -49,16 +56,15 @@ pub fn add_to_user_token<T, Id, F, C>(
         let id = id_of(token);
 
         if let Some(slot) = tokens.iter_mut().find(|t| id_of(*t) == id) {
-            if token.get_version() == slot.get_version() {
-                *slot = token.with_incremented_version();
-            } else {
-                ic_cdk::trap(format!(
+            if token.get_version() != slot.get_version() {
+                return Err(format!(
                     "Version mismatch, token update not allowed. Existing token: {slot:?}, New token: {token:?}"
                 ));
             }
+            *slot = token.with_incremented_version();
         } else {
             if tokens.len() == MAX_TOKEN_LIST_LENGTH {
-                ic_cdk::trap(format!(
+                return Err(format!(
                     "Token list length should not exceed {MAX_TOKEN_LIST_LENGTH}"
                 ));
             }
@@ -66,9 +72,11 @@ pub fn add_to_user_token<T, Id, F, C>(
         }
     }
 
-    check_list(&tokens);
+    check_list(&tokens)?;
 
     user_token.insert(stored_principal, Candid(tokens));
+
+    Ok(())
 }
 
 pub fn remove_from_user_token<T>(
@@ -167,19 +175,28 @@ mod tests {
         );
     }
 
+    fn stored_list(principal: StoredPrincipal) -> Option<Vec<CustomToken>> {
+        read_state(|s| s.custom_token.get(&principal).map(|tokens| tokens.0))
+    }
+
+    fn add(
+        principal: StoredPrincipal,
+        incoming: &[CustomToken],
+        check_list: impl FnOnce(&[CustomToken]) -> Result<(), String>,
+    ) -> Result<(), String> {
+        mutate_state(|s| {
+            add_to_user_token(principal, &mut s.custom_token, incoming, id_of, check_list)
+        })
+    }
+
     #[test]
     fn the_list_check_sees_the_stored_and_the_incoming_tokens_together() {
         let principal = StoredPrincipal(Principal::from_slice(&[9]));
         let stored = icrc_token(1, Some(vec!["https://a.example".to_string()]));
-        mutate_state(|s| {
-            add_to_user_token(
-                principal,
-                &mut s.custom_token,
-                std::slice::from_ref(&stored),
-                id_of,
-                |_| (),
-            );
-        });
+        assert_eq!(
+            add(principal, std::slice::from_ref(&stored), |_| Ok(())),
+            Ok(())
+        );
 
         let mut seen = Vec::new();
         let updated = CustomToken {
@@ -188,14 +205,9 @@ mod tests {
             ..stored.clone()
         };
         let added = icrc_token(2, Some(vec!["https://b.example".to_string()]));
-        mutate_state(|s| {
-            add_to_user_token(
-                principal,
-                &mut s.custom_token,
-                &[updated, added.clone()],
-                id_of,
-                |tokens: &[CustomToken]| seen = tokens.to_vec(),
-            );
+        let result = add(principal, &[updated, added.clone()], |tokens| {
+            seen = tokens.to_vec();
+            Ok(())
         });
 
         let expected = vec![
@@ -209,10 +221,58 @@ mod tests {
                 ..added
             },
         ];
+        assert_eq!(result, Ok(()));
         assert_eq!(seen, expected);
+        assert_eq!(stored_list(principal), Some(expected));
+    }
+
+    #[test]
+    fn a_list_the_check_turns_down_is_not_written() {
+        let principal = StoredPrincipal(Principal::from_slice(&[9]));
+        let stored = icrc_token(1, None);
         assert_eq!(
-            read_state(|s| s.custom_token.get(&principal).map(|tokens| tokens.0)),
-            Some(expected)
+            add(principal, std::slice::from_ref(&stored), |_| Ok(())),
+            Ok(())
+        );
+
+        let result = add(principal, &[icrc_token(2, None)], |_| {
+            Err("too large".to_string())
+        });
+
+        assert_eq!(result, Err("too large".to_string()));
+        assert_eq!(
+            stored_list(principal),
+            Some(vec![CustomToken {
+                version: Some(1),
+                ..stored
+            }])
+        );
+    }
+
+    #[test]
+    fn an_update_with_another_version_is_refused_and_nothing_is_written() {
+        let principal = StoredPrincipal(Principal::from_slice(&[9]));
+        let stored = icrc_token(1, None);
+        assert_eq!(
+            add(principal, std::slice::from_ref(&stored), |_| Ok(())),
+            Ok(())
+        );
+
+        // The new token comes first, so a write of the partly merged list would keep it.
+        let stale = CustomToken {
+            enabled: false,
+            version: Some(7),
+            ..stored.clone()
+        };
+        let result = add(principal, &[icrc_token(2, None), stale], |_| Ok(()));
+
+        assert!(result.is_err_and(|e| e.starts_with("Version mismatch")));
+        assert_eq!(
+            stored_list(principal),
+            Some(vec![CustomToken {
+                version: Some(1),
+                ..stored
+            }])
         );
     }
 }
