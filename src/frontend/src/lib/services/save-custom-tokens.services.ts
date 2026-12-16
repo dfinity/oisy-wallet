@@ -117,12 +117,17 @@ const processAllCustomTokens = (params: LoadCustomTokenParams) =>
 // Loads the list once for every standard, as `LoaderTokens` does. Each standard gets an uncertified
 // pass and then a certified one, in the order `queryAndUpdate` gives them: some keep the result of
 // the uncertified pass for the certified one. A list that fails to load leaves the tokens as they
-// are and does not fail the save, which has already run.
+// are and does not fail the save, which has already run. A failed cache write does not count as a
+// failed load, since the list has arrived.
 const reloadAllCustomTokens = async ({ identity }: { identity: Identity }) => {
 	let tokens: CustomToken[];
 
 	try {
-		tokens = await loadNetworkCustomTokens({ identity, certified: true });
+		tokens = await loadNetworkCustomTokens({
+			identity,
+			certified: true,
+			ignoreCacheWriteError: true
+		});
 	} catch (err: unknown) {
 		toastsError({ msg: { text: get(i18n).init.error.load_token_list }, err });
 

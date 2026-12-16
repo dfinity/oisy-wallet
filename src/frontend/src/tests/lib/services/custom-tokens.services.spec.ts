@@ -136,6 +136,19 @@ describe('custom-tokens.services', () => {
 			expect(get(backendCustomTokens)).toStrictEqual(mockCustomTokens);
 		});
 
+		it('should return the fresh rows and log the error when the IDB write fails and ignoreCacheWriteError is set', async () => {
+			const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+			backendCustomTokens.set([]);
+			mockSetIdbTokens.mockRejectedValue(new Error('IDB error'));
+
+			await expect(
+				loadNetworkCustomTokens({ ...mockParams, ignoreCacheWriteError: true })
+			).resolves.toStrictEqual(mockCustomTokens);
+
+			expect(get(backendCustomTokens)).toStrictEqual(mockCustomTokens);
+			expect(consoleErrorSpy).toHaveBeenCalledOnce();
+		});
+
 		it('should fetch the cached tokens if useCache is true and certified is false', async () => {
 			mockGetIdbTokens.mockResolvedValue(mockCustomTokens.slice(0, 2));
 

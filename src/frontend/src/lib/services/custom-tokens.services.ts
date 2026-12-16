@@ -4,6 +4,7 @@ import { getIdbAllCustomTokens, setIdbAllCustomTokens } from '$lib/api/idb-token
 import { backendCustomTokens } from '$lib/stores/backend-custom-tokens.store';
 import { i18n } from '$lib/stores/i18n.store';
 import type { NullishIdentity } from '$lib/types/identity';
+import { consoleError } from '$lib/utils/console.utils';
 import { assertNever, fromNullable, isNullish, nonNullish, toNullable } from '@dfinity/utils';
 import { Principal } from '@icp-sdk/core/principal';
 import { get } from 'svelte/store';
@@ -11,6 +12,9 @@ import { get } from 'svelte/store';
 interface LoadCustomTokensFromBackendParams {
 	identity: NullishIdentity;
 	certified: boolean;
+	// A failed IDB write rejects the load unless this is set: then it is only logged, and the list the
+	// backend returned is used anyway.
+	ignoreCacheWriteError?: boolean;
 }
 
 type LoadCustomTokensParams = LoadCustomTokensFromBackendParams & {
@@ -19,7 +23,8 @@ type LoadCustomTokensParams = LoadCustomTokensFromBackendParams & {
 
 const loadCustomTokensFromBackend = async ({
 	identity,
-	certified
+	certified,
+	ignoreCacheWriteError = false
 }: LoadCustomTokensFromBackendParams): Promise<CustomToken[]> => {
 	const tokens = await listCustomTokens({
 		identity,
@@ -31,6 +36,12 @@ const loadCustomTokensFromBackend = async ({
 		if (certified && tokens.length > 0) {
 			await setIdbAllCustomTokens({ identity, tokens });
 		}
+	} catch (err: unknown) {
+		if (!ignoreCacheWriteError) {
+			throw err;
+		}
+
+		consoleError('Caching the custom tokens failed:', err);
 	} finally {
 		// Published as the request settles, also when the write fails: until then `queryAndUpdate`
 		// still accepts a cached answer, which would replace rows published before that point.
@@ -43,7 +54,8 @@ const loadCustomTokensFromBackend = async ({
 export const loadNetworkCustomTokens = async ({
 	identity,
 	certified,
-	useCache = false
+	useCache = false,
+	ignoreCacheWriteError
 }: LoadCustomTokensParams): Promise<CustomToken[]> => {
 	if (isNullish(identity)) {
 		return [];
@@ -154,6 +166,7 @@ export const loadNetworkCustomTokens = async ({
 
 	return await loadCustomTokensFromBackend({
 		identity,
-		certified
+		certified,
+		ignoreCacheWriteError
 	});
 };

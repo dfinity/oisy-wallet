@@ -186,7 +186,8 @@ describe('save-custom-tokens.services', () => {
 		const expectAllCustomTokensReloaded = () => {
 			expect(loadNetworkCustomTokens).toHaveBeenCalledExactlyOnceWith({
 				identity: mockIdentity,
-				certified: true
+				certified: true,
+				ignoreCacheWriteError: true
 			});
 
 			processors.forEach((process) => {
