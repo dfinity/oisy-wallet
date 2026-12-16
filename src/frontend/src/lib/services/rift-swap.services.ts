@@ -19,6 +19,7 @@ import {
 	deleteUnbroadcastActiveUserTransaction,
 	updateActiveUserTransaction
 } from '$lib/services/active-user-transactions.services';
+import { isScaledUiAmountToken } from '$lib/services/scaled-ui-amount.services';
 import { enableSwapDestinationToken } from '$lib/services/swap.services';
 import { i18n } from '$lib/stores/i18n.store';
 import { RiftApiError, RiftSwapRefusedError } from '$lib/types/errors';
@@ -153,6 +154,15 @@ const fetchRiftSwapQuote = async ({
 		isNullish(to) ||
 		(from === RIFT_BTC_ASSET_ID) === (to === RIFT_BTC_ASSET_ID) ||
 		amount <= ZERO
+	) {
+		return;
+	}
+
+	// Rift counts in raw amounts, and the send of an EVM deposit converts an amount as typed: a pair
+	// with a token with a scaled UI amount gets no offer, as from Velora and NEAR Intents.
+	if (
+		(await isScaledUiAmountToken(sourceToken)) ||
+		(await isScaledUiAmountToken(destinationToken))
 	) {
 		return;
 	}
