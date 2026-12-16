@@ -5,7 +5,11 @@ import type {
 	TradingPairInfo
 } from '$declarations/oisy_trade/oisy_trade.did';
 import { ZERO } from '$lib/constants/app.constants';
-import { calculateOisyTradeOffer, type OisyTradeOfferRejection } from '$lib/oisy-trade';
+import {
+	calculateOisyTradeMinimum,
+	calculateOisyTradeOffer,
+	type OisyTradeOfferRejection
+} from '$lib/oisy-trade';
 import fixture from '$tests/fixtures/oisy-trade/offer-calculation.json';
 import { Principal } from '@dfinity/principal';
 import { toNullable } from '@dfinity/utils';
@@ -29,6 +33,7 @@ interface FixtureCase {
 		gross?: string;
 		maxSourceRelease?: string;
 		reason?: string;
+		minSourceAmount?: string;
 	};
 	expectReceive?: string;
 }
@@ -114,8 +119,14 @@ describe('calculateOisyTradeOffer', () => {
 		it.each(cases as FixtureCase[])('$id — $description', (testCase) => {
 			const result = calculateOisyTradeOffer(request(testCase));
 
-			if (testCase.expect.reason) {
-				expect(result).toEqual({ ok: false, reason: testCase.expect.reason });
+			const { reason, minSourceAmount } = testCase.expect;
+
+			if (reason) {
+				expect(result).toEqual({
+					ok: false,
+					reason,
+					...(minSourceAmount && { minSourceAmount: BigInt(minSourceAmount) })
+				});
 
 				return;
 			}
@@ -281,6 +292,295 @@ describe('calculateOisyTradeOffer', () => {
 				minSourceAmount: 5_005_800n
 			});
 		});
+	});
+
+	describe('a Buy whose minimum lies past the level the typed spend stops at', () => {
+		// A 0.01 ICP lot and a 5 USDT floor. 5 USDT stops at the 1.545 level, but the 3.24 ICP
+		// that clears the floor there would cost 5.0058 USDT, more than these two levels hold.
+		const base = request(offerCases[3]);
+		const pair = { ...base.pair, lot_size: 1_000_000n, min_notional: 5_000_000n };
+		const shallow = [
+			{ price: 1_540_000n, quantity: 100_000_000n },
+			{ price: 1_545_000n, quantity: 224_000_000n }
+		];
+		const buyAt = ({ sourceAmount, asks }: { sourceAmount: bigint; asks: PriceLevel[] }) =>
+			calculateOisyTradeOffer({ ...base, pair, sourceAmount, depth: { bids: [], asks } });
+
+		it('names no amount when no level can fill an order worth the floor', () => {
+			expect(buyAt({ sourceAmount: 5_000_000n, asks: shallow })).toEqual({
+				ok: false,
+				reason: 'below_min_notional' satisfies OisyTradeOfferRejection
+			});
+		});
+
+		it('names the amount the next level needs, which then gets an offer', () => {
+			// At 1.55 USDT the floor needs 3.23 ICP, for 5.0065 USDT.
+			const asks = [...shallow, { price: 1_550_000n, quantity: 100_000_000_000n }];
+
+			expect(buyAt({ sourceAmount: 5_000_000n, asks })).toEqual({
+				ok: false,
+				reason: 'below_min_notional',
+				minSourceAmount: 5_006_500n
+			});
+
+			assert(buyAt({ sourceAmount: 5_006_500n, asks }).ok);
+
+			expect(buyAt({ sourceAmount: 5_006_499n, asks })).toEqual({
+				ok: false,
+				reason: 'below_min_notional',
+				minSourceAmount: 5_006_500n
+			});
+		});
+	});
+
+	describe('a Buy refused in the gap a level boundary leaves', () => {
+		// A 0.01 ICP lot and a 5 USDT floor. 3.34 ICP at 1.50 USDT is worth 5.01 USDT, so
+		// spending 5.01 fills. Spending 5.011 reaches the 1.51 level, where it buys only
+		// 3.31 ICP, worth 4.9981 USDT.
+		const base = request(offerCases[3]);
+		const pair = { ...base.pair, lot_size: 1_000_000n, min_notional: 5_000_000n };
+		const asks = [
+			{ price: 1_500_000n, quantity: 334_000_000n },
+			{ price: 1_510_000n, quantity: 100_000_000_000n }
+		];
+		const buyAt = (sourceAmount: bigint) =>
+			calculateOisyTradeOffer({ ...base, pair, sourceAmount, depth: { bids: [], asks } });
+
+		it('names the minimum for an amount below it', () => {
+			expect(buyAt(5_000_000n)).toEqual({
+				ok: false,
+				reason: 'below_min_notional' satisfies OisyTradeOfferRejection,
+				minSourceAmount: 5_010_000n
+			});
+
+			assert(buyAt(5_010_000n).ok);
+		});
+
+		it('names no minimum for an amount above it, which the refusal would contradict', () => {
+			expect(buyAt(5_011_000n)).toEqual({ ok: false, reason: 'below_min_notional' });
+		});
+	});
+
+	describe('a Sell under the floor or one lot', () => {
+		// A 0.01 ICP lot and a 5 USDT floor, as above. Selling 1 ICP clears the lot but is
+		// worth 1.545 USDT; the floor needs 3.24 ICP at that bid.
+		const base = request(offerCases[0]);
+		const sellAt = ({ sourceAmount, bids }: { sourceAmount: bigint; bids: PriceLevel[] }) =>
+			calculateOisyTradeOffer({
+				...base,
+				pair: { ...base.pair, lot_size: 1_000_000n, min_notional: 5_000_000n },
+				sourceAmount,
+				depth: { bids, asks: [] }
+			});
+		const oneBid = [{ price: 1_545_000n, quantity: 100_000_000_000n }];
+
+		it('names the smallest Sell the bids take for an amount under the floor', () => {
+			expect(sellAt({ sourceAmount: 100_000_000n, bids: oneBid })).toEqual({
+				ok: false,
+				reason: 'below_min_notional' satisfies OisyTradeOfferRejection,
+				minSourceAmount: 324_000_000n
+			});
+		});
+
+		it('names the same amount for a Sell below one lot', () => {
+			expect(sellAt({ sourceAmount: 500_000n, bids: oneBid })).toEqual({
+				ok: false,
+				reason: 'below_lot' satisfies OisyTradeOfferRejection,
+				minSourceAmount: 324_000_000n
+			});
+		});
+
+		it('offers at exactly that amount, and not one lot less', () => {
+			assert(sellAt({ sourceAmount: 324_000_000n, bids: oneBid }).ok);
+
+			expect(sellAt({ sourceAmount: 323_999_999n, bids: oneBid })).toEqual({
+				ok: false,
+				reason: 'below_min_notional',
+				minSourceAmount: 324_000_000n
+			});
+		});
+
+		it('takes the lower price a larger Sell reaches deeper in the book', () => {
+			// 1 ICP bid at 2 USDT cannot hold the 2.5 ICP the floor needs there, and selling
+			// more reaches the 1 USDT level, where the floor needs 5 ICP.
+			const bids = [
+				{ price: 2_000_000n, quantity: 100_000_000n },
+				{ price: 1_000_000n, quantity: 100_000_000_000n }
+			];
+
+			expect(sellAt({ sourceAmount: 100_000_000n, bids })).toEqual({
+				ok: false,
+				reason: 'below_min_notional',
+				minSourceAmount: 500_000_000n
+			});
+
+			assert(sellAt({ sourceAmount: 500_000_000n, bids }).ok);
+
+			expect(sellAt({ sourceAmount: 499_000_000n, bids }).ok).toBeFalsy();
+		});
+
+		it('names no amount when the bids cannot fill an order worth the floor', () => {
+			expect(
+				sellAt({
+					sourceAmount: 100_000_000n,
+					bids: [{ price: 1_000_000n, quantity: 100_000_000n }]
+				})
+			).toEqual({ ok: false, reason: 'below_min_notional' });
+		});
+	});
+
+	describe('a Buy that cannot afford one lot', () => {
+		// A pair where one lot is worth far more than the 5 USDT floor: a 0.01 lot of an
+		// 8-decimal base at about 100,000 USDT. The best ask holds only half a lot, so one
+		// lot reaches the next, dearer level.
+		const base = request(offerCases[3]);
+		const asks = [
+			{ price: 100_000_000_000n, quantity: 500_000n },
+			{ price: 100_100_000_000n, quantity: 100_000_000n }
+		];
+		const buyAt = (sourceAmount: bigint) =>
+			calculateOisyTradeOffer({
+				...base,
+				pair: { ...base.pair, lot_size: 1_000_000n, min_notional: 5_000_000n },
+				sourceAmount,
+				depth: { bids: [], asks }
+			});
+
+		it('names what one lot costs at the level it reaches', () => {
+			// 10 USDT clears the floor but buys no lot. One lot at the second level's
+			// 100,100 USDT costs 1,001 USDT.
+			expect(buyAt(10_000_000n)).toEqual({
+				ok: false,
+				reason: 'below_lot' satisfies OisyTradeOfferRejection,
+				minSourceAmount: 1_001_000_000n
+			});
+		});
+
+		it('offers at exactly that spend, and not one unit less', () => {
+			const result = buyAt(1_001_000_000n);
+
+			assert(result.ok);
+
+			expect(result.offer.quantity).toBe(1_000_000n);
+			expect(buyAt(1_000_999_999n)).toEqual({
+				ok: false,
+				reason: 'below_lot',
+				minSourceAmount: 1_001_000_000n
+			});
+		});
+	});
+});
+
+describe('calculateOisyTradeMinimum', () => {
+	// A 0.01 lot of an 8-decimal base and a 5 USDT floor.
+	const base = request(offerCases[0]);
+	const pair = { ...base.pair, lot_size: 1_000_000n, min_notional: 5_000_000n };
+	const level = (price: bigint) => [{ price, quantity: 100_000_000_000n }];
+
+	it('says the floor sets the minimum when one lot is worth less', () => {
+		expect(
+			calculateOisyTradeMinimum({
+				pair,
+				side: toSide('buy'),
+				depth: { bids: [], asks: level(1_545_000n) }
+			})
+		).toEqual({ sourceAmount: 5_005_800n, oneLot: false });
+		expect(
+			calculateOisyTradeMinimum({
+				pair,
+				side: toSide('sell'),
+				depth: { bids: level(1_545_000n), asks: [] }
+			})
+		).toEqual({ sourceAmount: 324_000_000n, oneLot: false });
+	});
+
+	it('says one lot is the minimum when one lot already clears the floor', () => {
+		// One lot at 1,000 USDT is worth 10 USDT.
+		expect(
+			calculateOisyTradeMinimum({
+				pair,
+				side: toSide('buy'),
+				depth: { bids: [], asks: level(1_000_000_000n) }
+			})
+		).toEqual({ sourceAmount: 10_000_000n, oneLot: true });
+		expect(
+			calculateOisyTradeMinimum({
+				pair,
+				side: toSide('sell'),
+				depth: { bids: level(1_000_000_000n), asks: [] }
+			})
+		).toEqual({ sourceAmount: 1_000_000n, oneLot: true });
+	});
+
+	it('names nothing when the book cannot fill an order worth the floor', () => {
+		expect(
+			calculateOisyTradeMinimum({ pair, side: toSide('buy'), depth: { bids: [], asks: [] } })
+		).toBeUndefined();
+	});
+
+	describe('with a ceiling one lot can exceed', () => {
+		// A 6 USDT ceiling: one lot at 1,000 USDT is worth 10 USDT, over it.
+		const capped = { ...pair, max_notional: toNullable(6_000_000n) };
+
+		it('names nothing when the smallest order on every level is over the ceiling', () => {
+			expect(
+				calculateOisyTradeMinimum({
+					pair: capped,
+					side: toSide('buy'),
+					depth: { bids: [], asks: level(1_000_000_000n) }
+				})
+			).toBeUndefined();
+			expect(
+				calculateOisyTradeMinimum({
+					pair: capped,
+					side: toSide('sell'),
+					depth: { bids: level(1_000_000_000n), asks: [] }
+				})
+			).toBeUndefined();
+		});
+
+		it('moves on to a lower bid where the smallest sell fits under the ceiling', () => {
+			// One lot at 1,000 USDT is over the ceiling; past it, two lots at 300 USDT are worth
+			// exactly 6 USDT.
+			const bids = [
+				{ price: 1_000_000_000n, quantity: 1_000_000n },
+				{ price: 300_000_000n, quantity: 100_000_000_000n }
+			];
+
+			expect(
+				calculateOisyTradeMinimum({ pair: capped, side: toSide('sell'), depth: { bids, asks: [] } })
+			).toEqual({ sourceAmount: 2_000_000n, oneLot: false });
+
+			assert(
+				calculateOisyTradeOffer({
+					pair: capped,
+					side: toSide('sell'),
+					sourceAmount: 2_000_000n,
+					depth: { bids, asks: [] }
+				}).ok
+			);
+		});
+
+		it('names no amount when refusing a buy as too small, rather than one over the ceiling', () => {
+			expect(
+				calculateOisyTradeOffer({
+					pair: capped,
+					side: toSide('buy'),
+					sourceAmount: 3_000_000n,
+					depth: { bids: [], asks: level(1_000_000_000n) }
+				})
+			).toEqual({ ok: false, reason: 'below_lot' });
+		});
+	});
+
+	it('throws on a non-positive lot size', () => {
+		expect(() =>
+			calculateOisyTradeMinimum({
+				pair: { ...pair, lot_size: ZERO },
+				side: toSide('buy'),
+				depth: { bids: [], asks: level(1_545_000n) }
+			})
+		).toThrow(/non-positive lot size/);
 	});
 });
 

@@ -1,5 +1,6 @@
 import type { OrderBookDepth, TradingPairInfo } from '$declarations/oisy_trade/oisy_trade.did';
-import { calculateOisyTradeOffer } from '$lib/oisy-trade';
+import { ZERO } from '$lib/constants/app.constants';
+import { calculateOisyTradeMinimum, calculateOisyTradeOffer } from '$lib/oisy-trade';
 import type { OisyTradeResolvedOrder } from '$lib/types/oisy-trade-swap';
 import type { SwapCategorizedTokenIds } from '$lib/types/swap';
 import type { Token } from '$lib/types/token';
@@ -180,10 +181,9 @@ export type OisyTradeOrderResolution =
  * bigint, inside the module.
  *
  * Returns `ok: false` rather than throwing when the amount is not orderable —
- * OISY Trade simply contributes no offer. The module's reason is not carried across:
- * the form derives its own explanation from the pair (`oisyTradeAmountObjection`).
- * The exception is the minimum the book's price sets, which the pair cannot know, so
- * it travels as `minSourceAmount`.
+ * OISY Trade simply contributes no offer. The module's reason is not carried across,
+ * only the minimum the book's price sets, as `minSourceAmount`: that is all the form
+ * names.
  */
 export const resolveOisyTradeOrder = ({
 	sourceToken,
@@ -237,23 +237,65 @@ export const resolveOisyTradeOrder = ({
 export const toOisyTradeCandidSide = toCandidSide;
 
 /**
+ * The minimum to name, in source smallest units, for an amount the pair alone refuses
+ * (`oisyTradeAmountObjection`), once the book is known. A Buy under the floor names the
+ * floor itself, or what one lot costs where a single lot already clears it, since its
+ * real minimum then sits above the floor. A Sell under one lot names the lot.
+ *
+ * `orderAmount` is the smallest amount the book would fill. It is the named one, except
+ * where a Buy names the floor: lot rounding can put the smallest fill a little above it.
+ *
+ * Nothing when the book could fill no order at any amount — then no amount would get an
+ * offer, and naming the pair's floor would promise one.
+ */
+export const oisyTradeObjectionMinimum = ({
+	sourceToken,
+	depth,
+	pair
+}: {
+	sourceToken: Token;
+	depth: OrderBookDepth;
+	pair: TradingPairInfo;
+}): { minSourceAmount: bigint; orderAmount: bigint } | undefined => {
+	const side = resolveOisyTradeSide({ sourceToken, pair });
+
+	if (isNullish(side)) {
+		return undefined;
+	}
+
+	const minimum = calculateOisyTradeMinimum({ pair, side: toCandidSide(side), depth });
+
+	if (isNullish(minimum)) {
+		return undefined;
+	}
+
+	return {
+		minSourceAmount: side === 'buy' && !minimum.oneLot ? pair.min_notional : minimum.sourceAmount,
+		orderAmount: minimum.sourceAmount
+	};
+};
+
+/**
  * Why a typed amount can never yield an OISY Trade order, judged from the pair
- * alone — for the form's empty-offer-list explanation.
+ * alone — so the quote can skip the walk and name the minimum straight away.
  *
- * Deliberately **not** the full walk. Naming the reason is a synchronous question
- * (`$derived.by` cannot await) and the answer has to survive without an order-book
- * snapshot, so this reports only the two objections a pair settles on its own, and
- * both are certain rather than likely:
+ * Deliberately **not** the full walk. It reports only the two objections a pair
+ * settles on its own, and both are certain rather than likely:
  *
- * - a **Sell** below one lot floors to a zero quantity, whatever the book says;
+ * - a **Sell** below one lot floors to a zero quantity, whatever the book says —
+ *   reported only on a pair with no `min_notional`. With a floor, one lot is the
+ *   whole minimum only if a lot is worth the floor, which only the bids' prices can
+ *   tell, so the walk names the real minimum instead;
  * - a **Buy** spending less than `min_notional` cannot clear the floor either, since
  *   an order's notional is its reserve and the reserve never exceeds the spend.
  *
- * They are also the only two objections a user can act on: both say "type more".
+ * Neither names a minimum on its own: whether the book could fill any order at all,
+ * and what one lot costs, only the book can tell (`oisyTradeObjectionMinimum`).
  * Every other absence — a book too thin, a notional that only binds once the price
- * is known — depends on the book, so it returns `undefined`. The quote names the one
- * a user can act on, a Buy whose lot-floored order misses `min_notional`, with the
- * amount that clears it; the rest fall back to the generic "swap is not offered".
+ * is known — depends on the book, so it returns `undefined`. The walk names the ones
+ * a user can act on — a Buy whose lot-floored order misses `min_notional`, a Sell
+ * under one lot or the floor — with the amount that clears it; the rest fall back to
+ * the generic "swap is not offered".
  *
  * Where both bind at once the module may name the lot and this the notional. Both
  * statements are true and both point the same way, and the notional is the one the
@@ -281,7 +323,7 @@ export const oisyTradeAmountObjection = ({
 	}
 
 	if (side === 'sell') {
-		return amount < pair.lot_size ? 'lot' : undefined;
+		return pair.min_notional === ZERO && amount < pair.lot_size ? 'lot' : undefined;
 	}
 
 	return amount < pair.min_notional ? 'min_notional' : undefined;
