@@ -1,11 +1,11 @@
-//! Message inspection refuses, before the canister pays to accept them, the ingress messages its
-//! methods would refuse anyway: the anonymous principal calling a guarded method, and an argument
-//! above `MAX_INGRESS_ARG_BYTES`.
+//! Message inspection refuses, before the canister pays to accept them, ingress messages from the
+//! anonymous principal to a guarded method and ingress messages with an argument above
+//! `MAX_INGRESS_ARG_BYTES`.
 
 use candid::{encode_one, Principal};
 use pocket_ic::{ErrorCode, RejectResponse};
 use pretty_assertions::assert_eq;
-use shared::ingress::{MAX_INGRESS_ARG_BYTES, UNCAPPED_METHODS};
+use shared::ingress::MAX_INGRESS_ARG_BYTES;
 
 use crate::utils::pocketic::{setup, PicBackend, PicCanisterTrait};
 
@@ -44,7 +44,12 @@ fn an_argument_above_the_cap_is_refused() {
     let pic_setup = setup();
     let caller = registered_user(&pic_setup);
 
-    for method in ["update_contact", "get_user_profile"] {
+    for method in [
+        "update_contact",
+        "get_user_profile",
+        "save_user_transactions",
+        "set_many_custom_tokens",
+    ] {
         let result = update_raw(
             &pic_setup,
             caller,
@@ -71,22 +76,6 @@ fn an_argument_at_the_cap_reaches_the_canister() {
         "The bytes are not a valid request: {result:?}"
     );
     assert!(!refused_by_inspection(&result), "{result:?}");
-}
-
-#[test]
-fn uncapped_methods_accept_an_argument_above_the_cap() {
-    let pic_setup = setup();
-    let caller = registered_user(&pic_setup);
-
-    for method in UNCAPPED_METHODS {
-        let result = update_raw(
-            &pic_setup,
-            caller,
-            method,
-            arg_of(MAX_INGRESS_ARG_BYTES + 1),
-        );
-        assert!(!refused_by_inspection(&result), "{method}: {result:?}");
-    }
 }
 
 #[test]
