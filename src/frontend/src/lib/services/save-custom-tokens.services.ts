@@ -7,10 +7,10 @@ import { erc1155CustomTokensStore } from '$eth/stores/erc1155-custom-tokens.stor
 import { erc20CustomTokensStore } from '$eth/stores/erc20-custom-tokens.store';
 import { erc4626CustomTokensStore } from '$eth/stores/erc4626-custom-tokens.store';
 import { erc721CustomTokensStore } from '$eth/stores/erc721-custom-tokens.store';
-import { processCustomTokens as processExtCustomTokens } from '$icp/services/ext.services';
-import { processCustomTokens as processIcPunksCustomTokens } from '$icp/services/icpunks.services';
-import { processCustomTokens as processIcrcCustomTokens } from '$icp/services/icrc.services';
-import { processCustomTokens as processIcrc7CustomTokens } from '$icp/services/icrc7.services';
+import { loadCustomTokens as loadCustomExtTokens } from '$icp/services/ext.services';
+import { loadCustomTokens as loadCustomIcPunksTokens } from '$icp/services/icpunks.services';
+import { loadCustomTokens as loadCustomIcrcTokens } from '$icp/services/icrc.services';
+import { loadCustomTokens as loadCustomIcrc7Tokens } from '$icp/services/icrc7.services';
 import { dip721CustomTokensStore } from '$icp/stores/dip721-custom-tokens.store';
 import { extCustomTokensStore } from '$icp/stores/ext-custom-tokens.store';
 import { icPunksCustomTokensStore } from '$icp/stores/icpunks-custom-tokens.store';
@@ -106,22 +106,23 @@ const hideTokenByKey = (token: SaveCustomTokenWithKey) => {
 };
 
 // Loads the list once for every standard, as `LoaderTokens` does; the list call is certified. The
-// ICRC, EXT, ICPunks and ICRC-7 processors get an uncertified pass and then a certified one, for their
-// metadata, side by side, so a slow one does not hold up the others. The ERC and SPL processors get one
-// certified pass, without the response they keep between the passes of `LoaderTokens`, which another
-// refresh may have replaced. A list that fails to load leaves the tokens as they are and does not
+// ICRC, EXT, ICPunks and ICRC-7 loaders take that list and load their metadata with queries and
+// certified at once, keeping the certified answer (`queryAndUpdate`). The ERC and SPL processors get
+// one certified pass, without the response they keep between the passes of `LoaderTokens`, which
+// another refresh may have replaced. A list that fails to load leaves the tokens as they are and does not
 // fail the save, which has already run. A failed cache write does not count as a failed load, since
 // the list has arrived.
 const reloadAllCustomTokens = async ({ identity }: { identity: Identity }) => {
 	// Built here, not when the module loads: `erc4626.services` imports this module, so an import
 	// could still be unset at that point.
-	// They load their metadata with a query first and then certified.
-	const icCustomTokenProcessors: ((params: LoadCustomTokenParams) => Promise<void>)[] = [
-		processIcrcCustomTokens,
-		processExtCustomTokens,
+	const icCustomTokenLoaders: ((
+		params: Omit<LoadCustomTokenParams, 'certified'>
+	) => Promise<void>)[] = [
+		loadCustomIcrcTokens,
+		loadCustomExtTokens,
 		// TODO: add Dip721 here (and in the tests)
-		processIcPunksCustomTokens,
-		processIcrc7CustomTokens
+		loadCustomIcPunksTokens,
+		loadCustomIcrc7Tokens
 	];
 
 	// Their metadata does not depend on the certified flag.
@@ -156,10 +157,7 @@ const reloadAllCustomTokens = async ({ identity }: { identity: Identity }) => {
 	}
 
 	await Promise.all([
-		...icCustomTokenProcessors.map(async (processTokens) => {
-			await processTokens({ identity, tokens, certified: false, refresh });
-			await processTokens({ identity, tokens, certified: true, refresh });
-		}),
+		...icCustomTokenLoaders.map((loadTokens) => loadTokens({ identity, tokens, refresh })),
 		...ercSplCustomTokenProcessors.map((processTokens) =>
 			processTokens({ identity, tokens, certified: true, reuseQueryResponse: false, refresh })
 		)

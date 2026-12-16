@@ -182,6 +182,24 @@ describe('icrc.services', () => {
 				await testLoadCustomTokens({ mockCustomToken, ledgerCanisterId: mockLedgerCanisterId });
 			});
 
+			it('should load the given tokens without loading the list', async () => {
+				await loadCustomTokens({
+					identity: mockIdentity,
+					tokens: [mockCustomToken],
+					onSuccess: mockOnSuccess
+				});
+
+				expect(backendCanisterMock.listCustomTokens).not.toHaveBeenCalled();
+
+				const token = (get(icrcCustomTokensStore) ?? []).find(
+					({ data: { ledgerCanisterId } }) => ledgerCanisterId === mockLedgerCanisterId
+				);
+
+				expect(token?.certified).toBeTruthy();
+				// query + update
+				expect(mockOnSuccess).toHaveBeenCalledTimes(2);
+			});
+
 			it('should load custom tokens without index canister', async () => {
 				const mockCustomToken: CustomToken = {
 					token: {

@@ -1156,6 +1156,14 @@ fn test_list_custom_tokens_is_limited_per_caller() {
         .unwrap_err()
         .contains("Rate limit reached: at most 120 calls per 60 seconds"));
 
+    // Another caller still has its own read budget.
+    let another_caller = Principal::from_text(USER_1).unwrap();
+    pic_setup.ensure_user_profile(another_caller);
+    assert_eq!(
+        pic_setup.update::<Vec<CustomToken>>(another_caller, "list_custom_tokens", ()),
+        Ok(Vec::new())
+    );
+
     // Writes are counted apart.
     assert_eq!(
         pic_setup.update::<()>(caller, "set_custom_token", USER_TOKEN.clone()),

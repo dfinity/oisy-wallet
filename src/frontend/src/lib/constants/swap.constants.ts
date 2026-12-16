@@ -161,13 +161,19 @@ export const RIFT_MIN_REQUEST_INTERVAL_MS = 1_000;
 // How long Rift is left alone after a 429 that carries no usable `Retry-After`.
 export const RIFT_DEFAULT_RETRY_AFTER_MS = 5_000;
 
-// The deadline of a single Rift request, once the limiter has let it start. The active-transaction
-// tick awaits each provider's poller in turn, so a stalled request would stall every other row.
+// The deadline of a single Rift request, once the limiter has let it start. The poller reads its rows
+// one after another, and the next round waits for this one, so a stalled request would stall every
+// other Rift row.
 export const RIFT_REQUEST_TIMEOUT_MS = 10_000;
 
 // Rift is re-quoted at most this often for unchanged inputs, as LI.FI is, rather than on every
 // periodic tick: the whole session shares one request per second with the active-transaction poller.
 export const RIFT_QUOTE_REFRESH_INTERVAL_MS = 30_000;
+
+// Rift orders read per round, least recently read first, with at most one round a tick. Every request
+// starts at least a second after the last, so polling never takes all of Rift's budget of one request
+// a second.
+export const RIFT_MAX_ORDER_READS_PER_TICK = 3;
 
 // LI.FI's recommended `/status` cadence: every 10 s for the first minute after the row is created,
 // every 30 s until 10 minutes, then every minute.
@@ -317,9 +323,8 @@ const NEAR_INTENTS_XRP_NETWORK_IDS: NetworkId[] = NEAR_INTENTS_XRP_SWAP_ENABLED
 	? [XRP_MAINNET_NETWORK_ID]
 	: [];
 
-// Rift bridges BTC mainnet to the EVM networks it is asked about. The other direction joins with its
-// own change.
-const RIFT_BTC_DESTINATION_NETWORK_IDS: NetworkId[] = RIFT_SWAP_ENABLED
+// Rift bridges BTC mainnet to and from the EVM networks it is asked about.
+const RIFT_EVM_NETWORK_IDS: NetworkId[] = RIFT_SWAP_ENABLED
 	? SUPPORTED_CROSS_SWAP_EVM_NETWORK_IDS.filter((id) => nonNullish(RIFT_EVM_NATIVE_ASSETS[id]))
 	: [];
 
@@ -333,7 +338,10 @@ const ICP_PAIRED_EVM_NETWORK_IDS: NetworkId[] = [
 const withIcpIfPaired = (networkId: NetworkId): NetworkId[] => [
 	...(ICP_PAIRED_EVM_NETWORK_IDS.includes(networkId) ? [ICP_NETWORK_ID] : []),
 	...SUPPORTED_CROSS_SWAP_NETWORK_IDS,
-	...NEAR_INTENTS_BTC_NETWORK_IDS,
+	...new Set<NetworkId>([
+		...NEAR_INTENTS_BTC_NETWORK_IDS,
+		...(RIFT_EVM_NETWORK_IDS.includes(networkId) ? [BTC_MAINNET_NETWORK_ID] : [])
+	]),
 	...NEAR_INTENTS_XRP_NETWORK_IDS
 ];
 
@@ -350,7 +358,7 @@ export const SUPPORTED_CROSS_SWAP_NETWORKS: Record<NetworkId, NetworkId[]> = {
 			...(NEAR_INTENTS_BTC_SWAP_ENABLED
 				? [...SUPPORTED_CROSS_SWAP_NETWORK_IDS, ...NEAR_INTENTS_XRP_NETWORK_IDS]
 				: []),
-			...RIFT_BTC_DESTINATION_NETWORK_IDS
+			...RIFT_EVM_NETWORK_IDS
 		])
 	],
 	[ETHEREUM_NETWORK_ID]: withIcpIfPaired(ETHEREUM_NETWORK_ID),
