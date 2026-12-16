@@ -10,7 +10,7 @@ import type {
 	GetFrontendApiKeysError,
 	PersonalNoteError,
 	RateLimitError,
-	SignOnramperWidgetUrlError
+	SignOnramperWidgetUrlV2Error
 } from '$declarations/backend/backend.did';
 import {
 	BtcBroadcastTransactionCanisterError,
@@ -251,12 +251,12 @@ export const mapAllowSigningError = (
 	return assertNeverOr(err, new CanisterInternalError('Unknown AllowSigningError'));
 };
 
-export const mapSignOnramperWidgetUrlError = (
-	err: SignOnramperWidgetUrlError
+export const mapSignOnramperWidgetUrlV2Error = (
+	err: SignOnramperWidgetUrlV2Error
 ): CanisterInternalError => {
-	if ('SecretNotConfigured' in err) {
+	if ('NotConfigured' in err) {
 		return new OnramperSecretNotConfiguredError(
-			'OnRamper signing secret is not configured on the backend canister.'
+			'Neither an OnRamper signing key nor a signing secret is configured on the backend canister.'
 		);
 	}
 
@@ -281,7 +281,19 @@ export const mapSignOnramperWidgetUrlError = (
 		);
 	}
 
-	return assertNeverOr(err, new CanisterInternalError('Unknown SignOnramperWidgetUrlError'));
+	if ('InvalidParam' in err) {
+		return new CanisterInternalError(
+			`The backend refused to sign the OnRamper widget parameter "${err.InvalidParam}".`
+		);
+	}
+
+	if ('NonceUnavailable' in err) {
+		return new CanisterInternalError(
+			'The backend could not create a nonce to sign the OnRamper widget URL.'
+		);
+	}
+
+	return assertNeverOr(err, new CanisterInternalError('Unknown SignOnramperWidgetUrlV2Error'));
 };
 
 export const mapPersonalNotesVetkeyError = (err: PersonalNoteError): CanisterInternalError => {
@@ -296,6 +308,12 @@ export const mapPersonalNotesVetkeyError = (err: PersonalNoteError): CanisterInt
 
 	if ('InternalError' in err) {
 		return new CanisterInternalError(err.InternalError.msg);
+	}
+
+	if ('InvalidDelegationChain' in err) {
+		return new CanisterInternalError(
+			`II delegation chain verification failed: ${err.InvalidDelegationChain.msg}`
+		);
 	}
 
 	// The remaining PersonalNoteError variants (note size / count / id) are not

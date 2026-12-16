@@ -17,6 +17,7 @@ import {
 	NEAR_INTENTS_XRP_SWAP_ENABLED
 } from '$env/rest/near-intents.env';
 import { ONESEC_SWAP_ENABLED } from '$env/rest/onesec.env';
+import { RIFT_EVM_NATIVE_ASSETS, RIFT_SWAP_ENABLED } from '$env/rest/rift.env';
 import { ICRC_CK_TOKENS, PUBLIC_ICRC_TOKENS } from '$env/tokens/tokens-icrc/tokens.icrc.ck.env';
 import {
 	OISY_TRADE_LEARN_MORE_URL,
@@ -26,6 +27,7 @@ import { MOTION_EASE_OUT_CSS } from '$lib/constants/transition.constants';
 import type { NetworkId } from '$lib/types/network';
 import { SwapProvider, type ChainFusionPair, type SwapProvidersConfig } from '$lib/types/swap';
 import { toChainFusionPairs } from '$lib/utils/chain-fusion-swap.utils';
+import { nonNullish } from '@dfinity/utils';
 
 export const SWAP_SLIPPAGE_PRESET_VALUES = [0.5, 1.5, 3];
 export const [_, SWAP_DEFAULT_SLIPPAGE_VALUE] = SWAP_SLIPPAGE_PRESET_VALUES;
@@ -39,6 +41,11 @@ export const SWAP_VALUE_DIFFERENCE_WARNING_VALUE = -1;
 export const SWAP_VALUE_DIFFERENCE_ERROR_VALUE = -5;
 
 export const ICP_SWAP_POOL_FEE = 3000n;
+
+// An ICPSwap pool answers `quote` with this in withdraw-only mode, where it takes no swaps
+// (observed 2026-12-15). The pool interface OISY pins has no `getMode`, so this text is how a
+// quote tells that mode apart from a failure.
+export const ICP_SWAP_POOL_WITHDRAW_ONLY_ERROR = 'Pool is in withdraw-only mode';
 
 // In-flight balance queries during a Help pool scan. The candidate count is the pools whose both
 // legs the user has enabled: 89 with only the tokens OISY ships, and up to the whole factory table
@@ -147,6 +154,21 @@ export const LIFI_STATUS_TIMEOUT_MS = 10_000;
 // The deadline of the Relay status lookup the BTC payout binding makes before signing.
 export const RELAY_STATUS_TIMEOUT_MS = 10_000;
 
+// Rift allows a keyless client one request per second and documents no higher rate for a key, so
+// every request (quotes, orders and status reads alike) starts at least this long after the last.
+export const RIFT_MIN_REQUEST_INTERVAL_MS = 1_000;
+
+// How long Rift is left alone after a 429 that carries no usable `Retry-After`.
+export const RIFT_DEFAULT_RETRY_AFTER_MS = 5_000;
+
+// The deadline of a single Rift request, once the limiter has let it start. The active-transaction
+// tick awaits each provider's poller in turn, so a stalled request would stall every other row.
+export const RIFT_REQUEST_TIMEOUT_MS = 10_000;
+
+// Rift is re-quoted at most this often for unchanged inputs, as LI.FI is, rather than on every
+// periodic tick: the whole session shares one request per second with the active-transaction poller.
+export const RIFT_QUOTE_REFRESH_INTERVAL_MS = 30_000;
+
 // LI.FI's recommended `/status` cadence: every 10 s for the first minute after the row is created,
 // every 30 s until 10 minutes, then every minute.
 export const LIFI_STATUS_POLL_CADENCE: { maxAgeMillis: number; intervalMillis: number }[] = [
@@ -238,6 +260,13 @@ export const swapProvidersDetails: Partial<Record<SwapProvider, SwapProvidersCon
 		website: 'https://1sec.to/',
 		name: '1Sec',
 		logo: '/images/dapps/onesec-logo.svg'
+	},
+	// Unconditional for the same reason as LI.FI.
+	[SwapProvider.RIFT]: {
+		website: 'https://rift.trade',
+		name: 'Rift',
+		// TODO: replace with Rift's official logo
+		logo: '/images/dapps/rift-logo.svg'
 	}
 };
 
@@ -288,6 +317,12 @@ const NEAR_INTENTS_XRP_NETWORK_IDS: NetworkId[] = NEAR_INTENTS_XRP_SWAP_ENABLED
 	? [XRP_MAINNET_NETWORK_ID]
 	: [];
 
+// Rift bridges BTC mainnet to the EVM networks it is asked about. The other direction joins with its
+// own change.
+const RIFT_BTC_DESTINATION_NETWORK_IDS: NetworkId[] = RIFT_SWAP_ENABLED
+	? SUPPORTED_CROSS_SWAP_EVM_NETWORK_IDS.filter((id) => nonNullish(RIFT_EVM_NATIVE_ASSETS[id]))
+	: [];
+
 const ICP_PAIRED_EVM_NETWORK_IDS: NetworkId[] = [
 	...new Set<NetworkId>([
 		...(ONESEC_SWAP_ENABLED ? ONESEC_EVM_NETWORK_IDS : []),
@@ -311,9 +346,12 @@ export const SUPPORTED_CROSS_SWAP_NETWORKS: Record<NetworkId, NetworkId[]> = {
 	],
 	[BTC_MAINNET_NETWORK_ID]: [
 		...(CHAIN_FUSION_BTC_NETWORK_IDS.length > 0 ? [ICP_NETWORK_ID] : []),
-		...(NEAR_INTENTS_BTC_SWAP_ENABLED
-			? [...SUPPORTED_CROSS_SWAP_NETWORK_IDS, ...NEAR_INTENTS_XRP_NETWORK_IDS]
-			: [])
+		...new Set<NetworkId>([
+			...(NEAR_INTENTS_BTC_SWAP_ENABLED
+				? [...SUPPORTED_CROSS_SWAP_NETWORK_IDS, ...NEAR_INTENTS_XRP_NETWORK_IDS]
+				: []),
+			...RIFT_BTC_DESTINATION_NETWORK_IDS
+		])
 	],
 	[ETHEREUM_NETWORK_ID]: withIcpIfPaired(ETHEREUM_NETWORK_ID),
 	[ARBITRUM_MAINNET_NETWORK_ID]: withIcpIfPaired(ARBITRUM_MAINNET_NETWORK_ID),

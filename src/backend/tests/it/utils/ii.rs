@@ -198,6 +198,27 @@ impl IICanister {
         }
     }
 
+    /// Registers an identity named after `name` and signs in with it at `https://oisy.com`, as the
+    /// wallet does. Returns the principal the backend sees and the chain it sends with each call
+    /// that needs one. `max_time_to_live_ns` as in [`Self::get_delegation_chain_with_ttl`].
+    pub fn sign_in(
+        &self,
+        name: &str,
+        max_time_to_live_ns: Option<u64>,
+    ) -> (Principal, IIDelegationChain) {
+        let (user_number, device_principal) =
+            self.register_identity(format!("{name}-device").as_bytes());
+        let chain = self.get_delegation_chain_with_ttl(
+            user_number,
+            device_principal,
+            format!("{name}-session").as_bytes(),
+            "https://oisy.com",
+            None,
+            max_time_to_live_ns,
+        );
+        (Principal::self_authenticating(&chain.public_key), chain)
+    }
+
     /// Gets a delegation from II for the given user.
     /// Returns an `IIDelegationChain` ready to pass to the backend.
     pub fn get_delegation_chain(

@@ -14,7 +14,7 @@ use shared::types::{
 
 use crate::utils::{
     mock::CALLER,
-    pocketic::{controller, setup, PicBackend, PicCanisterTrait},
+    pocketic::{controller, setup, PicBackend, PicCanisterTrait, REFUSED_BY_INSPECTION},
 };
 
 // Mirrors `personal_notes.rs`: these tests deliberately share a small number
@@ -102,7 +102,7 @@ fn guards_and_reusable_share_lifecycle() {
     let anonymous = Principal::anonymous();
     let now = now_ns(&pic_setup);
 
-    // Anonymous create is rejected by the guard.
+    // Anonymous create is refused by message inspection.
     let anon_create = pic_setup.update::<Result<(), PersonalNoteShareError>>(
         anonymous,
         "create_personal_note_share",
@@ -114,10 +114,8 @@ fn guards_and_reusable_share_lifecycle() {
         },
     );
     assert!(
-        anon_create
-            .unwrap_err()
-            .contains("Anonymous caller not authorized"),
-        "anonymous create must be rejected by the guard"
+        anon_create.unwrap_err().contains(REFUSED_BY_INSPECTION),
+        "anonymous create must be refused by message inspection"
     );
 
     let reusable = token(2);
