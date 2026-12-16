@@ -413,6 +413,7 @@
 		);
 
 		if (unread.length === 0) {
+			scaledUiAmountsFailed = false;
 			return;
 		}
 

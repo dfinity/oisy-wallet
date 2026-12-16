@@ -400,6 +400,22 @@ describe('EthWalletConnectSendReview', () => {
 			await expect(findByTestId(warningTestId)).resolves.toBeInTheDocument();
 			expect(getByRole('button', { name: en.core.text.approve })).toBeDisabled();
 		});
+
+		it('should state the amount and allow approval once a later read succeeds', async () => {
+			vi.mocked(loadErc20ScaledUiAmount).mockRejectedValue(new Error('no multiplier'));
+
+			const { findByTestId, queryByTestId, getByText, getByRole } = renderTransfer();
+
+			await expect(findByTestId(warningTestId)).resolves.toBeInTheDocument();
+
+			// A balance load reads the token in the meantime.
+			erc20ScaledUiAmountStore.set({ tokenId: USDC_TOKEN.id, multiplier: fourfold });
+
+			await waitFor(() => expect(queryByTestId(warningTestId)).not.toBeInTheDocument());
+
+			expect(getByText(`6 ${USDC_SYMBOL}`)).toBeInTheDocument();
+			expect(getByRole('button', { name: en.core.text.approve })).not.toBeDisabled();
+		});
 	});
 
 	describe('a token OISY does not list', () => {
