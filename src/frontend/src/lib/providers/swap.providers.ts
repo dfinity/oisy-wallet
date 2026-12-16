@@ -9,10 +9,12 @@ import {
 	mapOisyTradeQuoteResult,
 	oisyTradeSwapPairTable
 } from '$lib/services/oisy-trade-swap.services';
+import { OisyTradeMinimumAmountError } from '$lib/types/errors';
 import { SwapProvider, type SwapProviderConfig } from '$lib/types/swap';
 import { oisyTradeCompatibleDestinations } from '$lib/utils/oisy-trade-swap.utils';
 import { buildSymmetricSupportedDestinations } from '$lib/utils/swap-providers.utils';
 import { mapIcpSwapResult, mapKongSwapResult } from '$lib/utils/swap.utils';
+import { nonNullish } from '@dfinity/utils';
 
 const symmetricIcpDestinations = buildSymmetricSupportedDestinations('icp');
 
@@ -37,11 +39,12 @@ export const swapProviders: SwapProviderConfig[] = [
 	{
 		key: SwapProvider.OISY_TRADE,
 		// The fan-out only carries offers, so a rejection collapses to `undefined`
-		// here — which is why the service names no reason for one: nothing past this
-		// boundary could read it, and the form explains an empty offer list from the
-		// pair instead. A thrown failure — the depth query — is left to propagate, so
-		// it lands in the per-provider `SWAP_OFFER` error analytics where an empty
-		// result would hide it.
+		// here, and the form explains an empty offer list from the pair instead. The
+		// exception is a minimum only the book's price sets: it is thrown as an
+		// `OisyTradeMinimumAmountError`, the one channel past this boundary, and the
+		// fan-out keeps it out of the error analytics. A thrown failure — the depth
+		// query — is left to propagate, so it lands in the per-provider `SWAP_OFFER`
+		// error analytics where an empty result would hide it.
 		//
 		// This used to wrap the call in a `try/catch` that re-threw as a rejection,
 		// because `fetchSwapAmountsICP` calls every `getQuote` inside a `.map()` and
@@ -53,7 +56,15 @@ export const swapProviders: SwapProviderConfig[] = [
 		getQuote: async (params) => {
 			const result = await fetchOisyTradeQuote(params);
 
-			return result.ok ? result.quote : undefined;
+			if (result.ok) {
+				return result.quote;
+			}
+
+			if (nonNullish(result.minSourceAmount)) {
+				throw new OisyTradeMinimumAmountError(result.minSourceAmount);
+			}
+
+			return undefined;
 		},
 		mapQuoteResult: mapOisyTradeQuoteResult,
 		isEnabled: oisyTradeSwapEnabled,

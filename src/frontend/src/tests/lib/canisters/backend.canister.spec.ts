@@ -9,7 +9,8 @@ import type {
 	CustomToken,
 	FrontendApiKeys,
 	IcrcToken,
-	SignOnramperWidgetUrlResult,
+	SignOnramperWidgetUrlV2Response,
+	SignOnramperWidgetUrlV2Result,
 	UserProfile
 } from '$declarations/backend/backend.did';
 import { BackendCanister } from '$lib/canisters/backend.canister';
@@ -853,63 +854,79 @@ describe('backend.canister', () => {
 		});
 	});
 
-	describe('signOnramperWidgetUrl', () => {
-		const signOnramperWidgetUrlParams = {
-			wallets: [{ cryptoId: 'btc' as const, wallet: 'bc1q-user' }],
-			networkWallets: [{ networkId: 'bitcoin' as const, wallet: 'bc1q-user' }],
-			walletAddressTags: [{ cryptoId: 'xrp' as const, tag: 'destination-tag' }]
+	describe('signOnramperWidgetUrlV2', () => {
+		const signOnramperWidgetUrlV2Params = {
+			params: { apiKey: 'pk_test_x', mode: 'buy,sell', onlyCryptos: 'btc,eth' },
+			networkWallets: [{ networkId: 'bitcoin' as const, wallet: 'bc1q-user' }]
 		};
 
-		it('should sign Onramper widget URL parameters', async () => {
-			const okResponse = {
-				signature: 'a'.repeat(64),
-				signed_query:
-					'networkWallets=bitcoin:bc1q-user&walletAddressTags=xrp:destination-tag&wallets=btc:bc1q-user'
+		it('should send the parameters and the network wallets as entries', async () => {
+			const okResponse: SignOnramperWidgetUrlV2Response = {
+				V2: { query: 'apiKey=pk_test_x&mode=buy%2Csell&sigV2=v2%3Aabc' }
 			};
-			const result: SignOnramperWidgetUrlResult = { Ok: okResponse };
+			const result: SignOnramperWidgetUrlV2Result = { Ok: okResponse };
 
-			service.sign_onramper_widget_url.mockResolvedValue(result);
+			service.sign_onramper_widget_url_v2.mockResolvedValue(result);
 
-			const { signOnramperWidgetUrl } = await createBackendCanister({
+			const { signOnramperWidgetUrlV2 } = await createBackendCanister({
 				serviceOverride: service
 			});
 
-			const res = await signOnramperWidgetUrl(signOnramperWidgetUrlParams);
+			const res = await signOnramperWidgetUrlV2(signOnramperWidgetUrlV2Params);
 
-			expect(service.sign_onramper_widget_url).toHaveBeenCalledExactlyOnceWith({
-				wallets: [{ key: 'btc', value: 'bc1q-user' }],
-				network_wallets: [{ key: 'bitcoin', value: 'bc1q-user' }],
-				wallet_address_tags: [{ key: 'xrp', value: 'destination-tag' }]
+			expect(service.sign_onramper_widget_url_v2).toHaveBeenCalledExactlyOnceWith({
+				params: [
+					{ key: 'apiKey', value: 'pk_test_x' },
+					{ key: 'mode', value: 'buy,sell' },
+					{ key: 'onlyCryptos', value: 'btc,eth' }
+				],
+				network_wallets: [{ key: 'bitcoin', value: 'bc1q-user' }]
 			});
 			expect(res).toStrictEqual(okResponse);
 		});
 
-		it('should throw an OnramperSecretNotConfiguredError if the signing secret is missing', async () => {
-			service.sign_onramper_widget_url.mockResolvedValue({
-				Err: { SecretNotConfigured: null }
-			});
+		it('should return the V1 signature while the backend holds no V2 key', async () => {
+			const okResponse: SignOnramperWidgetUrlV2Response = {
+				V1: { signature: 'a'.repeat(64), signed_query: 'networkWallets=bitcoin:bc1q-user' }
+			};
 
-			const { signOnramperWidgetUrl } = await createBackendCanister({
+			service.sign_onramper_widget_url_v2.mockResolvedValue({ Ok: okResponse });
+
+			const { signOnramperWidgetUrlV2 } = await createBackendCanister({
 				serviceOverride: service
 			});
 
-			await expect(signOnramperWidgetUrl(signOnramperWidgetUrlParams)).rejects.toThrow(
+			await expect(signOnramperWidgetUrlV2(signOnramperWidgetUrlV2Params)).resolves.toStrictEqual(
+				okResponse
+			);
+		});
+
+		it('should throw an OnramperSecretNotConfiguredError if no key or secret is set', async () => {
+			service.sign_onramper_widget_url_v2.mockResolvedValue({
+				Err: { NotConfigured: null }
+			});
+
+			const { signOnramperWidgetUrlV2 } = await createBackendCanister({
+				serviceOverride: service
+			});
+
+			await expect(signOnramperWidgetUrlV2(signOnramperWidgetUrlV2Params)).rejects.toThrow(
 				new OnramperSecretNotConfiguredError(
-					'OnRamper signing secret is not configured on the backend canister.'
+					'Neither an OnRamper signing key nor a signing secret is configured on the backend canister.'
 				)
 			);
 		});
 
 		it('should throw an OnramperRateLimitedError if the signing endpoint rate-limits', async () => {
-			service.sign_onramper_widget_url.mockResolvedValue({
+			service.sign_onramper_widget_url_v2.mockResolvedValue({
 				Err: { RateLimited: { max_calls: 30, window_ns: 60_000_000_000n, caller: mockPrincipal } }
 			});
 
-			const { signOnramperWidgetUrl } = await createBackendCanister({
+			const { signOnramperWidgetUrlV2 } = await createBackendCanister({
 				serviceOverride: service
 			});
 
-			await expect(signOnramperWidgetUrl(signOnramperWidgetUrlParams)).rejects.toThrow(
+			await expect(signOnramperWidgetUrlV2(signOnramperWidgetUrlV2Params)).rejects.toThrow(
 				new OnramperRateLimitedError(
 					'Rate limit exceeded. Maximum of 30 calls allowed every 60 seconds.'
 				)

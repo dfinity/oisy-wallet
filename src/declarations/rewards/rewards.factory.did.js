@@ -73,7 +73,7 @@ export const idlFactory = ({ IDL }) => {
 	const UsageCriteria = IDL.Record({ criteria: IDL.Vec(Criterion) });
 	const UsageAwardConfig = IDL.Record({
 		cycle_duration: CandidDuration,
-		probability_multiplier_rules: IDL.Opt(IDL.Vec(IDL.Tuple(IDL.Nat32, IDL.Vec(CriterionName)))),
+		probability_multiplier_rules: IDL.Vec(IDL.Tuple(IDL.Nat32, IDL.Vec(CriterionName))),
 		awards: IDL.Vec(UsageAwardEvent),
 		eligibility_criteria: UsageCriteria,
 		campaign_name: IDL.Opt(IDL.Text)
@@ -120,8 +120,8 @@ export const idlFactory = ({ IDL }) => {
 		criterion: Criterion
 	});
 	const CampaignEligibility = IDL.Record({
-		probability_multiplier_enabled: IDL.Opt(IDL.Bool),
-		probability_multiplier: IDL.Opt(IDL.Nat32),
+		probability_multiplier_enabled: IDL.Bool,
+		probability_multiplier: IDL.Nat32,
 		available: IDL.Bool,
 		eligible: IDL.Bool,
 		criteria: IDL.Vec(CriterionEligibility)
@@ -218,6 +218,9 @@ export const idlFactory = ({ IDL }) => {
 		entries: IDL.Vec(UserSnapshot)
 	});
 	const LastActivityHistogramRequest = IDL.Record({
+		to: IDL.Opt(IDL.Nat8),
+		request_time: IDL.Opt(IDL.Nat64),
+		from: IDL.Opt(IDL.Nat8),
 		bucket_count: IDL.Nat32,
 		bucket_duration: CandidDuration
 	});
@@ -241,6 +244,19 @@ export const idlFactory = ({ IDL }) => {
 		UnknownCampaign: IDL.Null,
 		VipReward: VipReward
 	});
+	const Delegation = IDL.Record({
+		pubkey: IDL.Vec(IDL.Nat8),
+		targets: IDL.Opt(IDL.Vec(IDL.Principal)),
+		expiration: IDL.Nat64
+	});
+	const SignedDelegation = IDL.Record({
+		signature: IDL.Vec(IDL.Nat8),
+		delegation: Delegation
+	});
+	const IIDelegationChain = IDL.Record({
+		public_key: IDL.Vec(IDL.Nat8),
+		delegations: IDL.Vec(SignedDelegation)
+	});
 	const ReferrerInfo = IDL.Record({
 		referral_code: IDL.Nat32,
 		num_referrals: IDL.Opt(IDL.Nat32)
@@ -255,6 +271,14 @@ export const idlFactory = ({ IDL }) => {
 	const SetReferrerResponse = IDL.Variant({
 		Ok: IDL.Null,
 		Err: SetReferrerError
+	});
+	const SetVipCampaignExpiryRequest = IDL.Record({
+		expiry_date: IDL.Nat64,
+		campaign_id: IDL.Text
+	});
+	const SetVipCampaignExpiryResponse = IDL.Variant({
+		CampaignNotFound: IDL.Null,
+		Success: IDL.Record({ codes_updated: IDL.Nat32 })
 	});
 	const StatsKeyType = IDL.Variant({
 		TokenGroup: IDL.Null,
@@ -277,6 +301,19 @@ export const idlFactory = ({ IDL }) => {
 	});
 	const UsageVsHoldingStats = IDL.Record({
 		holdings: IDL.Vec(UsageAndHolding)
+	});
+	const UploadVipCodesRequest = IDL.Record({
+		codes: IDL.Vec(IDL.Nat),
+		campaign_id: IDL.Text,
+		vip_id: IDL.Principal
+	});
+	const UploadVipCodesResponse = IDL.Variant({
+		CampaignNotFound: IDL.Null,
+		Success: IDL.Record({
+			codes_overwritten: IDL.Nat32,
+			codes_created: IDL.Nat32
+		}),
+		VipNotInCampaign: IDL.Null
 	});
 	const UsageAwardStats = IDL.Record({
 		user_count: IDL.Nat64,
@@ -331,6 +368,17 @@ export const idlFactory = ({ IDL }) => {
 		referrer_info: IDL.Opt(ReferrerInfo),
 		s1e4_referrer_info: IDL.Opt(S1E4ReferrerInfo)
 	});
+	const VipCodeValidity = IDL.Variant({
+		Invalid: IDL.Null,
+		Used: IDL.Null,
+		Valid: IDL.Null,
+		Expired: IDL.Null
+	});
+	const VipCodeInfoResponse = IDL.Record({
+		validity: VipCodeValidity,
+		expiry_date: IDL.Nat64,
+		campaign_id: IDL.Text
+	});
 	const VipStats = IDL.Record({
 		total_rejected: IDL.Nat32,
 		total_redeemed: IDL.Nat32,
@@ -362,25 +410,32 @@ export const idlFactory = ({ IDL }) => {
 			['query']
 		),
 		new_vip_reward: IDL.Func([IDL.Opt(ClaimedVipReward)], [NewVipRewardResponse], []),
-		referrer_info: IDL.Func([], [ReferrerInfo], []),
+		referrer_info: IDL.Func([IDL.Opt(IIDelegationChain)], [ReferrerInfo], []),
 		referrer_info_for: IDL.Func([IDL.Principal], [IDL.Opt(ReferrerInfo)], ['query']),
-		register_airdrop_recipient: IDL.Func([UserSnapshot], [], []),
+		register_airdrop_recipient: IDL.Func([UserSnapshot, IDL.Opt(IIDelegationChain)], [], []),
 		register_snapshot_for: IDL.Func([IDL.Principal, UserSnapshot], [], []),
 		s1e4_eligible_referrers: IDL.Func(
 			[],
 			[IDL.Vec(IDL.Tuple(IDL.Principal, IDL.Vec(IDL.Principal)))],
 			['query']
 		),
-		set_referrer: IDL.Func([IDL.Nat32], [SetReferrerResponse], []),
+		set_referrer: IDL.Func([IDL.Nat32, IDL.Opt(IIDelegationChain)], [SetReferrerResponse], []),
+		set_vip_campaign_expiry: IDL.Func(
+			[SetVipCampaignExpiryRequest],
+			[SetVipCampaignExpiryResponse],
+			[]
+		),
 		stats_by: IDL.Func([StatsKeyType], [StatsResponse], ['query']),
 		stats_usage_vs_holding: IDL.Func([], [UsageVsHoldingStats], ['query']),
 		trigger_s1e4_referrer_award_event: IDL.Func([], [], []),
 		trigger_usage_award_event: IDL.Func([UsageAwardEvent], [], []),
+		upload_vip_codes: IDL.Func([UploadVipCodesRequest], [UploadVipCodesResponse], []),
 		usage_stats: IDL.Func([], [UsageAwardStats], ['query']),
 		usage_winners: IDL.Func([IDL.Opt(UsageWinnersRequest)], [UsageWinnersResponse], ['query']),
 		user_info: IDL.Func([], [UserData], ['query']),
 		user_info_for: IDL.Func([IDL.Principal], [UserData], ['query']),
 		user_stats: IDL.Func([IDL.Principal], [UsageAwardState], ['query']),
+		vip_code_info: IDL.Func([IDL.Text], [IDL.Opt(VipCodeInfoResponse)], ['query']),
 		vip_stats: IDL.Func([IDL.Opt(IDL.Text)], [VipStats], ['query'])
 	});
 };
@@ -452,7 +507,7 @@ export const init = ({ IDL }) => {
 	const UsageCriteria = IDL.Record({ criteria: IDL.Vec(Criterion) });
 	const UsageAwardConfig = IDL.Record({
 		cycle_duration: CandidDuration,
-		probability_multiplier_rules: IDL.Opt(IDL.Vec(IDL.Tuple(IDL.Nat32, IDL.Vec(CriterionName)))),
+		probability_multiplier_rules: IDL.Vec(IDL.Tuple(IDL.Nat32, IDL.Vec(CriterionName))),
 		awards: IDL.Vec(UsageAwardEvent),
 		eligibility_criteria: UsageCriteria,
 		campaign_name: IDL.Opt(IDL.Text)
