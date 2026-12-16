@@ -264,7 +264,9 @@ Made while implementing PR 1, on 2026-11-16:
 
 1. Does OnRamper accept `sell_defaultCrypto`, `sell_onlyCryptos`, `sell_onlyCryptoNetworks`,
    `supportRecurringPayments` and `enableCountrySelector` in `sigV2Fields`, and do they still take
-   effect? None of them is on OnRamper's list of core parameters. Tested on staging.
+   effect? None of them is on OnRamper's list of core parameters. Tested on staging. _Resolved
+   (Stefan, 2026-12-16):_ yes. On `test_fe_1`, OnRamper accepted V2-signed links with all of them,
+   with and without a preselected token, and the widget worked.
 2. Which OnRamper account does beta's API key belong to? It decides whether beta shares the
    production key pair. (Stefan) _Resolved (Stefan, 2026-12-15):_ every OISY environment, beta
    included, uses OnRamper's one Production API key.
