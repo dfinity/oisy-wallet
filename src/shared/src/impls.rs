@@ -39,8 +39,10 @@ use crate::{
             MAX_DISMISSED_NOTIFICATIONS_LIST_LENGTH,
         },
         onramper::{
-            OnramperSignedEntry, SignOnramperWidgetUrlRequest, MAX_ONRAMPER_ENTRY_KEY_BYTES,
-            MAX_ONRAMPER_ENTRY_VALUE_BYTES, MAX_ONRAMPER_SIGNED_ENTRIES,
+            OnramperSignedEntry, SignOnramperWidgetUrlRequest, SignOnramperWidgetUrlV2Request,
+            MAX_ONRAMPER_ENTRY_KEY_BYTES, MAX_ONRAMPER_ENTRY_VALUE_BYTES,
+            MAX_ONRAMPER_SIGNED_ENTRIES, MAX_ONRAMPER_WIDGET_PARAMS,
+            MAX_ONRAMPER_WIDGET_PARAM_VALUE_BYTES,
         },
         settings::Settings,
         token::{UserToken, EVM_CONTRACT_ADDRESS_LENGTH},
@@ -1111,34 +1113,65 @@ impl Validate for SetFrontendApiKeyRotatorsRequest {
 
 fn validate_onramper_entries(
     entries: &[OnramperSignedEntry],
+    max_entries: usize,
+    max_value_bytes: usize,
     field_name: &str,
 ) -> Result<(), Error> {
-    validate_collection_size(entries, MAX_ONRAMPER_SIGNED_ENTRIES, field_name)?;
+    validate_collection_size(entries, max_entries, field_name)?;
     for OnramperSignedEntry { key, value } in entries {
         if key.len() > MAX_ONRAMPER_ENTRY_KEY_BYTES {
             return Err(Error::msg(format!(
                 "{field_name} key cannot exceed {MAX_ONRAMPER_ENTRY_KEY_BYTES} bytes"
             )));
         }
-        if value.len() > MAX_ONRAMPER_ENTRY_VALUE_BYTES {
+        if value.len() > max_value_bytes {
             return Err(Error::msg(format!(
-                "{field_name} value cannot exceed {MAX_ONRAMPER_ENTRY_VALUE_BYTES} bytes"
+                "{field_name} value cannot exceed {max_value_bytes} bytes"
             )));
         }
     }
     Ok(())
 }
 
+fn validate_onramper_address_entries(
+    entries: &[OnramperSignedEntry],
+    field_name: &str,
+) -> Result<(), Error> {
+    validate_onramper_entries(
+        entries,
+        MAX_ONRAMPER_SIGNED_ENTRIES,
+        MAX_ONRAMPER_ENTRY_VALUE_BYTES,
+        field_name,
+    )
+}
+
 impl Validate for SignOnramperWidgetUrlRequest {
     fn validate(&self) -> Result<(), Error> {
-        validate_onramper_entries(&self.wallets, "SignOnramperWidgetUrlRequest.wallets")?;
-        validate_onramper_entries(
+        validate_onramper_address_entries(&self.wallets, "SignOnramperWidgetUrlRequest.wallets")?;
+        validate_onramper_address_entries(
             &self.network_wallets,
             "SignOnramperWidgetUrlRequest.network_wallets",
         )?;
-        validate_onramper_entries(
+        validate_onramper_address_entries(
             &self.wallet_address_tags,
             "SignOnramperWidgetUrlRequest.wallet_address_tags",
+        )
+    }
+}
+
+/// Without a V2 key the backend signs with V1 and never reads `params`, so the bounds are checked
+/// here, for both paths.
+impl Validate for SignOnramperWidgetUrlV2Request {
+    fn validate(&self) -> Result<(), Error> {
+        validate_onramper_entries(
+            &self.params,
+            MAX_ONRAMPER_WIDGET_PARAMS,
+            MAX_ONRAMPER_WIDGET_PARAM_VALUE_BYTES,
+            "SignOnramperWidgetUrlV2Request.params",
+        )?;
+        validate_onramper_address_entries(
+            &self.network_wallets,
+            "SignOnramperWidgetUrlV2Request.network_wallets",
         )
     }
 }
@@ -1175,8 +1208,10 @@ mod onramper_validation_tests {
     use crate::{
         ingress::MAX_INGRESS_ARG_BYTES,
         types::onramper::{
-            OnramperSignedEntry, SignOnramperWidgetUrlRequest, MAX_ONRAMPER_ENTRY_KEY_BYTES,
-            MAX_ONRAMPER_ENTRY_VALUE_BYTES, MAX_ONRAMPER_SIGNED_ENTRIES,
+            OnramperSignedEntry, SignOnramperWidgetUrlRequest, SignOnramperWidgetUrlV2Request,
+            MAX_ONRAMPER_ENTRY_KEY_BYTES, MAX_ONRAMPER_ENTRY_VALUE_BYTES,
+            MAX_ONRAMPER_SIGNED_ENTRIES, MAX_ONRAMPER_WIDGET_PARAMS,
+            MAX_ONRAMPER_WIDGET_PARAM_VALUE_BYTES,
         },
         validate::Validate,
     };
@@ -1263,6 +1298,95 @@ mod onramper_validation_tests {
                 assert!(request.validate().is_err());
                 assert!(!decodes(&request));
             }
+        }
+    }
+
+    fn decodes_v2(request: &SignOnramperWidgetUrlV2Request) -> bool {
+        let bytes = candid::encode_one(request).unwrap();
+        candid::decode_one::<SignOnramperWidgetUrlV2Request>(&bytes).is_ok()
+    }
+
+    fn largest_valid_widget_params() -> Vec<OnramperSignedEntry> {
+        entries(
+            MAX_ONRAMPER_WIDGET_PARAMS,
+            MAX_ONRAMPER_ENTRY_KEY_BYTES,
+            MAX_ONRAMPER_WIDGET_PARAM_VALUE_BYTES,
+        )
+    }
+
+    /// As for V1: message inspection refuses a `sign_onramper_widget_url_v2` argument above
+    /// `MAX_INGRESS_ARG_BYTES`, so the largest request the validation accepts has to fit.
+    #[test]
+    fn the_largest_valid_onramper_v2_request_fits_the_ingress_cap() {
+        let request = SignOnramperWidgetUrlV2Request {
+            params: largest_valid_widget_params(),
+            network_wallets: largest_valid_entries(),
+        };
+        assert!(
+            request.validate().is_ok(),
+            "The request should be valid, or it is not the largest valid one."
+        );
+        assert!(decodes_v2(&request));
+
+        let bytes = candid::encode_one(&request).unwrap().len();
+        assert!(
+            bytes <= MAX_INGRESS_ARG_BYTES,
+            "The largest valid Onramper V2 request encodes to {bytes} bytes, above the ingress cap of {MAX_INGRESS_ARG_BYTES}."
+        );
+    }
+
+    #[test]
+    fn an_onramper_v2_request_above_the_bounds_is_refused_on_decode() {
+        let invalid_params = [
+            entries(
+                MAX_ONRAMPER_WIDGET_PARAMS + 1,
+                MAX_ONRAMPER_ENTRY_KEY_BYTES,
+                MAX_ONRAMPER_WIDGET_PARAM_VALUE_BYTES,
+            ),
+            entries(
+                1,
+                MAX_ONRAMPER_ENTRY_KEY_BYTES + 1,
+                MAX_ONRAMPER_WIDGET_PARAM_VALUE_BYTES,
+            ),
+            entries(
+                1,
+                MAX_ONRAMPER_ENTRY_KEY_BYTES,
+                MAX_ONRAMPER_WIDGET_PARAM_VALUE_BYTES + 1,
+            ),
+        ];
+        let invalid_network_wallets = [
+            entries(
+                MAX_ONRAMPER_SIGNED_ENTRIES + 1,
+                MAX_ONRAMPER_ENTRY_KEY_BYTES,
+                MAX_ONRAMPER_ENTRY_VALUE_BYTES,
+            ),
+            entries(
+                1,
+                MAX_ONRAMPER_ENTRY_KEY_BYTES + 1,
+                MAX_ONRAMPER_ENTRY_VALUE_BYTES,
+            ),
+            entries(
+                1,
+                MAX_ONRAMPER_ENTRY_KEY_BYTES,
+                MAX_ONRAMPER_ENTRY_VALUE_BYTES + 1,
+            ),
+        ];
+
+        let requests = invalid_params
+            .into_iter()
+            .map(|params| SignOnramperWidgetUrlV2Request {
+                params,
+                ..SignOnramperWidgetUrlV2Request::default()
+            })
+            .chain(invalid_network_wallets.into_iter().map(|network_wallets| {
+                SignOnramperWidgetUrlV2Request {
+                    network_wallets,
+                    ..SignOnramperWidgetUrlV2Request::default()
+                }
+            }));
+        for request in requests {
+            assert!(request.validate().is_err());
+            assert!(!decodes_v2(&request));
         }
     }
 }
@@ -1936,3 +2060,4 @@ validate_on_deserialize!(GetFrontendApiKeysRequest);
 validate_on_deserialize!(SetFrontendApiKeysRequest);
 validate_on_deserialize!(SetFrontendApiKeyRotatorsRequest);
 validate_on_deserialize!(SignOnramperWidgetUrlRequest);
+validate_on_deserialize!(SignOnramperWidgetUrlV2Request);

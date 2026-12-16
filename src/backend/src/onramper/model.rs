@@ -843,6 +843,22 @@ MC4CAQAwBQYDK2VwBCIEIJ1hsZ3v/VpguoRK9JLsLMREScVpezJpGXA7rAMcrn9g
         );
     }
 
+    /// The request is bounded when it is decoded, before this list is read, so every parameter on
+    /// the list has to fit those bounds.
+    #[test]
+    fn every_signed_param_fits_the_request_bounds() {
+        use shared::types::onramper::{
+            MAX_ONRAMPER_ENTRY_KEY_BYTES, MAX_ONRAMPER_WIDGET_PARAMS,
+            MAX_ONRAMPER_WIDGET_PARAM_VALUE_BYTES,
+        };
+
+        assert!(SIGNED_PARAMS.len() <= MAX_ONRAMPER_WIDGET_PARAMS);
+        for (name, _) in SIGNED_PARAMS {
+            assert!(name.len() <= MAX_ONRAMPER_ENTRY_KEY_BYTES, "{name}");
+        }
+        const { assert!(MAX_API_KEY_BYTES <= MAX_ONRAMPER_WIDGET_PARAM_VALUE_BYTES) };
+    }
+
     #[test]
     fn check_widget_params_rejects_a_param_outside_the_list() {
         for name in [
