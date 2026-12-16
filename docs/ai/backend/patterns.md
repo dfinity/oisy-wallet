@@ -79,6 +79,12 @@ in the same PR — that's the
   itself (HTTP outcall data, merged lists, server-set fields) must pass
   `Validate` before it is written. See `update_price` in
   [`exchange/mod.rs`](../../../src/backend/src/exchange/mod.rs).
+- **Bound what one user stores in total, not only each item.** Limits per
+  item multiply with the number of items. Check the whole list as it will be
+  written, the stored and the incoming items together, before writing it:
+  `MAX_EXTERNAL_CONTENT_SOURCE_URL_BYTES_PER_USER` in
+  [`token/service.rs`](../../../src/backend/src/token/service.rs), passed as
+  the `check_list` argument of `add_to_user_token`.
 - **Keys must decode cheaply.** A `StableBTreeMap` decodes every key it
   compares, so a lookup decodes a few keys in every node on its path.
   Write a key's bytes by hand, as `StoredTokenId` and
@@ -147,6 +153,11 @@ principals, and principals cost nothing to make, so:
 - A value that is the same for every caller is cached after the first call and
   gets an ordinary per-caller `RateLimiter`: `get_personal_notes_vetkey_public_key`,
   `get_tip_vetkey_public_key`.
+- Size a per-caller limit by the wallet's own peak, not by one call per user
+  action: one token save makes the wallet load the custom token list about 16
+  times, so `LIST_CUSTOM_TOKENS_RATE_LIMITER` allows 120 calls a minute. An
+  endpoint whose interface has no error to return traps when its limiter
+  turns a call away; the refused call is not counted (`list_custom_tokens`).
 
 ## Endpoint shape
 
