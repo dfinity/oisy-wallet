@@ -8,8 +8,9 @@
 //! sit in a data segment at the start of memory. An answer given as a length is
 //! that many bytes of memory nothing wrote to: zeros, which are not Candid.
 
-use candid::Principal;
+use candid::{encode_args, CandidType, Principal};
 use pocket_ic::PocketIc;
+use pretty_assertions::assert_eq;
 
 /// What one method answers.
 pub enum Answer {
@@ -24,10 +25,29 @@ const LEDGER_CYCLES: u128 = 2_000_000_000_000;
 
 const WASM_PAGE_BYTES: u32 = 64 * 1024;
 
-/// Deploys a ledger whose `icrc1_fee`, `icrc2_allowance` and
-/// `icrc2_transfer_from` answer `fee`, `allowance` and `transfer_from`.
-pub fn deploy(pic: &PocketIc, fee: Answer, allowance: Answer, transfer_from: Answer) -> Principal {
-    let ledger = pic.create_canister();
+/// Deploys the same ledger as [`deploy`] at `ledger`, an id the test picks, such
+/// as one the backend treats differently. The id must belong to a subnet the
+/// `PocketIc` instance has.
+pub fn deploy_at(
+    pic: &PocketIc,
+    ledger: Principal,
+    fee: Answer,
+    allowance: Answer,
+    transfer_from: Answer,
+) -> Principal {
+    pic.create_canister_with_id(None, None, ledger)
+        .expect("the id belongs to a subnet of this instance and is free");
+    install(pic, ledger, fee, allowance, transfer_from);
+    ledger
+}
+
+fn install(
+    pic: &PocketIc,
+    ledger: Principal,
+    fee: Answer,
+    allowance: Answer,
+    transfer_from: Answer,
+) {
     pic.add_cycles(ledger, LEDGER_CYCLES);
     pic.install_canister(
         ledger,
@@ -39,7 +59,27 @@ pub fn deploy(pic: &PocketIc, fee: Answer, allowance: Answer, transfer_from: Ans
         vec![],
         None,
     );
+}
+
+/// Deploys a ledger whose `icrc1_fee`, `icrc2_allowance` and
+/// `icrc2_transfer_from` answer `fee`, `allowance` and `transfer_from`.
+pub fn deploy(pic: &PocketIc, fee: Answer, allowance: Answer, transfer_from: Answer) -> Principal {
+    let ledger = pic.create_canister();
+    install(pic, ledger, fee, allowance, transfer_from);
     ledger
+}
+
+/// `value`'s Candid encoding followed by a second value, a vector of `u32::MAX`
+/// empty elements, which takes five bytes.
+pub fn followed_by_long_empty_vector(value: impl CandidType) -> Vec<u8> {
+    let mut answer = encode_args((value, vec![(); 1])).expect("the answer encodes");
+    assert_eq!(
+        answer.pop(),
+        Some(1),
+        "the vector's length is the last byte"
+    );
+    uleb(u32::MAX, &mut answer);
+    answer
 }
 
 fn module(methods: &[(&str, Answer)]) -> Vec<u8> {

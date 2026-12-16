@@ -72,6 +72,14 @@ describe('icp-swap.services', () => {
 			});
 		});
 
+		// A withdraw-only pool still reports itself available; only its quote names the mode.
+		it('names the pause when a withdraw-only pool refuses the quote', async () => {
+			vi.spyOn(factoryApi, 'getPoolCanister').mockResolvedValue(mockPool);
+			vi.spyOn(poolApi, 'getQuote').mockRejectedValue(new IcpSwapPoolPausedError());
+
+			await expect(icpSwapAmounts(params)).rejects.toBeInstanceOf(IcpSwapPoolPausedError);
+		});
+
 		it('fails the quote when the availability check fails', async () => {
 			vi.spyOn(factoryApi, 'getPoolCanister').mockResolvedValue(mockPool);
 			vi.spyOn(poolApi, 'getQuote').mockResolvedValue(999n);

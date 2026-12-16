@@ -37,7 +37,13 @@ import type {
 	UserRoleResult
 } from '$lib/types/reward';
 import type { ResultSuccess } from '$lib/types/utils';
-import { INITIAL_REWARD_RESULT, mapEligibilityReport } from '$lib/utils/rewards.utils';
+import { extractIIDelegationChain } from '$lib/utils/delegation.utils';
+import {
+	INITIAL_REWARD_RESULT,
+	isRewardsRateLimitedError,
+	mapEligibilityReport
+} from '$lib/utils/rewards.utils';
+import { del, get as getStorage, set as setStorage } from '$lib/utils/storage.utils';
 import { fromNullable, isNullish, nonNullish } from '@dfinity/utils';
 import type { Identity } from '@icp-sdk/core/agent';
 import { get } from 'svelte/store';
@@ -343,6 +349,7 @@ const queryReferrerInfo = async (params: {
 }): Promise<ReferrerInfo> =>
 	await getReferrerInfoApi({
 		...params,
+		iiDelegationChain: extractIIDelegationChain(params.identity),
 		nullishIdentityErrorMessage: get(i18n).auth.error.no_internet_identity
 	});
 
@@ -354,7 +361,7 @@ const queryReferrerInfo = async (params: {
  * @async
  * @param {Object} params - The parameters required to load the referrer info.
  * @param {Identity} params.identity - The user's identity for authentication.
- * @returns {Promise<ReferrerInfo>} - Resolves with the received referral code and the number of referrals.
+ * @returns {Promise<ReferrerInfo>} - Resolves with the received referral code and the number of referrals, or with `{ rateLimited: true }` without a toast if the rewards canister rate limits the call.
  *
  * @throws {Error} Displays an error toast and returns undefined if the query fails.
  */
@@ -365,6 +372,7 @@ export const getReferrerInfo = async (params: {
 			referralCode: number;
 			numberOfReferrals: number;
 	  }
+	| { rateLimited: true }
 	| undefined
 > => {
 	try {
@@ -375,6 +383,10 @@ export const getReferrerInfo = async (params: {
 			numberOfReferrals: fromNullable(referrerInfo.num_referrals) ?? 0
 		};
 	} catch (err: unknown) {
+		if (isRewardsRateLimitedError(err)) {
+			return { rateLimited: true };
+		}
+
 		const { referral } = get(i18n);
 		toastsError({
 			msg: { text: referral.invitation.error.loading_referrer_info },
@@ -382,6 +394,11 @@ export const getReferrerInfo = async (params: {
 		});
 	}
 };
+
+const PENDING_REFERRER_CODE_KEY_PREFIX = 'oisy_pending_referrer_code_';
+
+const pendingReferrerCodeKey = (identity: Identity): string =>
+	`${PENDING_REFERRER_CODE_KEY_PREFIX}${identity.getPrincipal().toText()}`;
 
 const updateReferrer = async ({
 	identity,
@@ -393,6 +410,7 @@ const updateReferrer = async ({
 	await setReferrerApi({
 		identity,
 		referrerCode,
+		iiDelegationChain: extractIIDelegationChain(identity),
 		nullishIdentityErrorMessage: get(i18n).auth.error.no_internet_identity
 	});
 
@@ -408,15 +426,26 @@ const updateReferrer = async ({
  * @returns {Promise<ResultSuccess>} - Resolves with the result if successful.
  *
  * @throws {Error} Throws an error if the update call fails or if the connection cannot be established.
+ * If the rewards canister rate limits the call, no toast is shown and the code is kept in local storage for `setPendingReferrer`.
  */
 export const setReferrer = async (params: {
 	identity: Identity;
 	referrerCode: number;
 }): Promise<ResultSuccess> => {
+	const key = pendingReferrerCodeKey(params.identity);
+
 	try {
 		await updateReferrer(params);
+		del({ key });
 		return { success: true };
 	} catch (err: unknown) {
+		if (isRewardsRateLimitedError(err)) {
+			setStorage({ key, value: params.referrerCode });
+			return { success: false, err };
+		}
+
+		del({ key });
+
 		const { referral } = get(i18n);
 		toastsError({
 			msg: { text: referral.invitation.error.setting_referrer },
@@ -424,6 +453,22 @@ export const setReferrer = async (params: {
 		});
 		return { success: false, err };
 	}
+};
+
+/**
+ * Sends again the referral code that `setReferrer` kept because the rewards canister rate limited the call.
+ *
+ * @param {Object} params - The parameters required to establish the connection.
+ * @param {Identity} params.identity - The user's identity for authentication.
+ */
+export const setPendingReferrer = async ({ identity }: { identity: Identity }): Promise<void> => {
+	const referrerCode = getStorage<number>({ key: pendingReferrerCodeKey(identity) });
+
+	if (isNullish(referrerCode)) {
+		return;
+	}
+
+	await setReferrer({ identity, referrerCode });
 };
 
 export const getUserRewardsTokenAmounts = async ({

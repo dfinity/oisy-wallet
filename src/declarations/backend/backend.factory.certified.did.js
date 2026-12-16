@@ -259,6 +259,7 @@ export const idlFactory = ({ IDL }) => {
 		NotYourTip: IDL.Null,
 		InvalidClaimCodeHash: IDL.Null,
 		InvalidTipId: IDL.Null,
+		InvalidDelegationChain: IDL.Record({ msg: IDL.Text }),
 		RateLimited: RateLimitError,
 		DuplicateTipId: IDL.Null,
 		NotCancellable: IDL.Null,
@@ -431,6 +432,7 @@ export const idlFactory = ({ IDL }) => {
 		OneSecEvmToIcp: OneSecEvmToIcpData,
 		OneSecIcpToEvm: OneSecIcpToEvmData,
 		Lifi: LifiData,
+		Rift: LifiData,
 		OisyTrade: OisyTradeData,
 		CyclesTopUp: CyclesTopUpData,
 		NearIntents: NearIntentsData,
@@ -553,6 +555,7 @@ export const idlFactory = ({ IDL }) => {
 	});
 	const CreateTipRequest = IDL.Record({
 		tip_id: IDL.Text,
+		ii_delegation_chain: IDL.Opt(IIDelegationChain),
 		claim_code_hash: IDL.Vec(IDL.Nat8),
 		message: IDL.Opt(IDL.Text),
 		ledger_canister_id: IDL.Principal,
@@ -663,6 +666,7 @@ export const idlFactory = ({ IDL }) => {
 	const PersonalNoteError = IDL.Variant({
 		NoteCiphertextTooLarge: IDL.Null,
 		TooManyNotes: IDL.Null,
+		InvalidDelegationChain: IDL.Record({ msg: IDL.Text }),
 		RateLimited: RateLimitError,
 		NoteIdTooLong: IDL.Null,
 		InternalError: IDL.Record({ msg: IDL.Text })
@@ -756,7 +760,8 @@ export const idlFactory = ({ IDL }) => {
 	});
 	const ExchangeRate = IDL.Record({ usd: ExchangeData });
 	const FrontendApiKeys = IDL.Record({
-		etherscan_api_key: IDL.Opt(IDL.Text)
+		etherscan_api_key: IDL.Opt(IDL.Text),
+		coingecko_api_key: IDL.Opt(IDL.Text)
 	});
 	const GetFrontendApiKeysError = IDL.Variant({
 		InvalidDelegationChain: IDL.Record({ msg: IDL.Text }),
@@ -1003,6 +1008,11 @@ export const idlFactory = ({ IDL }) => {
 	const SetFrontendApiKeyRotatorsRequest = IDL.Record({
 		rotators: IDL.Vec(IDL.Principal)
 	});
+	const SetOnramperSigningKeyError = IDL.Variant({ InvalidKey: IDL.Null });
+	const SetOnramperSigningKeyResult = IDL.Variant({
+		Ok: IDL.Null,
+		Err: SetOnramperSigningKeyError
+	});
 	const SetPersonalNoteResult = IDL.Variant({
 		Ok: IDL.Null,
 		Err: PersonalNoteError
@@ -1041,6 +1051,27 @@ export const idlFactory = ({ IDL }) => {
 	const SignOnramperWidgetUrlResult = IDL.Variant({
 		Ok: SignOnramperWidgetUrlResponse,
 		Err: SignOnramperWidgetUrlError
+	});
+	const SignOnramperWidgetUrlV2Request = IDL.Record({
+		network_wallets: IDL.Vec(OnramperSignedEntry),
+		params: IDL.Vec(OnramperSignedEntry)
+	});
+	const OnramperSignedQueryV2 = IDL.Record({ query: IDL.Text });
+	const SignOnramperWidgetUrlV2Response = IDL.Variant({
+		V1: SignOnramperWidgetUrlResponse,
+		V2: OnramperSignedQueryV2
+	});
+	const SignOnramperWidgetUrlV2Error = IDL.Variant({
+		InvalidParam: IDL.Text,
+		AddressMismatch: IDL.Null,
+		RateLimited: RateLimitError,
+		NotConfigured: IDL.Null,
+		NonceUnavailable: IDL.Null,
+		AddressDerivationFailed: IDL.Null
+	});
+	const SignOnramperWidgetUrlV2Result = IDL.Variant({
+		Ok: SignOnramperWidgetUrlV2Response,
+		Err: SignOnramperWidgetUrlV2Error
 	});
 	const Stats = IDL.Record({
 		active_user_transactions_count: IDL.Nat64,
@@ -1196,19 +1227,24 @@ export const idlFactory = ({ IDL }) => {
 		get_frontend_api_key_rotators: IDL.Func([], [IDL.Vec(IDL.Principal)]),
 		get_frontend_api_keys: IDL.Func([AllowSigningRequest], [GetFrontendApiKeysResult], []),
 		get_my_tips: IDL.Func([], [GetMyTipsResult]),
+		get_onramper_signing_public_key: IDL.Func([], [IDL.Opt(IDL.Text)]),
 		get_personal_note_share: IDL.Func([IDL.Text], [GetPersonalNoteShareResult]),
 		get_personal_note_shares_count: IDL.Func([], [GetPersonalNoteSharesCountResult]),
 		get_personal_notes: IDL.Func([], [GetPersonalNotesResult]),
 		get_personal_notes_count: IDL.Func([], [GetPersonalNotesCountResult]),
 		get_personal_notes_encrypted_vetkey: IDL.Func(
-			[IDL.Vec(IDL.Nat8)],
+			[IDL.Vec(IDL.Nat8), IDL.Opt(IIDelegationChain)],
 			[PersonalNotesVetkeyResult],
 			[]
 		),
 		get_personal_notes_vetkey_public_key: IDL.Func([], [PersonalNotesVetkeyResult], []),
 		get_tip: IDL.Func([IDL.Text], [GetTipResult]),
 		get_tip_details: IDL.Func([TipClaimRequest], [GetTipDetailsResult]),
-		get_tip_encrypted_vetkey: IDL.Func([IDL.Vec(IDL.Nat8)], [TipVetkeyResult], []),
+		get_tip_encrypted_vetkey: IDL.Func(
+			[IDL.Vec(IDL.Nat8), IDL.Opt(IIDelegationChain)],
+			[TipVetkeyResult],
+			[]
+		),
 		get_tip_secret: IDL.Func([IDL.Text], [GetTipSecretResult]),
 		get_tip_vetkey_public_key: IDL.Func([], [TipVetkeyResult], []),
 		get_user_agreement_history: IDL.Func([], [GetAgreementHistoryResult]),
@@ -1238,6 +1274,7 @@ export const idlFactory = ({ IDL }) => {
 		set_frontend_api_keys: IDL.Func([FrontendApiKeys], [SetFrontendApiKeysResult], []),
 		set_many_custom_tokens: IDL.Func([IDL.Vec(CustomToken)], [], []),
 		set_new_user_signups_allowed: IDL.Func([IDL.Bool], [], []),
+		set_onramper_signing_key: IDL.Func([IDL.Opt(IDL.Text)], [SetOnramperSigningKeyResult], []),
 		set_onramper_signing_secret: IDL.Func([IDL.Opt(IDL.Text)], [], []),
 		set_personal_note: IDL.Func([PersonalNoteEntry], [SetPersonalNoteResult], []),
 		set_tip_secret: IDL.Func([SetTipSecretRequest], [CancelTipResult], []),
@@ -1245,6 +1282,11 @@ export const idlFactory = ({ IDL }) => {
 		sign_onramper_widget_url: IDL.Func(
 			[SignOnramperWidgetUrlRequest],
 			[SignOnramperWidgetUrlResult],
+			[]
+		),
+		sign_onramper_widget_url_v2: IDL.Func(
+			[SignOnramperWidgetUrlV2Request],
+			[SignOnramperWidgetUrlV2Result],
 			[]
 		),
 		stats: IDL.Func([], [Stats]),
