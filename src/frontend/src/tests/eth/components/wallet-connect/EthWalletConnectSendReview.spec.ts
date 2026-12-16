@@ -36,7 +36,7 @@ import {
 	classifyWalletConnectEthCall,
 	classifyWalletConnectEthSendTransaction
 } from '$eth/utils/wallet-connect.utils';
-import { MAX_UINT_256, ZERO } from '$lib/constants/app.constants';
+import { EIGHT_DECIMALS, MAX_UINT_256, ZERO } from '$lib/constants/app.constants';
 import {
 	CONVERT_AMOUNT_EXCHANGE_VALUE,
 	ETH_FEE_PRIORITY,
@@ -47,7 +47,7 @@ import { loadLiquidiumInflowPool } from '$lib/services/liquidium.services';
 import { ethAddressStore } from '$lib/stores/address.store';
 import { screensStore } from '$lib/stores/screens.store';
 import { SEND_CONTEXT_KEY, initSendContext } from '$lib/stores/send.store';
-import { formatSecondsToDate } from '$lib/utils/format.utils';
+import { formatSecondsToDate, formatToken } from '$lib/utils/format.utils';
 import { replacePlaceholders } from '$lib/utils/i18n.utils';
 import { mockAuthStore } from '$tests/mocks/auth.mock';
 import {
@@ -350,6 +350,33 @@ describe('EthWalletConnectSendReview', () => {
 			const { getByText } = renderUnlimitedApproval();
 
 			expect(getByText(`Unlimited ${USDC_SYMBOL}`)).toBeInTheDocument();
+		});
+
+		it('should state a transfer of the largest amount in its scaled terms, as a quantity', () => {
+			erc20ScaledUiAmountStore.set({ tokenId: USDC_TOKEN.id, multiplier: fourfold });
+
+			const data = encodeCall({
+				selector: ERC20_TRANSFER_HASH,
+				to: RECIPIENT,
+				value: MAX_UINT_256
+			});
+
+			const { getByText, queryByText } = render(EthWalletConnectSendReview, {
+				props: {
+					...props,
+					call: classifyWalletConnectEthCall(data),
+					data,
+					destination: USDC_TOKEN.address
+				},
+				context: mockContext
+			});
+
+			const stated = (value: bigint) =>
+				`${formatToken({ value, unitName: USDC_TOKEN.decimals, displayDecimals: EIGHT_DECIMALS })} ${USDC_SYMBOL}`;
+
+			expect(getByText(stated(MAX_UINT_256 * 4n))).toBeInTheDocument();
+			expect(queryByText(stated(MAX_UINT_256))).not.toBeInTheDocument();
+			expect(queryByText(`Unlimited ${USDC_SYMBOL}`)).not.toBeInTheDocument();
 		});
 
 		it('should read a token not read yet, and hold approval until it is', () => {

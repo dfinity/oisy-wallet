@@ -429,11 +429,12 @@
 		};
 	});
 
-	// The largest amount stays as it is: an approval of it is an unlimited one, not a quantity.
+	// An approval or allowance increase of the largest amount stays as it is: the summary calls it
+	// unlimited rather than stating a quantity. Of any other call it is a quantity like any other.
 	let erc20AmountDisplay = $derived.by(() => {
 		const value = decodedErc20Data?.value;
 
-		if (isNullish(value) || isMaxUint256(value)) {
+		if (isNullish(value) || ((erc20Approve || allowanceIncrease) && isMaxUint256(value))) {
 			return value;
 		}
 
