@@ -412,13 +412,13 @@ export const fetchLifiEvmSwap = async ({
 	}
 
 	// Again right before signing: a multiplier can change while the approval mines. The minimum is
-	// the one of the quote that is signed.
+	// the one the calldata is bound to, rather than the signed quote's estimate, which is unsigned.
 	await assertLifiScaledAmounts({
 		sourceToken,
 		destinationToken,
 		amount,
 		fromAmount: BigInt(executionRequest.fromAmount),
-		toAmountMin: BigInt(quote.estimate.toAmountMin),
+		toAmountMin: displayedToAmountMin,
 		receiveOutMinimum: offer.receiveOutMinimum
 	});
 
