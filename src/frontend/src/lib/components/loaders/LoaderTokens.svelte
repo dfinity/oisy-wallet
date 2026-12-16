@@ -52,6 +52,7 @@
 	import { trackEvent } from '$lib/services/analytics.services';
 	import {
 		acceptCustomTokensRefresh,
+		isCustomTokensRefreshSuperseded,
 		startCustomTokensRefresh
 	} from '$lib/services/custom-tokens-refresh.services';
 	import { loadNetworkCustomTokens } from '$lib/services/custom-tokens.services';
@@ -123,11 +124,18 @@
 		const identity = $authIdentity;
 		const generation = ++fetchGeneration;
 
+		// The refresh of the certified request, the only one whose failure reaches `onUpdateError`.
+		let backendRefresh: number | undefined;
+
 		await queryAndUpdate<{ tokens: CustomToken[]; refresh: number }>({
 			// Each answer is a refresh of its own, numbered with the refreshes after a save: the backend
 			// answer outranks the cached one, and a save that starts later outranks both.
 			request: async ({ certified }) => {
 				const refresh = startCustomTokensRefresh();
+
+				if (certified) {
+					backendRefresh = refresh;
+				}
 
 				const tokens = await loadNetworkCustomTokens({
 					certified,
@@ -152,7 +160,7 @@
 				loadParams = { tokens, certified, identity, refresh };
 			},
 			onUpdateError: ({ error: err }) => {
-				if (generation !== fetchGeneration) {
+				if (generation !== fetchGeneration || isCustomTokensRefreshSuperseded(backendRefresh)) {
 					return;
 				}
 

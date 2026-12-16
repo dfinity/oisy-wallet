@@ -29,6 +29,7 @@ import LoaderTokens from '$lib/components/loaders/LoaderTokens.svelte';
 import * as appConstants from '$lib/constants/app.constants';
 import { AppPath, ROUTE_ID_GROUP_APP } from '$lib/constants/routes.constants';
 import * as authDerived from '$lib/derived/auth.derived';
+import * as analyticsServices from '$lib/services/analytics.services';
 import {
 	acceptCustomTokensRefresh,
 	startCustomTokensRefresh
@@ -41,6 +42,7 @@ import {
 	solAddressMainnetStore
 } from '$lib/stores/address.store';
 import { backendCustomTokens } from '$lib/stores/backend-custom-tokens.store';
+import * as toastsStore from '$lib/stores/toasts.store';
 import { userProfileStore } from '$lib/stores/user-profile.store';
 import {
 	loadDefaultSplTokens,
@@ -63,6 +65,7 @@ import { assertNonNullish, toNullable } from '@dfinity/utils';
 import type { Identity } from '@icp-sdk/core/agent';
 import { render, waitFor } from '@testing-library/svelte';
 import { get, writable } from 'svelte/store';
+import type { MockInstance } from 'vitest';
 
 vi.mock('@dfinity/utils', async () => {
 	const mod = await vi.importActual<object>('@dfinity/utils');
@@ -344,14 +347,16 @@ describe('LoaderTokens', () => {
 		// The refresh after a save shares the numbering, so it can supersede the backend answer.
 		describe('with refreshes that overlap', () => {
 			let resolveBackend: (tokens: CustomToken[]) => void = () => {};
+			let rejectBackend: (err: Error) => void = () => {};
 
 			beforeEach(() => {
 				backendCustomTokens.set([]);
 
 				vi.mocked(loadNetworkCustomTokens).mockImplementation(({ certified }) =>
 					certified
-						? new Promise<CustomToken[]>((resolve) => {
+						? new Promise<CustomToken[]>((resolve, reject) => {
 								resolveBackend = resolve;
+								rejectBackend = reject;
 							})
 						: Promise.resolve(mockCustomTokens)
 				);
@@ -405,6 +410,48 @@ describe('LoaderTokens', () => {
 
 				expect(get(backendCustomTokens)).toEqual(mockCustomTokens);
 				expect(processIcrcCustomTokens).not.toHaveBeenCalled();
+			});
+
+			describe('when the backend answer fails', () => {
+				let errorSpy: MockInstance;
+
+				beforeEach(() => {
+					errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+					vi.spyOn(toastsStore, 'toastsError');
+					vi.spyOn(analyticsServices, 'trackEvent');
+				});
+
+				afterEach(() => {
+					errorSpy.mockRestore();
+				});
+
+				it('should show the error when no later refresh replaced the answer', async () => {
+					render(LoaderTokens);
+
+					await waitFor(() => expect(processIcrcCustomTokens).toHaveBeenCalled());
+
+					rejectBackend(new Error('backend down'));
+
+					await waitFor(() => expect(toastsStore.toastsError).toHaveBeenCalledOnce());
+
+					expect(analyticsServices.trackEvent).toHaveBeenCalledOnce();
+				});
+
+				it('should leave the error to a refresh accepted while the answer was pending', async () => {
+					render(LoaderTokens);
+
+					await waitFor(() => expect(processIcrcCustomTokens).toHaveBeenCalled());
+
+					acceptCustomTokensRefresh(startCustomTokensRefresh());
+
+					rejectBackend(new Error('backend down'));
+
+					await new Promise((resolve) => setTimeout(resolve, 100));
+
+					expect(toastsStore.toastsError).not.toHaveBeenCalled();
+					expect(analyticsServices.trackEvent).not.toHaveBeenCalled();
+				});
 			});
 		});
 	});
