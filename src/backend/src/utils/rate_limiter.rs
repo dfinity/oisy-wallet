@@ -98,21 +98,6 @@ thread_local! {
     pub(crate) static CREATE_PERSONAL_NOTE_SHARE_RATE_LIMITER: RateLimiter =
         RateLimiter::new(20, 60 * 1_000_000_000);
 
-    /// Coarse **global** limiter for `consume_personal_note_share`: max 600
-    /// calls total per minute, across *every* anonymous caller. An anonymous
-    /// update call has no distinguishing principal — `msg_caller()` is always
-    /// `Principal::anonymous()` — so `check_caller()` naturally buckets all
-    /// anonymous callers together under this one limiter, capping total
-    /// anonymous update-call volume rather than limiting any single caller
-    /// (which isn't possible here). `get_personal_note_share` is an anonymous
-    /// *query*, not an update: state changes made during query execution are
-    /// not persisted on the IC, so a stateful limiter on it would be a no-op on
-    /// the common (non-certified) query path and is intentionally not used — its
-    /// abuse surface is instead bounded by a cheap O(log n) lookup and the
-    /// token-guessing search space.
-    pub(crate) static CONSUME_PERSONAL_NOTE_SHARE_ANONYMOUS_RATE_LIMITER: RateLimiter =
-        RateLimiter::new(600, 60 * 1_000_000_000);
-
     /// Rate-limits `create_tip`. The sender is an authenticated principal, so the
     /// per-caller tiers (20/min, 200/hour) carry most of the weight; the global
     /// tiers (150/min, 1500/hour) are what a per-caller limit cannot see, namely
@@ -134,9 +119,9 @@ thread_local! {
     pub(crate) static CREATE_TIP_RATE_LIMITER: TieredRateLimiter =
         TieredRateLimiter::with_tiers(20, 200, 150, 1500);
 
-    /// Rate-limits `claim_tip`, per caller only (20/min, 200/hour), and unlike
-    /// `consume_personal_note_share` a claim always has a real principal to
-    /// charge it to, since the payout needs a destination.
+    /// Rate-limits `claim_tip`, per caller only (20/min, 200/hour). A claim
+    /// always has a real principal to charge it to, since the payout needs a
+    /// destination.
     ///
     /// No shared tier. A wrong code is turned down from state alone, before any
     /// ledger call, and a claim code carries 128 random bits, so no number of

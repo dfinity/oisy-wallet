@@ -384,6 +384,14 @@ mod contact_image {
                 },
                 TestVector {
                     input: ErcToken {
+                        token_address: ErcTokenId(format!("0x{}", "g".repeat(40))),
+                        chain_id: 1
+                    },
+                    valid: true,
+                    description: "Erc20Token whose 42-character address is not hex still decodes",
+                },
+                TestVector {
+                    input: ErcToken {
                         token_address: ErcTokenId(
                             "0x1234567890123456789012345678901234567890".to_string()
                         ),
@@ -404,6 +412,34 @@ mod contact_image {
                 }
             ]
         );
+
+        #[test]
+        fn is_hex_address_needs_0x_and_40_hex_digits() {
+            for address in [
+                "0x1f9840a85d5aF5bf1D1762F925BDADdC4201F984",
+                "0x1f9840a85d5af5bf1d1762f925bdaddc4201f984",
+                "0x1F9840A85D5AF5BF1D1762F925BDADDC4201F984",
+            ] {
+                assert!(
+                    ErcTokenId(address.to_string()).is_hex_address(),
+                    "{address} should be a hex address"
+                );
+            }
+
+            for address in [
+                "0x1f9840a85d5af5bf1d1762f925bdaddc4201f98g",
+                "0X1f9840a85d5af5bf1d1762f925bdaddc4201f984",
+                "001f9840a85d5af5bf1d1762f925bdaddc4201f984",
+                "0x1f9840a85d5af5bf1d1762f925bdaddc4201f98",
+                "0x1f9840a85d5af5bf1d1762f925bdaddc4201f9840",
+                "",
+            ] {
+                assert!(
+                    !ErcTokenId(address.to_string()).is_hex_address(),
+                    "{address} should not be a hex address"
+                );
+            }
+        }
     }
 
     mod icrc {

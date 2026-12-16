@@ -111,10 +111,20 @@
 				await pollOneSecActiveUserTransactions({ identity, transactions: oneSec });
 			}
 
+			// Shared by the EVM pollers of this tick, so rows on one chain cost one nonce read whatever
+			// their provider. They run one after another: a nonce read earlier in the tick can only be
+			// lower, which reads as still pending, never as replaced.
+			const confirmedNonceByChainId = new Map<string, Promise<number>>();
+
 			const liquidium = $activeUserTransactionsPending.filter(isLiquidiumActiveUserTransaction);
 
 			if (liquidium.length > 0) {
-				await pollLiquidiumActiveUserTransactions({ identity, transactions: liquidium });
+				await pollLiquidiumActiveUserTransactions({
+					identity,
+					transactions: liquidium,
+					userAddress: $ethAddress,
+					confirmedNonceByChainId
+				});
 			}
 
 			// A swap from XRP whose deposit has not resolved on the ledger belongs to the XRP ledger
@@ -123,11 +133,6 @@
 			const nearIntents = $activeUserTransactionsPending.filter(
 				(tx) => isNearIntentsActiveUserTransaction(tx) && !isXrpPaymentInFlight(tx)
 			);
-
-			// Shared by the EVM pollers of this tick, so rows on one chain cost one nonce read whatever
-			// their provider. They run one after another: a nonce read earlier in the tick can only be
-			// lower, which reads as still pending, never as replaced.
-			const confirmedNonceByChainId = new Map<string, Promise<number>>();
 
 			if (nearIntents.length > 0) {
 				await pollNearIntentsActiveUserTransactions({

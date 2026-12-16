@@ -304,17 +304,22 @@ describe('LoaderActiveUserTransactions', () => {
 			expect(spy).toHaveBeenCalledTimes(2);
 		});
 
-		it('polls Liquidium rows on each tick when present', async () => {
+		it('polls Liquidium rows on each tick when present, sharing the nonce reads with the EVM pollers', async () => {
 			const oneSecSpy = vi
 				.spyOn(oneSecPoller, 'pollOneSecActiveUserTransactions')
 				.mockResolvedValue();
 			const liquidiumSpy = vi
 				.spyOn(liquidiumPoller, 'pollLiquidiumActiveUserTransactions')
 				.mockResolvedValue();
+			const veloraSpy = vi
+				.spyOn(veloraPoller, 'pollVeloraActiveUserTransactions')
+				.mockResolvedValue();
+			vi.spyOn(addressDerived, 'ethAddress', 'get').mockReturnValue(readable(mockEthAddress));
 			const tx = pendingLiquidium('liquidium-a');
 
 			activeUserTransactionsStore.init(mockIdentity.getPrincipal());
 			activeUserTransactionsStore.upsert({ transaction: tx });
+			activeUserTransactionsStore.upsert({ transaction: pendingVelora('velora-a') });
 
 			render(LoaderActiveUserTransactions);
 
@@ -323,8 +328,13 @@ describe('LoaderActiveUserTransactions', () => {
 			expect(oneSecSpy).not.toHaveBeenCalled();
 			expect(liquidiumSpy).toHaveBeenCalledExactlyOnceWith({
 				identity: mockIdentity,
-				transactions: [tx]
+				transactions: [tx],
+				userAddress: mockEthAddress,
+				confirmedNonceByChainId: expect.any(Map)
 			});
+			expect(liquidiumSpy.mock.calls[0][0].confirmedNonceByChainId).toBe(
+				veloraSpy.mock.calls[0][0].confirmedNonceByChainId
+			);
 		});
 
 		it('polls NEAR Intents rows on each tick when present, sharing the nonce reads with Velora', async () => {

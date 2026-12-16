@@ -86,12 +86,14 @@ describe('sol-simulation.services', () => {
 		owner,
 		amount,
 		delegate,
-		delegatedAmount
+		delegatedAmount,
+		closeAuthority
 	}: {
 		owner: SolAddress;
 		amount: bigint;
 		delegate?: SolAddress;
 		delegatedAmount?: bigint;
+		closeAuthority?: SolAddress;
 	}) =>
 		({
 			executable: false,
@@ -108,6 +110,7 @@ describe('sol-simulation.services', () => {
 						...(delegatedAmount !== undefined && {
 							delegatedAmount: { amount: `${delegatedAmount}`, decimals: 6 }
 						}),
+						...(closeAuthority !== undefined && { closeAuthority }),
 						tokenAmount: { amount: `${amount}`, decimals: 6 }
 					}
 				}
@@ -738,6 +741,40 @@ describe('sol-simulation.services', () => {
 			const result = await simulateSolTransaction(params(message([])));
 
 			expect(result).not.toHaveProperty('signsForMultisig');
+		});
+	});
+
+	// Who can close an account is read from its state before the run, which the review reads anyway.
+	describe('payments into token accounts someone else can close', () => {
+		const run = async (closeAuthority: SolAddress) => {
+			vi.mocked(getMultipleAccountsInfo).mockResolvedValue([
+				systemAccount(1_000_000n),
+				tokenAccount({ owner: mockSolAddress, amount: 100n }),
+				tokenAccount({ owner: mockSolAddress, amount: ZERO, closeAuthority })
+			]);
+			vi.mocked(simulateTransactionAccounts).mockResolvedValue(
+				simulated({
+					accounts: [
+						systemAccount(1_000_000n),
+						tokenAccount({ owner: mockSolAddress, amount: ZERO }),
+						tokenAccount({ owner: mockSolAddress, amount: 100n, closeAuthority })
+					]
+				})
+			);
+
+			return await simulateSolTransaction(params(message([mockAtaAddress, mockAtaAddress2])));
+		};
+
+		it('should say so when the run pays into an account of the user that someone else can close', async () => {
+			const result = await run(mockSolAddress2);
+
+			expect(result?.paysAccountOthersCanClose).toBeTruthy();
+		});
+
+		it('should say nothing when the user is its close authority', async () => {
+			const result = await run(mockSolAddress);
+
+			expect(result).not.toHaveProperty('paysAccountOthersCanClose');
 		});
 	});
 
