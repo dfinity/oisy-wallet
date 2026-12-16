@@ -235,8 +235,13 @@ describe('lifi-evm-swap.services', () => {
 
 		broadcast = () => Promise.resolve();
 
-		vi.mocked(toErc20RawAmount).mockImplementation(({ amount }) => Promise.resolve(amount));
-		vi.mocked(toErc20ScaledAmount).mockImplementation(({ amount }) => Promise.resolve(amount));
+		// Reset rather than cleared: a test's unused `mockImplementationOnce` would reach the next one.
+		vi.mocked(toErc20RawAmount)
+			.mockReset()
+			.mockImplementation(({ amount }) => Promise.resolve(amount));
+		vi.mocked(toErc20ScaledAmount)
+			.mockReset()
+			.mockImplementation(({ amount }) => Promise.resolve(amount));
 
 		vi.mocked(fetchLifiQuote).mockResolvedValue(mockLifiQuote);
 		vi.mocked(assertLifiEvmCalldata).mockResolvedValue();
@@ -660,7 +665,14 @@ describe('lifi-evm-swap.services', () => {
 
 				await fetchLifiEvmSwap(scaledParams());
 
-				expect(toErc20RawAmount).toHaveBeenCalledExactlyOnceWith({
+				// Before the approval, and again right before signing.
+				expect(toErc20RawAmount).toHaveBeenCalledTimes(2);
+				expect(toErc20RawAmount).toHaveBeenNthCalledWith(1, {
+					token: mockLifiBaseUsdcToken,
+					amount: 50_000_000n,
+					maxAgeMillis: 0
+				});
+				expect(toErc20RawAmount).toHaveBeenNthCalledWith(2, {
 					token: mockLifiBaseUsdcToken,
 					amount: 50_000_000n,
 					maxAgeMillis: 0
@@ -717,9 +729,56 @@ describe('lifi-evm-swap.services', () => {
 					offer: { ...params.offer, receiveOutMinimum: params.offer.receiveOutMinimum * 2n }
 				});
 
-				expect(toErc20ScaledAmount).toHaveBeenCalledExactlyOnceWith({
+				// Before the approval, and again right before signing, the signed quote being the same.
+				expect(toErc20ScaledAmount).toHaveBeenCalledTimes(2);
+				expect(toErc20ScaledAmount).toHaveBeenNthCalledWith(1, {
 					token: mockLifiBaseUsdcToken,
 					amount: BigInt(mockLifiQuote.estimate.toAmountMin),
+					maxAgeMillis: 0
+				});
+				expect(toErc20ScaledAmount).toHaveBeenNthCalledWith(2, {
+					token: mockLifiBaseUsdcToken,
+					amount: BigInt(mockLifiQuote.estimate.toAmountMin),
+					maxAgeMillis: 0
+				});
+				expect(swap).toHaveBeenCalledOnce();
+			});
+
+			it('should sign nothing when the typed amount stands for another raw amount after the approval', async () => {
+				vi.mocked(fetchLifiQuote).mockResolvedValue(scaledQuote);
+				vi.mocked(toErc20RawAmount)
+					.mockImplementationOnce(({ amount }) => Promise.resolve(amount / 4n))
+					.mockImplementationOnce(({ amount }) => Promise.resolve(amount / 8n));
+
+				await expect(fetchLifiEvmSwap(scaledParams())).rejects.toThrow(en.swap.error.unexpected);
+
+				expect(approve).toHaveBeenCalledOnce();
+				expect(swap).not.toHaveBeenCalled();
+			});
+
+			it('should sign nothing when the minimum of the signed quote states less than the one shown', async () => {
+				vi.mocked(toErc20ScaledAmount)
+					.mockImplementationOnce(({ amount }) => Promise.resolve(amount))
+					.mockImplementationOnce(({ amount }) => Promise.resolve(amount / 2n));
+
+				await expect(fetchLifiEvmSwap(nativeParams())).rejects.toThrow(en.swap.error.unexpected);
+
+				expect(fetchLifiQuote).toHaveBeenCalledOnce();
+				expect(swap).not.toHaveBeenCalled();
+			});
+
+			it('should read the minimum of the signed quote right before signing', async () => {
+				const toAmountMin = BigInt(mockLifiQuote.estimate.toAmountMin) + 1n;
+
+				vi.mocked(fetchLifiQuote).mockResolvedValue(
+					withMinimum({ quote: mockLifiQuote, toAmountMin: `${toAmountMin}` })
+				);
+
+				await fetchLifiEvmSwap(nativeParams());
+
+				expect(toErc20ScaledAmount).toHaveBeenLastCalledWith({
+					token: mockLifiBaseUsdcToken,
+					amount: toAmountMin,
 					maxAgeMillis: 0
 				});
 				expect(swap).toHaveBeenCalledOnce();
