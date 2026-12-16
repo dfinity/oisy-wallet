@@ -1,6 +1,7 @@
 import {
 	RIFT_DEFAULT_RETRY_AFTER_MS,
-	RIFT_MIN_REQUEST_INTERVAL_MS
+	RIFT_MIN_REQUEST_INTERVAL_MS,
+	RIFT_REQUEST_TIMEOUT_MS
 } from '$lib/constants/swap.constants';
 import {
 	getRiftOrder,
@@ -15,6 +16,7 @@ import {
 } from '$lib/types/errors';
 import type { RiftOrderRequest, RiftQuoteRequest } from '$lib/types/rift';
 import { mockRiftOrderResponse, mockRiftQuoteResponse } from '$tests/mocks/rift.mock';
+import type { MockInstance } from 'vitest';
 
 const env = vi.hoisted(() => ({ apiKey: undefined as string | undefined }));
 
@@ -383,6 +385,83 @@ describe('rift.rest', () => {
 			await Promise.all([first, status, quote]);
 
 			expect(requestedUrls()).toEqual([QUOTE_URL, ORDER_READ_URL, QUOTE_URL]);
+		});
+	});
+
+	describe('deadline', () => {
+		// The signal is substituted rather than waited out: vitest's fake timers do not drive
+		// `AbortSignal.timeout`.
+		let timeout: MockInstance<typeof AbortSignal.timeout>;
+
+		beforeEach(() => {
+			timeout = vi
+				.spyOn(AbortSignal, 'timeout')
+				.mockImplementation(() => new AbortController().signal);
+		});
+
+		afterEach(() => {
+			timeout.mockRestore();
+		});
+
+		it('starts a request deadline when its turn comes, not while it waits', async () => {
+			vi.mocked(fetch).mockResolvedValue(jsonResponse({ body: mockRiftOrderResponse }));
+
+			const first = getRiftOrder({ orderId: mockRiftOrderResponse.id });
+			const second = getRiftOrder({ orderId: mockRiftOrderResponse.id });
+
+			await vi.advanceTimersByTimeAsync(0);
+
+			expect(timeout).toHaveBeenCalledExactlyOnceWith(RIFT_REQUEST_TIMEOUT_MS);
+			expect(fetch).toHaveBeenLastCalledWith(
+				ORDER_READ_URL,
+				expect.objectContaining({ signal: timeout.mock.results[0].value })
+			);
+
+			await vi.advanceTimersByTimeAsync(RIFT_MIN_REQUEST_INTERVAL_MS - 1);
+
+			expect(timeout).toHaveBeenCalledOnce();
+
+			await vi.advanceTimersByTimeAsync(1);
+
+			expect(timeout).toHaveBeenCalledTimes(2);
+			expect(timeout).toHaveBeenLastCalledWith(RIFT_REQUEST_TIMEOUT_MS);
+			expect(fetch).toHaveBeenLastCalledWith(
+				ORDER_READ_URL,
+				expect.objectContaining({ signal: timeout.mock.results[1].value })
+			);
+
+			await Promise.all([first, second]);
+		});
+
+		it('rejects a request still unanswered at its deadline, and serves the next one', async () => {
+			const deadline = new AbortController();
+			timeout.mockReturnValueOnce(deadline.signal);
+
+			vi.mocked(fetch)
+				.mockImplementationOnce(
+					(...[, init]: Parameters<typeof fetch>) =>
+						new Promise((_, reject) =>
+							init?.signal?.addEventListener('abort', () => reject(init.signal?.reason))
+						)
+				)
+				.mockResolvedValue(jsonResponse({ body: mockRiftOrderResponse }));
+
+			const stalled = getRiftOrder({ orderId: mockRiftOrderResponse.id }).catch(
+				(err: unknown) => err
+			);
+			const next = getRiftOrder({ orderId: mockRiftOrderResponse.id });
+
+			await vi.advanceTimersByTimeAsync(0);
+
+			const reason = new DOMException('The operation timed out.', 'TimeoutError');
+			deadline.abort(reason);
+
+			await expect(stalled).resolves.toBe(reason);
+
+			await vi.advanceTimersByTimeAsync(RIFT_MIN_REQUEST_INTERVAL_MS);
+
+			await expect(next).resolves.toMatchObject({ id: mockRiftOrderResponse.id });
+			expect(fetch).toHaveBeenCalledTimes(2);
 		});
 	});
 });
