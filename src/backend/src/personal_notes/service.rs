@@ -2,6 +2,8 @@
 //! ciphertext to the canister; the per-user symmetric key is derived in the
 //! browser from the vetKey this module hands out.
 
+use std::cell::RefCell;
+
 use candid::Principal;
 use ic_cdk::api::msg_caller;
 use ic_stable_structures::storable::Blob;
@@ -157,13 +159,32 @@ pub async fn get_encrypted_vetkey(transport_key: ByteBuf) -> Result<ByteBuf, Per
     Ok(ByteBuf::from(Vec::<u8>::from(vetkey)))
 }
 
+thread_local! {
+    /// The verification key, once fetched.
+    ///
+    /// It depends only on this canister's key name, the domain separator and the
+    /// map name, none of which depend on the caller or change, as
+    /// `tips::secrets`' own. Heap rather than stable memory on purpose: it is
+    /// derivable, so fetching it once again after an upgrade needs no migration.
+    static VETKEY_PUBLIC_KEY: RefCell<Option<Vec<u8>>> = const { RefCell::new(None) };
+}
+
 /// Returns the vetKey verification (public) key for the personal-notes store.
-/// The browser needs it to verify the derived vetKey. The same for every user.
+/// The browser needs it to verify the derived vetKey. The same for every user,
+/// so it is fetched once and cached.
 pub async fn get_vetkey_public_key() -> Result<ByteBuf, PersonalNoteError> {
+    if let Some(cached) = VETKEY_PUBLIC_KEY.with_borrow(Clone::clone) {
+        return Ok(ByteBuf::from(cached));
+    }
+
     let future =
         with_personal_notes(|encrypted_maps| Ok(encrypted_maps.get_vetkey_verification_key()))?;
-    let verification_key = future.await;
-    Ok(ByteBuf::from(Vec::<u8>::from(verification_key)))
+    let verification_key = Vec::<u8>::from(future.await);
+
+    // Two callers fetching it at once both write the same bytes.
+    VETKEY_PUBLIC_KEY.set(Some(verification_key.clone()));
+
+    Ok(ByteBuf::from(verification_key))
 }
 
 #[cfg(test)]

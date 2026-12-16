@@ -7,13 +7,17 @@ import {
 	mapBtcGetPendingTransactionsError,
 	mapBtcGetSpendableUtxosError,
 	mapGetAllowedCyclesError,
+	mapGetFrontendApiKeysError,
+	mapPersonalNotesVetkeyError,
 	mapSignOnramperWidgetUrlError
 } from '$lib/canisters/backend.errors';
 import {
 	BtcBroadcastTransactionCanisterError,
+	BtcSpendableUtxosRateLimitedError,
 	CanisterInternalError,
 	OnramperRateLimitedError,
-	OnramperSecretNotConfiguredError
+	OnramperSecretNotConfiguredError,
+	PersonalNotesRateLimitedError
 } from '$lib/canisters/errors';
 import { mockPrincipal } from '$tests/mocks/identity.mock';
 import { ApproveError } from '@icp-sdk/canisters/ledger/icp';
@@ -156,6 +160,60 @@ describe('backend.errors', () => {
 		});
 	});
 
+	describe('mapGetFrontendApiKeysError', () => {
+		it('should map RateLimited', () => {
+			const err = mapGetFrontendApiKeysError({
+				RateLimited: { max_calls: 10, window_ns: 60_000_000_000n, caller: mockPrincipal }
+			});
+
+			expect(err).toBeInstanceOf(CanisterInternalError);
+			expect(err.message).toBe(
+				'Rate limit exceeded. Maximum of 10 calls allowed every 60 seconds.'
+			);
+		});
+
+		it('should map InvalidDelegationChain', () => {
+			const err = mapGetFrontendApiKeysError({
+				InvalidDelegationChain: { msg: 'II delegation chain is required' }
+			});
+
+			expect(err).toBeInstanceOf(CanisterInternalError);
+			expect(err.message).toBe(
+				'II delegation chain verification failed: II delegation chain is required'
+			);
+		});
+
+		it('should return unknown error for unrecognized variant', () => {
+			// @ts-expect-error testing unknown error variant
+			const err = mapGetFrontendApiKeysError({ SomeOther: null });
+
+			expect(err).toBeInstanceOf(CanisterInternalError);
+			expect(err.message).toBe('Unknown GetFrontendApiKeysError');
+		});
+	});
+
+	describe('mapPersonalNotesVetkeyError', () => {
+		it('should map RateLimited', () => {
+			const err = mapPersonalNotesVetkeyError({
+				RateLimited: { max_calls: 2, window_ns: 60_000_000_000n, caller: mockPrincipal }
+			});
+
+			expect(err).toBeInstanceOf(PersonalNotesRateLimitedError);
+		});
+
+		it('should map InvalidDelegationChain', () => {
+			const err = mapPersonalNotesVetkeyError({
+				InvalidDelegationChain: { msg: 'II delegation chain is required' }
+			});
+
+			expect(err).toBeInstanceOf(CanisterInternalError);
+			expect(err).not.toBeInstanceOf(PersonalNotesRateLimitedError);
+			expect(err.message).toBe(
+				'II delegation chain verification failed: II delegation chain is required'
+			);
+		});
+	});
+
 	describe('mapBtcGetSpendableUtxosError', () => {
 		it('should map InternalError', () => {
 			const err = mapBtcGetSpendableUtxosError({ InternalError: { msg: 'reply too large' } });
@@ -164,12 +222,12 @@ describe('backend.errors', () => {
 			expect(err.message).toBe('reply too large');
 		});
 
-		it('should map RateLimited', () => {
+		it('should map RateLimited to its own error, which the send flows take as no answer yet', () => {
 			const err = mapBtcGetSpendableUtxosError({
 				RateLimited: { max_calls: 15, window_ns: 60_000_000_000n, caller: mockPrincipal }
 			});
 
-			expect(err).toBeInstanceOf(CanisterInternalError);
+			expect(err).toBeInstanceOf(BtcSpendableUtxosRateLimitedError);
 			expect(err.message).toBe(
 				'Rate limit exceeded. Maximum of 15 calls allowed every 60 seconds.'
 			);

@@ -12,24 +12,29 @@
 
 	interface Props {
 		hideDescription?: boolean;
+		// With the top rates below it: a small image beside the text, no description, and less room.
+		compact?: boolean;
 	}
 
-	let { hideDescription = false }: Props = $props();
+	let { hideDescription = false, compact = false }: Props = $props();
 
 	const USD_AMOUNT_THRESHOLD = 20;
 </script>
 
 <div
-	class="flex flex-col items-center gap-3 px-6 py-4 sm:gap-5 sm:py-10"
+	class={compact
+		? 'flex items-center justify-center gap-8 px-6 py-2.5'
+		: 'flex flex-col items-center gap-3 px-6 py-4 sm:gap-5 sm:py-10'}
 	data-tid={EARNING_NO_POSITION_PLACEHOLDER}
 >
+	<!-- When compact, a bit smaller than the two text lines beside it (63px, and 71px from sm). -->
 	<Img
 		alt={$i18n.stake.alt.placeholder_image}
 		src={noEarningBanner}
-		styleClass="h-16 w-16 sm:h-auto sm:w-auto"
+		styleClass={compact ? 'size-14 shrink-0 sm:size-16' : 'h-16 w-16 sm:h-auto sm:w-auto'}
 	/>
 
-	<div class="flex flex-col items-center gap-2">
+	<div class={`flex flex-col gap-2 ${compact ? 'items-start' : 'items-center'}`}>
 		{#if notEmptyString($i18n.stake.text.title_empty_1)}
 			<h5>{$i18n.stake.text.title_empty_1}</h5>
 		{/if}
@@ -53,7 +58,7 @@
 			<h5>{$i18n.stake.text.title_empty_3}</h5>
 		{/if}
 	</div>
-	{#if !hideDescription}
+	{#if !hideDescription && !compact}
 		<span class="text-tertiary">{$i18n.stake.text.description_empty}</span>
 	{/if}
 </div>

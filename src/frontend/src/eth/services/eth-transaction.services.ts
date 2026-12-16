@@ -131,7 +131,12 @@ const processPendingTransaction = async ({
 		]
 	});
 
-	await wait(hash);
+	const status = await wait(hash);
+
+	// The history leaves out a transaction that reverted, so no reload would replace its pending row.
+	if (status === 'reverted') {
+		ethTransactionsStore.cleanUp({ tokenId, transactionIds: [hash] });
+	}
 
 	await processMinedTransaction({ identity, token });
 };

@@ -28,6 +28,10 @@ import {
 import { isNetworkIdICP, isNetworkIdSolana } from '$lib/utils/network.utils';
 import { loadOlderSolTransactions } from '$sol/services/sol-history-pagers.services';
 import { solUnreadableTransactionsStore } from '$sol/stores/sol-unreadable-transactions.store';
+import { splScaledUiAmountStore } from '$sol/stores/spl-scaled-ui-amount.store';
+import { mapNetworkIdToNetwork } from '$sol/utils/network.utils';
+import { toDisplayedSolTransaction } from '$sol/utils/sol-scaled-ui-amount-display.utils';
+import { isTokenSpl } from '$sol/utils/spl.utils';
 import type { Identity } from '@dfinity/agent';
 import { isNullish, nonNullish } from '@dfinity/utils';
 import type { Nullish } from '@dfinity/zod-schemas';
@@ -259,6 +263,25 @@ const TRANSACTION_CSV_TYPE_BY_VARIANT = {
 	extended: PLAUSIBLE_EVENT_VALUES.TRANSACTIONS_EXTENDED
 } as const;
 
+// A Solana record keeps the raw amounts the chain states. The file states each amount as the app
+// shows it: scaled, for a mint with a scaled UI amount.
+const toExportedTransaction = (entry: AllTransactionUiWithCmp): AllTransactionUiWithCmp => {
+	if (entry.component !== 'solana') {
+		return entry;
+	}
+
+	const network = mapNetworkIdToNetwork(entry.token.network.id);
+
+	return {
+		...entry,
+		transaction: toDisplayedSolTransaction({
+			transaction: entry.transaction,
+			tokenAddress: isTokenSpl(entry.token) ? entry.token.address : undefined,
+			scaledUiAmounts: nonNullish(network) ? get(splScaledUiAmountStore)[network] : undefined
+		})
+	};
+};
+
 export const exportTransactionsCsv = async ({
 	identity,
 	tokens,
@@ -291,7 +314,7 @@ export const exportTransactionsCsv = async ({
 	try {
 		await loadAllTransactionsHistory({ identity, tokens });
 
-		const transactions = buildTransactions();
+		const transactions = buildTransactions().map(toExportedTransaction);
 		// Only the Extended variant has an explorer column.
 		const icrc3LedgerCanisterIds =
 			variant === 'extended'
