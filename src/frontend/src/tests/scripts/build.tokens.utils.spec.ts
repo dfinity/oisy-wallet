@@ -86,6 +86,14 @@ ${svg({
 					content: svg({ inner: '<!-- &#1; &#160; --><path d="M0 0h1v1z"/>' })
 				},
 				{
+					description: 'an element tag in a CDATA section',
+					content: svg({ inner: '<text><![CDATA[<script/>]]></text><path d="M0 0h1v1z"/>' })
+				},
+				{
+					description: 'an element tag in a comment',
+					content: svg({ inner: '<!-- <script/> --><path d="M0 0h1v1z"/>' })
+				},
+				{
 					description: 'an embedded image whose data ends like an event handler',
 					content: svg({
 						inner:
