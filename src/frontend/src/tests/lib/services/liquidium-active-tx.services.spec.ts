@@ -1,10 +1,12 @@
 import type { ActiveUserTransaction } from '$declarations/backend/backend.did';
+import { ETHEREUM_NETWORK } from '$env/networks/networks.eth.env';
 import { infuraProviders } from '$eth/providers/infura.providers';
-import type { EthAddress } from '$eth/types/address';
+import type { EthAddress, OptionEthAddress } from '$eth/types/address';
 import * as liquidiumApi from '$lib/api/liquidium.api';
 import { ZERO } from '$lib/constants/app.constants';
 import { LIQUIDIUM_REPAY_TXID_GRACE_OBSERVATIONS } from '$lib/constants/liquidium.constants';
 import * as activeUserTransactionsServices from '$lib/services/active-user-transactions.services';
+import { readEvmSourceTxOutcome } from '$lib/services/evm-source-tx.services';
 import {
 	pollLiquidiumActiveUserTransactions,
 	resetLiquidiumRepayTxidObservations
@@ -19,6 +21,7 @@ import { LIQUIDIUM_EXTERNAL_REF_KEYS } from '$lib/types/liquidium-active-tx';
 import { liquidiumAssetTokenId } from '$lib/utils/liquidium.utils';
 import { readSolSourceTxOutcome } from '$sol/services/sol-source-tx.services';
 import { SolanaNetworks } from '$sol/types/network';
+import { mockEthAddress } from '$tests/mocks/eth.mock';
 import en from '$tests/mocks/i18n.mock';
 import { mockIdentity } from '$tests/mocks/identity.mock';
 import { nonNullish } from '@dfinity/utils';
@@ -39,9 +42,11 @@ vi.mock('$lib/services/active-user-transactions.services', () => ({
 	deleteActiveUserTransaction: vi.fn(),
 	deleteUnbroadcastActiveUserTransaction: vi.fn(),
 	isBtcTransactionNeverLanded: vi.fn(),
+	isTransactionNeverLanded: vi.fn(),
 	reloadActiveUserTransaction: vi.fn(),
 	updateActiveUserTransaction: vi.fn()
 }));
+vi.mock('$lib/services/evm-source-tx.services', () => ({ readEvmSourceTxOutcome: vi.fn() }));
 vi.mock('$lib/services/liquidium.services', () => ({ getOrCreateLiquidiumProfile: vi.fn() }));
 vi.mock('$lib/services/analytics.services', () => ({ trackEvent: vi.fn() }));
 vi.mock('$sol/services/sol-source-tx.services', () => ({ readSolSourceTxOutcome: vi.fn() }));
@@ -55,10 +60,14 @@ describe('liquidium-active-tx.services', () => {
 	const getStatus = vi.fn();
 	const supply = vi.fn();
 	const getTransactionReceipt = vi.fn();
+	const getTransaction = vi.fn();
 	const apply = vi.mocked(activeUserTransactionsServices.applyActiveUserTransactionPollUpdate);
 	const deleteTx = vi.mocked(activeUserTransactionsServices.deleteActiveUserTransaction);
 	const reload = vi.mocked(activeUserTransactionsServices.reloadActiveUserTransaction);
 	const isNeverLanded = vi.mocked(activeUserTransactionsServices.isBtcTransactionNeverLanded);
+	const isTransactionNeverLanded = vi.mocked(
+		activeUserTransactionsServices.isTransactionNeverLanded
+	);
 
 	const outflowId = 'outflow-1';
 
@@ -128,8 +137,23 @@ describe('liquidium-active-tx.services', () => {
 		...overrides
 	});
 
-	const poll = (tx: ActiveUserTransaction) =>
-		pollLiquidiumActiveUserTransactions({ identity: mockIdentity, transactions: [tx] });
+	const confirmedNonceByChainId = new Map<string, Promise<number>>();
+
+	const pollWith = ({
+		tx,
+		userAddress
+	}: {
+		tx: ActiveUserTransaction;
+		userAddress: OptionEthAddress;
+	}) =>
+		pollLiquidiumActiveUserTransactions({
+			identity: mockIdentity,
+			transactions: [tx],
+			userAddress,
+			confirmedNonceByChainId
+		});
+
+	const poll = (tx: ActiveUserTransaction) => pollWith({ tx, userAddress: mockEthAddress });
 
 	beforeEach(() => {
 		vi.clearAllMocks();
@@ -139,13 +163,19 @@ describe('liquidium-active-tx.services', () => {
 			lending: { supply }
 		} as unknown as ReturnType<typeof liquidiumApi.liquidiumClient>);
 		vi.mocked(infuraProviders, { partial: true }).mockReturnValue({
-			getTransactionReceipt
+			getTransactionReceipt,
+			getTransaction
 		});
 		isNeverLanded.mockResolvedValue(false);
+		isTransactionNeverLanded.mockResolvedValue(false);
 	});
 
 	it('does nothing for an empty transaction list (no client created)', async () => {
-		await pollLiquidiumActiveUserTransactions({ identity: mockIdentity, transactions: [] });
+		await pollLiquidiumActiveUserTransactions({
+			identity: mockIdentity,
+			transactions: [],
+			userAddress: mockEthAddress
+		});
 
 		expect(liquidiumApi.liquidiumClient).not.toHaveBeenCalled();
 		expect(apply).not.toHaveBeenCalled();
@@ -636,6 +666,121 @@ describe('liquidium-active-tx.services', () => {
 			await expect(poll(ethRepay)).resolves.toBeUndefined();
 
 			expect(apply).not.toHaveBeenCalled();
+		});
+
+		// As when its broadcast never left: nothing will ever mine it, nor list it.
+		it('fails the row once the network has not known the transfer for long enough', async () => {
+			getTransactionReceipt.mockResolvedValue(null);
+			isTransactionNeverLanded.mockResolvedValue(true);
+
+			await poll(ethRepay);
+
+			expect(isTransactionNeverLanded).toHaveBeenCalledExactlyOnceWith({
+				id: ethRepay.id,
+				updatedAtNs: ethRepay.updated_at_ns,
+				isKnown: expect.any(Function)
+			});
+			expect(apply).toHaveBeenCalledExactlyOnceWith(
+				expect.objectContaining({
+					update: { status: { Failed: null }, error: en.liquidium.text.transaction_failed }
+				})
+			);
+		});
+
+		// A node knows a transaction in its mempool as well as a mined one.
+		it.each([
+			{ transaction: null, known: false },
+			{ transaction: { hash: ethTxid }, known: true }
+		])('asks the network whether it knows the transfer: $known', async ({ transaction, known }) => {
+			getTransactionReceipt.mockResolvedValue(null);
+			getTransaction.mockResolvedValue(transaction);
+
+			await poll(ethRepay);
+
+			const [[{ isKnown }]] = isTransactionNeverLanded.mock.calls;
+
+			await expect(isKnown()).resolves.toBe(known);
+
+			expect(getTransaction).toHaveBeenCalledExactlyOnceWith(ethTxid);
+		});
+
+		it('does not ask the network about a mined transfer', async () => {
+			getTransactionReceipt.mockResolvedValue({ status: 1 });
+
+			await poll(ethRepay);
+
+			expect(isTransactionNeverLanded).not.toHaveBeenCalled();
+		});
+
+		describe('with the nonce the repay recorded', () => {
+			const outcome = vi.mocked(readEvmSourceTxOutcome);
+
+			const ethRepayWithNonce = buildRepayTx({
+				[LIQUIDIUM_EXTERNAL_REF_KEYS.PROFILE_ID]: profileId,
+				[LIQUIDIUM_EXTERNAL_REF_KEYS.TXID]: ethTxid,
+				[LIQUIDIUM_EXTERNAL_REF_KEYS.ETH_NONCE]: '7'
+			});
+
+			// Reverted, or its nonce taken by another transaction: it can never move the funds.
+			it.each(['reverted', 'replaced'] as const)(
+				'fails the row when the transfer is %s',
+				async (verdict) => {
+					outcome.mockResolvedValue(verdict);
+
+					await poll(ethRepayWithNonce);
+
+					expect(outcome).toHaveBeenCalledExactlyOnceWith({
+						rowId: ethRepayWithNonce.id,
+						hash: ethTxid,
+						txNonce: 7,
+						network: ETHEREUM_NETWORK,
+						userAddress: mockEthAddress,
+						confirmedNonceByChainId
+					});
+					expect(apply).toHaveBeenCalledExactlyOnceWith(
+						expect.objectContaining({
+							update: { status: { Failed: null }, error: en.liquidium.text.transaction_failed }
+						})
+					);
+					expect(isTransactionNeverLanded).not.toHaveBeenCalled();
+				}
+			);
+
+			it('keeps the row of a mined transfer for Liquidium to settle', async () => {
+				outcome.mockResolvedValue('succeeded');
+
+				await poll(ethRepayWithNonce);
+
+				expect(apply).not.toHaveBeenCalled();
+				expect(isTransactionNeverLanded).not.toHaveBeenCalled();
+			});
+
+			it.each([
+				{ neverLanded: false, failed: false },
+				{ neverLanded: true, failed: true }
+			])(
+				'asks the network about a transfer not mined yet: never landed $neverLanded',
+				async ({ neverLanded, failed }) => {
+					outcome.mockResolvedValue('pending');
+					isTransactionNeverLanded.mockResolvedValue(neverLanded);
+
+					await poll(ethRepayWithNonce);
+
+					expect(isTransactionNeverLanded).toHaveBeenCalledOnce();
+					expect(apply).toHaveBeenCalledTimes(failed ? 1 : 0);
+				}
+			);
+
+			// The nonce is read for the user's own address.
+			it('reads the receipt alone without the address', async () => {
+				getTransactionReceipt.mockResolvedValue({ status: 0 });
+
+				await pollWith({ tx: ethRepayWithNonce, userAddress: null });
+
+				expect(outcome).not.toHaveBeenCalled();
+				expect(getTransactionReceipt).toHaveBeenCalledExactlyOnceWith(ethTxid);
+				expect(apply).toHaveBeenCalledOnce();
+			});
 		});
 	});
 

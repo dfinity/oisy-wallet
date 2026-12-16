@@ -517,10 +517,10 @@ const routeMint = (token: SolAddress): SolAddress =>
  * from is bound instead: SOL is wrapped for a native source only, and the transaction names no other
  * account of the user's holding a balance (`assertLifiSolUserAccounts`).
  *
- * Nor does the simulation bind the destination: it counts every token account the user owns, and
- * anyone can open one for the user without their signature. Paid into such an account, the output
- * would still be the user's, but OISY reads and spends only the associated one, so it would be lost
- * to the wallet.
+ * Each leg names the account it pays into as well, so what the route pays counts only in the user's
+ * own account for the destination mint, the one OISY reads and spends from
+ * (`assertLifiSolSimulation`): the user may own other token accounts for it, and anyone can open one
+ * for the user without their signature.
  */
 const routeStep = ({
 	instruction,
@@ -884,6 +884,8 @@ export const callsUnpinnedProgram = (unreadPrograms: SolAddress[]): boolean =>
  *   plan, `routePlanLength`, and no leg selling the destination token;
  * - no more than the amount of the source token spent, no other token account of the user's
  *   decreasing, and no more SOL spent than the amount of a native source plus `ceiling`;
+ * - the destination mint, wrapped SOL for native SOL, paid into `destinationTokenAccounts`, the
+ *   user's own accounts for it as derived, and into no other account of the user's;
  * - at least the reviewed minimum of the destination token received, or for native SOL, at least
  *   that minimum less `ceiling`, since the wallet's lamport change is net of the fee and the rent.
  *
@@ -898,12 +900,14 @@ export const assertLifiSolSimulation = ({
 	result,
 	binding: { userAddress, fromToken, toToken, amount, displayedToAmountMin },
 	wrappedSolAccount,
+	destinationTokenAccounts,
 	ceiling,
 	routePlanLength
 }: {
 	result: SolSimulationResult | undefined;
 	binding: LifiSolBinding;
 	wrappedSolAccount: SolAddress;
+	destinationTokenAccounts: SolAddress[];
 	ceiling: bigint;
 	routePlanLength: number;
 }) => {
@@ -990,6 +994,15 @@ export const assertLifiSolSimulation = ({
 		solReceived < -(fromToken === SYSTEM_PROGRAM_ADDRESS ? amount : ZERO) - ceiling
 	) {
 		throw rejected('the transaction spends more than the amount');
+	}
+
+	if (
+		tokenDeltas.some(
+			({ account, tokenAddress }) =>
+				tokenAddress === routeMint(toToken) && !destinationTokenAccounts.includes(account)
+		)
+	) {
+		throw rejected("the route pays the destination token into another account of the user's");
 	}
 
 	const received =

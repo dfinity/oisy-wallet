@@ -3,7 +3,7 @@ import { BASE_ETH_TOKEN } from '$env/tokens/tokens-evm/tokens-base/tokens.eth.en
 import { ETHEREUM_TOKEN } from '$env/tokens/tokens.eth.env';
 import { infuraProviders } from '$eth/providers/infura.providers';
 import { reloadEthereumBalance } from '$eth/services/eth-balance.services';
-import { BTC_NEVER_LANDED_CHECK_INTERVAL_MILLIS } from '$lib/constants/app.constants';
+import { NEVER_LANDED_CHECK_INTERVAL_MILLIS } from '$lib/constants/app.constants';
 import { LIFI_STATUS_UNRESOLVED_PERIOD_MILLIS } from '$lib/constants/swap.constants';
 import en from '$lib/i18n/en.json';
 import { btcTransactionStatus } from '$lib/rest/blockstream.rest';
@@ -126,7 +126,7 @@ describe('lifi-active-tx.services', () => {
 		resetLifiActiveTxState();
 		resetEvmSourceTxObservations();
 		resetSolSourceTxObservations();
-		activeUserTransactionsServices.resetBtcNeverLandedChecks();
+		activeUserTransactionsServices.resetNeverLandedChecks();
 
 		applySpy.mockResolvedValue(true);
 
@@ -596,12 +596,12 @@ describe('lifi-active-tx.services', () => {
 			expect(lastUpdate()).toEqual({ status: { Executing: null } });
 
 			// Not found again: the first answer of a new run, not the second of the old one.
-			await vi.advanceTimersByTimeAsync(BTC_NEVER_LANDED_CHECK_INTERVAL_MILLIS);
+			await vi.advanceTimersByTimeAsync(NEVER_LANDED_CHECK_INTERVAL_MILLIS);
 			await poll([tx]);
 
 			expect(lastUpdate()).toEqual({});
 
-			await vi.advanceTimersByTimeAsync(BTC_NEVER_LANDED_CHECK_INTERVAL_MILLIS);
+			await vi.advanceTimersByTimeAsync(NEVER_LANDED_CHECK_INTERVAL_MILLIS);
 			await poll([tx]);
 
 			expect(lastUpdate()).toEqual({

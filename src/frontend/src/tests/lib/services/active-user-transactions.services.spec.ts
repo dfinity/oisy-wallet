@@ -1,9 +1,9 @@
 import type { GetActiveUserTransactionsResponse } from '$declarations/backend/backend.did';
 import * as backendApi from '$lib/api/backend.api';
 import {
-	BTC_NEVER_LANDED_CHECK_INTERVAL_MILLIS,
-	BTC_NEVER_LANDED_GRACE_MILLIS,
 	NANO_SECONDS_IN_MILLISECOND,
+	NEVER_LANDED_CHECK_INTERVAL_MILLIS,
+	NEVER_LANDED_GRACE_MILLIS,
 	ZERO
 } from '$lib/constants/app.constants';
 import { activeUserTransactionsList } from '$lib/derived/active-user-transactions.derived';
@@ -17,7 +17,7 @@ import {
 	loadActiveUserTransactions,
 	markActiveUserTransactionsSeen,
 	reloadActiveUserTransaction,
-	resetBtcNeverLandedChecks,
+	resetNeverLandedChecks,
 	updateActiveUserTransaction
 } from '$lib/services/active-user-transactions.services';
 import { activeUserTransactionsStore } from '$lib/stores/active-user-transactions.store';
@@ -538,14 +538,14 @@ describe('active-user-transactions.services', () => {
 		const txid = 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90';
 		const now = 1_800_000_000_000;
 		// Written long enough ago for the check to run.
-		const updatedAtNs = BigInt(now - BTC_NEVER_LANDED_GRACE_MILLIS) * NANO_SECONDS_IN_MILLISECOND;
+		const updatedAtNs = BigInt(now - NEVER_LANDED_GRACE_MILLIS) * NANO_SECONDS_IN_MILLISECOND;
 
 		const check = (params: { txid?: string; updatedAtNs?: bigint } = {}) =>
 			isBtcTransactionNeverLanded({ id: 'row', txid, updatedAtNs, ...params });
 
 		// One check per interval, the first at `now`.
 		const checkAfter = async (intervals: number) => {
-			vi.setSystemTime(now + intervals * BTC_NEVER_LANDED_CHECK_INTERVAL_MILLIS);
+			vi.setSystemTime(now + intervals * NEVER_LANDED_CHECK_INTERVAL_MILLIS);
 
 			return await check();
 		};
@@ -553,7 +553,7 @@ describe('active-user-transactions.services', () => {
 		beforeEach(() => {
 			vi.useFakeTimers();
 			vi.setSystemTime(now);
-			resetBtcNeverLandedChecks();
+			resetNeverLandedChecks();
 		});
 
 		afterEach(() => {
@@ -605,7 +605,7 @@ describe('active-user-transactions.services', () => {
 
 			await expect(checkAfter(0)).resolves.toBeFalsy();
 
-			vi.setSystemTime(now + BTC_NEVER_LANDED_CHECK_INTERVAL_MILLIS - 1);
+			vi.setSystemTime(now + NEVER_LANDED_CHECK_INTERVAL_MILLIS - 1);
 
 			await expect(check()).resolves.toBeFalsy();
 
