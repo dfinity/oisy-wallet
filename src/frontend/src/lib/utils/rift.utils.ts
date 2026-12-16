@@ -5,6 +5,7 @@ import { RIFT_BTC_ASSET_ID, RIFT_EVM_NATIVE_ASSETS } from '$env/rest/rift.env';
 import { isEthAddress } from '$eth/utils/account.utils';
 import { isTokenErc20 } from '$eth/utils/erc20.utils';
 import { isTokenErc4626 } from '$eth/utils/erc4626.utils';
+import { isInsufficientBalanceError } from '$eth/utils/eth-error.utils';
 import { isDefaultEthereumToken } from '$eth/utils/eth.utils';
 import { ZERO } from '$lib/constants/app.constants';
 import { PLAUSIBLE_EVENT_SWAP_ERROR_TYPES } from '$lib/enums/plausible';
@@ -209,8 +210,9 @@ export const riftSwapRefusedMessage = ({
 };
 
 /**
- * The allow-listed category of a failed Rift swap, for analytics. Rift's answers can name the user's
- * addresses, and its refusals wrap them; so can the signer's refusal to build the BTC deposit: none of
+ * The allow-listed category of a failed Rift swap, for analytics, whichever direction. Rift's answers
+ * can name the user's addresses, and its refusals wrap them; so can the signer's refusal to build the
+ * BTC deposit; a node's or ethers' refusal of an EVM deposit can carry the signed transaction: none of
  * it may reach analytics (invariant 4 in `docs/ai/frontend/analytics.md`). The message itself stays
  * for the user and the console.
  */
@@ -220,9 +222,10 @@ export const toRiftSwapErrorType = (err: unknown): PLAUSIBLE_EVENT_SWAP_ERROR_TY
 	}
 
 	if (
-		err instanceof BtcValidationError &&
-		(err.type === BtcSendValidationError.InsufficientBalance ||
-			err.type === BtcSendValidationError.InsufficientBalanceForFee)
+		isInsufficientBalanceError(err) ||
+		(err instanceof BtcValidationError &&
+			(err.type === BtcSendValidationError.InsufficientBalance ||
+				err.type === BtcSendValidationError.InsufficientBalanceForFee))
 	) {
 		return PLAUSIBLE_EVENT_SWAP_ERROR_TYPES.INSUFFICIENT_FUNDS;
 	}

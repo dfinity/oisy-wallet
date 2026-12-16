@@ -74,13 +74,15 @@ const toRefValue = (text: string): string =>
 
 /**
  * The refs a Rift row is created with, before its deposit goes out: the order it pays and where, the
- * deposit's transaction when it is already known, the decimals its settled amount will be formatted
- * with, and the display metadata every swap provider shares. A BTC deposit's transaction only exists
- * once the Chain Fusion Signer has sent it, so its row is created without one.
+ * deposit's transaction when it is already known (for an EVM deposit, signed by then, its nonce and
+ * chain too), the decimals its settled amount will be formatted with, and the display metadata every
+ * swap provider shares. A BTC deposit's transaction only exists once the Chain Fusion Signer has
+ * sent it, so its row is created without one.
  */
 export const toRiftCreationRefs = ({
 	order: { id, deposit_address },
 	depositTx,
+	evmDeposit,
 	sourceToken,
 	destinationToken,
 	amount,
@@ -88,6 +90,7 @@ export const toRiftCreationRefs = ({
 }: {
 	order: Pick<RiftOrder, 'id' | 'deposit_address'>;
 	depositTx?: string;
+	evmDeposit?: { nonce: number; chainId: bigint };
 	sourceToken: Token;
 	destinationToken: Token;
 	amount: string;
@@ -96,6 +99,10 @@ export const toRiftCreationRefs = ({
 	[RIFT_EXTERNAL_REF_KEYS.ORDER_ID]: id,
 	[RIFT_EXTERNAL_REF_KEYS.DEPOSIT_ADDRESS]: deposit_address,
 	...(nonNullish(depositTx) && { [RIFT_EXTERNAL_REF_KEYS.DEPOSIT_TX]: depositTx }),
+	...(nonNullish(evmDeposit) && {
+		[RIFT_EXTERNAL_REF_KEYS.DEPOSIT_NONCE]: `${evmDeposit.nonce}`,
+		[RIFT_EXTERNAL_REF_KEYS.DEPOSIT_CHAIN_ID]: `${evmDeposit.chainId}`
+	}),
 	[RIFT_EXTERNAL_REF_KEYS.SOURCE_DECIMALS]: `${sourceToken.decimals}`,
 	[RIFT_EXTERNAL_REF_KEYS.DEST_DECIMALS]: `${destinationToken.decimals}`,
 	[RIFT_EXTERNAL_REF_KEYS.AMOUNT]: amount,

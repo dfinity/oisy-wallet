@@ -5,7 +5,7 @@ import { swapProviderPool } from '$lib/providers/swap-provider-pool.providers';
 import { SwapProvider } from '$lib/types/swap';
 
 // KongSwap and 1Sec are disabled; every other provider, LI.FI and Rift included, is enabled
-// everywhere. Rift quotes only from native BTC so far, so only a Bitcoin pair counts it as related.
+// everywhere.
 describe('swapProviderPool', () => {
 	it('starts an ICP pair with the ICP providers and its bridges, then the rest', () => {
 		expect(
@@ -27,9 +27,10 @@ describe('swapProviderPool', () => {
 				SwapProvider.VELORA,
 				SwapProvider.NEAR_INTENTS,
 				SwapProvider.CHAIN_FUSION,
-				SwapProvider.LIFI
+				SwapProvider.LIFI,
+				SwapProvider.RIFT
 			],
-			wider: [SwapProvider.ICP_SWAP, SwapProvider.OISY_TRADE, SwapProvider.RIFT]
+			wider: [SwapProvider.ICP_SWAP, SwapProvider.OISY_TRADE]
 		});
 	});
 
@@ -42,7 +43,7 @@ describe('swapProviderPool', () => {
 		expect(related).toEqual(
 			expect.arrayContaining([SwapProvider.ICP_SWAP, SwapProvider.OISY_TRADE, SwapProvider.VELORA])
 		);
-		expect(wider).toEqual([SwapProvider.RIFT]);
+		expect(wider).toEqual([]);
 	});
 
 	it('serves a Bitcoin pair from its own registry first', () => {
