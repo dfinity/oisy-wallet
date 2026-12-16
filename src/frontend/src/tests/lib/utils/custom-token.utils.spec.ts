@@ -1,11 +1,17 @@
+import type { CustomToken } from '$declarations/backend/backend.did';
 import { CustomTokenSection } from '$lib/enums/custom-token-section';
-import { parseCustomTokenId, toCustomToken } from '$lib/utils/custom-token.utils';
+import {
+	isSameCustomTokenList,
+	parseCustomTokenId,
+	toCustomToken
+} from '$lib/utils/custom-token.utils';
+import { mockCustomTokens } from '$tests/mocks/custom-tokens.mock';
 import { mockDip721TokenCanisterId } from '$tests/mocks/dip721-tokens.mock';
 import { mockExtV2TokenCanisterId } from '$tests/mocks/ext-v2-token.mock';
 import { mockIndexCanisterId, mockLedgerCanisterId } from '$tests/mocks/ic-tokens.mock';
 import { mockIcPunksCanisterId } from '$tests/mocks/icpunks-tokens.mock';
 import { mockIcrc7CanisterId } from '$tests/mocks/icrc7-tokens.mock';
-import { toNullable } from '@dfinity/utils';
+import { jsonReplacer, jsonReviver, toNullable } from '@dfinity/utils';
 import { Principal } from '@icp-sdk/core/principal';
 
 describe('custom-token.utils', () => {
@@ -376,6 +382,43 @@ describe('custom-token.utils', () => {
 			});
 
 			expect(id.description).toBe('custom-token#0xDescriptionAddress#1');
+		});
+	});
+
+	describe('isSameCustomTokenList', () => {
+		// The same tokens in new objects, principals and versions included.
+		const copy = (tokens: CustomToken[]): CustomToken[] =>
+			JSON.parse(JSON.stringify(tokens, jsonReplacer), jsonReviver);
+
+		it('should match a list with the same tokens in other objects', () => {
+			expect(
+				isSameCustomTokenList({ a: mockCustomTokens, b: copy(mockCustomTokens) })
+			).toBeTruthy();
+		});
+
+		it('should not match a list in which a token is switched off', () => {
+			const [first, ...rest] = mockCustomTokens;
+
+			expect(
+				isSameCustomTokenList({ a: mockCustomTokens, b: [{ ...first, enabled: false }, ...rest] })
+			).toBeFalsy();
+		});
+
+		it('should not match a list in which a token has another version', () => {
+			const [first, ...rest] = mockCustomTokens;
+
+			expect(
+				isSameCustomTokenList({
+					a: mockCustomTokens,
+					b: [{ ...first, version: toNullable(100n) }, ...rest]
+				})
+			).toBeFalsy();
+		});
+
+		it('should not match a list that is not known', () => {
+			expect(isSameCustomTokenList({ a: mockCustomTokens, b: undefined })).toBeFalsy();
+			expect(isSameCustomTokenList({ a: undefined, b: mockCustomTokens })).toBeFalsy();
+			expect(isSameCustomTokenList({ a: undefined, b: undefined })).toBeFalsy();
 		});
 	});
 });

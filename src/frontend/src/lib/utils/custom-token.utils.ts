@@ -29,7 +29,7 @@ import { mapCustomTokenSection } from '$lib/utils/custom-token-section.utils';
 import { parseTokenId } from '$lib/validation/token.validation';
 import type { SolanaChainId } from '$sol/types/network';
 import type { SplTokenAddress } from '$sol/types/spl';
-import { assertNever, nonNullish, toNullable } from '@dfinity/utils';
+import { assertNever, jsonReplacer, nonNullish, toNullable } from '@dfinity/utils';
 import { Principal } from '@icp-sdk/core/principal';
 
 const toIcrcCustomToken = ({
@@ -176,3 +176,16 @@ export const parseCustomTokenId = ({
 
 	return tokenId;
 };
+
+// Compared by value: a list read from the cache and one the backend returned are different objects
+// even when they hold the same tokens. A list that is not known matches none.
+export const isSameCustomTokenList = ({
+	a,
+	b
+}: {
+	a: CustomToken[] | undefined;
+	b: CustomToken[] | undefined;
+}): boolean =>
+	nonNullish(a) &&
+	nonNullish(b) &&
+	JSON.stringify(a, jsonReplacer) === JSON.stringify(b, jsonReplacer);

@@ -538,6 +538,35 @@ describe('erc4626.services', () => {
 				expect(get(erc4626CustomTokensStore)).toEqual([]);
 				expect(toastsError).not.toHaveBeenCalled();
 			});
+
+			it('should load anew and publish the certified list when it differs from the one of the kept response', async () => {
+				const [{ address, network }] = ERC4626_TOKENS;
+
+				const cachedToken: CustomToken = {
+					token: { Erc4626: { token_address: address, chain_id: network.chainId } },
+					version: toNullable(1n),
+					enabled: true,
+					section: toNullable(),
+					allow_external_content_source: toNullable(),
+					allowed_external_content_source_urls: toNullable()
+				};
+
+				await processCustomTokens({
+					identity: mockIdentity,
+					certified: false,
+					tokens: [cachedToken]
+				});
+
+				await processCustomTokens({
+					identity: mockIdentity,
+					certified: true,
+					tokens: [{ ...cachedToken, enabled: false }]
+				});
+
+				expect(get(erc4626CustomTokensStore)).toEqual([
+					{ certified: true, data: expect.objectContaining({ address, enabled: false }) }
+				]);
+			});
 		});
 	});
 

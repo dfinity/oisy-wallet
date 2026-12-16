@@ -371,6 +371,34 @@ describe('spl.services', () => {
 			certified: false
 		};
 
+		// Not one of SPL_TOKENS, so its metadata is loaded: `getTokenInfo` tells a load from a reuse.
+		const mockListedTokens: CustomToken[] = [
+			{
+				token: {
+					SplMainnet: {
+						symbol: toNullable('NEW'),
+						decimals: toNullable(6),
+						token_address: 'NewTokenAddress123456789'
+					}
+				},
+				enabled: true,
+				version: toNullable(1n),
+				allow_external_content_source: toNullable(false),
+				allowed_external_content_source_urls: toNullable(),
+				section: []
+			}
+		];
+
+		beforeEach(() => {
+			vi.mocked(solanaApi.getTokenInfo).mockResolvedValue({
+				owner: TOKEN_PROGRAM_ADDRESS,
+				symbol: 'NEW',
+				name: 'New Token',
+				decimals: 6
+			});
+			vi.mocked(quicknodeRest.splMetadata).mockResolvedValue(undefined);
+		});
+
 		it('should load and cache custom tokens on uncertified call', async () => {
 			vi.mocked(customTokensServices.loadNetworkCustomTokens).mockResolvedValue([]);
 
@@ -378,15 +406,44 @@ describe('spl.services', () => {
 		});
 
 		it('should reuse cached response on certified call after uncertified', async () => {
-			vi.mocked(customTokensServices.loadNetworkCustomTokens).mockResolvedValue([]);
+			await processCustomTokens({ ...baseParams, tokens: mockListedTokens, certified: false });
 
-			await processCustomTokens({ ...baseParams, certified: false });
+			vi.mocked(solanaApi.getTokenInfo).mockClear();
 
-			vi.mocked(customTokensServices.loadNetworkCustomTokens).mockClear();
+			await processCustomTokens({ ...baseParams, tokens: [...mockListedTokens], certified: true });
+
+			expect(solanaApi.getTokenInfo).not.toHaveBeenCalled();
+		});
+
+		it('should load anew and publish the certified list when it differs from the one of the kept response', async () => {
+			await processCustomTokens({ ...baseParams, tokens: mockListedTokens, certified: false });
+
+			vi.mocked(solanaApi.getTokenInfo).mockClear();
+
+			const [listedToken] = mockListedTokens;
+
+			await processCustomTokens({
+				...baseParams,
+				tokens: [{ ...listedToken, enabled: false }],
+				certified: true
+			});
+
+			expect(solanaApi.getTokenInfo).toHaveBeenCalledOnce();
+			expect(get(splCustomTokensStore)).toEqual([
+				{ certified: true, data: expect.objectContaining({ enabled: false }) }
+			]);
+		});
+
+		it('should load anew on a certified call whose list is not known', async () => {
+			vi.mocked(customTokensServices.loadNetworkCustomTokens).mockResolvedValue(mockListedTokens);
+
+			await processCustomTokens({ ...baseParams, tokens: mockListedTokens, certified: false });
+
+			vi.mocked(solanaApi.getTokenInfo).mockClear();
 
 			await processCustomTokens({ ...baseParams, certified: true });
 
-			expect(customTokensServices.loadNetworkCustomTokens).not.toHaveBeenCalled();
+			expect(solanaApi.getTokenInfo).toHaveBeenCalledOnce();
 		});
 
 		it('should clear cache and show error on certified failure', async () => {
@@ -418,19 +475,21 @@ describe('spl.services', () => {
 		});
 
 		it('should load anew on a certified call with reuseQueryResponse off', async () => {
-			vi.mocked(customTokensServices.loadNetworkCustomTokens).mockResolvedValue([]);
+			await processCustomTokens({ ...baseParams, tokens: mockListedTokens, certified: false });
 
-			await processCustomTokens({ ...baseParams, certified: false });
+			vi.mocked(solanaApi.getTokenInfo).mockClear();
 
-			vi.mocked(customTokensServices.loadNetworkCustomTokens).mockClear();
+			await processCustomTokens({
+				...baseParams,
+				tokens: mockListedTokens,
+				certified: true,
+				reuseQueryResponse: false
+			});
 
-			await processCustomTokens({ ...baseParams, certified: true, reuseQueryResponse: false });
-
-			expect(customTokensServices.loadNetworkCustomTokens).toHaveBeenCalledOnce();
+			expect(solanaApi.getTokenInfo).toHaveBeenCalledOnce();
 		});
 
 		it('should not keep the response of a call with reuseQueryResponse off', async () => {
-			vi.mocked(customTokensServices.loadNetworkCustomTokens).mockResolvedValue([]);
 			vi.mocked(customTokensServices.loadNetworkCustomTokens).mockRejectedValueOnce(
 				new Error('fail')
 			);
@@ -438,19 +497,22 @@ describe('spl.services', () => {
 			// An uncertified failure clears the kept response.
 			await processCustomTokens({ ...baseParams, certified: false });
 
-			await processCustomTokens({ ...baseParams, certified: false, reuseQueryResponse: false });
+			await processCustomTokens({
+				...baseParams,
+				tokens: mockListedTokens,
+				certified: false,
+				reuseQueryResponse: false
+			});
 
-			vi.mocked(customTokensServices.loadNetworkCustomTokens).mockClear();
+			vi.mocked(solanaApi.getTokenInfo).mockClear();
 
-			await processCustomTokens({ ...baseParams, certified: true });
+			await processCustomTokens({ ...baseParams, tokens: mockListedTokens, certified: true });
 
-			expect(customTokensServices.loadNetworkCustomTokens).toHaveBeenCalledOnce();
+			expect(solanaApi.getTokenInfo).toHaveBeenCalledOnce();
 		});
 
 		it('should keep the kept response when a call with reuseQueryResponse off fails', async () => {
-			vi.mocked(customTokensServices.loadNetworkCustomTokens).mockResolvedValue([]);
-
-			await processCustomTokens({ ...baseParams, certified: false });
+			await processCustomTokens({ ...baseParams, tokens: mockListedTokens, certified: false });
 
 			vi.mocked(customTokensServices.loadNetworkCustomTokens).mockRejectedValueOnce(
 				new Error('fail')
@@ -458,11 +520,11 @@ describe('spl.services', () => {
 
 			await processCustomTokens({ ...baseParams, certified: true, reuseQueryResponse: false });
 
-			vi.mocked(customTokensServices.loadNetworkCustomTokens).mockClear();
+			vi.mocked(solanaApi.getTokenInfo).mockClear();
 
-			await processCustomTokens({ ...baseParams, certified: true });
+			await processCustomTokens({ ...baseParams, tokens: mockListedTokens, certified: true });
 
-			expect(customTokensServices.loadNetworkCustomTokens).not.toHaveBeenCalled();
+			expect(solanaApi.getTokenInfo).not.toHaveBeenCalled();
 		});
 
 		it('should publish the tokens of the newest refresh', async () => {

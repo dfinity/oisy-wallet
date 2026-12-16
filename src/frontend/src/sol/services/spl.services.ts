@@ -11,7 +11,7 @@ import type { NullishIdentity } from '$lib/types/identity';
 import type { TokenMetadata } from '$lib/types/token';
 import type { ResultSuccess } from '$lib/types/utils';
 import { consoleWarn } from '$lib/utils/console.utils';
-import { parseCustomTokenId } from '$lib/utils/custom-token.utils';
+import { isSameCustomTokenList, parseCustomTokenId } from '$lib/utils/custom-token.utils';
 import { hardenMetadata } from '$lib/utils/metadata.utils';
 import { getCodebaseTokenIconPath } from '$lib/utils/tokens.utils';
 import { getTokenInfo } from '$sol/api/solana.api';
@@ -203,7 +203,9 @@ const onUpdateError = ({ error: err }: { error: unknown }) => {
 
 // SPL metadata is fetched from Solana RPCs / QuickNode and doesn't depend on the IC certified flag.
 // On the certified round we reuse the query round's response to skip redundant HTTP calls.
-let lastCustomTokensResponse: SplCustomToken[] | undefined;
+// Only for the list it was built from: the query round's list can be the cached one.
+let lastCustomTokensResponse:
+	{ tokens: ProcessCustomTokenParams['tokens']; response: SplCustomToken[] } | undefined;
 
 export const processCustomTokens = async ({
 	certified,
@@ -211,9 +213,14 @@ export const processCustomTokens = async ({
 	...rest
 }: ProcessCustomTokenParams): Promise<void> => {
 	try {
-		if (reuseQueryResponse && certified && nonNullish(lastCustomTokensResponse)) {
+		if (
+			reuseQueryResponse &&
+			certified &&
+			nonNullish(lastCustomTokensResponse) &&
+			isSameCustomTokenList({ a: lastCustomTokensResponse.tokens, b: rest.tokens })
+		) {
 			if (!isCustomTokensRefreshSuperseded(rest.refresh)) {
-				loadCustomTokenData({ response: lastCustomTokensResponse, certified });
+				loadCustomTokenData({ response: lastCustomTokensResponse.response, certified });
 			}
 			return;
 		}
@@ -221,7 +228,7 @@ export const processCustomTokens = async ({
 		const response = await loadCustomTokensWithMetadata({ ...rest, certified });
 
 		if (reuseQueryResponse) {
-			lastCustomTokensResponse = response;
+			lastCustomTokensResponse = { tokens: rest.tokens, response };
 		}
 
 		if (isCustomTokensRefreshSuperseded(rest.refresh)) {

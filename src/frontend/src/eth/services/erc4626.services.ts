@@ -37,7 +37,7 @@ import type { NetworkId } from '$lib/types/network';
 import type { RequiredTransactionFeeData } from '$lib/types/transaction';
 import type { Vault } from '$lib/types/vaults';
 import { consoleError } from '$lib/utils/console.utils';
-import { parseCustomTokenId } from '$lib/utils/custom-token.utils';
+import { isSameCustomTokenList, parseCustomTokenId } from '$lib/utils/custom-token.utils';
 import { getCodebaseTokenIconPath } from '$lib/utils/tokens.utils';
 import { waitAndTriggerWallet } from '$lib/utils/wallet.utils';
 import {
@@ -525,7 +525,9 @@ export const redeemErc4626 = async ({
 
 // ERC4626 metadata is fetched from Infura and doesn't depend on the IC certified flag.
 // On the certified round we reuse the query round's response to skip redundant HTTP calls.
-let lastCustomTokensResponse: Erc4626CustomToken[] | undefined;
+// Only for the list it was built from: the query round's list can be the cached one.
+let lastCustomTokensResponse:
+	{ tokens: ProcessCustomTokenParams['tokens']; response: Erc4626CustomToken[] } | undefined;
 
 export const processCustomTokens = async ({
 	certified,
@@ -533,9 +535,14 @@ export const processCustomTokens = async ({
 	...rest
 }: ProcessCustomTokenParams): Promise<void> => {
 	try {
-		if (reuseQueryResponse && certified && nonNullish(lastCustomTokensResponse)) {
+		if (
+			reuseQueryResponse &&
+			certified &&
+			nonNullish(lastCustomTokensResponse) &&
+			isSameCustomTokenList({ a: lastCustomTokensResponse.tokens, b: rest.tokens })
+		) {
 			if (!isCustomTokensRefreshSuperseded(rest.refresh)) {
-				loadCustomTokenData({ response: lastCustomTokensResponse, certified });
+				loadCustomTokenData({ response: lastCustomTokensResponse.response, certified });
 			}
 
 			return;
@@ -544,7 +551,7 @@ export const processCustomTokens = async ({
 		const response = await loadCustomTokensWithMetadata({ ...rest, certified });
 
 		if (reuseQueryResponse) {
-			lastCustomTokensResponse = response;
+			lastCustomTokensResponse = { tokens: rest.tokens, response };
 		}
 
 		if (isCustomTokensRefreshSuperseded(rest.refresh)) {

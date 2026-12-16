@@ -389,5 +389,32 @@ describe('erc1155.services', () => {
 			expect(get(erc1155CustomTokensStore)).toEqual([]);
 			expect(toastsError).not.toHaveBeenCalled();
 		});
+
+		it('should load anew and publish the certified list when it differs from the one of the kept response', async () => {
+			vi.spyOn(alchemyProvidersModule, 'alchemyProviders').mockReturnValue({
+				getContractMetadata: vi.fn().mockResolvedValue(mockMetadata1)
+			} as unknown as AlchemyProvider);
+
+			const [cachedToken] = mockCustomTokensErc1155;
+
+			await processCustomTokens({
+				identity: mockIdentity,
+				certified: false,
+				tokens: [cachedToken]
+			});
+
+			await processCustomTokens({
+				identity: mockIdentity,
+				certified: true,
+				tokens: [{ ...cachedToken, enabled: false }]
+			});
+
+			expect(get(erc1155CustomTokensStore)).toEqual([
+				{
+					certified: true,
+					data: expect.objectContaining({ address: mockEthAddress, enabled: false })
+				}
+			]);
+		});
 	});
 });

@@ -574,5 +574,34 @@ describe('erc20.services', () => {
 			expect(get(erc20CustomTokensStore)).toEqual([]);
 			expect(toastsError).not.toHaveBeenCalled();
 		});
+
+		it('should load anew and publish the certified list when it differs from the one of the kept response', async () => {
+			const [{ address, network }] = ERC20_TWIN_TOKENS;
+
+			const cachedToken: CustomToken = {
+				token: { Erc20: { token_address: address, chain_id: network.chainId } },
+				version: toNullable(1n),
+				enabled: true,
+				section: toNullable(),
+				allow_external_content_source: toNullable(),
+				allowed_external_content_source_urls: toNullable()
+			};
+
+			await processCustomTokens({
+				identity: mockIdentity,
+				certified: false,
+				tokens: [cachedToken]
+			});
+
+			await processCustomTokens({
+				identity: mockIdentity,
+				certified: true,
+				tokens: [{ ...cachedToken, enabled: false }]
+			});
+
+			expect(get(erc20CustomTokensStore)).toEqual([
+				{ certified: true, data: expect.objectContaining({ address, enabled: false }) }
+			]);
+		});
 	});
 });
