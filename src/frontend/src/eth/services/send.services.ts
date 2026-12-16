@@ -73,8 +73,7 @@ export const erc20PrepareTransaction = async ({
 	const { data } = await populate({
 		contract: token as Erc20Token,
 		to,
-		// A token with a scaled UI amount is typed in its scaled terms; the transfer counts raw units.
-		amount: await toErc20TransferAmount({ token, amount, from: rest.from })
+		amount
 	});
 
 	if (isNullish(data)) {
@@ -318,6 +317,9 @@ const sendTransaction = async ({
 			: erc20PrepareTransaction({
 					...rest,
 					...signParams,
+					// A send takes an amount as typed, in the scaled terms of a token with a scaled UI amount;
+					// the transfer counts raw units. A caller with a raw amount prepares the transfer itself.
+					amount: await toErc20TransferAmount({ token, amount: rest.amount, from }),
 					to,
 					token,
 					populate:

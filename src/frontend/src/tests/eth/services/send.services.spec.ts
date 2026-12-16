@@ -7,6 +7,10 @@ import {
 	infuraCkETHProviders,
 	type InfuraCkETHProvider
 } from '$eth/providers/infura-cketh.providers';
+import {
+	infuraErc20Providers,
+	type InfuraErc20Provider
+} from '$eth/providers/infura-erc20.providers';
 import * as approveServices from '$eth/services/approve.services';
 import { toErc20TransferAmount } from '$eth/services/erc20-scaled-ui-amount.services';
 import * as ethTransactionServices from '$eth/services/eth-transaction.services';
@@ -207,9 +211,10 @@ describe('send.services', () => {
 			);
 		});
 
-		it('should populate the raw amount a transfer of the typed amount moves', async () => {
+		it('should populate the amount it is given as raw units, without converting it', async () => {
 			const mockPopulate = vi.fn().mockResolvedValue({ data: '0xpopulateddata' });
 
+			// What a conversion would make of the amount for a token with a multiplier of four.
 			vi.mocked(toErc20TransferAmount).mockResolvedValue(250_000n);
 
 			await erc20PrepareTransaction({
@@ -225,40 +230,13 @@ describe('send.services', () => {
 				populate: mockPopulate
 			});
 
-			expect(toErc20TransferAmount).toHaveBeenCalledExactlyOnceWith({
-				token: mockValidErc20Token,
-				amount: 1_000_000n,
-				from: '0xSender'
-			});
+			expect(toErc20TransferAmount).not.toHaveBeenCalled();
 
 			expect(mockPopulate).toHaveBeenCalledExactlyOnceWith({
 				contract: mockValidErc20Token,
 				to: '0xRecipient',
-				amount: 250_000n
+				amount: 1_000_000n
 			});
-		});
-
-		it('should not populate a transfer whose amount cannot be converted', async () => {
-			const mockPopulate = vi.fn();
-
-			vi.mocked(toErc20TransferAmount).mockRejectedValue(new Error('no multiplier'));
-
-			await expect(
-				erc20PrepareTransaction({
-					from: '0xSender',
-					to: '0xRecipient',
-					amount: 1_000_000n,
-					maxPriorityFeePerGas: 100n,
-					maxFeePerGas: 200n,
-					nonce: 0,
-					gas: 60_000n,
-					chainId: 1n,
-					token: mockValidErc20Token,
-					populate: mockPopulate
-				})
-			).rejects.toThrow('no multiplier');
-
-			expect(mockPopulate).not.toHaveBeenCalled();
 		});
 
 		it('should throw when data is undefined', async () => {
@@ -392,6 +370,62 @@ describe('send.services', () => {
 			});
 
 			expect(mockProgress).toHaveBeenCalledWith(ProgressStepsSend.DONE);
+		});
+
+		describe('an ERC-20 amount as typed', () => {
+			const sendParams = {
+				progress: mockProgress,
+				token: mockValidErc20Token,
+				identity: mockIdentity,
+				to: '0xRecipient',
+				amount: 1_000_000n,
+				from: '0xSender',
+				sourceNetwork: ETHEREUM_NETWORK,
+				targetNetwork: ETHEREUM_NETWORK,
+				maxFeePerGas: 200n,
+				maxPriorityFeePerGas: 100n,
+				gas: 21_000n,
+				minterInfo: undefined,
+				lastProgressStep: ProgressStepsSend.DONE
+			};
+
+			beforeEach(() => {
+				vi.mocked(approveServices.approve).mockResolvedValue({
+					transactionNeededApproval: false,
+					nonce: 0
+				});
+			});
+
+			it('should transfer the raw amount the typed amount stands for', async () => {
+				const mockPopulate = vi.fn().mockResolvedValue({ data: '0xerc20data' });
+
+				vi.mocked(infuraErc20Providers).mockReturnValueOnce({
+					populateTransaction: mockPopulate
+				} as unknown as InfuraErc20Provider);
+				vi.mocked(toErc20TransferAmount).mockResolvedValue(250_000n);
+
+				await send(sendParams);
+
+				expect(toErc20TransferAmount).toHaveBeenCalledExactlyOnceWith({
+					token: mockValidErc20Token,
+					amount: 1_000_000n,
+					from: '0xSender'
+				});
+
+				expect(mockPopulate).toHaveBeenCalledExactlyOnceWith({
+					contract: mockValidErc20Token,
+					to: '0xRecipient',
+					amount: 250_000n
+				});
+			});
+
+			it('should sign nothing when the typed amount cannot be converted', async () => {
+				vi.mocked(toErc20TransferAmount).mockRejectedValue(new Error('no multiplier'));
+
+				await expect(send(sendParams)).rejects.toThrow('no multiplier');
+
+				expect(signerApi.signTransaction).not.toHaveBeenCalled();
+			});
 		});
 
 		describe('conversions to the Internet Computer', () => {
