@@ -984,7 +984,11 @@ fn test_custom_tokens_hold_external_content_source_urls_up_to_a_bound_for_the_wh
     let listed = pic_setup
         .update::<Vec<CustomToken>>(caller, "list_custom_tokens", ())
         .expect("Failed to list custom tokens");
-    assert_eq!(listed.len(), 2);
+    let expected: Vec<_> = at_bound
+        .iter()
+        .map(TokenVersion::with_initial_version)
+        .collect();
+    assert_custom_tokens_eq(&listed, &expected);
 }
 
 #[test]
