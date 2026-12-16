@@ -202,11 +202,16 @@ export const toErc20TransferAmount = async ({
 		address: from
 	});
 
-	if (amount > ZERO && amount === toErc20ScaledUiAmount({ amount: balance, multiplier })) {
+	const currentMultiplier = get(erc20ScaledUiAmountStore)[token.id] ?? multiplier;
+
+	if (
+		amount > ZERO &&
+		amount === toErc20ScaledUiAmount({ amount: balance, multiplier: currentMultiplier })
+	) {
 		return balance;
 	}
 
-	const transferAmount = fromErc20ScaledUiAmount({ amount, multiplier });
+	const transferAmount = fromErc20ScaledUiAmount({ amount, multiplier: currentMultiplier });
 
 	// A check on what the user typed rather than a failure, so the user reads it, in their language.
 	if (transferAmount === ZERO && amount > ZERO) {

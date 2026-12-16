@@ -310,6 +310,21 @@ describe('erc20-scaled-ui-amount.services', () => {
 			await expect(toErc20TransferAmount({ ...params, amount: 1n })).resolves.toBe(3n);
 		});
 
+		it('should convert with a newer multiplier stored while the balance is read', async () => {
+			mockBalance.mockImplementation(() => {
+				erc20ScaledUiAmountStore.set({
+					tokenId: token.id,
+					multiplier: 2n * fourfold,
+					readAt: now + 1
+				});
+
+				return Promise.resolve(10n);
+			});
+
+			// Raw 10 states 40 at four, the multiplier read first, but 80 at eight: 40 is raw 5.
+			await expect(toErc20TransferAmount({ ...params, amount: 40n })).resolves.toBe(5n);
+		});
+
 		it('should refuse a positive amount below what one raw unit is worth', async () => {
 			await expect(toErc20TransferAmount({ ...params, amount: 3n })).rejects.toThrow(
 				en.send.assertion.amount_invalid
