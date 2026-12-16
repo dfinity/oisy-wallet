@@ -10,6 +10,7 @@ import type {
 	CreateTipRequest,
 	CustomToken,
 	DeletePersonalNoteRequest,
+	FrontendApiKeys,
 	GetActiveUserTransactionsResponse,
 	GetAllowedCyclesResponse,
 	MyTip,
@@ -45,6 +46,8 @@ import type {
 	GetContactImagesParams,
 	GetContactParams,
 	GetContactsPageParams,
+	GetEncryptedVetkeyParams,
+	GetFrontendApiKeysParams,
 	GetPendingTransactionsOutcome,
 	GetUserProfileResponse,
 	GetUserTransactionsParams,
@@ -138,6 +141,15 @@ export const exchangeRateEnabled = async ({
 	const { exchangeRateEnabled } = await backendCanister({ identity });
 
 	return exchangeRateEnabled({ certified });
+};
+
+export const getFrontendApiKeys = async ({
+	identity,
+	...params
+}: CanisterApiFunctionParams<GetFrontendApiKeysParams>): Promise<FrontendApiKeys> => {
+	const { getFrontendApiKeys } = await backendCanister({ identity });
+
+	return getFrontendApiKeys(params);
 };
 
 export const addPendingBtcTransaction = async ({
@@ -455,12 +467,10 @@ export const getPersonalNotesCount = async ({
 
 export const getPersonalNotesEncryptedVetkey = async ({
 	identity,
-	transportPublicKey
-}: CanisterApiFunctionParams<{
-	transportPublicKey: Uint8Array;
-}>): Promise<Uint8Array | number[]> => {
+	...params
+}: CanisterApiFunctionParams<GetEncryptedVetkeyParams>): Promise<Uint8Array | number[]> => {
 	const { getPersonalNotesEncryptedVetkey } = await backendCanister({ identity });
-	return getPersonalNotesEncryptedVetkey(transportPublicKey);
+	return getPersonalNotesEncryptedVetkey(params);
 };
 
 export const getPersonalNotesVetkeyPublicKey = async ({
@@ -488,12 +498,10 @@ export const getTipSecret = async ({
 
 export const getTipEncryptedVetkey = async ({
 	identity,
-	transportPublicKey
-}: CanisterApiFunctionParams<{
-	transportPublicKey: Uint8Array;
-}>): Promise<Uint8Array | number[]> => {
+	...params
+}: CanisterApiFunctionParams<GetEncryptedVetkeyParams>): Promise<Uint8Array | number[]> => {
 	const { getTipEncryptedVetkey } = await backendCanister({ identity });
-	return getTipEncryptedVetkey(transportPublicKey);
+	return getTipEncryptedVetkey(params);
 };
 
 export const getTipVetkeyPublicKey = async ({

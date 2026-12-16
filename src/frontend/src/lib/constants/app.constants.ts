@@ -108,6 +108,8 @@ export const LLM_CANISTER_ID = LOCAL
 
 // How long the delegation identity should remain valid?
 // e.g. BigInt(60 * 60 * 1_000 * 1_000 * 1_000) = 1 hour in nanoseconds
+// The backend's `get_frontend_api_keys` refuses a delegation that runs more than 65 minutes after
+// II signed it, so raising this means raising that limit too.
 export const AUTH_MAX_TIME_TO_LIVE = BigInt(60 * 60 * 1_000 * 1_000 * 1_000);
 
 const DOMAIN_URL_HOSTNAME =
@@ -307,3 +309,6 @@ export const NFT_THUMBNAIL_TIMEOUT_MILLIS = 20_000;
 
 // ZERO ETH address
 export const ZERO_ETH_ADDRESS = '0x0000000000000000000000000000000000000000';
+
+// The longest delay a timer holds: a longer one fires at once.
+export const MAX_TIMER_DELAY_MILLIS = 2 ** 31 - 1;

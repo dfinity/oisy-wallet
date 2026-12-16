@@ -14,8 +14,7 @@ interface I18nBorrow {
 		active_loans: string;
 		no_active_loans: string;
 		amount_borrowed: string;
-		apr: string;
-		borrow_apr_from: string;
+		borrow_apy_from: string;
 	};
 	cards: { liquidium: { title: string; description: string; action: string } };
 	provider_unavailable: { title: string; description: string };
@@ -184,9 +183,86 @@ interface I18nAuth {
 		authenticate: string;
 		sign_in_or_sign_up: string;
 		internet_identity: string;
-		asset_types: string;
-		advanced_cryptography: string;
-		move_swap_grow: string;
+	};
+	landing: {
+		sections_label: string;
+		sections_button: string;
+		reframe_start: string;
+		reframe_end: string;
+		networks_label: string;
+		hold_eyebrow: string;
+		hold_title: string;
+		hold_description: string;
+		hold_point_filter: string;
+		hold_point_collectibles: string;
+		hold_point_currency: string;
+		hold_preview: string;
+		swap_title: string;
+		swap_description: string;
+		swap_point_fee: string;
+		swap_point_value_warning: string;
+		swap_point_slippage: string;
+		swap_preview: string;
+		give_title: string;
+		notes_description: string;
+		contacts_description: string;
+		pay_title: string;
+		pay_description: string;
+		tip_title: string;
+		tip_description: string;
+		tip_preview: string;
+		borrow_eyebrow: string;
+		borrow_title: string;
+		borrow_description: string;
+		borrow_only_title: string;
+		borrow_only_description: string;
+		borrow_point_fees: string;
+		borrow_point_earn: string;
+		borrow_preview: string;
+		borrow_preview_pause: string;
+		borrow_preview_play: string;
+		borrow_loan: string;
+		borrow_health: string;
+		borrow_healthy: string;
+		earn_preview: string;
+		earn_preview_with_harvest: string;
+		earn_preview_example: string;
+		earn_preview_supplied: string;
+		earn_preview_start: string;
+		security_eyebrow: string;
+		security_title: string;
+		security_description: string;
+		security_sign_in_title: string;
+		security_sign_in_description: string;
+		security_keys_title: string;
+		security_keys_description: string;
+		security_first_send_title: string;
+		security_first_send_description: string;
+		security_privacy_title: string;
+		security_privacy_description: string;
+		security_foundation_link: string;
+		security_foundation: string;
+		security_source: string;
+		security_audit_title: string;
+		security_audit_description: string;
+		security_audit: string;
+		get_started_title: string;
+		get_started_sign_in_title: string;
+		get_started_sign_in_description: string;
+		get_started_fund_title: string;
+		get_started_fund_description: string;
+		get_started_use_title: string;
+		get_started_use_description: string;
+		connect_eyebrow: string;
+		connect_title: string;
+		connect_description: string;
+		connect_networks: string;
+		connect_apps: string;
+		connect_languages: string;
+		connect_currencies: string;
+		connect_preview: string;
+		close_title: string;
+		close_description: string;
 	};
 	alt: {
 		preview: string;
@@ -1127,6 +1203,7 @@ interface I18nSwap {
 		max_slippage_error: string;
 		swap_button: string;
 		swap_is_not_offered: string;
+		icp_swap_pool_paused_info: string;
 		swap_amount_too_low: string;
 		swap_amount_too_low_minimum: string;
 		executing_transaction: string;
@@ -1591,6 +1668,7 @@ interface I18nWallet_connect {
 		events: string;
 		message: string;
 		expiration: string;
+		expiration_never: string;
 		token: string;
 		network: string;
 		networks: string;
@@ -2307,7 +2385,13 @@ interface I18nSigner {
 }
 
 interface I18nCarousel {
-	text: { next_slide: string; prev_slide: string; indicator: string };
+	text: {
+		next_slide: string;
+		prev_slide: string;
+		indicator: string;
+		liquidium_top_rate_title: string;
+		liquidium_top_rate_cta: string;
+	};
 }
 
 interface I18nAgreements {
@@ -2362,6 +2446,8 @@ interface I18nEarning {
 		tab_title: string;
 		tab_title_short: string;
 		earning_opportunities: string;
+		top_rates: string;
+		top_rate_tag: string;
 		header_title: string;
 		header_description: string;
 		go_to_earn: string;
@@ -2394,6 +2480,7 @@ interface I18nLiquidium {
 		health_at_risk: string;
 		health_critical: string;
 		net_value: string;
+		top_earn_rates: string;
 		markets: string;
 		total_supplied: string;
 		no_assets_supplied: string;
@@ -2439,6 +2526,8 @@ interface I18nLiquidium {
 		minimum_borrow: string;
 		provider: string;
 		funds_delivered_to: string;
+		payout_fee: string;
+		you_receive: string;
 		your_oisy_address: string;
 		borrow_risk_info: string;
 		borrow_activation_fee_info: string;
@@ -2463,6 +2552,7 @@ interface I18nLiquidium {
 		withdraw_exceeds_free_collateral: string;
 		withdraw_exceeds_supplied: string;
 		withdraw_prices_unavailable: string;
+		rail_minimum_unavailable: string;
 		withdraw_risk_info: string;
 		withdraw_at_risk_warning: string;
 		withdraw_high_risk_warning: string;
@@ -2535,6 +2625,7 @@ interface I18nStake {
 		active_earning: string;
 		active_earning_per_year: string;
 		active_earning_per_year_short: string;
+		potential_earning_per_year_short: string;
 		unproductive_assets: string;
 		invested_assets: string;
 		visit_provider: string;
@@ -2796,6 +2887,8 @@ interface I18nTip {
 		open_or_create: string;
 		open_or_create_hint: string;
 		claimer_disclosure: string;
+		token_not_listed: string;
+		token_copies_listed: string;
 		claimed_title: string;
 		claimed_description: string;
 		claiming_title: string;
@@ -2803,6 +2896,9 @@ interface I18nTip {
 		claim_retry: string;
 		received_title: string;
 		received_description: string;
+		added_token_not_listed: string;
+		added_token_copies: string;
+		dont_add_token: string;
 		network: string;
 		status_completed: string;
 		take_me_to_wallet: string;

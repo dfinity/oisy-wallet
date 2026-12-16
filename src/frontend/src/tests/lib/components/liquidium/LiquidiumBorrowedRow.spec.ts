@@ -57,11 +57,11 @@ describe('LiquidiumBorrowedRow', () => {
 		expect(container).not.toHaveTextContent(usdc.network.name);
 	});
 
-	it('renders the borrow APR and the yearly cost as a negative amount', () => {
+	it('renders the borrow APY and the yearly cost as a negative amount', () => {
 		const { container } = render(LiquidiumBorrowedRow, { props: { reserve: reserve() } });
 
 		expect(container).toHaveTextContent(`${formatStakeApyNumber(4)}%`);
-		expect(container).toHaveTextContent(en.borrow.text.apr);
+		expect(container).toHaveTextContent(en.liquidium.text.apy_suffix);
 		// currentlyPaying = 100 * 4 / 100 = $4/yr, shown as −$4.00/yr.
 		expect(container).toHaveTextContent('−$4.00');
 	});

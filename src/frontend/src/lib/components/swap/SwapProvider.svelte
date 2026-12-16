@@ -14,7 +14,7 @@
 	} from '$lib/stores/swap-amounts.store';
 	import type { OptionAmount } from '$lib/types/send';
 	import { replacePlaceholders, resolveText } from '$lib/utils/i18n.utils';
-	import { findSwapProvider } from '$lib/utils/swap.utils';
+	import { findSwapProvider } from '$lib/utils/swap-provider-details.utils';
 	import { fly, slide } from '$lib/utils/transitions.utils';
 
 	interface Props {

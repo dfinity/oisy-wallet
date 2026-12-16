@@ -112,14 +112,46 @@ transactions are persisted to the ICP backend and returned first on the next loa
 so Etherscan is only re-queried for blocks newer than the last stored one
 (`eth-user-transactions.services.ts`).
 
+## API key
+
+The key comes from the backend at runtime: `get_frontend_api_keys` returns it only to a
+caller signed in with Internet Identity, which sends its II delegation chain (controllers
+need none), at most 10 times a minute per caller. A chain whose delegation runs more than 65
+minutes after II signed it is refused, counted from the time the IC certified in II's
+signature. OISY signs in for an hour, while II signs delegations of up to 30 days, several per
+sign-in, so a longer one would let a script sign in once and follow every rotation for a month.
+`frontendApiKey`
+(`src/frontend/src/lib/services/frontend-api-keys.services.ts`) reads it with that
+certified call and keeps it for `FRONTEND_API_KEYS_TTL_MS` (5 minutes). While the backend
+has no key, or cannot be asked, the key built into the frontend (`VITE_ETHERSCAN_API_KEY`)
+is used. Both transports read the key per request, and ethers' provider, which takes the
+key only at construction, is rebuilt when it changes.
+
+The key is not a secret: every browser that runs OISY sends it. Keeping it in the
+backend means it can be replaced without a release, and reading it there takes an II
+sign-in rather than a key pair a script makes. To rotate it:
+
+1. A controller lists the rotators once: `set_frontend_api_key_rotators` (at most 10
+   principals, never the anonymous one). Controllers can rotate too.
+2. A rotator stores the new key: `set_frontend_api_keys` with
+   `etherscan_api_key = opt "<new key>"` (rate-limited to 10 calls an hour per caller).
+3. Keep both keys valid for at least 5 minutes before deleting the old key in the
+   Etherscan dashboard. Sessions switch on their next successful refresh after cache
+   expiry; failed refreshes retain the old key and defer retries by another 5 minutes,
+   so revoking it can interrupt history for those sessions until a refresh succeeds.
+4. Never put the new key into the build secrets (`VITE_ETHERSCAN_API_KEY_*`): Vite
+   writes the build key into the JavaScript, where anyone reads it without signing in.
+   After the first rotation the build carries a deleted key, so a session that cannot
+   reach the backend gets no history.
+
 ## Configuration
 
-| Item            | Value                                                                                    |
-| --------------- | ---------------------------------------------------------------------------------------- |
-| API key env var | `VITE_ETHERSCAN_API_KEY` (`src/frontend/src/env/rest/etherscan.env.ts`)                  |
-| Rate limit      | `ETHERSCAN_MAX_CALLS_PER_SECOND` — 5 (beta/prod) / 2 (other)                             |
-| Endpoint        | `https://api.etherscan.io/v2/api?chainid=<id>` — shared across all chains                |
-| Transport       | ethers.js `EtherscanProvider`, or `EtherscanV2Provider` for a chain ethers does not list |
+| Item       | Value                                                                                    |
+| ---------- | ---------------------------------------------------------------------------------------- |
+| API key    | Backend `get_frontend_api_keys`, else `VITE_ETHERSCAN_API_KEY` (see [API key](#api-key)) |
+| Rate limit | `ETHERSCAN_MAX_CALLS_PER_SECOND` — 5 (beta/prod) / 2 (other)                             |
+| Endpoint   | `https://api.etherscan.io/v2/api?chainid=<id>` — shared across all chains                |
+| Transport  | ethers.js `EtherscanProvider`, or `EtherscanV2Provider` for a chain ethers does not list |
 
 Networks are configured per network in
 `src/frontend/src/env/networks/networks.eth.env.ts` and

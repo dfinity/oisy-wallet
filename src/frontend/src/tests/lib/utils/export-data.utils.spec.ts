@@ -3,6 +3,7 @@ import { BTC_MAINNET_NETWORK } from '$env/networks/networks.btc.env';
 import { ETHEREUM_NETWORK } from '$env/networks/networks.eth.env';
 import { ICP_NETWORK } from '$env/networks/networks.icp.env';
 import { SOLANA_MAINNET_NETWORK } from '$env/networks/networks.sol.env';
+import { USDC_DECIMALS, USDC_TOKEN } from '$env/tokens/tokens-spl/tokens.usdc.env';
 import { XRP_TOKEN } from '$env/tokens/tokens.xrp.env';
 import type { EthTransactionUi } from '$eth/types/eth-transaction';
 import type { IcTransactionUi } from '$icp/types/ic-transaction';
@@ -869,6 +870,7 @@ describe('export-data.utils', () => {
 			expect(row.amount).toBe('0.5');
 			// Sender paid the fee — blank on incoming rows.
 			expect(row.fee).toBe('');
+			expect(row.fee_raw).toBeUndefined();
 			expect(row.fee_token).toBe('');
 			expect(row.status).toBe('executed');
 			expect(row.tx_id).toBe('42');
@@ -894,6 +896,7 @@ describe('export-data.utils', () => {
 
 			expect(rows[0].direction).toBe('in');
 			expect(rows[0].fee).toBe('');
+			expect(rows[0].fee_raw).toBeUndefined();
 			expect(rows[0].fee_token).toBe('');
 			// Fee + asset share ckBTC, so the columns merge: effective_token carries the
 			// received amount and effective_fee_token stays blank.
@@ -902,6 +905,7 @@ describe('export-data.utils', () => {
 
 			expect(rows[1].direction).toBe('out');
 			expect(rows[1].fee).toBe('0.0000001');
+			expect(rows[1].fee_raw).toBe(10n);
 			expect(rows[1].fee_token).toBe('ckBTC');
 			// Merged: -amount + -fee = -0.5000001.
 			expect(rows[1].effective_token).toBe('-0.5000001');
@@ -968,10 +972,12 @@ describe('export-data.utils', () => {
 
 			expect(rows[0].direction).toBe('out');
 			expect(rows[0].fee).toBe('0.0000001');
+			expect(rows[0].fee_raw).toBe(10n);
 			expect(rows[0].effective_token).toBe('-0.0000001');
 
 			expect(rows[1].direction).toBe('in');
 			expect(rows[1].fee).toBe('');
+			expect(rows[1].fee_raw).toBeUndefined();
 			expect(rows[1].fee_token).toBe('');
 			// Sum of effective_token across both duplicates is the fee, charged once.
 			expect(rows[1].effective_token).toBe('0');
@@ -1131,6 +1137,7 @@ describe('export-data.utils', () => {
 
 			expect(row.direction).toBe('in');
 			expect(row.fee).toBe('');
+			expect(row.fee_raw).toBeUndefined();
 			expect(row.fee_token).toBe('');
 			expect(row.effective_fee_token).toBe('');
 			// Basic accounting: Credit carries the received amount; Debit / fee_token_debit empty.
@@ -1161,6 +1168,277 @@ describe('export-data.utils', () => {
 			// would render as 1970-01-01.
 			expect(row.timestamp_iso).toBe(TIMESTAMP_ISO);
 			expect(row.tx_id).toMatch(/^[A-HJ-NP-Za-km-z1-9]{87,88}$/);
+		});
+
+		describe('a Solana record with a summary', () => {
+			const spentSol = { delta: -500_000_000n };
+			const receivedUsdc = {
+				tokenAddress: USDC_TOKEN.address,
+				decimals: USDC_DECIMALS,
+				delta: 75_000_000n
+			};
+
+			// Shaped as the service shapes a swap: typed by its outgoing half, valued by the SOL spent,
+			// and with no counterparty, so the wallet on both sides and no owners.
+			const swap: SolTransactionUi = {
+				...solTx,
+				type: 'send',
+				value: 500_000_000n,
+				from: userAddresses.sol,
+				to: userAddresses.sol,
+				fromOwner: undefined,
+				toOwner: undefined,
+				summary: { kind: 'swap', spent: spentSol, received: receivedUsdc },
+				netChanges: [spentSol, receivedUsdc]
+			};
+
+			const rowsOf = (transactions: AllTransactionUiWithCmp[]) =>
+				buildTransactionRows({
+					transactions,
+					userAddresses,
+					nativeSymbolByNetworkId,
+					contacts: [],
+					exportedAt
+				});
+
+			it('should state each side of a swap in its own token, the way it went', () => {
+				const [solRow, usdcRow] = rowsOf([
+					{ component: 'solana', transaction: swap, token: solToken },
+					{ component: 'solana', transaction: swap, token: USDC_TOKEN }
+				]);
+
+				expect(solRow).toMatchObject({
+					type: 'send',
+					direction: 'out',
+					amount: '0.5',
+					amount_raw: 500_000_000n,
+					fee: '0.000005',
+					debit: '-0.500005'
+				});
+
+				expect(usdcRow).toMatchObject({
+					type: 'receive',
+					type_raw: 'send',
+					direction: 'in',
+					amount: '75.0',
+					amount_raw: 75_000_000n,
+					credit: '75.0',
+					debit: '',
+					fee: ''
+				});
+			});
+
+			it("should keep the amount that moved for a transfer between the user's own accounts", () => {
+				const moved = { delta: -2_000_000_000n };
+
+				const [row] = rowsOf([
+					{
+						component: 'solana',
+						transaction: {
+							...solTx,
+							to: solTx.from,
+							toOwner: solTx.fromOwner,
+							summary: { kind: 'self', spent: moved },
+							netChanges: [{ delta: ZERO }]
+						},
+						token: solToken
+					}
+				]);
+
+				expect(row).toMatchObject({ amount: '2.0', direction: 'out', credit: '' });
+			});
+
+			it('should read a transfer to self from its summary, whatever addresses it carries', () => {
+				const moved = { delta: -2_000_000_000n };
+
+				const [row] = rowsOf([
+					{
+						component: 'solana',
+						transaction: {
+							...solTx,
+							from: userAddresses.sol,
+							to: 'UserOtherAccount',
+							fromOwner: undefined,
+							toOwner: undefined,
+							summary: { kind: 'self', spent: moved, counterparty: 'UserOtherAccount' },
+							netChanges: []
+						},
+						token: solToken
+					}
+				]);
+
+				// Only the fee leaves the wallet: the amount stays the user's.
+				expect(row).toMatchObject({
+					amount: '2.0',
+					credit: '',
+					debit: '-0.000005',
+					effective_token: '-0.000005'
+				});
+			});
+
+			it('should state a self-transfer from its summary, which carries the scaled amount', () => {
+				// The displayed copy of a scaled token's record: the summary scaled, the value raw.
+				const moved = { delta: -20_000_000_000n };
+
+				const [row] = rowsOf([
+					{
+						component: 'solana',
+						transaction: {
+							...solTx,
+							value: 2_000_000_000n,
+							to: solTx.from,
+							toOwner: solTx.fromOwner,
+							summary: { kind: 'self', spent: moved },
+							netChanges: []
+						},
+						token: solToken
+					}
+				]);
+
+				expect(row).toMatchObject({ amount: '20.0', amount_raw: 20_000_000_000n });
+			});
+
+			it('should debit the rent a token transfer to self pays on its SOL row, with the fee', () => {
+				const movedUsdc = {
+					tokenAddress: USDC_TOKEN.address,
+					decimals: USDC_DECIMALS,
+					delta: -75_000_000n
+				};
+
+				// USDC moved to an account of the user's own that the transfer opens: the USDC nets to
+				// zero, and the account's rent leaves the wallet in SOL.
+				const selfTransfer: SolTransactionUi = {
+					...solTx,
+					value: 75_000_000n,
+					to: solTx.from,
+					toOwner: solTx.fromOwner,
+					summary: { kind: 'self', spent: movedUsdc },
+					netChanges: [{ delta: -2_039_280n }]
+				};
+
+				const [solRow, usdcRow] = rowsOf([
+					{ component: 'solana', transaction: selfTransfer, token: solToken },
+					{ component: 'solana', transaction: selfTransfer, token: USDC_TOKEN }
+				]);
+
+				expect(solRow).toMatchObject({
+					type: 'send',
+					direction: 'out',
+					amount: '0.00203928',
+					amount_raw: 2_039_280n,
+					fee: '0.000005',
+					debit: '-0.00204428',
+					debit_raw: -2_044_280n
+				});
+
+				expect(usdcRow).toMatchObject({ amount: '75.0', credit: '', debit: '', fee: '' });
+			});
+
+			it('should state zero for SOL that only paid the fee of a token transfer', () => {
+				const spentUsdc = {
+					tokenAddress: USDC_TOKEN.address,
+					decimals: USDC_DECIMALS,
+					delta: -75_000_000n
+				};
+
+				const [row] = rowsOf([
+					{
+						component: 'solana',
+						transaction: {
+							...solTx,
+							type: 'send',
+							value: 75_000_000n,
+							summary: { kind: 'send', spent: spentUsdc },
+							netChanges: [spentUsdc]
+						},
+						token: solToken
+					}
+				]);
+
+				expect(row).toMatchObject({
+					amount: '0.0',
+					amount_raw: ZERO,
+					direction: 'out',
+					fee: '0.000005',
+					debit: '-0.000005'
+				});
+			});
+
+			it('should debit the fee of a transaction that only pays the wallet', () => {
+				// Closing an empty token account: the rent comes back, and the wallet paid the fee.
+				const [row] = rowsOf([
+					{
+						component: 'solana',
+						transaction: {
+							...solTx,
+							type: 'send',
+							value: undefined,
+							from: userAddresses.sol,
+							to: undefined,
+							fromOwner: undefined,
+							toOwner: undefined,
+							summary: { kind: 'other' },
+							netChanges: [{ delta: 2_039_280n }]
+						},
+						token: solToken
+					}
+				]);
+
+				expect(row).toMatchObject({
+					direction: 'in',
+					amount: '0.00203928',
+					credit: '0.00203928',
+					fee: '0.000005',
+					debit: '-0.000005',
+					effective_token: '0.00203428'
+				});
+			});
+
+			it('should charge the fee of a swap once, on its SOL row', () => {
+				const spentUsdc = {
+					tokenAddress: USDC_TOKEN.address,
+					decimals: USDC_DECIMALS,
+					delta: -75_000_000n
+				};
+				const receivedSol = { delta: 500_000_000n };
+
+				const usdcToSol: SolTransactionUi = {
+					...swap,
+					value: 75_000_000n,
+					summary: { kind: 'swap', spent: spentUsdc, received: receivedSol },
+					netChanges: [receivedSol, spentUsdc]
+				};
+
+				const [usdcRow, solRow] = rowsOf([
+					{ component: 'solana', transaction: usdcToSol, token: USDC_TOKEN },
+					{ component: 'solana', transaction: usdcToSol, token: solToken }
+				]);
+
+				expect(usdcRow).toMatchObject({
+					direction: 'out',
+					debit: '-75.0',
+					fee: '',
+					fee_token_debit: '',
+					fee_raw: undefined,
+					fee_token: '',
+					credit_raw: undefined,
+					debit_raw: -75_000_000n,
+					fee_token_debit_raw: undefined
+				});
+
+				expect(solRow).toMatchObject({
+					direction: 'in',
+					credit: '0.5',
+					fee: '0.000005',
+					debit: '-0.000005',
+					effective_token: '0.499995',
+					fee_raw: 5_000n,
+					fee_token: 'SOL',
+					credit_raw: 500_000_000n,
+					debit_raw: -5_000n,
+					fee_token_debit_raw: undefined
+				});
+			});
 		});
 
 		it('renders an XRP send with fee in XRP (6 decimals) and an XRPScan explorer URL', () => {

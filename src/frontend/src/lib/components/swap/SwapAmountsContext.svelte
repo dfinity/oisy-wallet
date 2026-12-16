@@ -21,7 +21,11 @@
 		SWAP_AMOUNTS_CONTEXT_KEY,
 		type SwapAmountsContext
 	} from '$lib/stores/swap-amounts.store';
-	import { SwapAmountTooLowError, SwapViaIntermediateTokenError } from '$lib/types/errors';
+	import {
+		IcpSwapPoolPausedError,
+		SwapAmountTooLowError,
+		SwapViaIntermediateTokenError
+	} from '$lib/types/errors';
 	import type { OptionAmount } from '$lib/types/send';
 	import type { SwapProvider } from '$lib/types/swap';
 	import type { Token } from '$lib/types/token';
@@ -213,7 +217,8 @@
 			// "no offers". A provider that refused the amount as below its minimum names the
 			// reason, which the form surfaces instead of the generic "swap is not offered"; one
 			// whose route goes through a token OISY lists names that token, for the form to point
-			// to the two separate swaps through it.
+			// to the two separate swaps through it; a paused ICPSwap pool is named for the form to
+			// say so.
 			store.setSwaps({
 				swaps: [],
 				amountForSwap: parsedAmount,
@@ -228,6 +233,9 @@
 						intermediateToken: err.intermediateToken,
 						provider: err.provider
 					}
+				}),
+				...(err instanceof IcpSwapPoolPausedError && {
+					quoteError: { type: 'icp-swap-pool-paused' }
 				})
 			});
 		} finally {

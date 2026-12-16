@@ -6,6 +6,7 @@ import {
 	resetTipKeyCache
 } from '$lib/services/tip.vetkeys';
 import { mockIdentity } from '$tests/mocks/identity.mock';
+import { mockIIDelegationChain, mockIIDelegationIdentity } from '$tests/mocks/ii-delegation.mock';
 import { DerivedKeyMaterial } from '@dfinity/vetkeys';
 
 vi.mock('$lib/api/backend.api', () => ({
@@ -138,6 +139,16 @@ describe('tip.vetkeys', () => {
 
 			expect(getTipEncryptedVetkey).toHaveBeenCalledOnce();
 			expect(last).toBe(first);
+		});
+
+		it('sends the Internet Identity delegation chain with the derivation', async () => {
+			await deriveTipKeyMaterial({ identity: mockIIDelegationIdentity });
+
+			expect(getTipEncryptedVetkey).toHaveBeenCalledExactlyOnceWith({
+				identity: mockIIDelegationIdentity,
+				transportPublicKey: new Uint8Array([1, 2, 3]),
+				iiDelegationChain: mockIIDelegationChain
+			});
 		});
 
 		it('serves callers that arrive together from one derivation', async () => {

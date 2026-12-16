@@ -39,7 +39,7 @@ import type { AddPendingTransactionOutcome } from '$lib/types/api';
 import type { Token } from '$lib/types/token';
 import { mapToSignerBitcoinNetwork } from '$lib/utils/network.utils';
 import { mockAuthStore } from '$tests/mocks/auth.mock';
-import { mockBtcAddress, mockUtxosFee } from '$tests/mocks/btc.mock';
+import { mockBtcAddress, mockUtxo, mockUtxosFee } from '$tests/mocks/btc.mock';
 import en from '$tests/mocks/i18n.mock';
 import { mockIdentity } from '$tests/mocks/identity.mock';
 import { mockPage } from '$tests/mocks/page.store.mock';
@@ -186,6 +186,44 @@ describe('BtcConvertTokenWizard', () => {
 
 		expect(btcSendServices.validateBtcSend).toHaveBeenCalledExactlyOnceWith(
 			expect.not.objectContaining({ destination: expect.anything() })
+		);
+	});
+
+	// As for a send: the loader prices again once an input of its selection leaves the list.
+	it('should check and convert with the fee the user confirmed, even if it is priced again during the check', async () => {
+		const sendBtcSpy = vi.spyOn(btcSendServices, 'sendBtc').mockResolvedValue(transactionId);
+		mockAuthStore();
+		mockBtcAddressStore();
+		mockAddressesStore();
+
+		const store = mockUtxosFeeStore(mockUtxosFee);
+		const pricedAgain: UtxosFee = {
+			...mockUtxosFee,
+			feeSatoshis: mockUtxosFee.feeSatoshis * 2n,
+			utxos: [{ ...mockUtxo, outpoint: { ...mockUtxo.outpoint, vout: mockUtxo.outpoint.vout + 1 } }]
+		};
+		const validateBtcSendSpy = vi
+			.spyOn(btcSendServices, 'validateBtcSend')
+			.mockImplementation(() => {
+				store.setUtxosFee({ utxosFee: pricedAgain });
+
+				return Promise.resolve();
+			});
+
+		const { container } = render(BtcConvertTokenWizard, {
+			props,
+			context: mockContext({ mockUtxosFeeStore: store })
+		});
+
+		await clickConvertButton(container);
+
+		await waitFor(() => expect(sendBtcSpy).toHaveBeenCalledOnce());
+
+		expect(validateBtcSendSpy).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({ utxosFee: mockUtxosFee })
+		);
+		expect(sendBtcSpy).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({ utxosFee: mockUtxosFee })
 		);
 	});
 
