@@ -3,7 +3,7 @@ use ic_cdk::{
     update,
 };
 use shared::types::{
-    custom_token::{CustomToken, CustomTokenId},
+    custom_token::{CustomToken, CustomTokenId, Token},
     token_id::TokenId,
 };
 
@@ -55,10 +55,27 @@ fn validate_allowed_external_content_source_urls(token: &CustomToken) {
     }
 }
 
+/// Refuses an EVM token whose contract address is not `0x` followed by 40 hex digits (see
+/// [`shared::types::custom_token::ErcTokenId::is_hex_address`]).
+fn validate_erc_token_address(token: &CustomToken) {
+    let (Token::Erc20(erc_token)
+    | Token::Erc721(erc_token)
+    | Token::Erc1155(erc_token)
+    | Token::Erc4626(erc_token)) = &token.token
+    else {
+        return;
+    };
+
+    if !erc_token.token_address.is_hex_address() {
+        ic_cdk::trap("token_address should be 0x followed by 40 hex digits");
+    }
+}
+
 /// Add or update custom token for the user.
 #[update(guard = "caller_is_registered_user")]
 pub fn set_custom_token(token: CustomToken) {
     validate_allowed_external_content_source_urls(&token);
+    validate_erc_token_address(&token);
 
     let stored_principal = StoredPrincipal(msg_caller());
 
@@ -88,6 +105,7 @@ pub fn set_many_custom_tokens(tokens: Vec<CustomToken>) {
 
     for token in &tokens {
         validate_allowed_external_content_source_urls(token);
+        validate_erc_token_address(token);
     }
 
     let stored_principal = StoredPrincipal(msg_caller());
