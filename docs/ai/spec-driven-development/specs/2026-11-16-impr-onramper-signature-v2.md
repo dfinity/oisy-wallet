@@ -290,6 +290,8 @@ Made while implementing PR 1, on 2026-11-16:
    Recommended: 3 s, in line with the 2026-11-12 decision to wait for a list rather than open
    without the token the user came for.
 
+   _Resolved (Stefan, 2026-12-15):_ at most 3 s (`ONRAMPER_IDS_WAIT_MS`).
+
 2. **`sigV2Expiry`.** Keep OnRamper's default 15-minute window, or set the 30-minute maximum.
    Recommended: 30 minutes if open question 3 shows the expiry is checked at checkout; otherwise
    the default.

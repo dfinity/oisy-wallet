@@ -22,21 +22,21 @@ holds a V2 key; see [Signature V2](#signature-v2) and the
 The buy widget is gated by `ONRAMPER_ENABLED` (`src/frontend/src/env/rest/onramper.env.ts`), which
 is enabled on **every environment** — `LOCAL || STAGING || BETA || PROD` (`STAGING` covers the
 `test_fe_*` / `audit` / `e2e` environments). Dropping `PROD` (or `BETA`) turns the widget off there
-on the next deploy. The widget also needs the signing secret — see below.
+on the next deploy. The widget also needs a signing key or secret — see below.
 
 ## Runtime behavior
 
-- `sign_onramper_widget_url` (update, authenticated, rate-limited): signs the caller's
-  `wallets` / `networkWallets` / `walletAddressTags` and returns the hex HMAC.
-- If the secret is missing, `sign_onramper_widget_url` returns `SecretNotConfigured` and the widget
+- `sign_onramper_widget_url_v2` (update, authenticated, rate-limited): the frontend calls it each
+  time Buy opens, once OnRamper's token lists are in or after at most 3 seconds. With a V2 key it
+  signs the whole URL with V2; without one it returns the V1 HMAC over the caller's network
+  wallets.
+- With neither a key nor a secret it returns `NotConfigured`, and the widget
   (`OnramperWidget.svelte`) shows the "buy unavailable" notice instead of loading.
-- `sign_onramper_widget_url_v2` (update, authenticated, same rate limit, shared with the V1
-  endpoint): with a V2 key it signs the whole URL with V2; without one it returns the V1
-  signature, exactly as `sign_onramper_widget_url`. With neither, it returns `NotConfigured`. The
-  frontend does not call it yet.
+- `sign_onramper_widget_url`, the V1 endpoint, shares the rate limit and is no longer called by the
+  frontend. It goes with V1.
 
-**Until the secret is provisioned on an environment, the buy widget stays unavailable there**, even
-with `ONRAMPER_ENABLED = true`.
+**Until a key or the secret is set on an environment, the buy widget stays unavailable there**,
+even with `ONRAMPER_ENABLED = true`.
 
 ## Lists of supported tokens
 
