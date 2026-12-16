@@ -1,3 +1,4 @@
+import { WSOL_TOKEN } from '$env/tokens/tokens-spl/tokens.wsol.env';
 import { ZERO } from '$lib/constants/app.constants';
 import {
 	ADDRESS_LOOKUP_TABLE_PROGRAM_ADDRESS,
@@ -56,7 +57,10 @@ describe('sol-simulation.utils', () => {
 		delegate,
 		delegatedAmount,
 		closeAuthority,
-		program = TOKEN_PROGRAM_ADDRESS
+		program = TOKEN_PROGRAM_ADDRESS,
+		lamports = 2_039_280n,
+		mint = mockSplAddress,
+		rentExemptReserve
 	}: {
 		amount: bigint;
 		owner: SolAddress;
@@ -64,10 +68,13 @@ describe('sol-simulation.utils', () => {
 		delegatedAmount?: bigint;
 		closeAuthority?: SolAddress;
 		program?: SolAddress;
+		lamports?: bigint;
+		mint?: SolAddress;
+		rentExemptReserve?: bigint;
 	}): NonNullable<SolanaParsedAccountInfo> =>
 		({
 			executable: false,
-			lamports: 2_039_280n,
+			lamports,
 			owner: program,
 			space: 165n,
 			data: {
@@ -76,13 +83,16 @@ describe('sol-simulation.utils', () => {
 				parsed: {
 					type: 'account',
 					info: {
-						mint: mockSplAddress,
+						mint,
 						owner,
 						...(delegate !== undefined && { delegate }),
 						...(delegatedAmount !== undefined && {
 							delegatedAmount: { amount: `${delegatedAmount}`, decimals: 6 }
 						}),
 						...(closeAuthority !== undefined && { closeAuthority }),
+						...(rentExemptReserve !== undefined && {
+							rentExemptReserve: { amount: `${rentExemptReserve}`, decimals: 9 }
+						}),
 						tokenAmount: { amount: `${amount}`, decimals: 6 }
 					}
 				}
@@ -756,6 +766,59 @@ describe('sol-simulation.utils', () => {
 					userAddress: mockSolAddress
 				})
 			).toBeTruthy();
+		});
+
+		// A System transfer into a wrapped SOL account raises its lamports, and only a sync counts them
+		// into its token amount.
+		it('should say so when the run pays SOL into a wrapped SOL account without syncing it', () => {
+			const wrappedSol = ({ lamports }: { lamports: bigint }) =>
+				tokenAccount({
+					amount: ZERO,
+					owner: mockSolAddress,
+					closeAuthority: mockSolAddress2,
+					mint: WSOL_TOKEN.address,
+					lamports,
+					rentExemptReserve: 2_039_280n
+				});
+
+			expect(
+				solPaysAccountOthersCanClose({
+					preAccounts: [wrappedSol({ lamports: 2_039_280n })],
+					postAccounts: [wrappedSol({ lamports: 1_002_039_280n })],
+					userAddress: mockSolAddress
+				})
+			).toBeTruthy();
+		});
+
+		it('should say so when the run pays SOL into such an account of another token', () => {
+			expect(
+				solPaysAccountOthersCanClose({
+					preAccounts: [
+						tokenAccount({ amount: ZERO, owner: mockSolAddress, closeAuthority: mockSolAddress2 })
+					],
+					postAccounts: [
+						tokenAccount({
+							amount: ZERO,
+							owner: mockSolAddress,
+							closeAuthority: mockSolAddress2,
+							lamports: 1_002_039_280n
+						})
+					],
+					userAddress: mockSolAddress
+				})
+			).toBeTruthy();
+		});
+
+		it('should say nothing when SOL is paid into an account of the user that nobody else can close', () => {
+			expect(
+				solPaysAccountOthersCanClose({
+					preAccounts: [tokenAccount({ amount: ZERO, owner: mockSolAddress })],
+					postAccounts: [
+						tokenAccount({ amount: ZERO, owner: mockSolAddress, lamports: 1_002_039_280n })
+					],
+					userAddress: mockSolAddress
+				})
+			).toBeFalsy();
 		});
 
 		it('should say nothing when the user is the close authority', () => {

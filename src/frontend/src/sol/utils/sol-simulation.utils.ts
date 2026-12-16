@@ -444,7 +444,8 @@ export const solSimulationReassignsWallet = ({
  * between the review and the transaction running, the account the review read as the user's can
  * become somebody else's, and the same message then pays them. Nothing the review shows would differ,
  * since the run read the account as it stood. A wrapped SOL account can even be closed while it holds
- * a balance, so what the account holds does not matter here.
+ * a balance, so what the account holds does not matter here, and a payment counts whether it raises
+ * the account's tokens or its SOL.
  *
  * Only an account that existed before the run counts: one the message opens cannot be closed before
  * it exists. One whose close authority is the wallet answers to the user alone.
@@ -459,9 +460,10 @@ export const solPaysAccountOthersCanClose = ({
 	userAddress: SolAddress;
 }): boolean =>
 	preAccounts.some((preAccount, index) => {
-		const pre = parseAccountState(preAccount)?.token;
+		const before = parseAccountState(preAccount);
+		const pre = before?.token;
 
-		if (isNullish(pre) || pre.owner !== userAddress) {
+		if (isNullish(before) || isNullish(pre) || pre.owner !== userAddress) {
 			return false;
 		}
 
@@ -471,7 +473,11 @@ export const solPaysAccountOthersCanClose = ({
 			return false;
 		}
 
-		return (parseAccountState(postAccounts[index])?.token?.amount ?? ZERO) > amount;
+		const after = parseAccountState(postAccounts[index]);
+
+		// A close pays out every lamport the account holds, so SOL paid in counts as well as tokens:
+		// one sent to a wrapped SOL account and never synced raises its lamports alone.
+		return (after?.token?.amount ?? ZERO) > amount || (after?.lamports ?? ZERO) > before.lamports;
 	});
 
 /**
