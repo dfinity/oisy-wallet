@@ -7,8 +7,10 @@ import {
 	loadLiquidiumSupplyFlow
 } from '$lib/services/liquidium.services';
 import { liquidiumStore } from '$lib/stores/liquidium.store';
+import { LiquidiumDestinationNotConfirmedError } from '$lib/types/errors';
 import type { LiquidiumMarket, LiquidiumPortfolio } from '$lib/types/liquidium';
 import * as liquidiumUtils from '$lib/utils/liquidium.utils';
+import en from '$tests/mocks/i18n.mock';
 import { mockIdentity } from '$tests/mocks/identity.mock';
 import {
 	mockLiquidiumProfileId,
@@ -314,6 +316,11 @@ describe('liquidium.services', () => {
 			submit: vi.fn()
 		});
 
+		// Shown in the toast in the user's language; the reason is only logged.
+		const notConfirmed = new LiquidiumDestinationNotConfirmedError(
+			en.liquidium.text.destination_not_confirmed
+		);
+
 		const icpFlow = flowFor({ asset: 'USDT', chain: 'ICP', address: `${poolId}-abc.0100` });
 		const ethFlow = flowFor({ asset: 'USDT', chain: 'ETH', address: depositAddress });
 
@@ -363,9 +370,23 @@ describe('liquidium.services', () => {
 				{ principal: Principal.fromText('ryjl3-tyaaa-aaaaa-aaaba-cai'), asset: [{ USDT: null }] }
 			]);
 
-			await expect(loadLiquidiumSupplyFlow(params)).rejects.toThrow();
+			await expect(loadLiquidiumSupplyFlow(params)).rejects.toThrow(notConfirmed);
 
 			expect(supply).not.toHaveBeenCalled();
+		});
+
+		it('refuses with the translated error and logs the reason', async () => {
+			const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+			vi.mocked(liquidiumApi.listLiquidiumPools).mockResolvedValue([]);
+
+			await expect(loadLiquidiumSupplyFlow(params)).rejects.toBeInstanceOf(
+				LiquidiumDestinationNotConfirmedError
+			);
+
+			expect(consoleErrorSpy).toHaveBeenCalledExactlyOnceWith(
+				`Liquidium lists no USDT pool ${poolId}`
+			);
 		});
 
 		it('refuses a pool the certified pools list for another asset', async () => {
@@ -373,7 +394,7 @@ describe('liquidium.services', () => {
 				{ principal: Principal.fromText(poolId), asset: [{ USDC: null }] }
 			]);
 
-			await expect(loadLiquidiumSupplyFlow(params)).rejects.toThrow();
+			await expect(loadLiquidiumSupplyFlow(params)).rejects.toThrow(notConfirmed);
 
 			expect(supply).not.toHaveBeenCalled();
 		});
@@ -383,7 +404,7 @@ describe('liquidium.services', () => {
 				{ principal: Principal.fromText(poolId), asset: [] }
 			]);
 
-			await expect(loadLiquidiumSupplyFlow(params)).rejects.toThrow();
+			await expect(loadLiquidiumSupplyFlow(params)).rejects.toThrow(notConfirmed);
 
 			expect(supply).not.toHaveBeenCalled();
 		});
@@ -393,7 +414,7 @@ describe('liquidium.services', () => {
 				flowFor({ asset: 'USDC', chain: 'ICP', address: `${poolId}-abc.0100` })
 			);
 
-			await expect(loadLiquidiumSupplyFlow(params)).rejects.toThrow();
+			await expect(loadLiquidiumSupplyFlow(params)).rejects.toThrow(notConfirmed);
 		});
 
 		it('rejects when a certified read fails', async () => {
@@ -461,13 +482,13 @@ describe('liquidium.services', () => {
 					'0x3333333333333333333333333333333333333333'
 				);
 
-				await expect(loadLiquidiumSupplyFlow(ethParams)).rejects.toThrow();
+				await expect(loadLiquidiumSupplyFlow(ethParams)).rejects.toThrow(notConfirmed);
 			});
 
 			it('refuses when the deposit canister has no address', async () => {
 				vi.mocked(liquidiumApi.getLiquidiumEthDepositAddress).mockResolvedValue(undefined);
 
-				await expect(loadLiquidiumSupplyFlow(ethParams)).rejects.toThrow();
+				await expect(loadLiquidiumSupplyFlow(ethParams)).rejects.toThrow(notConfirmed);
 			});
 		});
 	});

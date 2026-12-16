@@ -2962,6 +2962,7 @@
 			"action_repay": "Splatit",
 			"action_withdraw": "Vybrat",
 			"transaction_failed": "Transakce se nezdařila",
+			"destination_not_confirmed": "Tvé prostředky nebyly odeslány: OISY nemohl ověřit účet Liquidium.",
 			"select_supply_token": "Vyber token k poskytnutí",
 			"select_borrow_token": "Vyber token k půjčení",
 			"select_withdraw_token": "Vyber token k výběru",

@@ -2962,6 +2962,7 @@
 			"action_repay": "Погасить",
 			"action_withdraw": "Вывести",
 			"transaction_failed": "Транзакция не удалась",
+			"destination_not_confirmed": "Твои средства не отправлены: OISY не удалось подтвердить аккаунт Liquidium.",
 			"select_supply_token": "Выбери токен для предоставления",
 			"select_borrow_token": "Выбери токен для займа",
 			"select_withdraw_token": "Выбери токен для вывода",

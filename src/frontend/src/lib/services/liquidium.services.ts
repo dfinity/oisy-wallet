@@ -8,7 +8,9 @@ import {
 import type { LiquidiumLendingPool } from '$lib/canisters/liquidium-lending.canister';
 import { LIQUIDIUM_INFLOW_SUBACCOUNT_PURPOSES } from '$lib/constants/liquidium.constants';
 import { liquidiumWalletAdapter } from '$lib/services/liquidium-wallet-adapter.services';
+import { i18n } from '$lib/stores/i18n.store';
 import { liquidiumStore } from '$lib/stores/liquidium.store';
+import { LiquidiumDestinationNotConfirmedError } from '$lib/types/errors';
 import type { NullishIdentity } from '$lib/types/identity';
 import { consoleError } from '$lib/utils/console.utils';
 import {
@@ -30,6 +32,7 @@ import {
 	type Pool,
 	type SupplyFlow
 } from '@liquidium/client';
+import { get } from 'svelte/store';
 
 // Resolves the (single, ETH-owned) Liquidium profile, creating one if absent.
 // Creation is signature-gated via the wallet adapter's `signMessage`.
@@ -71,6 +74,14 @@ const isListedLiquidiumPool = ({
 			principal.toText() === poolId && nonNullish(poolAsset) && asset in poolAsset
 	);
 
+const destinationNotConfirmed = (reason: string): LiquidiumDestinationNotConfirmedError => {
+	consoleError(reason);
+
+	return new LiquidiumDestinationNotConfirmedError(
+		get(i18n).liquidium.text.destination_not_confirmed
+	);
+};
+
 // The token contract the deposit canister names an Ethereum deposit of each stablecoin by, as the
 // Liquidium client does. A native ETH deposit names none.
 const LIQUIDIUM_ETH_DEPOSIT_TOKENS: Partial<Record<string, string>> = {
@@ -104,7 +115,9 @@ const assertLiquidiumEthDepositAddress = async ({
 	const token = LIQUIDIUM_ETH_DEPOSIT_TOKENS[asset];
 
 	if (isNullish(subaccount) || (asset !== Asset.ETH && isNullish(token))) {
-		throw new Error(`The Liquidium deposit address for ${asset} could not be confirmed`);
+		throw destinationNotConfirmed(
+			`The Liquidium deposit address for ${asset} could not be confirmed`
+		);
 	}
 
 	const depositAddress = await getLiquidiumEthDepositAddress({
@@ -115,7 +128,9 @@ const assertLiquidiumEthDepositAddress = async ({
 	});
 
 	if (depositAddress?.toLowerCase() !== address.toLowerCase()) {
-		throw new Error(`The Liquidium deposit address for ${asset} could not be confirmed`);
+		throw destinationNotConfirmed(
+			`The Liquidium deposit address for ${asset} could not be confirmed`
+		);
 	}
 };
 
@@ -150,7 +165,7 @@ export const loadLiquidiumSupplyFlow = async ({
 	]);
 
 	if (!isListedLiquidiumPool({ pools, poolId, asset })) {
-		throw new Error(`Liquidium lists no ${asset} pool ${poolId}`);
+		throw destinationNotConfirmed(`Liquidium lists no ${asset} pool ${poolId}`);
 	}
 
 	const flow = await liquidiumClient({ identity }).lending.supply({
@@ -161,7 +176,7 @@ export const loadLiquidiumSupplyFlow = async ({
 	});
 
 	if (flow.target.asset !== asset) {
-		throw new Error(`The Liquidium pool ${poolId} is not the ${asset} pool`);
+		throw destinationNotConfirmed(`The Liquidium pool ${poolId} is not the ${asset} pool`);
 	}
 
 	if (chain === Chain.ETH) {
