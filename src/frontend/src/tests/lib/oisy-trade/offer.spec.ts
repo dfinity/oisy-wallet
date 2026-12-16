@@ -243,6 +243,45 @@ describe('calculateOisyTradeOffer', () => {
 			});
 		});
 	});
+
+	describe('a Buy that clears the minimum but not once floored onto the lot grid', () => {
+		// A 0.01 ICP lot, a 5 USDT floor, and one ask at 1.545 USDT. Spending exactly 5 USDT
+		// buys 3.23 ICP, an order worth 4.99035 USDT — under the floor.
+		const base = request(offerCases[3]);
+		const buyAt = (sourceAmount: bigint) =>
+			calculateOisyTradeOffer({
+				...base,
+				pair: { ...base.pair, lot_size: 1_000_000n, min_notional: 5_000_000n },
+				sourceAmount,
+				depth: { bids: [], asks: [{ price: 1_545_000n, quantity: 100_000_000_000n }] }
+			});
+
+		it('rejects the spend and names the smallest one that clears the floor', () => {
+			expect(buyAt(5_000_000n)).toEqual({
+				ok: false,
+				reason: 'below_min_notional' satisfies OisyTradeOfferRejection,
+				// 3.24 ICP at 1.545 USDT.
+				minSourceAmount: 5_005_800n
+			});
+		});
+
+		it('offers at exactly that spend', () => {
+			const result = buyAt(5_005_800n);
+
+			assert(result.ok);
+
+			expect(result.offer.quantity).toBe(324_000_000n);
+			expect(result.offer.deposit).toBe(5_005_800n);
+		});
+
+		it('rejects one unit less, naming the same amount', () => {
+			expect(buyAt(5_005_799n)).toEqual({
+				ok: false,
+				reason: 'below_min_notional',
+				minSourceAmount: 5_005_800n
+			});
+		});
+	});
 });
 
 describe('the offer-calculation fixture', () => {

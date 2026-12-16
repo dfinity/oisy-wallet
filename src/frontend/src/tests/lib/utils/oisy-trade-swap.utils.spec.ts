@@ -282,9 +282,9 @@ describe('oisy-trade-swap.utils', () => {
 			expect(result.gross).toBe(27_000_000n);
 		});
 
-		// Every rejection is bare: the fan-out transports offers only, so a reason would
-		// have no reader. Which reason applies is the module's own concern and is
-		// asserted over the shared fixtures in `oisy-trade/offer.spec.ts`.
+		// Every rejection is bare but one: the form explains the others from the pair.
+		// Which reason applies is the module's own concern and is asserted over the
+		// shared fixtures in `oisy-trade/offer.spec.ts`.
 		it('refuses an amount below one lot', () => {
 			expect(
 				resolveOisyTradeOrder({
@@ -306,6 +306,19 @@ describe('oisy-trade-swap.utils', () => {
 					pair: icpUsdc
 				})
 			).toEqual({ ok: false });
+		});
+
+		it('names the smallest amount when a buy misses the floor only once rounded to lots', () => {
+			// 5 ckUSDC at 1.545 buys 3.23 ICP, worth 4.99035 ckUSDC. 3.24 ICP clears the
+			// floor, and costs 5.0058 ckUSDC.
+			expect(
+				resolveOisyTradeOrder({
+					sourceToken: CKUSDC,
+					amount: 5_000_000n,
+					depth: { bids: [], asks: [{ price: 1_545_000n, quantity: 100_000_000_000n }] },
+					pair: icpUsdc
+				})
+			).toEqual({ ok: false, minSourceAmount: 5_005_800n });
 		});
 
 		it('refuses an order the book cannot absorb', () => {

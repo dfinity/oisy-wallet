@@ -10,6 +10,7 @@ import { SWAP_AMOUNTS_CONTEXT_KEY, initSwapAmountsStore } from '$lib/stores/swap
 import { SWAP_CONTEXT_KEY } from '$lib/stores/swap.store';
 import {
 	IcpSwapPoolPausedError,
+	OisyTradeMinimumAmountError,
 	SwapAmountTooLowError,
 	SwapViaIntermediateTokenError
 } from '$lib/types/errors';
@@ -301,6 +302,27 @@ describe('SwapAmountsContext.svelte', () => {
 			intermediateToken: mockValidIcrcToken,
 			provider: SwapProvider.LIFI
 		});
+	});
+
+	it('sets the quote error when fetchSwapAmounts names an OISY Trade minimum', async () => {
+		vi.spyOn(swapService, 'fetchSwapAmounts').mockRejectedValue(
+			new OisyTradeMinimumAmountError(5_005_800n)
+		);
+
+		await renderWithContext({
+			amount: '5',
+			sourceToken,
+			destinationToken,
+			slippageValue: '0.2'
+		});
+
+		await waitForDebounce();
+
+		const value = get(store);
+
+		expect(value?.swaps).toEqual([]);
+		expect(value?.selectedProvider).toBeUndefined();
+		expect(value?.quoteError).toEqual({ type: 'oisy-trade-minimum', minAmount: 5_005_800n });
 	});
 
 	it('sets the quote error when fetchSwapAmounts names a paused ICPSwap pool', async () => {
