@@ -521,6 +521,8 @@ The send, convert, swap and AI assistant flows show these messages, and so do Wa
 
 A send whose outcome OISY cannot know also ends there, so that the same review cannot send it a second time with the next nonce. The send, convert, swap, Harvest stake and unstake, and Liquidium supply and repay dialogs close with that message instead of going back to the review; for any other failure, Harvest and Liquidium keep their own message. The AI assistant's review replaces its Send button with the message, and keeps it that way after the assistant is closed and reopened. Any other failure goes back to the review, where the user can try again.
 
+A Liquidium repayment on Ethereum is recorded with its transaction before the broadcast, and the record is removed only if the node refused the transaction outright. After an unclear outcome, the repayment keeps counting against the repay maximum until it settles, so the form does not offer the full debt again. Its record fails with "Transaction failed", and stops counting, once the transfer reverted, once another transaction from the same address used its nonce, or once the network still does not know the transfer more than an hour after its record was last written.
+
 ---
 
 ## Activity
