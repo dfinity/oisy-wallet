@@ -36,8 +36,9 @@ fn check_rate_limit(limiter: &'static LocalKey<RateLimiter>) {
     }
 }
 
-/// Answers a write made with `manual_reply = true`: an empty reply when `result` is `Ok`, a reject
-/// with its error otherwise.
+/// Answers a write made with `manual_reply = true`. When `result` is `Ok`, it sends what
+/// `#[update]` sends for a function without a return value (`encode_one(())`); otherwise it rejects
+/// the call with the error.
 ///
 /// Unlike a trap, a reject keeps the state changes of the call, so the limiter's count of a write
 /// that is turned down stays. Nothing else is written before such an error.
