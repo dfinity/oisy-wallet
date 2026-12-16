@@ -1,7 +1,10 @@
 #![warn(clippy::wildcard_imports)]
 
 use candid::Principal;
-use ic_cdk::{export_candid, init, post_upgrade};
+use ic_cdk::{
+    api::{accept_message, msg_arg_data, msg_caller, msg_method_name},
+    export_candid, init, inspect_message, post_upgrade,
+};
 use ic_cdk_management_canister::{HttpRequestResult, TransformArgs};
 use serde_bytes::ByteBuf;
 use shared::{
@@ -22,6 +25,7 @@ use shared::{
         contact::{CreateContactRequest, GetContactImagesRequest, UpdateContactRequest},
         custom_token::CustomToken,
         dapp::AddHiddenDappIdRequest,
+        delegation::IIDelegationChain,
         exchange::ExchangeRate,
         experimental_feature::UpdateExperimentalFeaturesSettingsRequest,
         frontend_api_keys::{
@@ -29,7 +33,7 @@ use shared::{
         },
         network::{SaveNetworksSettingsRequest, SetShowTestnetsRequest},
         notification::AddDismissedNotificationRequest,
-        onramper::SignOnramperWidgetUrlRequest,
+        onramper::{SignOnramperWidgetUrlRequest, SignOnramperWidgetUrlV2Request},
         personal_note::{DeletePersonalNoteRequest, SetPersonalNoteRequest},
         personal_note_share::CreatePersonalNoteShareRequest,
         result_types::{
@@ -47,11 +51,11 @@ use shared::{
             GetTipDetailsResult, GetTipResult, GetTipSecretResult, GetUserProfileResult,
             GetUserTransactionsResult, MarkActiveUserTransactionsSeenResult,
             PersonalNotesVetkeyResult, SaveUserTransactionsResult, SetFrontendApiKeysResult,
-            SetPersonalNoteResult, SetTipSecretResult, SetUserShowTestnetsResult,
-            SignOnramperWidgetUrlResult, TipVetkeyResult, UpdateContactResult,
-            UpdateExperimentalFeaturesSettingsResult, UpdateProviderAgreementsResult,
-            UpdateTransactionFilterSettingsResult, UpdateUserAgreementsResult,
-            UpdateUserNetworkSettingsResult,
+            SetOnramperSigningKeyResult, SetPersonalNoteResult, SetTipSecretResult,
+            SetUserShowTestnetsResult, SignOnramperWidgetUrlResult, SignOnramperWidgetUrlV2Result,
+            TipVetkeyResult, UpdateContactResult, UpdateExperimentalFeaturesSettingsResult,
+            UpdateProviderAgreementsResult, UpdateTransactionFilterSettingsResult,
+            UpdateUserAgreementsResult, UpdateUserNetworkSettingsResult,
         },
         signer::{
             topup::{TopUpCyclesLedgerRequest, TopUpCyclesLedgerResult},
@@ -66,7 +70,7 @@ use shared::{
     },
 };
 
-use crate::state::{ensure_personal_notes, read_state, set_config};
+use crate::state::{ensure_personal_notes, mutate_state, read_state, set_config};
 
 mod active_user_transactions;
 mod api;
@@ -126,6 +130,18 @@ pub fn post_upgrade(arg: Option<Arg>) {
     // `state::token_id_keys`. Runs before the timers that write to these stores are started.
     state::token_id_keys::clear_stores_with_candid_token_id_keys();
 
+    // TODO: remove before the next release; until then every upgrade empties the store again.
+    // Empties the saved transaction history so that it refills with successful EVM transactions
+    // only. Nothing is lost: the frontend saves a user's transactions again when the backend
+    // holds none for a token.
+    mutate_state(|s| {
+        ic_cdk::println!(
+            "clearing {} saved transaction histories",
+            s.user_transaction_store.history_count()
+        );
+        s.user_transaction_store.clear();
+    });
+
     // Attach the personal-notes store eagerly so `stats()` (a query, which
     // cannot run the lazy init) reports the persisted count after an upgrade.
     // Fresh installs (`init`) stay lazy to avoid allocating its memory regions
@@ -148,13 +164,88 @@ pub fn post_upgrade(arg: Option<Arg>) {
     user_profile::start_long_qualifier_cleanup();
 }
 
+/// Refuses, before the canister pays for it, an ingress message from the anonymous principal to a
+/// guarded method or with an argument above the cap; see [`shared::ingress`].
+#[inspect_message]
+fn inspect_message() {
+    if shared::ingress::accepts_ingress(&msg_method_name(), msg_caller(), msg_arg_data().len()) {
+        accept_message();
+    }
+}
+
 export_candid!();
 
 #[cfg(test)]
 mod tests {
-    use std::path::{Path, PathBuf};
+    use std::{
+        collections::BTreeSet,
+        path::{Path, PathBuf},
+    };
 
     use candid_parser::utils::{service_compatible, CandidSource};
+    use shared::ingress::ANONYMOUS_METHODS;
+
+    /// Every Rust source file under `dir`.
+    fn rust_sources(dir: &Path) -> Vec<PathBuf> {
+        let mut files = Vec::new();
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                files.extend(rust_sources(&path));
+            } else if path.extension().is_some_and(|extension| extension == "rs") {
+                files.push(path);
+            }
+        }
+        files
+    }
+
+    /// The name of the function a source line declares, if it declares one.
+    fn declared_fn(line: &str) -> Option<&str> {
+        let line = line.strip_prefix("pub ").unwrap_or(line);
+        let line = line.strip_prefix("async ").unwrap_or(line);
+        line.strip_prefix("fn ")?.split('(').next()
+    }
+
+    /// Message inspection refuses the anonymous principal on every method outside
+    /// `ANONYMOUS_METHODS`, so the list has to name exactly the endpoints without a caller guard.
+    /// This reads the endpoint attributes, so that a guard added or removed without updating the
+    /// list fails here rather than in production.
+    #[test]
+    fn anonymous_ingress_methods_are_the_unguarded_endpoints() {
+        let mut unguarded = BTreeSet::new();
+        for path in rust_sources(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src")) {
+            let source = std::fs::read_to_string(&path).unwrap();
+            let mut endpoint_is_guarded = None;
+            for line in source.lines().map(str::trim) {
+                if line.starts_with("#[update") || line.starts_with("#[query") {
+                    endpoint_is_guarded = Some(line.contains("guard"));
+                } else if let (Some(guarded), Some(name)) = (endpoint_is_guarded, declared_fn(line))
+                {
+                    if !guarded {
+                        unguarded.insert(name.to_string());
+                    }
+                    endpoint_is_guarded = None;
+                }
+            }
+        }
+        // It has no guard either, but the IC calls it itself, never over ingress.
+        unguarded.remove("http_request_transform");
+
+        let listed: BTreeSet<String> = ANONYMOUS_METHODS.iter().map(ToString::to_string).collect();
+        pretty_assertions::assert_eq!(unguarded, listed);
+    }
+
+    /// The ingress list names methods by string, so a renamed method would drop out of it.
+    #[test]
+    fn anonymous_ingress_methods_are_canister_methods() {
+        let interface = super::__export_service();
+        for method in ANONYMOUS_METHODS {
+            assert!(
+                interface.contains(&format!("{method} : (")),
+                "{method} is not a method of the canister."
+            );
+        }
+    }
 
     /// Determines the workspace directory when running tests.
     fn workspace_dir() -> PathBuf {

@@ -176,6 +176,9 @@ pub fn set_frontend_api_keys(request: SetFrontendApiKeysRequest) -> SetFrontendA
         if let Some(key) = request.etherscan_api_key {
             stored.keys.etherscan_api_key = Some(key);
         }
+        if let Some(key) = request.coingecko_api_key {
+            stored.keys.coingecko_api_key = Some(key);
+        }
     });
 
     SetFrontendApiKeysResult::Ok

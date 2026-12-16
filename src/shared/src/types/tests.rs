@@ -1003,6 +1003,7 @@ mod save_user_transactions_request {
     use candid::{Decode, Encode, Nat, Principal};
 
     use crate::{
+        ingress::MAX_INGRESS_ARG_BYTES,
         types::{
             custom_token::{ErcTokenId, SplTokenId},
             token_id::TokenId,
@@ -1391,18 +1392,37 @@ mod save_user_transactions_request {
         .flatten()
         .collect::<Vec<_>>()
     );
+
+    /// Message inspection refuses a `save_user_transactions` argument above
+    /// `MAX_INGRESS_ARG_BYTES` before the backend decodes it. The frontend splits a batch until
+    /// each call fits, down to a single transaction, so the largest valid transaction has to fit on
+    /// its own: every field at its cap, under the longest token id of its chain.
+    #[test]
+    fn the_largest_valid_transaction_fits_the_ingress_cap() {
+        for (vector, token_id) in accepted_at_caps().into_iter().zip([erc20(), spl()]) {
+            let request = save(token_id, vector.input.transactions);
+            request.validate().expect(vector.description);
+
+            let bytes = Encode!(&request).unwrap().len();
+            assert!(
+                bytes <= MAX_INGRESS_ARG_BYTES,
+                "{}: {bytes} bytes, above the ingress cap of {MAX_INGRESS_ARG_BYTES}.",
+                vector.description
+            );
+        }
+    }
 }
 
 mod frontend_api_keys {
     //! Tests for the requests that change the frontend API keys
-    use candid::{Decode, Encode, Principal};
+    use candid::{CandidType, Decode, Encode, Principal};
 
     use crate::{
         types::{
             delegation::{Delegation, IIDelegationChain, SignedDelegation},
             frontend_api_keys::{
-                GetFrontendApiKeysRequest, SetFrontendApiKeyRotatorsRequest,
-                SetFrontendApiKeysRequest, MAX_FRONTEND_API_KEY_LENGTH,
+                FrontendApiKeys, GetFrontendApiKeysRequest, SetFrontendApiKeyRotatorsRequest,
+                SetFrontendApiKeysRequest, StoredFrontendApiKeys, MAX_FRONTEND_API_KEY_LENGTH,
                 MAX_FRONTEND_API_KEY_ROTATORS, MAX_II_DELEGATION_PUBLIC_KEY_BYTES,
                 MAX_II_DELEGATION_SIGNATURE_BYTES,
             },
@@ -1411,7 +1431,17 @@ mod frontend_api_keys {
     };
 
     fn keys_request(etherscan_api_key: Option<String>) -> SetFrontendApiKeysRequest {
-        SetFrontendApiKeysRequest { etherscan_api_key }
+        SetFrontendApiKeysRequest {
+            etherscan_api_key,
+            coingecko_api_key: None,
+        }
+    }
+
+    fn coingecko_keys_request(coingecko_api_key: &str) -> SetFrontendApiKeysRequest {
+        SetFrontendApiKeysRequest {
+            etherscan_api_key: None,
+            coingecko_api_key: Some(coingecko_api_key.to_string()),
+        }
     }
 
     /// A request whose chain has the shape II issues, at the size limits, changed by `edit`.
@@ -1487,6 +1517,29 @@ mod frontend_api_keys {
             TestVector {
                 description: "a key with a non-ASCII letter",
                 input: keys_request(Some("KÉY".to_string())),
+                valid: false,
+            },
+            TestVector {
+                description: "a CoinGecko key",
+                input: coingecko_keys_request("CG-ABCDEFGHIJKLMNOPQRSTUVW"),
+                valid: true,
+            },
+            TestVector {
+                description: "an Etherscan and a CoinGecko key at once",
+                input: SetFrontendApiKeysRequest {
+                    etherscan_api_key: Some("ABCDEFGHIJKLMNOPQRSTUVWXYZ12345678".to_string()),
+                    coingecko_api_key: Some("CG-ABCDEFGHIJKLMNOPQRSTUVW".to_string()),
+                },
+                valid: true,
+            },
+            TestVector {
+                description: "a CoinGecko key over the length limit",
+                input: coingecko_keys_request(&"K".repeat(MAX_FRONTEND_API_KEY_LENGTH + 1)),
+                valid: false,
+            },
+            TestVector {
+                description: "a CoinGecko key with a character a header could misread",
+                input: coingecko_keys_request("KEY\r\nX-Other: 1"),
                 valid: false,
             },
         ]
@@ -1579,5 +1632,41 @@ mod frontend_api_keys {
             .unwrap_err();
 
         assert!(!error.to_string().contains(refused));
+    }
+
+    #[test]
+    fn keys_stored_before_the_coingecko_key_existed_still_decode() {
+        // The shape of the stable cell before `coingecko_api_key` was added.
+        #[derive(CandidType)]
+        struct OldFrontendApiKeys {
+            etherscan_api_key: Option<String>,
+        }
+        #[derive(CandidType)]
+        struct OldStoredFrontendApiKeys {
+            keys: OldFrontendApiKeys,
+            rotators: Vec<Principal>,
+        }
+        let rotator = Principal::from_slice(&[1]);
+        let bytes = candid::encode_one(OldStoredFrontendApiKeys {
+            keys: OldFrontendApiKeys {
+                etherscan_api_key: Some("ETHERSCANKEY".to_string()),
+            },
+            rotators: vec![rotator],
+        })
+        .expect("the old shape should encode");
+
+        let stored: StoredFrontendApiKeys =
+            candid::decode_one(&bytes).expect("the old shape should decode into the new one");
+
+        assert_eq!(
+            stored,
+            StoredFrontendApiKeys {
+                keys: FrontendApiKeys {
+                    etherscan_api_key: Some("ETHERSCANKEY".to_string()),
+                    coingecko_api_key: None,
+                },
+                rotators: vec![rotator],
+            }
+        );
     }
 }
