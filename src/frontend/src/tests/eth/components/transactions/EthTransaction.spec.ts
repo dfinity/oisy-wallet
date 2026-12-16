@@ -6,6 +6,7 @@ import {
 	ERC20_DEPOSIT_HASH,
 	ERC20_TRANSFER_HASH
 } from '$eth/constants/erc20.constants';
+import { loadErc20ScaledUiAmountForRecord } from '$eth/services/erc20-scaled-ui-amount.services';
 import { erc20ScaledUiAmountStore } from '$eth/stores/erc20-scaled-ui-amount.store';
 import { ethTransactionsStore } from '$eth/stores/eth-transactions.store';
 import { EIGHT_DECIMALS, ZERO } from '$lib/constants/app.constants';
@@ -19,7 +20,12 @@ import { createMockEthTransactionsUi } from '$tests/mocks/eth-transactions.mock'
 import { mockEthAddress2 } from '$tests/mocks/eth.mock';
 import { assertNonNullish } from '@dfinity/utils';
 import { render } from '@testing-library/svelte';
+import { tick } from 'svelte';
 import { get } from 'svelte/store';
+
+vi.mock('$eth/services/erc20-scaled-ui-amount.services', () => ({
+	loadErc20ScaledUiAmountForRecord: vi.fn()
+}));
 
 vi.mock(import('$eth/derived/erc721.derived'), async (importOriginal) => {
 	const { readable } = await import('svelte/store');
@@ -50,6 +56,12 @@ vi.mock(import('$eth/derived/erc-fungible.derived'), async (importOriginal) => {
 
 describe('EthTransaction', () => {
 	const [mockTrx] = createMockEthTransactionsUi(1);
+
+	beforeEach(() => {
+		// The token a call names reads as one without a scaled UI amount, unless a case says otherwise.
+		erc20ScaledUiAmountStore.reset();
+		erc20ScaledUiAmountStore.set({ tokenId: USDC_TOKEN.id, multiplier: null });
+	});
 
 	it('should render correct amount for send transactions', () => {
 		const { container } = render(EthTransaction, {
@@ -764,6 +776,86 @@ describe('EthTransaction', () => {
 					unitName: USDC_TOKEN.decimals,
 					showPlusSign: true
 				})} ${getTokenDisplaySymbol(USDC_TOKEN)}`
+			);
+		});
+	});
+
+	describe('with a token its call names that is not read yet', () => {
+		const fourfold = 4_000_000_000_000_000_000n;
+
+		// Decoded: { to: '0x1234567890abcdef1234567890abcdef12345678', value: 10000000n }
+		const mockTransferData = `${ERC20_TRANSFER_HASH}0000000000000000000000001234567890abcdef1234567890abcdef123456780000000000000000000000000000000000000000000000000000000000989680`;
+
+		// Spender: 0x0000000000bbF5c5Fd284e657F01Bd000933C96D, amount: 6000000
+		const mockApproveData =
+			'0x095ea7b30000000000000000000000000000000000bbf5c5fd284e657f01bd000933c96d00000000000000000000000000000000000000000000000000000000005b8d80';
+
+		beforeEach(() => {
+			erc20ScaledUiAmountStore.reset();
+		});
+
+		afterEach(() => {
+			erc20ScaledUiAmountStore.reset();
+		});
+
+		it('should read it, and name the transfer without an amount until then', async () => {
+			const { getByTestId } = render(EthTransaction, {
+				props: {
+					transaction: {
+						...mockTrx,
+						type: 'send',
+						value: ZERO,
+						to: USDC_TOKEN.address,
+						data: mockTransferData,
+						gasUsed: 21000n,
+						gasPrice: 1000000000n
+					},
+					token: ETHEREUM_TOKEN
+				}
+			});
+
+			expect(loadErc20ScaledUiAmountForRecord).toHaveBeenCalledWith(
+				expect.objectContaining({ address: USDC_TOKEN.address })
+			);
+			expect(getByTestId(TRANSACTION_CHILDREN_CONTAINER).textContent).toBe(
+				replacePlaceholders(get(i18n).send.text.send_token, {
+					$token: getTokenDisplaySymbol(USDC_TOKEN)
+				})
+			);
+
+			erc20ScaledUiAmountStore.set({ tokenId: USDC_TOKEN.id, multiplier: fourfold });
+
+			await tick();
+
+			expect(getByTestId(TRANSACTION_CHILDREN_CONTAINER).textContent).toBe(
+				replacePlaceholders(get(i18n).send.text.send_token, {
+					$token: `${formatToken({
+						value: 40_000_000n,
+						displayDecimals: USDC_TOKEN.decimals,
+						unitName: USDC_TOKEN.decimals
+					})} ${getTokenDisplaySymbol(USDC_TOKEN)}`
+				})
+			);
+		});
+
+		it('should name an approval of it without an amount until then', () => {
+			const { getByTestId } = render(EthTransaction, {
+				props: {
+					transaction: {
+						...mockTrx,
+						type: 'approve',
+						to: USDC_TOKEN.address,
+						approveSpender: '0xSpenderAddress',
+						data: mockApproveData,
+						gasUsed: 21000n,
+						gasPrice: 1000000000n
+					},
+					token: ETHEREUM_TOKEN
+				}
+			});
+
+			expect(getByTestId(TRANSACTION_CHILDREN_CONTAINER).textContent).toBe(
+				`Approve ${getTokenDisplaySymbol(USDC_TOKEN)}`
 			);
 		});
 	});

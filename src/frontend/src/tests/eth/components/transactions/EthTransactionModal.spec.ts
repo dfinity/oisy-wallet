@@ -2,6 +2,7 @@ import { USDC_TOKEN } from '$env/tokens/tokens-erc20/tokens.usdc.env';
 import { ETHEREUM_TOKEN } from '$env/tokens/tokens.eth.env';
 import EthTransactionModal from '$eth/components/transactions/EthTransactionModal.svelte';
 import { ERC20_DEPOSIT_HASH, ERC20_TRANSFER_HASH } from '$eth/constants/erc20.constants';
+import { loadErc20ScaledUiAmountForRecord } from '$eth/services/erc20-scaled-ui-amount.services';
 import { erc20ScaledUiAmountStore } from '$eth/stores/erc20-scaled-ui-amount.store';
 import { ethTransactionsStore } from '$eth/stores/eth-transactions.store';
 import { mapAddressToName } from '$eth/utils/transactions.utils';
@@ -17,7 +18,12 @@ import {
 import { mockEthAddress2 } from '$tests/mocks/eth.mock';
 import { assertNonNullish } from '@dfinity/utils';
 import { render } from '@testing-library/svelte';
+import { tick } from 'svelte';
 import { get } from 'svelte/store';
+
+vi.mock('$eth/services/erc20-scaled-ui-amount.services', () => ({
+	loadErc20ScaledUiAmountForRecord: vi.fn()
+}));
 
 vi.mock('$eth/providers/alchemy.providers', () => ({
 	initMinedTransactionsListener: () => ({
@@ -74,6 +80,12 @@ const [mockEthTransactionUi] = createMockEthTransactionsUi(1);
 const [mockErc721TransactionUi] = createMockNftTransactionsUi(1);
 
 describe('EthTransactionModal', () => {
+	beforeEach(() => {
+		// The token a call names reads as one without a scaled UI amount, unless a case says otherwise.
+		erc20ScaledUiAmountStore.reset();
+		erc20ScaledUiAmountStore.set({ tokenId: USDC_TOKEN.id, multiplier: null });
+	});
+
 	const mockApproveSpender = '0x1234567890abcdef1234567890abcdef12345678';
 
 	// { to: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48', value: 1000000n }
@@ -206,6 +218,32 @@ describe('EthTransactionModal', () => {
 		})} ${ETHEREUM_TOKEN.symbol}`;
 
 		expect(getAllByText(formattedAmount)[0]).toBeInTheDocument();
+	});
+
+	it('should read a token the call names, and state no amount of it until then', async () => {
+		erc20ScaledUiAmountStore.reset();
+
+		const { queryByText, getAllByText } = render(EthTransactionModal, {
+			transaction: { ...mockApproveTransactionUi, to: USDC_TOKEN.address },
+			token: ETHEREUM_TOKEN
+		});
+
+		const stated = `${formatToken({
+			value: 1000000n,
+			unitName: USDC_TOKEN.decimals,
+			displayDecimals: USDC_TOKEN.decimals
+		})} ${USDC_TOKEN.symbol}`;
+
+		expect(loadErc20ScaledUiAmountForRecord).toHaveBeenCalledWith(
+			expect.objectContaining({ address: USDC_TOKEN.address })
+		);
+		expect(queryByText(stated)).not.toBeInTheDocument();
+
+		erc20ScaledUiAmountStore.set({ tokenId: USDC_TOKEN.id, multiplier: null });
+
+		await tick();
+
+		expect(getAllByText(stated)[0]).toBeInTheDocument();
 	});
 
 	it('should display fee for approve transaction', () => {

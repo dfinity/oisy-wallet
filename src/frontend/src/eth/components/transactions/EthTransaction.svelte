@@ -1,11 +1,13 @@
 <script lang="ts">
-	import { assertNever, nonNullish } from '@dfinity/utils';
+	import { assertNever, isNullish, nonNullish } from '@dfinity/utils';
 	import { ercFungibleTokens } from '$eth/derived/erc-fungible.derived';
 	import { ercTransfersByNetworkAndHash } from '$eth/derived/eth-transactions.derived';
+	import { loadErc20ScaledUiAmountForRecord } from '$eth/services/erc20-scaled-ui-amount.services';
 	import { erc20ScaledUiAmountStore } from '$eth/stores/erc20-scaled-ui-amount.store';
 	import type { Erc20Token } from '$eth/types/erc20';
 	import type { EthTransactionUi } from '$eth/types/eth-transaction';
 	import { toDisplayedErc20Amount } from '$eth/utils/erc20-scaled-ui-amount.utils';
+	import { isTokenErc20 } from '$eth/utils/erc20.utils';
 	import { isSupportedEthToken } from '$eth/utils/eth.utils';
 	import { isTokenEthereumNative } from '$eth/utils/native-token.utils';
 	import {
@@ -102,6 +104,20 @@
 
 	let approveToken = $derived(isApprove ? contractToken : undefined);
 
+	// A token that is not enabled has no balance load to read its multiplier: the row reads the one
+	// its call names, and states no amount of it until then, as the review does for a token not read.
+	let contractTokenUnread = $derived(
+		nonNullish(contractToken) &&
+			isTokenErc20(contractToken) &&
+			$erc20ScaledUiAmountStore[contractToken.id] === undefined
+	);
+
+	$effect(() => {
+		if (nonNullish(contractToken)) {
+			loadErc20ScaledUiAmountForRecord(contractToken);
+		}
+	});
+
 	// A zero-value native send is the fee entry of a token transfer: the transfer itself moved no
 	// native value. Its loaded counterparts are the `Transfer` events, so they describe a direct
 	// transfer, a router send and a `transferFrom` alike - unlike the calldata, which covers the first.
@@ -169,7 +185,7 @@
 			});
 		}
 
-		if (nonNullish(approveValue)) {
+		if (nonNullish(approveValue) && !contractTokenUnread) {
 			const valueText = formatToken({
 				value: toDisplayedErc20Amount({
 					amount: approveValue,
@@ -188,17 +204,19 @@
 
 	let transferAmountText = $derived(
 		nonNullish(transferToken)
-			? formatErcTransferAsset({
-					token: transferToken,
-					value: nonNullish(transferValue)
-						? toDisplayedErc20Amount({
-								amount: transferValue,
-								token: transferToken,
-								scaledUiAmounts: $erc20ScaledUiAmountStore
-							})
-						: transferValue,
-					tokenId: ercTransfer?.transaction.tokenId
-				})
+			? isNullish(ercTransfer) && contractTokenUnread
+				? getTokenDisplaySymbol(transferToken)
+				: formatErcTransferAsset({
+						token: transferToken,
+						value: nonNullish(transferValue)
+							? toDisplayedErc20Amount({
+									amount: transferValue,
+									token: transferToken,
+									scaledUiAmounts: $erc20ScaledUiAmountStore
+								})
+							: transferValue,
+						tokenId: ercTransfer?.transaction.tokenId
+					})
 			: undefined
 	);
 

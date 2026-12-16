@@ -8,7 +8,7 @@ import {
 import { isTokenErc20 } from '$eth/utils/erc20.utils';
 import { WALLET_TIMER_INTERVAL_MILLIS, ZERO } from '$lib/constants/app.constants';
 import { i18n } from '$lib/stores/i18n.store';
-import type { Token } from '$lib/types/token';
+import type { Token, TokenId } from '$lib/types/token';
 import { isNullish, nonNullish } from '@dfinity/utils';
 import { get } from 'svelte/store';
 
@@ -78,6 +78,29 @@ export const loadErc20ScaledUiAmount = async ({
  */
 export const isErc20ScaledUiAmountToken = async (token: Token): Promise<boolean> =>
 	nonNullish(await loadErc20ScaledUiAmount({ token }));
+
+const recordTokensRead = new Set<TokenId>();
+
+/**
+ * Reads the multiplier of an ERC-20 a record names that no balance load reads, as it is not enabled.
+ * Once per token: a list of records names one token many times. A token that cannot be read stays
+ * unread, and a record states no amount of it.
+ */
+export const loadErc20ScaledUiAmountForRecord = (token: Token) => {
+	if (
+		!isTokenErc20(token) ||
+		get(erc20ScaledUiAmountStore)[token.id] !== undefined ||
+		recordTokensRead.has(token.id)
+	) {
+		return;
+	}
+
+	recordTokensRead.add(token.id);
+
+	loadErc20ScaledUiAmount({ token }).catch(() => {
+		// Left unread: its amounts are not stated, rather than stated raw.
+	});
+};
 
 /**
  * An amount of a token as OISY shows and takes it, scaled for an ERC-20 with a scaled UI amount, as

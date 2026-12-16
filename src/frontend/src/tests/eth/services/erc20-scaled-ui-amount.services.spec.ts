@@ -6,6 +6,7 @@ import {
 import {
 	isErc20ScaledUiAmountToken,
 	loadErc20ScaledUiAmount,
+	loadErc20ScaledUiAmountForRecord,
 	toErc20RawAmount,
 	toErc20ScaledAmount,
 	toErc20TransferAmount,
@@ -14,6 +15,7 @@ import {
 import { erc20ScaledUiAmountStore } from '$eth/stores/erc20-scaled-ui-amount.store';
 import { WALLET_TIMER_INTERVAL_MILLIS, ZERO } from '$lib/constants/app.constants';
 import en from '$lib/i18n/en.json';
+import { parseTokenId } from '$lib/validation/token.validation';
 import { mockValidErc20Token } from '$tests/mocks/erc20-tokens.mock';
 import { mockEthAddress } from '$tests/mocks/eth.mock';
 import { get } from 'svelte/store';
@@ -191,6 +193,48 @@ describe('erc20-scaled-ui-amount.services', () => {
 			mockSupportsScaledUiAmount.mockResolvedValue(false);
 
 			await expect(isErc20ScaledUiAmountToken(token)).resolves.toBeFalsy();
+		});
+	});
+
+	describe('loadErc20ScaledUiAmountForRecord', () => {
+		const recordToken = (name: string) => ({ ...token, id: parseTokenId(name) });
+
+		it('should read an ERC-20 not read yet, once however often a record names it', async () => {
+			const named = recordToken('RecordedToken');
+
+			loadErc20ScaledUiAmountForRecord(named);
+			loadErc20ScaledUiAmountForRecord(named);
+
+			await vi.waitFor(() => expect(get(erc20ScaledUiAmountStore)[named.id]).toBe(fourfold));
+
+			expect(mockSupportsScaledUiAmount).toHaveBeenCalledOnce();
+			expect(mockUiMultiplier).toHaveBeenCalledOnce();
+		});
+
+		it('should read nothing for a token the store holds, or for one that is no ERC-20', () => {
+			const held = recordToken('HeldToken');
+
+			erc20ScaledUiAmountStore.set({ tokenId: held.id, multiplier: null });
+
+			loadErc20ScaledUiAmountForRecord(held);
+			loadErc20ScaledUiAmountForRecord(ETHEREUM_TOKEN);
+
+			expect(infuraErc20Providers).not.toHaveBeenCalled();
+		});
+
+		it('should leave a token that cannot be read unread, without reading it again', async () => {
+			const failing = recordToken('FailingToken');
+
+			mockSupportsScaledUiAmount.mockRejectedValue(new Error('no answer'));
+
+			loadErc20ScaledUiAmountForRecord(failing);
+
+			await vi.waitFor(() => expect(mockSupportsScaledUiAmount).toHaveBeenCalledOnce());
+
+			loadErc20ScaledUiAmountForRecord(failing);
+
+			expect(mockSupportsScaledUiAmount).toHaveBeenCalledOnce();
+			expect(get(erc20ScaledUiAmountStore)[failing.id]).toBeUndefined();
 		});
 	});
 

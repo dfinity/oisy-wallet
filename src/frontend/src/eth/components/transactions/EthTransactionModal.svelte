@@ -5,10 +5,12 @@
 	import { erc20Tokens } from '$eth/derived/erc20.derived';
 	import { ercTransfersByNetworkAndHash } from '$eth/derived/eth-transactions.derived';
 	import { enabledEthEvmNativeTokens } from '$eth/derived/native-tokens.derived';
+	import { loadErc20ScaledUiAmountForRecord } from '$eth/services/erc20-scaled-ui-amount.services';
 	import { erc20ScaledUiAmountStore } from '$eth/stores/erc20-scaled-ui-amount.store';
 	import type { EthTransactionUi } from '$eth/types/eth-transaction';
 	import { isTokenErc } from '$eth/utils/erc.utils';
 	import { toDisplayedErc20Amount } from '$eth/utils/erc20-scaled-ui-amount.utils';
+	import { isTokenErc20 } from '$eth/utils/erc20.utils';
 	import { isTokenErc721 } from '$eth/utils/erc721.utils';
 	import { getExplorerUrl } from '$eth/utils/eth.utils';
 	import { isTokenEthereumNative } from '$eth/utils/native-token.utils';
@@ -50,6 +52,7 @@
 	import { replacePlaceholders } from '$lib/utils/i18n.utils';
 	import { isTokenNonFungible } from '$lib/utils/nft.utils';
 	import { findNft } from '$lib/utils/nfts.utils';
+	import { getTokenDisplaySymbol } from '$lib/utils/token.utils';
 	import { parseNftId } from '$lib/validation/nft.validation';
 
 	interface Props {
@@ -116,6 +119,20 @@
 
 	let approveToken = $derived(isApprove ? contractToken : undefined);
 
+	// A token that is not enabled has no balance load to read its multiplier: the details read the one
+	// the call names, and state no amount of it until then, as the review does for a token not read.
+	let contractTokenUnread = $derived(
+		nonNullish(contractToken) &&
+			isTokenErc20(contractToken) &&
+			$erc20ScaledUiAmountStore[contractToken.id] === undefined
+	);
+
+	$effect(() => {
+		if (nonNullish(contractToken)) {
+			loadErc20ScaledUiAmountForRecord(contractToken);
+		}
+	});
+
 	let approveValue = $derived(isApprove ? dataValue : undefined);
 
 	let isUnlimitedApprove = $derived(isMaxUint256(approveValue));
@@ -155,17 +172,19 @@
 
 	let transferAssetText = $derived(
 		nonNullish(transferToken)
-			? formatErcTransferAsset({
-					token: transferToken,
-					value: nonNullish(transferValue)
-						? toDisplayedErc20Amount({
-								amount: transferValue,
-								token: transferToken,
-								scaledUiAmounts: $erc20ScaledUiAmountStore
-							})
-						: transferValue,
-					tokenId: ercTransfer?.transaction.tokenId
-				})
+			? isNullish(ercTransfer) && contractTokenUnread
+				? getTokenDisplaySymbol(transferToken)
+				: formatErcTransferAsset({
+						token: transferToken,
+						value: nonNullish(transferValue)
+							? toDisplayedErc20Amount({
+									amount: transferValue,
+									token: transferToken,
+									scaledUiAmounts: $erc20ScaledUiAmountStore
+								})
+							: transferValue,
+						tokenId: ercTransfer?.transaction.tokenId
+					})
 			: undefined
 	);
 
@@ -326,15 +345,17 @@
 								$items: displayToken.symbol
 							})}
 						{:else if nonNullish(approveValue)}
-							{formatToken({
-								value: toDisplayedErc20Amount({
-									amount: approveValue,
-									token: displayToken,
-									scaledUiAmounts: $erc20ScaledUiAmountStore
-								}),
-								unitName: displayToken.decimals,
-								displayDecimals: displayToken.decimals
-							})}
+							{#if !contractTokenUnread}
+								{formatToken({
+									value: toDisplayedErc20Amount({
+										amount: approveValue,
+										token: displayToken,
+										scaledUiAmounts: $erc20ScaledUiAmountStore
+									}),
+									unitName: displayToken.decimals,
+									displayDecimals: displayToken.decimals
+								})}
+							{/if}
 							{displayToken.symbol}
 						{:else if nonNullish(depositValue)}
 							{formatToken({
