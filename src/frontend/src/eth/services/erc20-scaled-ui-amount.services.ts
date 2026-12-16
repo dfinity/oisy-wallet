@@ -16,8 +16,9 @@ import { get } from 'svelte/store';
  * The multiplier of an ERC-20 with a scaled UI amount (ERC-8056), with 18 decimals, or `undefined`
  * for every other token. Whether a token has one is asked once; its multiplier is read again once
  * the one in `erc20ScaledUiAmountStore` is older than `maxAgeMillis`, by default the balance refresh
- * interval: pass `0` for a read right before signing. Rejects when the token cannot be read, rather
- * than counting it as unscaled.
+ * interval: pass `0` for a read right before signing. Of reads that overlap, the one that began last
+ * counts, also for the calls of the others. Rejects when the token cannot be read, rather than
+ * counting it as unscaled.
  */
 export const loadErc20ScaledUiAmount = async ({
 	token,
@@ -55,6 +56,9 @@ export const loadErc20ScaledUiAmount = async ({
 		return;
 	}
 
+	// When the read begins rather than when it answers: reads can answer out of order.
+	const readAt = Date.now();
+
 	const multiplier = await uiMultiplier({ address });
 
 	// A multiplier of zero would state every amount as none, and send nothing for any amount typed.
@@ -62,9 +66,10 @@ export const loadErc20ScaledUiAmount = async ({
 		throw new Error(`The scaled UI amount multiplier of ${address} cannot be read.`);
 	}
 
-	erc20ScaledUiAmountStore.set({ tokenId, multiplier });
+	erc20ScaledUiAmountStore.set({ tokenId, multiplier, readAt });
 
-	return multiplier;
+	// A read that began later can have answered first: the store then kept its multiplier, the newer.
+	return get(erc20ScaledUiAmountStore)[tokenId] ?? undefined;
 };
 
 /**

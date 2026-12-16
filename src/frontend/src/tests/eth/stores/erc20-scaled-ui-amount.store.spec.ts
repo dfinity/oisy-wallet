@@ -34,7 +34,7 @@ describe('erc20-scaled-ui-amount.store', () => {
 		expect(get(erc20ScaledUiAmountStore)[otherTokenId]).toBeNull();
 	});
 
-	it('should note when it received each read, also a read that changes nothing', () => {
+	it('should note when each read began, now when not given, also for a read that changes nothing', () => {
 		erc20ScaledUiAmountStore.set({ tokenId, multiplier: fourfold });
 
 		expect(erc20ScaledUiAmountStore.receivedAt(tokenId)).toBe(now);
@@ -44,6 +44,37 @@ describe('erc20-scaled-ui-amount.store', () => {
 		erc20ScaledUiAmountStore.set({ tokenId, multiplier: fourfold });
 
 		expect(erc20ScaledUiAmountStore.receivedAt(tokenId)).toBe(now + 1_000);
+
+		erc20ScaledUiAmountStore.set({ tokenId, multiplier: fourfold, readAt: now + 1_500 });
+
+		expect(erc20ScaledUiAmountStore.receivedAt(tokenId)).toBe(now + 1_500);
+	});
+
+	it('should ignore a read that began before the one it holds', () => {
+		erc20ScaledUiAmountStore.set({ tokenId, multiplier: 2n * fourfold, readAt: now });
+		erc20ScaledUiAmountStore.set({ tokenId, multiplier: fourfold, readAt: now - 1 });
+
+		expect(get(erc20ScaledUiAmountStore)[tokenId]).toBe(2n * fourfold);
+		expect(erc20ScaledUiAmountStore.receivedAt(tokenId)).toBe(now);
+	});
+
+	it('should take a read that began at the same time as the one it holds, or later', () => {
+		erc20ScaledUiAmountStore.set({ tokenId, multiplier: fourfold, readAt: now });
+		erc20ScaledUiAmountStore.set({ tokenId, multiplier: 2n * fourfold, readAt: now });
+
+		expect(get(erc20ScaledUiAmountStore)[tokenId]).toBe(2n * fourfold);
+
+		erc20ScaledUiAmountStore.set({ tokenId, multiplier: 3n * fourfold, readAt: now + 1 });
+
+		expect(get(erc20ScaledUiAmountStore)[tokenId]).toBe(3n * fourfold);
+		expect(erc20ScaledUiAmountStore.receivedAt(tokenId)).toBe(now + 1);
+	});
+
+	it('should order the reads of each token on their own', () => {
+		erc20ScaledUiAmountStore.set({ tokenId, multiplier: fourfold, readAt: now });
+		erc20ScaledUiAmountStore.set({ tokenId: otherTokenId, multiplier: null, readAt: now - 1 });
+
+		expect(get(erc20ScaledUiAmountStore)[otherTokenId]).toBeNull();
 	});
 
 	it('should notify its readers of a change only', () => {

@@ -116,6 +116,56 @@ describe('erc20-scaled-ui-amount.services', () => {
 			expect(mockUiMultiplier).toHaveBeenCalledTimes(2);
 		});
 
+		it('should keep the read that began last, also for an older read that answers after it', async () => {
+			await loadErc20ScaledUiAmount({ token });
+
+			const olderRead = Promise.withResolvers<bigint>();
+			const newerRead = Promise.withResolvers<bigint>();
+
+			mockUiMultiplier
+				.mockReturnValueOnce(olderRead.promise)
+				.mockReturnValueOnce(newerRead.promise);
+
+			vi.setSystemTime(now + 1_000);
+
+			const older = loadErc20ScaledUiAmount({ token, maxAgeMillis: 0 });
+
+			vi.setSystemTime(now + 2_000);
+
+			const newer = loadErc20ScaledUiAmount({ token, maxAgeMillis: 0 });
+
+			newerRead.resolve(2n * fourfold);
+
+			await expect(newer).resolves.toBe(2n * fourfold);
+
+			olderRead.resolve(fourfold);
+
+			await expect(older).resolves.toBe(2n * fourfold);
+
+			expect(get(erc20ScaledUiAmountStore)[token.id]).toBe(2n * fourfold);
+			expect(erc20ScaledUiAmountStore.receivedAt(token.id)).toBe(now + 2_000);
+		});
+
+		it('should note when the read began rather than when it answered', async () => {
+			await loadErc20ScaledUiAmount({ token });
+
+			const read = Promise.withResolvers<bigint>();
+
+			mockUiMultiplier.mockReturnValueOnce(read.promise);
+
+			vi.setSystemTime(now + 1_000);
+
+			const load = loadErc20ScaledUiAmount({ token, maxAgeMillis: 0 });
+
+			vi.setSystemTime(now + 2_000);
+
+			read.resolve(fourfold);
+
+			await load;
+
+			expect(erc20ScaledUiAmountStore.receivedAt(token.id)).toBe(now + 1_000);
+		});
+
 		it('should reject, and keep nothing, when the token does not say whether it scales', async () => {
 			mockSupportsScaledUiAmount.mockRejectedValue(new Error('no answer'));
 
