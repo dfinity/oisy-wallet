@@ -4,8 +4,8 @@
 //!
 //! New lists are checked against the bound when they are written, but lists written before it may
 //! still hold more. This goes through every list in timer batches after an upgrade. A list keeps
-//! its tokens and their versions: only the entries go. The wallet does not write such entries
-//! itself, so it gives none of them up.
+//! its tokens and their versions; only the URL entries go, no matter which caller added them.
+//! The wallet can write back existing entries when saving other token preferences.
 //!
 //! TODO: remove this module and its start in `post_upgrade` once every canister has been upgraded
 //! past the release that ships it.
