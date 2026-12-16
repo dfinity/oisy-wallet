@@ -1073,6 +1073,23 @@ describe('EthWalletConnectSendReview', () => {
 			expect(container.querySelector('#swap-receive')).toHaveTextContent('2.175614 USDC');
 		});
 
+		it('should state no amounts of the swap, only its fee, when a token cannot be read', async () => {
+			vi.mocked(loadErc20ScaledUiAmount).mockRejectedValue(new Error('no multiplier'));
+
+			const { findByTestId, getByRole, container } = renderSwap(
+				encodeUniswapEurcToUsdc({ deadline: inAnHour() })
+			);
+
+			await expect(
+				findByTestId('wallet-connect-unverifiable-erc20-warning')
+			).resolves.toBeInTheDocument();
+
+			expect(container.querySelector('#swap-pay')).not.toBeInTheDocument();
+			expect(container.querySelector('#swap-receive')).not.toBeInTheDocument();
+			expect(getByRole('group', { name: en.fee.text.fee })).toBeInTheDocument();
+			expect(getByRole('button', { name: en.core.text.approve })).toBeDisabled();
+		});
+
 		it('should state what the swap pays, what it receives at least and until when', () => {
 			const deadline = inAnHour();
 

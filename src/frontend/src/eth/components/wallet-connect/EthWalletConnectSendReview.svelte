@@ -657,6 +657,8 @@
 				<LoaderSpinner inline size="small" />
 				<span class="sr-only">{$i18n.init.info.hold_loading}</span>
 			</div>
+		{:else if activeTab === 'summary' && scaledUiAmountsFailed && nonNullish(swap)}
+			{@render fee()}
 		{:else if activeTab === 'summary' && scaledUiAmountsUnread && !scaledUiAmountsFailed}
 			<div class="mb-4" data-tid="wallet-connect-scaled-ui-amount-loading" role="status">
 				<LoaderSpinner inline size="small" />
