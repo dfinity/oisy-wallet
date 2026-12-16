@@ -19,6 +19,10 @@ import {
 } from '$lib/enums/plausible';
 import { TokenCategoryTagValue, TokenTagType } from '$lib/enums/token-tag';
 import { trackEvent } from '$lib/services/analytics.services';
+import {
+	acceptCustomTokensRefresh,
+	startCustomTokensRefresh
+} from '$lib/services/custom-tokens-refresh.services';
 import * as toastsStore from '$lib/stores/toasts.store';
 import { toastsError } from '$lib/stores/toasts.store';
 import { mockAuthStore } from '$tests/mocks/auth.mock';
@@ -415,6 +419,77 @@ describe('erc1155.services', () => {
 					data: expect.objectContaining({ address: mockEthAddress, enabled: false })
 				}
 			]);
+		});
+
+		describe('with a superseded run', () => {
+			const mockKeptMetadata = vi.fn();
+
+			let older: number;
+			let newer: number;
+
+			beforeEach(() => {
+				older = startCustomTokensRefresh();
+				newer = startCustomTokensRefresh();
+
+				acceptCustomTokensRefresh(newer);
+
+				mockKeptMetadata.mockResolvedValue({ name: 'Collection', symbol: 'COL' });
+
+				vi.spyOn(alchemyProvidersModule, 'alchemyProviders').mockReturnValue({
+					getContractMetadata: mockKeptMetadata
+				} as unknown as AlchemyProvider);
+			});
+
+			it('should keep the response of the newest refresh when a superseded run loads another list', async () => {
+				await processCustomTokens({
+					identity: mockIdentity,
+					certified: false,
+					tokens: [mockCustomTokensErc1155[0]],
+					refresh: newer
+				});
+
+				await processCustomTokens({
+					identity: mockIdentity,
+					certified: false,
+					tokens: [],
+					refresh: older
+				});
+
+				mockKeptMetadata.mockClear();
+
+				await processCustomTokens({
+					identity: mockIdentity,
+					certified: true,
+					tokens: [mockCustomTokensErc1155[0]],
+					refresh: newer
+				});
+
+				expect(mockKeptMetadata).not.toHaveBeenCalled();
+			});
+
+			it('should keep the response of the newest refresh when a superseded run fails', async () => {
+				await processCustomTokens({
+					identity: mockIdentity,
+					certified: false,
+					tokens: [mockCustomTokensErc1155[0]],
+					refresh: newer
+				});
+
+				vi.mocked(listCustomTokens).mockRejectedValueOnce(new Error('fail'));
+
+				await processCustomTokens({ identity: mockIdentity, certified: false, refresh: older });
+
+				mockKeptMetadata.mockClear();
+
+				await processCustomTokens({
+					identity: mockIdentity,
+					certified: true,
+					tokens: [mockCustomTokensErc1155[0]],
+					refresh: newer
+				});
+
+				expect(mockKeptMetadata).not.toHaveBeenCalled();
+			});
 		});
 	});
 });

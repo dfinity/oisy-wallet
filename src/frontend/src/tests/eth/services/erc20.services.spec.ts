@@ -18,6 +18,10 @@ import { erc20DefaultTokensStore } from '$eth/stores/erc20-default-tokens.store'
 import type { Erc20Metadata } from '$eth/types/erc20';
 import { listCustomTokens } from '$lib/api/backend.api';
 import { TokenCategoryTagValue, TokenTagType } from '$lib/enums/token-tag';
+import {
+	acceptCustomTokensRefresh,
+	startCustomTokensRefresh
+} from '$lib/services/custom-tokens-refresh.services';
 import * as toastsStore from '$lib/stores/toasts.store';
 import { toastsError, toastsErrorNoTrace } from '$lib/stores/toasts.store';
 import { mockAuthStore } from '$tests/mocks/auth.mock';
@@ -602,6 +606,88 @@ describe('erc20.services', () => {
 			expect(get(erc20CustomTokensStore)).toEqual([
 				{ certified: true, data: expect.objectContaining({ address, enabled: false }) }
 			]);
+		});
+
+		describe('with a superseded run', () => {
+			// Not a default token, so its metadata is loaded: a reused response loads none.
+			const mockKeptList: CustomToken[] = [
+				{
+					token: { Erc20: { token_address: mockEthAddress, chain_id: ETHEREUM_NETWORK.chainId } },
+					version: toNullable(1n),
+					enabled: true,
+					section: toNullable(),
+					allow_external_content_source: toNullable(),
+					allowed_external_content_source_urls: toNullable()
+				}
+			];
+			const mockKeptMetadata = vi.fn();
+
+			let older: number;
+			let newer: number;
+
+			beforeEach(() => {
+				older = startCustomTokensRefresh();
+				newer = startCustomTokensRefresh();
+
+				acceptCustomTokensRefresh(newer);
+
+				mockKeptMetadata.mockResolvedValue({ name: 'Token', symbol: 'TKN', decimals: 18 });
+
+				vi.spyOn(infuraProvidersModule, 'infuraErc20Providers').mockReturnValue({
+					metadata: mockKeptMetadata
+				} as unknown as InfuraErc20Provider);
+			});
+
+			it('should keep the response of the newest refresh when a superseded run loads another list', async () => {
+				await processCustomTokens({
+					identity: mockIdentity,
+					certified: false,
+					tokens: mockKeptList,
+					refresh: newer
+				});
+
+				await processCustomTokens({
+					identity: mockIdentity,
+					certified: false,
+					tokens: [],
+					refresh: older
+				});
+
+				mockKeptMetadata.mockClear();
+
+				await processCustomTokens({
+					identity: mockIdentity,
+					certified: true,
+					tokens: mockKeptList,
+					refresh: newer
+				});
+
+				expect(mockKeptMetadata).not.toHaveBeenCalled();
+			});
+
+			it('should keep the response of the newest refresh when a superseded run fails', async () => {
+				await processCustomTokens({
+					identity: mockIdentity,
+					certified: false,
+					tokens: mockKeptList,
+					refresh: newer
+				});
+
+				vi.mocked(listCustomTokens).mockRejectedValueOnce(new Error('fail'));
+
+				await processCustomTokens({ identity: mockIdentity, certified: false, refresh: older });
+
+				mockKeptMetadata.mockClear();
+
+				await processCustomTokens({
+					identity: mockIdentity,
+					certified: true,
+					tokens: mockKeptList,
+					refresh: newer
+				});
+
+				expect(mockKeptMetadata).not.toHaveBeenCalled();
+			});
 		});
 	});
 });

@@ -2,6 +2,10 @@ import type { CustomToken } from '$declarations/backend/backend.did';
 import { SOLANA_MAINNET_NETWORK } from '$env/networks/networks.sol.env';
 import { SOLANA_DEFAULT_DECIMALS } from '$env/tokens/tokens.sol.env';
 import { SPL_TOKENS } from '$env/tokens/tokens.spl.env';
+import {
+	acceptCustomTokensRefresh,
+	startCustomTokensRefresh
+} from '$lib/services/custom-tokens-refresh.services';
 import * as customTokensServices from '$lib/services/custom-tokens.services';
 import { i18n } from '$lib/stores/i18n.store';
 import * as toastsStore from '$lib/stores/toasts.store';
@@ -595,6 +599,71 @@ describe('spl.services', () => {
 
 			expect(get(splCustomTokensStore)).toEqual([]);
 			expect(toastsSpy).not.toHaveBeenCalled();
+		});
+
+		describe('with a superseded run', () => {
+			let older: number;
+			let newer: number;
+
+			beforeEach(() => {
+				older = startCustomTokensRefresh();
+				newer = startCustomTokensRefresh();
+
+				acceptCustomTokensRefresh(newer);
+			});
+
+			it('should keep the response of the newest refresh when a superseded run loads another list', async () => {
+				await processCustomTokens({
+					identity: mockIdentity,
+					certified: false,
+					tokens: mockListedTokens,
+					refresh: newer
+				});
+
+				await processCustomTokens({
+					identity: mockIdentity,
+					certified: false,
+					tokens: [],
+					refresh: older
+				});
+
+				vi.mocked(solanaApi.getTokenInfo).mockClear();
+
+				await processCustomTokens({
+					identity: mockIdentity,
+					certified: true,
+					tokens: mockListedTokens,
+					refresh: newer
+				});
+
+				expect(solanaApi.getTokenInfo).not.toHaveBeenCalled();
+			});
+
+			it('should keep the response of the newest refresh when a superseded run fails', async () => {
+				await processCustomTokens({
+					identity: mockIdentity,
+					certified: false,
+					tokens: mockListedTokens,
+					refresh: newer
+				});
+
+				vi.mocked(customTokensServices.loadNetworkCustomTokens).mockRejectedValueOnce(
+					new Error('fail')
+				);
+
+				await processCustomTokens({ identity: mockIdentity, certified: false, refresh: older });
+
+				vi.mocked(solanaApi.getTokenInfo).mockClear();
+
+				await processCustomTokens({
+					identity: mockIdentity,
+					certified: true,
+					tokens: mockListedTokens,
+					refresh: newer
+				});
+
+				expect(solanaApi.getTokenInfo).not.toHaveBeenCalled();
+			});
 		});
 	});
 });

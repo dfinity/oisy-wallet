@@ -227,21 +227,26 @@ export const processCustomTokens = async ({
 
 		const response = await loadCustomTokensWithMetadata({ ...rest, certified });
 
-		if (reuseQueryResponse) {
-			lastCustomTokensResponse = { tokens: rest.tokens, response };
-		}
-
+		// A superseded run leaves the kept response, like the store, to the newest refresh.
 		if (isCustomTokensRefreshSuperseded(rest.refresh)) {
 			return;
 		}
 
+		if (reuseQueryResponse) {
+			lastCustomTokensResponse = { tokens: rest.tokens, response };
+		}
+
 		loadCustomTokenData({ response, certified });
 	} catch (err: unknown) {
+		if (isCustomTokensRefreshSuperseded(rest.refresh)) {
+			return;
+		}
+
 		if (reuseQueryResponse) {
 			lastCustomTokensResponse = undefined;
 		}
 
-		if (certified && !isCustomTokensRefreshSuperseded(rest.refresh)) {
+		if (certified) {
 			onUpdateError({ error: err });
 		}
 	}

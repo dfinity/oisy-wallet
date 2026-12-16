@@ -28,6 +28,10 @@ import * as signerApiModule from '$lib/api/signer.api';
 import { signTransaction } from '$lib/api/signer.api';
 import { ProgressStepsStake, ProgressStepsUnstake } from '$lib/enums/progress-steps';
 import { TokenCategoryTagValue, TokenTagType } from '$lib/enums/token-tag';
+import {
+	acceptCustomTokensRefresh,
+	startCustomTokensRefresh
+} from '$lib/services/custom-tokens-refresh.services';
 import { saveCustomTokens } from '$lib/services/save-custom-tokens.services';
 import * as toastsStore from '$lib/stores/toasts.store';
 import { toastsError } from '$lib/stores/toasts.store';
@@ -566,6 +570,69 @@ describe('erc4626.services', () => {
 				expect(get(erc4626CustomTokensStore)).toEqual([
 					{ certified: true, data: expect.objectContaining({ address, enabled: false }) }
 				]);
+			});
+
+			describe('with a superseded run', () => {
+				let older: number;
+				let newer: number;
+
+				beforeEach(() => {
+					older = startCustomTokensRefresh();
+					newer = startCustomTokensRefresh();
+
+					acceptCustomTokensRefresh(newer);
+				});
+
+				it('should keep the response of the newest refresh when a superseded run loads another list', async () => {
+					await processCustomTokens({
+						identity: mockIdentity,
+						certified: false,
+						tokens: [mockCustomTokensErc4626[0]],
+						refresh: newer
+					});
+
+					await processCustomTokens({
+						identity: mockIdentity,
+						certified: false,
+						tokens: [],
+						refresh: older
+					});
+
+					vi.mocked(infuraErc4626ProvidersModule.infuraErc4626Providers).mockClear();
+
+					await processCustomTokens({
+						identity: mockIdentity,
+						certified: true,
+						tokens: [mockCustomTokensErc4626[0]],
+						refresh: newer
+					});
+
+					expect(infuraErc4626ProvidersModule.infuraErc4626Providers).not.toHaveBeenCalled();
+				});
+
+				it('should keep the response of the newest refresh when a superseded run fails', async () => {
+					await processCustomTokens({
+						identity: mockIdentity,
+						certified: false,
+						tokens: [mockCustomTokensErc4626[0]],
+						refresh: newer
+					});
+
+					vi.mocked(listCustomTokens).mockRejectedValueOnce(new Error('fail'));
+
+					await processCustomTokens({ identity: mockIdentity, certified: false, refresh: older });
+
+					vi.mocked(infuraErc4626ProvidersModule.infuraErc4626Providers).mockClear();
+
+					await processCustomTokens({
+						identity: mockIdentity,
+						certified: true,
+						tokens: [mockCustomTokensErc4626[0]],
+						refresh: newer
+					});
+
+					expect(infuraErc4626ProvidersModule.infuraErc4626Providers).not.toHaveBeenCalled();
+				});
 			});
 		});
 	});
