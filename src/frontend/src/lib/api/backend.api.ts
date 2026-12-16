@@ -18,7 +18,7 @@ import type {
 	PersonalNoteShareContent,
 	PublicTip,
 	SetTipSecretRequest,
-	SignOnramperWidgetUrlResponse,
+	SignOnramperWidgetUrlV2Response,
 	TipClaim,
 	TipClaimRequest,
 	TipDetails,
@@ -57,7 +57,7 @@ import type {
 	SaveUserNetworksSettings,
 	SaveUserTransactionsParams,
 	SetUserShowTestnetsParams,
-	SignOnramperWidgetUrlParams,
+	SignOnramperWidgetUrlV2Params,
 	UpdateActiveUserTransactionParams,
 	UpdateContactParams,
 	UpdateUserExperimentalFeatureSettings,
@@ -234,13 +234,13 @@ export const allowSigning = async ({
 	return allowSigning(params);
 };
 
-export const signOnramperWidgetUrl = async ({
+export const signOnramperWidgetUrlV2 = async ({
 	identity,
 	...params
-}: CanisterApiFunctionParams<SignOnramperWidgetUrlParams>): Promise<SignOnramperWidgetUrlResponse> => {
-	const { signOnramperWidgetUrl } = await backendCanister({ identity });
+}: CanisterApiFunctionParams<SignOnramperWidgetUrlV2Params>): Promise<SignOnramperWidgetUrlV2Response> => {
+	const { signOnramperWidgetUrlV2 } = await backendCanister({ identity });
 
-	return signOnramperWidgetUrl(params);
+	return signOnramperWidgetUrlV2(params);
 };
 
 export const addUserHiddenDappId = async ({

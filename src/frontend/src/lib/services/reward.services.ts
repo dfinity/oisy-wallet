@@ -37,6 +37,7 @@ import type {
 	UserRoleResult
 } from '$lib/types/reward';
 import type { ResultSuccess } from '$lib/types/utils';
+import { extractIIDelegationChain } from '$lib/utils/delegation.utils';
 import {
 	INITIAL_REWARD_RESULT,
 	isRewardsRateLimitedError,
@@ -348,6 +349,7 @@ const queryReferrerInfo = async (params: {
 }): Promise<ReferrerInfo> =>
 	await getReferrerInfoApi({
 		...params,
+		iiDelegationChain: extractIIDelegationChain(params.identity),
 		nullishIdentityErrorMessage: get(i18n).auth.error.no_internet_identity
 	});
 
@@ -408,6 +410,7 @@ const updateReferrer = async ({
 	await setReferrerApi({
 		identity,
 		referrerCode,
+		iiDelegationChain: extractIIDelegationChain(identity),
 		nullishIdentityErrorMessage: get(i18n).auth.error.no_internet_identity
 	});
 
