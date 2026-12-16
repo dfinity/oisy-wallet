@@ -16,12 +16,32 @@ interface LoadCustomTokensFromBackendParams {
 	// A failed IDB write rejects the load unless this is set: then it is only logged, and the list the
 	// backend returned is used anyway.
 	ignoreCacheWriteError?: boolean;
-	// The refresh the load belongs to: its rows are not published once a later refresh is accepted.
+	// The refresh the load belongs to: its rows are not published, nor its list cached, once a later
+	// refresh is accepted.
 	refresh?: number;
 }
 
 type LoadCustomTokensParams = LoadCustomTokensFromBackendParams & {
 	useCache?: boolean;
+};
+
+// The highest refresh that started a cache write. IndexedDB runs the writes in the order they are
+// created, and a write starts before its list is accepted, so a refresh writes only while it is not
+// superseded and no later refresh has started a write: the cache keeps the newest list.
+let lastCacheWriteRefresh = 0;
+
+const claimCacheWrite = (refresh: number | undefined): boolean => {
+	if (isNullish(refresh)) {
+		return true;
+	}
+
+	if (refresh < lastCacheWriteRefresh || isCustomTokensRefreshSuperseded(refresh)) {
+		return false;
+	}
+
+	lastCacheWriteRefresh = refresh;
+
+	return true;
 };
 
 const loadCustomTokensFromBackend = async ({
@@ -37,7 +57,7 @@ const loadCustomTokensFromBackend = async ({
 
 	try {
 		// Caching the custom tokens in the IDB if update call
-		if (certified && tokens.length > 0) {
+		if (certified && tokens.length > 0 && claimCacheWrite(refresh)) {
 			await setIdbAllCustomTokens({ identity, tokens });
 		}
 	} catch (err: unknown) {

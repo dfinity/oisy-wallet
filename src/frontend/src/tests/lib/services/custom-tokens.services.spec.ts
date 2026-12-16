@@ -1,5 +1,6 @@
 import { listCustomTokens } from '$lib/api/backend.api';
 import * as idbTokensApi from '$lib/api/idb-tokens.api';
+import { startCustomTokensRefresh } from '$lib/services/custom-tokens-refresh.services';
 import { loadNetworkCustomTokens } from '$lib/services/custom-tokens.services';
 import { backendCustomTokens } from '$lib/stores/backend-custom-tokens.store';
 import { mockCustomTokens } from '$tests/mocks/custom-tokens.mock';
@@ -101,6 +102,34 @@ describe('custom-tokens.services', () => {
 				...mockParams,
 				certified: false
 			});
+
+			expect(mockSetIdbTokens).not.toHaveBeenCalled();
+		});
+
+		it('should set the IDB tokens for the newest refresh', async () => {
+			await loadNetworkCustomTokens({ ...mockParams, refresh: acceptedCustomTokensRefresh() });
+
+			expect(mockSetIdbTokens).toHaveBeenCalledExactlyOnceWith({
+				identity: mockIdentity,
+				tokens: mockCustomTokens
+			});
+		});
+
+		it('should not set the IDB tokens for a superseded refresh', async () => {
+			await loadNetworkCustomTokens({ ...mockParams, refresh: supersededCustomTokensRefresh() });
+
+			expect(mockSetIdbTokens).not.toHaveBeenCalled();
+		});
+
+		it('should not set the IDB tokens for a refresh once a later refresh has started writing them', async () => {
+			const older = startCustomTokensRefresh();
+			const newer = startCustomTokensRefresh();
+
+			await loadNetworkCustomTokens({ ...mockParams, refresh: newer });
+
+			mockSetIdbTokens.mockClear();
+
+			await loadNetworkCustomTokens({ ...mockParams, refresh: older });
 
 			expect(mockSetIdbTokens).not.toHaveBeenCalled();
 		});
