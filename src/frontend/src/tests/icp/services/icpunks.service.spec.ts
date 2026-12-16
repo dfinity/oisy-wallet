@@ -17,7 +17,7 @@ import { parseTokenId } from '$lib/validation/token.validation';
 import { mockAuthStore } from '$tests/mocks/auth.mock';
 import { mockCustomTokensIcPunks } from '$tests/mocks/custom-tokens.mock';
 import en from '$tests/mocks/i18n.mock';
-import { mockIdentity } from '$tests/mocks/identity.mock';
+import { mockIdentity, mockPrincipal } from '$tests/mocks/identity.mock';
 import {
 	acceptedCustomTokensRefresh,
 	supersededCustomTokensRefresh
@@ -46,6 +46,13 @@ describe('icpunks.services', () => {
 			}
 		}
 	];
+
+	// Not a built-in collection, so its metadata is fetched.
+	const [mockBuiltInIcPunksToken] = mockCustomTokensIcPunks;
+	const mockFetchedIcPunksToken: CustomToken = {
+		...mockBuiltInIcPunksToken,
+		token: { IcPunks: { canister_id: mockPrincipal } }
+	};
 
 	describe('loadIcPunksTokens', () => {
 		beforeEach(() => {
@@ -321,6 +328,19 @@ describe('icpunks.services', () => {
 			expect(get(icPunksCustomTokensStore)).toEqual([]);
 			expect(toastsError).not.toHaveBeenCalled();
 		});
+
+		it('should leave the error of a failed metadata load to a later refresh', async () => {
+			vi.mocked(collectionMetadata).mockRejectedValue(new Error('fail'));
+
+			await processCustomTokens({
+				identity: mockIdentity,
+				certified: true,
+				tokens: [mockFetchedIcPunksToken],
+				refresh: supersededCustomTokensRefresh()
+			});
+
+			expect(toastsError).not.toHaveBeenCalled();
+		});
 	});
 
 	describe('loadCustomTokens for a refresh', () => {
@@ -367,6 +387,20 @@ describe('icpunks.services', () => {
 			await new Promise((resolve) => setTimeout(resolve, 0));
 
 			expect(get(icPunksCustomTokensStore)).toEqual([]);
+			expect(toastsError).not.toHaveBeenCalled();
+		});
+
+		it('should leave the error of a failed metadata load to a later refresh', async () => {
+			vi.mocked(collectionMetadata).mockRejectedValue(new Error('fail'));
+
+			await loadCustomTokens({
+				identity: mockIdentity,
+				tokens: [mockFetchedIcPunksToken],
+				refresh: supersededCustomTokensRefresh()
+			});
+
+			await new Promise((resolve) => setTimeout(resolve, 0));
+
 			expect(toastsError).not.toHaveBeenCalled();
 		});
 	});

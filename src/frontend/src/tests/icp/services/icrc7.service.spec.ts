@@ -303,6 +303,19 @@ describe('icrc7.services', () => {
 			expect(get(icrc7CustomTokensStore)).toEqual([]);
 			expect(toastsError).not.toHaveBeenCalled();
 		});
+
+		it('should leave the error of a failed metadata load to a later refresh', async () => {
+			vi.mocked(collectionMetadata).mockRejectedValue(new Error('fail'));
+
+			await processCustomTokens({
+				identity: mockIdentity,
+				certified: true,
+				tokens: mockCustomTokensIcrc7,
+				refresh: supersededCustomTokensRefresh()
+			});
+
+			expect(toastsError).not.toHaveBeenCalled();
+		});
 	});
 
 	describe('loadCustomTokens for a refresh', () => {
@@ -349,6 +362,20 @@ describe('icrc7.services', () => {
 			await new Promise((resolve) => setTimeout(resolve, 0));
 
 			expect(get(icrc7CustomTokensStore)).toEqual([]);
+			expect(toastsError).not.toHaveBeenCalled();
+		});
+
+		it('should leave the error of a failed metadata load to a later refresh', async () => {
+			vi.mocked(collectionMetadata).mockRejectedValue(new Error('fail'));
+
+			await loadCustomTokens({
+				identity: mockIdentity,
+				tokens: mockCustomTokensIcrc7,
+				refresh: supersededCustomTokensRefresh()
+			});
+
+			await new Promise((resolve) => setTimeout(resolve, 0));
+
 			expect(toastsError).not.toHaveBeenCalled();
 		});
 	});

@@ -54,7 +54,7 @@ export const loadCustomTokens = ({
 	refresh
 }: Omit<LoadCustomTokenParams, 'certified'>): Promise<void> =>
 	queryAndUpdate<Icrc7CustomToken[]>({
-		request: (params) => loadCustomTokensWithMetadata({ ...params, useCache, tokens }),
+		request: (params) => loadCustomTokensWithMetadata({ ...params, useCache, tokens, refresh }),
 		onLoad: (params) => {
 			if (isCustomTokensRefreshSuperseded(refresh)) {
 				return;
