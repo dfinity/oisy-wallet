@@ -9,6 +9,7 @@ import { isTokenErc20 } from '$eth/utils/erc20.utils';
 import { WALLET_TIMER_INTERVAL_MILLIS, ZERO } from '$lib/constants/app.constants';
 import { i18n } from '$lib/stores/i18n.store';
 import type { Token, TokenId } from '$lib/types/token';
+import { replacePlaceholders } from '$lib/utils/i18n.utils';
 import { isNullish, nonNullish } from '@dfinity/utils';
 import { get } from 'svelte/store';
 
@@ -62,8 +63,14 @@ export const loadErc20ScaledUiAmount = async ({
 	const multiplier = await uiMultiplier({ address });
 
 	// A multiplier of zero would state every amount as none, and send nothing for any amount typed.
+	// The message can reach a toast, so it is the user's language; the contract is the cause.
 	if (multiplier <= ZERO) {
-		throw new Error(`The scaled UI amount multiplier of ${address} cannot be read.`);
+		throw new Error(
+			replacePlaceholders(get(i18n).send.error.scaled_ui_amount_unreadable, {
+				$symbol: token.symbol
+			}),
+			{ cause: address }
+		);
 	}
 
 	erc20ScaledUiAmountStore.set({ tokenId, multiplier, readAt });

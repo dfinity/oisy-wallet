@@ -1220,6 +1220,7 @@
 			"no_pending_bitcoin_transaction": "Beim Laden der ausstehenden Bitcoin-Transaktionen ist ein Fehler aufgetreten. Bitte versuchen Sie es später erneut.",
 			"unexpected_utxos_fee": "Beim Berechnen der Transaktionsgebühr ist ein Fehler aufgetreten.",
 			"unable_to_retrieve_amount": "n/v (Betrag konnte nicht abgerufen werden)",
+			"scaled_ui_amount_unreadable": "Der Betrag von $symbol konnte nicht aus seinem Vertrag gelesen werden.",
 			"ethereum_insufficient_funds": "",
 			"ethereum_out_of_gas": "Ihre Sendung ist fehlgeschlagen, weil sie mehr Gas benötigte als geschätzt. Ihr Guthaben ist weiterhin in Ihrer Wallet, aber das Netzwerk hat für die fehlgeschlagene Transaktion möglicherweise dennoch eine Gebühr berechnet. Versuchen Sie es erneut.",
 			"ethereum_out_of_gas_gas": "Gesendetes Gas: $gasSent · Benötigtes Gas: $gasNeeded",

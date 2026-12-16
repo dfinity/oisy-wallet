@@ -1220,6 +1220,7 @@
 			"no_pending_bitcoin_transaction": "保留中のBitcoinトランザクションの読み込み中にエラーが発生しました。後ほど再度お試しください。",
 			"unexpected_utxos_fee": "トランザクション手数料の計算中にエラーが発生しました。",
 			"unable_to_retrieve_amount": "n/a（取得できません）",
+			"scaled_ui_amount_unreadable": "$symbol の金額をコントラクトから読み取れませんでした。",
 			"ethereum_insufficient_funds": "",
 			"ethereum_out_of_gas": "見積もりより多くのガスが必要だったため、送信に失敗しました。資金はウォレットに残っていますが、失敗したトランザクションに対してネットワーク手数料が請求された可能性があります。もう一度お試しください。",
 			"ethereum_out_of_gas_gas": "送信したガス: $gasSent · 必要なガス: $gasNeeded",

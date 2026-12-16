@@ -15,6 +15,7 @@ import {
 import { erc20ScaledUiAmountStore } from '$eth/stores/erc20-scaled-ui-amount.store';
 import { WALLET_TIMER_INTERVAL_MILLIS, ZERO } from '$lib/constants/app.constants';
 import en from '$lib/i18n/en.json';
+import { replacePlaceholders } from '$lib/utils/i18n.utils';
 import { parseTokenId } from '$lib/validation/token.validation';
 import { mockValidErc20Token } from '$tests/mocks/erc20-tokens.mock';
 import { mockEthAddress } from '$tests/mocks/eth.mock';
@@ -176,10 +177,15 @@ describe('erc20-scaled-ui-amount.services', () => {
 			expect(get(erc20ScaledUiAmountStore)[token.id]).toBeUndefined();
 		});
 
-		it('should reject a multiplier of zero', async () => {
+		it("should reject a multiplier of zero in the user's language, the contract as its cause", async () => {
 			mockUiMultiplier.mockResolvedValue(ZERO);
 
-			await expect(loadErc20ScaledUiAmount({ token })).rejects.toThrow();
+			const load = loadErc20ScaledUiAmount({ token });
+
+			await expect(load).rejects.toThrow(
+				replacePlaceholders(en.send.error.scaled_ui_amount_unreadable, { $symbol: token.symbol })
+			);
+			await expect(load).rejects.toHaveProperty('cause', token.address);
 
 			expect(get(erc20ScaledUiAmountStore)[token.id]).toBeUndefined();
 		});
