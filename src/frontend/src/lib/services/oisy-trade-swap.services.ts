@@ -51,6 +51,7 @@ import {
 import {
 	findOisyTradePair,
 	oisyTradeAmountObjection,
+	oisyTradeObjectionMinimum,
 	oisyTradeSupportedSourceTokens,
 	resolveOisyTradeOrder,
 	toOisyTradeCandidSide,
@@ -119,7 +120,8 @@ const takerFeeAmount = ({ gross, takerFeeBps }: { gross: bigint; takerFeeBps: nu
  * independently, so it costs no sibling its offer.
  *
  * The book is fetched last, after every disqualification that does not need it, so
- * neither an unquotable pair nor an unorderable amount costs a canister call.
+ * an unquotable pair costs no canister call. An amount the pair alone refuses still
+ * fetches it: only the book can tell whether any amount would get an offer.
  */
 export const fetchOisyTradeQuote = async ({
 	identity,
@@ -147,14 +149,10 @@ export const fetchOisyTradeQuote = async ({
 		return { ok: false };
 	}
 
-	// The two objections the pair settles on its own — a Sell below one lot, a Buy
-	// spending less than `min_notional`. Both are certain, so asking before the
-	// fetch spares a canister query on every keystroke and every 5s re-quote tick
-	// for an amount no book could rescue. The same function answers the form's
-	// empty-offer-list message, which is why the two cannot come to disagree.
-	if (nonNullish(oisyTradeAmountObjection({ sourceToken, amount: sourceAmount, pair }))) {
-		return { ok: false };
-	}
+	// The two objections the pair settles on its own — a Sell below one lot on a pair
+	// with no floor, a Buy spending less than `min_notional`. Both are certain, so the
+	// walk is skipped; the book still says what to name.
+	const objection = oisyTradeAmountObjection({ sourceToken, amount: sourceAmount, pair });
 
 	// `limit` unset takes the canister's 100 levels per side. A walk that runs out
 	// of levels reports a book too thin, which is pessimistic rather than wrong on a
@@ -167,6 +165,45 @@ export const fetchOisyTradeQuote = async ({
 		nullishIdentityErrorMessage: get(i18n).auth.error.no_internet_identity
 	});
 
+	const pairView = toPairView(pair);
+
+	// Both destination-denominated fees come out of what the user receives: the
+	// venue withholds its taker fee from the credited transfer, and `withdraw`
+	// deducts the ledger fee from the amount it pays out.
+	const settle = (gross: bigint): { takerFee: bigint; receiveAmount: bigint } => {
+		const takerFee = takerFeeAmount({ gross, takerFeeBps: pairView.takerFeeBps });
+
+		return { takerFee, receiveAmount: gross - takerFee - destinationLedgerFee };
+	};
+
+	// A minimum comes from the book alone, which knows no fees. It is named only where an
+	// order at `orderAmount` would leave the user something, or entering it would still be
+	// refused below, for receiving nothing.
+	const rejectNaming = ({
+		minSourceAmount,
+		orderAmount = minSourceAmount
+	}: {
+		minSourceAmount?: bigint;
+		orderAmount?: bigint;
+	}): OisyTradeQuoteResult => {
+		if (isNullish(minSourceAmount) || isNullish(orderAmount)) {
+			return { ok: false };
+		}
+
+		const atMinimum = resolveOisyTradeOrder({ sourceToken, amount: orderAmount, depth, pair });
+
+		return atMinimum.ok && settle(atMinimum.gross).receiveAmount > ZERO
+			? { ok: false, minSourceAmount }
+			: { ok: false };
+	};
+
+	// The walk would refuse the amount anyway, but what to name still depends on the book:
+	// the floor or the lot, one lot's cost where that is above a Buy's floor, or nothing
+	// where no order would fill at all.
+	if (nonNullish(objection)) {
+		return rejectNaming(oisyTradeObjectionMinimum({ sourceToken, depth, pair }) ?? {});
+	}
+
 	const resolution = resolveOisyTradeOrder({
 		sourceToken,
 		amount: sourceAmount,
@@ -175,19 +212,12 @@ export const fetchOisyTradeQuote = async ({
 	});
 
 	if (!resolution.ok) {
-		return { ok: false };
+		return rejectNaming(resolution);
 	}
 
 	const { order, gross } = resolution;
 
-	const pairView = toPairView(pair);
-
-	const takerFee = takerFeeAmount({ gross, takerFeeBps: pairView.takerFeeBps });
-
-	// Both destination-denominated fees come out of what the user receives: the
-	// venue withholds its taker fee from the credited transfer, and `withdraw`
-	// deducts the ledger fee from the amount it pays out.
-	const receiveAmount = gross - takerFee - destinationLedgerFee;
+	const { takerFee, receiveAmount } = settle(gross);
 
 	if (receiveAmount <= ZERO) {
 		return { ok: false };

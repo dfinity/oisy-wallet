@@ -1488,6 +1488,8 @@
 			"swap_button": "지금 스왑",
 			"swap_is_not_offered": "이 스왑은 현재 제공되지 않습니다.",
 			"icp_swap_pool_paused_info": "ICPSwap이 이 쌍의 풀을 일시 중지했습니다. 나중에 다시 시도해 주세요.",
+			"oisy_trade_minimum_info": "OISY Trade의 최소 금액은 $amount $symbol입니다.",
+			"oisy_trade_rounding_minimum_info": "현재 가격과 반올림을 반영한 OISY Trade의 최소 금액은 $amount $symbol입니다.",
 			"swap_amount_too_low": "",
 			"swap_amount_too_low_minimum": "",
 			"executing_transaction": "트랜잭션 실행 중...",

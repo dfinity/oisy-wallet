@@ -118,13 +118,14 @@ export interface OisyTradeQuote {
 /**
  * A quote, or nothing.
  *
- * Rejection carries no reason: the fan-out only transports offers, so nothing
- * downstream could read one. The form explains an empty offer list from the pair
- * instead (`oisyTradeAmountObjection`), which is the only explanation available
- * without awaiting the order book. A rejection is still distinct from a throw —
- * "no offer" must not reach the per-provider error analytics.
+ * Rejection carries no reason, only `minSourceAmount`: the amount from which OISY
+ * Trade would offer, when the typed amount falls short of it at the book's prices.
+ * It is the only explanation the form gives for OISY Trade's empty offer list. A
+ * rejection is still distinct from a throw — "no offer" must not reach the
+ * per-provider error analytics.
  */
-export type OisyTradeQuoteResult = { ok: true; quote: OisyTradeQuote } | { ok: false };
+export type OisyTradeQuoteResult =
+	{ ok: true; quote: OisyTradeQuote } | { ok: false; minSourceAmount?: bigint };
 
 export interface OisyTradeSwapDetails {
 	// Itemized, never summed: the three fees are denominated in two different
