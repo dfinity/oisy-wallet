@@ -149,6 +149,30 @@ describe('erc20-scaled-ui-amount.services', () => {
 			expect(erc20ScaledUiAmountStore.receivedAt(token.id)).toBe(now + 2_000);
 		});
 
+		it('should keep the read that began last, also of two begun in the same millisecond', async () => {
+			await loadErc20ScaledUiAmount({ token });
+
+			const olderRead = Promise.withResolvers<bigint>();
+			const newerRead = Promise.withResolvers<bigint>();
+
+			mockUiMultiplier
+				.mockReturnValueOnce(olderRead.promise)
+				.mockReturnValueOnce(newerRead.promise);
+
+			const older = loadErc20ScaledUiAmount({ token, maxAgeMillis: 0 });
+			const newer = loadErc20ScaledUiAmount({ token, maxAgeMillis: 0 });
+
+			newerRead.resolve(2n * fourfold);
+
+			await expect(newer).resolves.toBe(2n * fourfold);
+
+			olderRead.resolve(fourfold);
+
+			await expect(older).resolves.toBe(2n * fourfold);
+
+			expect(get(erc20ScaledUiAmountStore)[token.id]).toBe(2n * fourfold);
+		});
+
 		it('should note when the read began rather than when it answered', async () => {
 			await loadErc20ScaledUiAmount({ token });
 

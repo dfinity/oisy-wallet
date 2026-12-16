@@ -51,14 +51,27 @@ describe('erc20-scaled-ui-amount.store', () => {
 	});
 
 	it('should ignore a read that began before the one it holds', () => {
-		erc20ScaledUiAmountStore.set({ tokenId, multiplier: 2n * fourfold, readAt: now });
-		erc20ScaledUiAmountStore.set({ tokenId, multiplier: fourfold, readAt: now - 1 });
+		const older = erc20ScaledUiAmountStore.nextRead();
+		const newer = erc20ScaledUiAmountStore.nextRead();
+
+		erc20ScaledUiAmountStore.set({ tokenId, multiplier: 2n * fourfold, readAt: now, read: newer });
+		erc20ScaledUiAmountStore.set({ tokenId, multiplier: fourfold, readAt: now - 1, read: older });
 
 		expect(get(erc20ScaledUiAmountStore)[tokenId]).toBe(2n * fourfold);
 		expect(erc20ScaledUiAmountStore.receivedAt(tokenId)).toBe(now);
 	});
 
-	it('should take a read that began at the same time as the one it holds, or later', () => {
+	it('should order two reads begun in the same millisecond by when they began, not as they answer', () => {
+		const older = erc20ScaledUiAmountStore.nextRead();
+		const newer = erc20ScaledUiAmountStore.nextRead();
+
+		erc20ScaledUiAmountStore.set({ tokenId, multiplier: 2n * fourfold, readAt: now, read: newer });
+		erc20ScaledUiAmountStore.set({ tokenId, multiplier: fourfold, readAt: now, read: older });
+
+		expect(get(erc20ScaledUiAmountStore)[tokenId]).toBe(2n * fourfold);
+	});
+
+	it('should take a read that began after the one it holds', () => {
 		erc20ScaledUiAmountStore.set({ tokenId, multiplier: fourfold, readAt: now });
 		erc20ScaledUiAmountStore.set({ tokenId, multiplier: 2n * fourfold, readAt: now });
 
@@ -71,8 +84,15 @@ describe('erc20-scaled-ui-amount.store', () => {
 	});
 
 	it('should order the reads of each token on their own', () => {
+		const older = erc20ScaledUiAmountStore.nextRead();
+
 		erc20ScaledUiAmountStore.set({ tokenId, multiplier: fourfold, readAt: now });
-		erc20ScaledUiAmountStore.set({ tokenId: otherTokenId, multiplier: null, readAt: now - 1 });
+		erc20ScaledUiAmountStore.set({
+			tokenId: otherTokenId,
+			multiplier: null,
+			readAt: now - 1,
+			read: older
+		});
 
 		expect(get(erc20ScaledUiAmountStore)[otherTokenId]).toBeNull();
 	});

@@ -57,8 +57,10 @@ export const loadErc20ScaledUiAmount = async ({
 		return;
 	}
 
-	// When the read begins rather than when it answers: reads can answer out of order.
+	// When the read begins rather than when it answers: reads can answer out of order. Its order tells
+	// apart two reads begun within one millisecond, which share the time.
 	const readAt = Date.now();
+	const read = erc20ScaledUiAmountStore.nextRead();
 
 	const multiplier = await uiMultiplier({ address });
 
@@ -73,7 +75,7 @@ export const loadErc20ScaledUiAmount = async ({
 		);
 	}
 
-	erc20ScaledUiAmountStore.set({ tokenId, multiplier, readAt });
+	erc20ScaledUiAmountStore.set({ tokenId, multiplier, readAt, read });
 
 	// A read that began later can have answered first: the store then kept its multiplier, the newer.
 	return get(erc20ScaledUiAmountStore)[tokenId] ?? undefined;
