@@ -132,6 +132,9 @@ type WalletConnectSignTransactionParams = WalletConnectExecuteParams & {
 	// the keys signing for a multisig. Only the run shows such a call, and the decode already has it,
 	// for the same reason.
 	signsForMultisig: boolean;
+	// Whether the run pays into a token account of the user's that someone else can close. Only the
+	// run reads who can close an account, and the decode already has it, for the same reason.
+	paysAccountOthersCanClose: boolean;
 	// Whether the run hands the user's wallet to another program. A program can make that assignment
 	// inside its own call, where only the run shows it, and the review already has the run, so it is
 	// handed on for the same reason the simulated flag is.
@@ -211,6 +214,7 @@ export const decode = async ({
 		opensAccountBeyondRent,
 		keepsBatchWhole,
 		signsForMultisig,
+		paysAccountOthersCanClose,
 		createdMints = {},
 		rescaledMints = []
 	} = simulation ?? {};
@@ -369,6 +373,7 @@ export const decode = async ({
 		...(opensAccountBeyondRent === true && { opensAccountBeyondRent }),
 		...(keepsBatchWhole === true && { keepsBatchWhole }),
 		...(signsForMultisig === true && { signsForMultisig }),
+		...(paysAccountOthersCanClose === true && { paysAccountOthersCanClose }),
 		...(feePaidByOthers && { feePaidByOthers }),
 		// For this review alone, laid over what the store holds: the request may never run, and the
 		// store keeps only what the network answered.
@@ -625,6 +630,7 @@ export const sign = ({
 	opensAccountBeyondRent,
 	keepsBatchWhole,
 	signsForMultisig,
+	paysAccountOthersCanClose,
 	reassignsWallet,
 	...params
 }: WalletConnectSignTransactionParams): Promise<ResultSuccess> =>
@@ -731,11 +737,16 @@ export const sign = ({
 			// So is a token call inside a program's instruction with the wallet among the keys signing
 			// for a multisig, on the same terms as one the message states: it acts on an account the
 			// multisig holds, which nothing the review shows counts as the user's.
+			//
+			// So is a payment into a token account of the user's that someone else can close. That
+			// account can be closed and opened again for another owner before the transaction runs, and
+			// the same message then pays them, while the review showed the amount arriving with the user.
 			if (
 				ambiguous ||
 				opensAccountBeyondRent ||
 				keepsBatchWhole ||
 				signsForMultisig ||
+				paysAccountOthersCanClose ||
 				reassignsWallet
 			) {
 				toastsError({

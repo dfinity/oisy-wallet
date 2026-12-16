@@ -597,6 +597,38 @@ describe('SolWalletConnectSignModal', () => {
 		expect(args).toEqual(expect.objectContaining({ signsForMultisig: false }));
 	});
 
+	// A token account someone else can close can be somebody else's by the time the message runs, and
+	// signing refuses a payment into one like an ambiguous message, so the review holds the button the
+	// same way.
+	it('should hold approval when the run pays into a token account someone else can close', async () => {
+		vi.mocked(decode).mockResolvedValueOnce({
+			amount: 1n,
+			requiredSignatures: 1,
+			paysAccountOthersCanClose: true,
+			parties: { sources: [], destinations: [], partial: false }
+		});
+
+		const { getByRole, getByText } = render(SolWalletConnectSignModal, {
+			props: props(SESSION_REQUEST_SOL_SIGN_TRANSACTION)
+		});
+
+		await waitFor(() => {
+			expect(getByText(en.wallet_connect.text.cannot_be_shown)).toBeInTheDocument();
+		});
+
+		expect(getByRole('button', { name: en.core.text.approve })).toBeDisabled();
+	});
+
+	it('should hand signing no payment into such an account when the run made none', async () => {
+		const args = await approve({
+			amount: 1n,
+			requiredSignatures: 1,
+			parties: { sources: [], destinations: [], partial: true }
+		});
+
+		expect(args).toEqual(expect.objectContaining({ paysAccountOthersCanClose: false }));
+	});
+
 	describe('the wallet handed to another program', () => {
 		beforeEach(() => {
 			solAddressMainnetStore.set({ data: mockSolAddress, certified: true });
