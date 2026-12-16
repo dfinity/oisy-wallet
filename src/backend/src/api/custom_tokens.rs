@@ -205,7 +205,10 @@ pub fn list_custom_tokens() -> Vec<CustomToken> {
 
     let stored_principal = StoredPrincipal(msg_caller());
 
-    let tokens = read_state(|s| s.custom_token.get(&stored_principal).unwrap_or_default().0);
+    let mut tokens = read_state(|s| s.custom_token.get(&stored_principal).unwrap_or_default().0);
+    // A list stored before the bound can hold more until the cleanup reaches it, and its whole
+    // reply could pass 2 MiB. The stored list is left to the cleanup.
+    token::strip_entries_above_bound(&mut tokens);
 
     if !tokens.is_empty() {
         let ids: Vec<TokenId> = tokens.iter().map(|t| TokenId::from(&t.token)).collect();

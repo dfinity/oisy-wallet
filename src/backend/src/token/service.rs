@@ -44,6 +44,21 @@ pub fn validate_allowed_external_content_source_url_total(
     Ok(())
 }
 
+/// Drops the [`CustomToken::allowed_external_content_source_urls`] entries of every token in
+/// `tokens` when they hold more than [`MAX_EXTERNAL_CONTENT_SOURCE_URL_BYTES_PER_USER`] bytes
+/// together. The tokens and their versions stay. Returns whether it dropped them.
+pub fn strip_entries_above_bound(tokens: &mut [CustomToken]) -> bool {
+    if external_content_source_url_bytes(tokens) <= MAX_EXTERNAL_CONTENT_SOURCE_URL_BYTES_PER_USER {
+        return false;
+    }
+
+    for token in tokens.iter_mut() {
+        token.allowed_external_content_source_urls = None;
+    }
+
+    true
+}
+
 /// Adds `incoming` to the caller's list, or updates the entries with the same id.
 ///
 /// `check_list` sees the whole list as it will be written and returns an error to turn it down.
@@ -144,6 +159,43 @@ mod tests {
 
     fn id_of(token: &CustomToken) -> CustomTokenId {
         CustomTokenId::from(&token.token)
+    }
+
+    #[test]
+    fn strips_the_entries_of_a_list_above_the_bound_and_keeps_its_tokens() {
+        let half = MAX_EXTERNAL_CONTENT_SOURCE_URL_BYTES_PER_USER / 2;
+        let mut tokens = vec![
+            CustomToken {
+                version: Some(3),
+                ..icrc_token(1, Some(vec!["a".repeat(half + 1)]))
+            },
+            icrc_token(2, Some(vec!["b".repeat(half)])),
+        ];
+
+        assert!(strip_entries_above_bound(&mut tokens));
+        assert_eq!(
+            tokens,
+            vec![
+                CustomToken {
+                    version: Some(3),
+                    ..icrc_token(1, None)
+                },
+                icrc_token(2, None),
+            ]
+        );
+    }
+
+    #[test]
+    fn leaves_a_list_at_the_bound_as_it_is() {
+        let half = MAX_EXTERNAL_CONTENT_SOURCE_URL_BYTES_PER_USER / 2;
+        let list = vec![
+            icrc_token(1, Some(vec!["a".repeat(half)])),
+            icrc_token(2, Some(vec!["b".repeat(half)])),
+        ];
+        let mut tokens = list.clone();
+
+        assert!(!strip_entries_above_bound(&mut tokens));
+        assert_eq!(tokens, list);
     }
 
     #[test]

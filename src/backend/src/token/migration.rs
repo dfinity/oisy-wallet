@@ -16,9 +16,9 @@ use ic_cdk_timers::set_timer;
 #[cfg(doc)]
 use shared::types::custom_token::CustomToken;
 
-use super::service::{
-    external_content_source_url_bytes, MAX_EXTERNAL_CONTENT_SOURCE_URL_BYTES_PER_USER,
-};
+use super::service::strip_entries_above_bound;
+#[cfg(doc)]
+use super::service::MAX_EXTERNAL_CONTENT_SOURCE_URL_BYTES_PER_USER;
 use crate::{
     state::{mutate_state, State},
     types::{Candid, StoredPrincipal},
@@ -104,13 +104,8 @@ fn drop_entries_above_bound(s: &mut State, owner: StoredPrincipal) -> bool {
     let Some(Candid(mut tokens)) = s.custom_token.get(&owner) else {
         return false;
     };
-    if external_content_source_url_bytes(&tokens) <= MAX_EXTERNAL_CONTENT_SOURCE_URL_BYTES_PER_USER
-    {
+    if !strip_entries_above_bound(&mut tokens) {
         return false;
-    }
-
-    for token in &mut tokens {
-        token.allowed_external_content_source_urls = None;
     }
 
     s.custom_token.insert(owner, Candid(tokens));
@@ -124,7 +119,12 @@ mod tests {
     use shared::types::custom_token::{CustomToken, IcrcToken, Token};
 
     use super::*;
-    use crate::state::read_state;
+    use crate::{
+        state::read_state,
+        token::service::{
+            external_content_source_url_bytes, MAX_EXTERNAL_CONTENT_SOURCE_URL_BYTES_PER_USER,
+        },
+    };
 
     fn owner(seed: u8) -> StoredPrincipal {
         StoredPrincipal(Principal::from_slice(&[seed]))
