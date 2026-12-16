@@ -18,11 +18,14 @@ use shared::types::{
 use crate::utils::{
     ii::IICanister,
     mock::{CALLER, USER_1},
-    pocketic::{controller, setup, setup_with_ii, PicBackend, PicCanisterTrait},
+    pocketic::{
+        controller, setup, setup_with_ii, PicBackend, PicCanisterTrait, REFUSED_BY_INSPECTION,
+    },
 };
 
 const ETHERSCAN_KEY: &str = "ETHERSCANKEY1234567890ABCDEFGHIJKL";
 const NEXT_ETHERSCAN_KEY: &str = "ETHERSCANKEY0987654321LKJIHGFEDCBA";
+const COINGECKO_KEY: &str = "CG-COINGECKOKEY1234567890A";
 
 fn rotator() -> Principal {
     Principal::from_text(CALLER).expect("valid caller principal")
@@ -35,6 +38,14 @@ fn user() -> Principal {
 fn etherscan_key(key: &str) -> SetFrontendApiKeysRequest {
     SetFrontendApiKeysRequest {
         etherscan_api_key: Some(key.to_string()),
+        coingecko_api_key: None,
+    }
+}
+
+fn coingecko_key(key: &str) -> SetFrontendApiKeysRequest {
+    SetFrontendApiKeysRequest {
+        etherscan_api_key: None,
+        coingecko_api_key: Some(key.to_string()),
     }
 }
 
@@ -79,14 +90,17 @@ fn get_keys(
     )
 }
 
-/// The stored Etherscan key, read by a controller, which needs no delegation chain.
-fn stored_etherscan_key(pic_setup: &PicBackend) -> Option<String> {
+/// The stored keys, read by a controller, which needs no delegation chain.
+fn stored_keys(pic_setup: &PicBackend) -> FrontendApiKeys {
     match get_keys(pic_setup, controller(), None) {
-        Ok(GetFrontendApiKeysResult::Ok(FrontendApiKeys { etherscan_api_key })) => {
-            etherscan_api_key
-        }
+        Ok(GetFrontendApiKeysResult::Ok(keys)) => keys,
         other => panic!("a controller should read the keys; got {other:?}"),
     }
+}
+
+/// The stored Etherscan key, read by a controller, which needs no delegation chain.
+fn stored_etherscan_key(pic_setup: &PicBackend) -> Option<String> {
+    stored_keys(pic_setup).etherscan_api_key
 }
 
 const HOUR_NS: u64 = 60 * 60 * 1_000_000_000;
@@ -123,9 +137,9 @@ fn get_frontend_api_keys_rejects_anonymous_caller() {
 
     assert!(
         result
-            .expect_err("anonymous caller should be rejected by the guard")
-            .contains("Anonymous caller not authorized"),
-        "error message should mention anonymous-caller rejection"
+            .expect_err("anonymous caller should be refused")
+            .contains(REFUSED_BY_INSPECTION),
+        "anonymous reads must be refused by message inspection"
     );
 }
 
@@ -148,6 +162,7 @@ fn get_frontend_api_keys_gives_the_keys_to_a_caller_signed_in_with_ii() {
             get_keys(&pic_setup, caller, Some(chain.clone())),
             Ok(GetFrontendApiKeysResult::Ok(FrontendApiKeys {
                 etherscan_api_key: Some(ETHERSCAN_KEY.to_string()),
+                coingecko_api_key: None,
             }))
         );
     }
@@ -179,6 +194,7 @@ fn get_frontend_api_keys_gives_the_keys_late_in_a_one_hour_delegation() {
         get_keys(&pic_setup, caller, Some(chain)),
         Ok(GetFrontendApiKeysResult::Ok(FrontendApiKeys {
             etherscan_api_key: Some(ETHERSCAN_KEY.to_string()),
+            coingecko_api_key: None,
         }))
     );
 }
@@ -326,6 +342,7 @@ fn set_frontend_api_keys_keeps_a_key_the_request_leaves_out() {
         rotator(),
         SetFrontendApiKeysRequest {
             etherscan_api_key: None,
+            coingecko_api_key: None,
         },
     );
 
@@ -333,6 +350,35 @@ fn set_frontend_api_keys_keeps_a_key_the_request_leaves_out() {
     assert_eq!(
         stored_etherscan_key(&pic_setup),
         Some(ETHERSCAN_KEY.to_string())
+    );
+}
+
+#[test]
+fn set_frontend_api_keys_sets_the_coingecko_key_apart_from_the_etherscan_key() {
+    let pic_setup = setup();
+    set_rotators(&pic_setup, vec![rotator()]).expect("controller should set the rotators");
+    set_keys(&pic_setup, rotator(), etherscan_key(ETHERSCAN_KEY)).expect("rotator should set");
+
+    assert_eq!(
+        set_keys(&pic_setup, rotator(), coingecko_key(COINGECKO_KEY)),
+        Ok(SetFrontendApiKeysResult::Ok)
+    );
+    assert_eq!(
+        stored_keys(&pic_setup),
+        FrontendApiKeys {
+            etherscan_api_key: Some(ETHERSCAN_KEY.to_string()),
+            coingecko_api_key: Some(COINGECKO_KEY.to_string()),
+        }
+    );
+
+    set_keys(&pic_setup, rotator(), etherscan_key(NEXT_ETHERSCAN_KEY))
+        .expect("rotator should replace the Etherscan key");
+    assert_eq!(
+        stored_keys(&pic_setup),
+        FrontendApiKeys {
+            etherscan_api_key: Some(NEXT_ETHERSCAN_KEY.to_string()),
+            coingecko_api_key: Some(COINGECKO_KEY.to_string()),
+        }
     );
 }
 
@@ -438,6 +484,20 @@ fn clear_frontend_api_keys_lets_a_rotator_remove_the_key() {
         Ok(SetFrontendApiKeysResult::Ok)
     );
     assert_eq!(stored_etherscan_key(&pic_setup), None);
+}
+
+#[test]
+fn clear_frontend_api_keys_removes_the_coingecko_key_too() {
+    let pic_setup = setup();
+    set_rotators(&pic_setup, vec![rotator()]).expect("controller should set the rotators");
+    set_keys(&pic_setup, rotator(), etherscan_key(ETHERSCAN_KEY)).expect("rotator should set");
+    set_keys(&pic_setup, rotator(), coingecko_key(COINGECKO_KEY)).expect("rotator should set");
+
+    assert_eq!(
+        clear_keys(&pic_setup, rotator()),
+        Ok(SetFrontendApiKeysResult::Ok)
+    );
+    assert_eq!(stored_keys(&pic_setup), FrontendApiKeys::default());
 }
 
 #[test]

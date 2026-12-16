@@ -17,7 +17,8 @@
 	import {
 		REFERRAL_CODE_COPY_BUTTON,
 		REFERRAL_CODE_LEARN_MORE,
-		REFERRAL_CODE_SHARE_BUTTON
+		REFERRAL_CODE_SHARE_BUTTON,
+		REFERRAL_CODE_TRY_AGAIN_LATER
 	} from '$lib/constants/test-ids.constants';
 	import { authIdentity } from '$lib/derived/auth.derived';
 	import { PLAUSIBLE_EVENT_SOURCE_LOCATIONS } from '$lib/enums/plausible';
@@ -29,6 +30,7 @@
 
 	let referralCode: number | undefined = $state();
 	let numberOfReferrals: number | undefined = $state();
+	let rateLimited = $state(false);
 
 	const referralUrl = $derived(`${window.location.origin}/?referrer=${referralCode}`);
 
@@ -38,9 +40,16 @@
 		}
 
 		const referrerInfo = await getReferrerInfo({ identity: $authIdentity });
-		if (nonNullish(referrerInfo)) {
-			({ referralCode, numberOfReferrals } = referrerInfo);
+		if (isNullish(referrerInfo)) {
+			return;
 		}
+
+		if ('rateLimited' in referrerInfo) {
+			rateLimited = true;
+			return;
+		}
+
+		({ referralCode, numberOfReferrals } = referrerInfo);
 	});
 </script>
 
@@ -50,48 +59,56 @@
 	{/snippet}
 
 	<ContentWithToolbar>
-		<div class="mx-auto mb-8 aspect-square h-80 max-h-[44vh] max-w-full rounded-xl bg-white p-4">
-			{#if nonNullish(referralCode)}
-				<QrCode value={referralUrl}>
-					{#snippet logo()}
-						<div class="flex items-center justify-center rounded-lg bg-primary p-2">
-							<IconAstronautHelmet />
-						</div>
-					{/snippet}
-				</QrCode>
-			{:else}
-				<SkeletonQrCode />
-			{/if}
-		</div>
-
-		{#if nonNullish(referralCode)}
-			<div class="flex items-center justify-between gap-4 rounded-lg bg-brand-subtle-20 px-3 py-2">
-				<output class="break-all">{referralUrl}</output>
-				<div class="flex gap-4">
-					<ShareButton shareAriaLabel={referralUrl} testId={REFERRAL_CODE_SHARE_BUTTON} />
-					<ReceiveCopy
-						address={referralUrl}
-						copyAriaLabel={$i18n.referral.invitation.text.referral_link_copied}
-						testId={REFERRAL_CODE_COPY_BUTTON}
-					/>
-				</div>
-			</div>
-
-			<span class="mb-6 block w-full pt-3 text-center text-sm text-tertiary">
-				{nonNullish(numberOfReferrals) && numberOfReferrals > 0
-					? replacePlaceholders($i18n.referral.invitation.text.referred_amount, {
-							$amount: numberOfReferrals.toString()
-						})
-					: $i18n.referral.invitation.text.not_referred_yet}
-			</span>
+		{#if rateLimited}
+			<MessageBox level="warning" testId={REFERRAL_CODE_TRY_AGAIN_LATER}>
+				{$i18n.referral.invitation.text.try_again_later}
+			</MessageBox>
 		{:else}
-			<div class="mb-6">
-				<SkeletonReceiveCopy />
-
-				<div class="pt-3">
-					<SkeletonText />
-				</div>
+			<div class="mx-auto mb-8 aspect-square h-80 max-h-[44vh] max-w-full rounded-xl bg-white p-4">
+				{#if nonNullish(referralCode)}
+					<QrCode value={referralUrl}>
+						{#snippet logo()}
+							<div class="flex items-center justify-center rounded-lg bg-primary p-2">
+								<IconAstronautHelmet />
+							</div>
+						{/snippet}
+					</QrCode>
+				{:else}
+					<SkeletonQrCode />
+				{/if}
 			</div>
+
+			{#if nonNullish(referralCode)}
+				<div
+					class="flex items-center justify-between gap-4 rounded-lg bg-brand-subtle-20 px-3 py-2"
+				>
+					<output class="break-all">{referralUrl}</output>
+					<div class="flex gap-4">
+						<ShareButton shareAriaLabel={referralUrl} testId={REFERRAL_CODE_SHARE_BUTTON} />
+						<ReceiveCopy
+							address={referralUrl}
+							copyAriaLabel={$i18n.referral.invitation.text.referral_link_copied}
+							testId={REFERRAL_CODE_COPY_BUTTON}
+						/>
+					</div>
+				</div>
+
+				<span class="mb-6 block w-full pt-3 text-center text-sm text-tertiary">
+					{nonNullish(numberOfReferrals) && numberOfReferrals > 0
+						? replacePlaceholders($i18n.referral.invitation.text.referred_amount, {
+								$amount: numberOfReferrals.toString()
+							})
+						: $i18n.referral.invitation.text.not_referred_yet}
+				</span>
+			{:else}
+				<div class="mb-6">
+					<SkeletonReceiveCopy />
+
+					<div class="pt-3">
+						<SkeletonText />
+					</div>
+				</div>
+			{/if}
 		{/if}
 
 		<MessageBox level="info">
