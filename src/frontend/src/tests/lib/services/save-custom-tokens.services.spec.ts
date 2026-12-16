@@ -337,5 +337,49 @@ describe('save-custom-tokens.services', () => {
 				expect(process).not.toHaveBeenCalled()
 			);
 		});
+
+		describe('when the list fails to load while it is pending', () => {
+			const mockError = new Error('Mocked error when loading the list');
+
+			let rejectList: (err: Error) => void = () => {};
+
+			beforeEach(() => {
+				vi.mocked(loadNetworkCustomTokens).mockImplementationOnce(
+					() =>
+						new Promise<CustomToken[]>((_, reject) => {
+							rejectList = reject;
+						})
+				);
+			});
+
+			it('should show the error when no later refresh was accepted', async () => {
+				const saving = saveCustomTokens(mockParams);
+
+				await vi.waitFor(() => expect(loadNetworkCustomTokens).toHaveBeenCalledOnce());
+
+				rejectList(mockError);
+
+				await expect(saving).resolves.toBeUndefined();
+
+				expect(toastsError).toHaveBeenCalledExactlyOnceWith({
+					msg: { text: en.init.error.load_token_list },
+					err: mockError
+				});
+			});
+
+			it('should leave the error to a refresh that started later and was accepted', async () => {
+				const saving = saveCustomTokens(mockParams);
+
+				await vi.waitFor(() => expect(loadNetworkCustomTokens).toHaveBeenCalledOnce());
+
+				acceptCustomTokensRefresh(startCustomTokensRefresh());
+
+				rejectList(mockError);
+
+				await expect(saving).resolves.toBeUndefined();
+
+				expect(toastsError).not.toHaveBeenCalled();
+			});
+		});
 	});
 });

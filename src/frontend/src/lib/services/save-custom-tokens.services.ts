@@ -20,6 +20,7 @@ import { setManyCustomTokens } from '$lib/api/backend.api';
 import { ProgressStepsAddToken } from '$lib/enums/progress-steps';
 import {
 	acceptCustomTokensRefresh,
+	isCustomTokensRefreshSuperseded,
 	startCustomTokensRefresh
 } from '$lib/services/custom-tokens-refresh.services';
 import { loadNetworkCustomTokens } from '$lib/services/custom-tokens.services';
@@ -146,7 +147,10 @@ const reloadAllCustomTokens = async ({ identity }: { identity: Identity }) => {
 			refresh
 		});
 	} catch (err: unknown) {
-		toastsError({ msg: { text: get(i18n).init.error.load_token_list }, err });
+		// A later refresh has already brought the tokens up to date.
+		if (!isCustomTokensRefreshSuperseded(refresh)) {
+			toastsError({ msg: { text: get(i18n).init.error.load_token_list }, err });
+		}
 
 		return;
 	}
