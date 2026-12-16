@@ -159,6 +159,29 @@ principals, and principals cost nothing to make, so:
   endpoint whose interface has no error to return traps when its limiter
   turns a call away; the refused call is not counted (`list_custom_tokens`).
 
+## Ingress inspection — refuse before the canister pays
+
+The canister pays to accept an ingress message, more for a larger one, before
+the guard runs. `inspect_message` in [`lib.rs`](../../../src/backend/src/lib.rs)
+runs before that at no cost to the canister. It refuses, by the rules in
+[`shared::ingress`](../../../src/shared/src/ingress.rs):
+
+- the anonymous principal, except on `ANONYMOUS_METHODS`, the endpoints
+  without a guard;
+- an argument above `MAX_INGRESS_ARG_BYTES` (160 KiB), on any method.
+
+An endpoint without a guard goes into `ANONYMOUS_METHODS`. An endpoint whose
+valid requests can exceed the cap should take smaller requests (pages,
+batches): the frontend's `splitByBackendArgBytes` splits a batch until each
+call fits, so the largest valid item has to fit on its own, as the transaction
+and custom-token tests check. If an endpoint can't take smaller requests, raise
+the cap together with a test that encodes its largest valid request, as the
+contact test does.
+
+Keep the guards: inspection runs on one node only and never for calls from
+other canisters. It doesn't check registration either, because that node may
+not yet have applied a user's sign-up.
+
 ## Endpoint shape
 
 ```rust
@@ -226,10 +249,11 @@ is nothing to match it against.
   follow it: the same stamp **and** the same `to` account. A transfer to
   another account is a new transaction, so the first payout and the second
   would both execute. Tips hand a claim left without an answer to its own
-  claimer only (`TipRecord::is_claimable_by`), and only while the ledger can
-  still deduplicate the retry: past `TIP_PAYOUT_DEDUP_WINDOW_NS` such a claim is
-  not retried at all, since a fresh stamp would make it a new transaction
-  (`TipRecord::is_claimable`).
+  claimer only (`TipRecord::is_claimable_by`). Past
+  `TIP_PAYOUT_DEDUP_WINDOW_NS` its retry carries a fresh stamp and is a new
+  transaction, which the allowance below keeps from paying twice; a refusal for
+  a used-up allowance then ends the tip, since nothing is left to pay out
+  (`TipRecord::returned_to_unanswered_claim`).
 - Deduplication narrows the ambiguous window; it does not replace the invariant
   that makes a second payout impossible. For tips that is the allowance covering
   exactly one payout. Keep both.
