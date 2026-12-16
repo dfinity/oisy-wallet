@@ -175,19 +175,17 @@ describe('lifi-btc-swap.services', () => {
 		sendSigned();
 	});
 
-	it('should read the destination again right before signing, on the re-quoted minimum', async () => {
-		const toAmountMin = BigInt(quote.estimate.toAmountMin) + 1n;
-
+	it('should read the destination again right before signing, on the minimum the payout is bound to', async () => {
 		vi.mocked(fetchLifiQuote).mockResolvedValue({
 			...quote,
-			estimate: { ...quote.estimate, toAmountMin: `${toAmountMin}` }
+			estimate: { ...quote.estimate, toAmountMin: `${BigInt(quote.estimate.toAmountMin) + 1n}` }
 		});
 
 		await fetchLifiBtcSwap(params);
 
 		expect(toScaledTokenAmount).toHaveBeenCalledExactlyOnceWith({
 			token: ETHEREUM_TOKEN,
-			amount: toAmountMin,
+			amount: BigInt(quote.estimate.toAmountMin),
 			maxAgeMillis: 0
 		});
 		expect(vi.mocked(validateBtcSend).mock.invocationCallOrder[0]).toBeLessThan(
@@ -199,6 +197,23 @@ describe('lifi-btc-swap.services', () => {
 	});
 
 	it('should sign nothing when the destination now states less than the minimum shown', async () => {
+		vi.mocked(toScaledTokenAmount).mockImplementation(({ amount }) => Promise.resolve(amount / 2n));
+
+		await expect(fetchLifiBtcSwap(params)).rejects.toThrow(en.swap.error.unexpected);
+
+		expect(sendBtcScriptOutputs).not.toHaveBeenCalled();
+		expect(createActiveUserTransaction).not.toHaveBeenCalled();
+	});
+
+	it('should sign nothing when the destination now states less, even with a re-quote whose estimate makes up for it', async () => {
+		vi.mocked(fetchLifiQuote).mockResolvedValue({
+			...quote,
+			estimate: {
+				...quote.estimate,
+				toAmount: `${BigInt(quote.estimate.toAmount) * 2n}`,
+				toAmountMin: `${BigInt(quote.estimate.toAmountMin) * 2n}`
+			}
+		});
 		vi.mocked(toScaledTokenAmount).mockImplementation(({ amount }) => Promise.resolve(amount / 2n));
 
 		await expect(fetchLifiBtcSwap(params)).rejects.toThrow(en.swap.error.unexpected);

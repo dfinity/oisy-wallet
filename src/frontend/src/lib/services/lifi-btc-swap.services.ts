@@ -214,10 +214,11 @@ export const fetchLifiBtcSwap = async ({
 
 	// The offer stated the minimum in the destination's scaled terms. It is read again right before
 	// signing, as the EVM execution does: with a multiplier changed since the quote, the swap would
-	// guarantee less than the minimum shown.
+	// guarantee less than the minimum shown. It scales the minimum the payout binding holds the
+	// bridge's record to, rather than the re-quote's estimate, which that record need not reach.
 	const guaranteedToAmountMin = await toScaledTokenAmount({
 		token: destinationToken,
-		amount: BigInt(quote.estimate.toAmountMin),
+		amount: displayedToAmountMin,
 		maxAgeMillis: 0
 	});
 
