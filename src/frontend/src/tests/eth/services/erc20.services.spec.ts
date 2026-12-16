@@ -8,7 +8,11 @@ import { EVM_ERC20_TOKENS } from '$env/tokens/tokens-evm/tokens.erc20.env';
 import { ADDITIONAL_ERC20_TOKENS, ERC20_TWIN_TOKENS } from '$env/tokens/tokens.erc20.env';
 import type { InfuraErc20Provider } from '$eth/providers/infura-erc20.providers';
 import * as infuraProvidersModule from '$eth/providers/infura-erc20.providers';
-import { loadCustomTokens, loadErc20Tokens } from '$eth/services/erc20.services';
+import {
+	loadCustomTokens,
+	loadErc20Tokens,
+	processCustomTokens
+} from '$eth/services/erc20.services';
 import { erc20CustomTokensStore } from '$eth/stores/erc20-custom-tokens.store';
 import { erc20DefaultTokensStore } from '$eth/stores/erc20-default-tokens.store';
 import type { Erc20Metadata } from '$eth/types/erc20';
@@ -21,6 +25,10 @@ import { mockCustomTokensErc20 } from '$tests/mocks/custom-tokens.mock';
 import { mockEthAddress, mockEthAddress2, mockEthAddress3 } from '$tests/mocks/eth.mock';
 import en from '$tests/mocks/i18n.mock';
 import { mockIdentity } from '$tests/mocks/identity.mock';
+import {
+	acceptedCustomTokensRefresh,
+	supersededCustomTokensRefresh
+} from '$tests/utils/custom-tokens-refresh.test-utils';
 import { toNullable } from '@dfinity/utils';
 import * as idbKeyval from 'idb-keyval';
 import { get } from 'svelte/store';
@@ -471,6 +479,100 @@ describe('erc20.services', () => {
 				mockIdentity.getPrincipal().toText(),
 				expect.any(Object)
 			);
+		});
+	});
+
+	describe('processCustomTokens', () => {
+		beforeEach(() => {
+			erc20CustomTokensStore.resetAll();
+
+			vi.clearAllMocks();
+
+			vi.spyOn(toastsStore, 'toastsError');
+		});
+
+		it('should publish the tokens of the newest refresh', async () => {
+			await processCustomTokens({
+				identity: mockIdentity,
+				certified: false,
+				tokens: [],
+				refresh: acceptedCustomTokensRefresh()
+			});
+
+			expect(get(erc20CustomTokensStore)).toEqual([]);
+		});
+
+		it('should leave the store to a later refresh', async () => {
+			await processCustomTokens({
+				identity: mockIdentity,
+				certified: false,
+				tokens: [],
+				refresh: supersededCustomTokensRefresh()
+			});
+
+			expect(get(erc20CustomTokensStore)).toBeNull();
+		});
+
+		it('should publish the kept response for the newest refresh', async () => {
+			await processCustomTokens({ identity: mockIdentity, certified: false, tokens: [] });
+
+			erc20CustomTokensStore.resetAll();
+
+			await processCustomTokens({
+				identity: mockIdentity,
+				certified: true,
+				tokens: [],
+				refresh: acceptedCustomTokensRefresh()
+			});
+
+			expect(get(erc20CustomTokensStore)).toEqual([]);
+		});
+
+		it('should leave the store to a later refresh instead of publishing the kept response', async () => {
+			await processCustomTokens({ identity: mockIdentity, certified: false, tokens: [] });
+
+			erc20CustomTokensStore.resetAll();
+
+			await processCustomTokens({
+				identity: mockIdentity,
+				certified: true,
+				tokens: [],
+				refresh: supersededCustomTokensRefresh()
+			});
+
+			expect(get(erc20CustomTokensStore)).toBeNull();
+		});
+
+		it('should reset the store and show the error when the newest refresh fails', async () => {
+			vi.mocked(listCustomTokens).mockRejectedValueOnce(new Error('fail'));
+
+			erc20CustomTokensStore.setAll([]);
+
+			await processCustomTokens({
+				identity: mockIdentity,
+				certified: true,
+				reuseQueryResponse: false,
+				refresh: acceptedCustomTokensRefresh()
+			});
+
+			expect(get(erc20CustomTokensStore)).toBeNull();
+			expect(toastsError).toHaveBeenCalledOnce();
+		});
+
+		it('should leave the store and the error to a later refresh when it fails', async () => {
+			vi.mocked(listCustomTokens).mockRejectedValueOnce(new Error('fail'));
+
+			erc20CustomTokensStore.setAll([]);
+
+			await processCustomTokens({
+				identity: mockIdentity,
+				certified: true,
+				reuseQueryResponse: false,
+				refresh: supersededCustomTokensRefresh()
+			});
+
+			expect(get(erc20CustomTokensStore)).toEqual([]);
+			expect(toastsError).not.toHaveBeenCalled();
 		});
 	});
 });

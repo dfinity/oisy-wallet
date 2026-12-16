@@ -13,6 +13,7 @@ import {
 	PLAUSIBLE_EVENT_SUBCONTEXT_NFT
 } from '$lib/enums/plausible';
 import { trackEvent } from '$lib/services/analytics.services';
+import { isCustomTokensRefreshSuperseded } from '$lib/services/custom-tokens-refresh.services';
 import { mapBackendTokens } from '$lib/services/load-tokens.services';
 import { i18n } from '$lib/stores/i18n.store';
 import { toastsError } from '$lib/stores/toasts.store';
@@ -197,7 +198,9 @@ export const processCustomTokens = async ({
 }: ProcessCustomTokenParams): Promise<void> => {
 	try {
 		if (reuseQueryResponse && certified && nonNullish(lastCustomTokensResponse)) {
-			loadCustomTokenData({ response: lastCustomTokensResponse, certified });
+			if (!isCustomTokensRefreshSuperseded(rest.refresh)) {
+				loadCustomTokenData({ response: lastCustomTokensResponse, certified });
+			}
 
 			return;
 		}
@@ -208,13 +211,17 @@ export const processCustomTokens = async ({
 			lastCustomTokensResponse = response;
 		}
 
+		if (isCustomTokensRefreshSuperseded(rest.refresh)) {
+			return;
+		}
+
 		loadCustomTokenData({ response, certified });
 	} catch (err: unknown) {
 		if (reuseQueryResponse) {
 			lastCustomTokensResponse = undefined;
 		}
 
-		if (certified) {
+		if (certified && !isCustomTokensRefreshSuperseded(rest.refresh)) {
 			onUpdateError({ error: err });
 		}
 	}

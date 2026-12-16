@@ -13,6 +13,7 @@ import {
 	depositErc4626,
 	loadCustomErc4626Tokens,
 	loadErc4626Tokens,
+	processCustomTokens,
 	redeemErc4626,
 	toggleErc4626Token,
 	withdrawErc4626
@@ -38,6 +39,10 @@ import { mockValidErc4626Token } from '$tests/mocks/erc4626-tokens.mock';
 import { mockEthAddress, mockEthAddress2, mockEthAddress3 } from '$tests/mocks/eth.mock';
 import en from '$tests/mocks/i18n.mock';
 import { mockIdentity } from '$tests/mocks/identity.mock';
+import {
+	acceptedCustomTokensRefresh,
+	supersededCustomTokensRefresh
+} from '$tests/utils/custom-tokens-refresh.test-utils';
 import { toNullable } from '@dfinity/utils';
 import { get } from 'svelte/store';
 import type { MockInstance } from 'vitest';
@@ -438,6 +443,100 @@ describe('erc4626.services', () => {
 					mockCustomTokensErc4626,
 					expect.any(Object)
 				);
+			});
+		});
+
+		describe('processCustomTokens', () => {
+			beforeEach(() => {
+				erc4626CustomTokensStore.resetAll();
+
+				vi.clearAllMocks();
+
+				vi.spyOn(toastsStore, 'toastsError');
+			});
+
+			it('should publish the tokens of the newest refresh', async () => {
+				await processCustomTokens({
+					identity: mockIdentity,
+					certified: false,
+					tokens: [],
+					refresh: acceptedCustomTokensRefresh()
+				});
+
+				expect(get(erc4626CustomTokensStore)).toEqual([]);
+			});
+
+			it('should leave the store to a later refresh', async () => {
+				await processCustomTokens({
+					identity: mockIdentity,
+					certified: false,
+					tokens: [],
+					refresh: supersededCustomTokensRefresh()
+				});
+
+				expect(get(erc4626CustomTokensStore)).toBeNull();
+			});
+
+			it('should publish the kept response for the newest refresh', async () => {
+				await processCustomTokens({ identity: mockIdentity, certified: false, tokens: [] });
+
+				erc4626CustomTokensStore.resetAll();
+
+				await processCustomTokens({
+					identity: mockIdentity,
+					certified: true,
+					tokens: [],
+					refresh: acceptedCustomTokensRefresh()
+				});
+
+				expect(get(erc4626CustomTokensStore)).toEqual([]);
+			});
+
+			it('should leave the store to a later refresh instead of publishing the kept response', async () => {
+				await processCustomTokens({ identity: mockIdentity, certified: false, tokens: [] });
+
+				erc4626CustomTokensStore.resetAll();
+
+				await processCustomTokens({
+					identity: mockIdentity,
+					certified: true,
+					tokens: [],
+					refresh: supersededCustomTokensRefresh()
+				});
+
+				expect(get(erc4626CustomTokensStore)).toBeNull();
+			});
+
+			it('should reset the store and show the error when the newest refresh fails', async () => {
+				vi.mocked(listCustomTokens).mockRejectedValueOnce(new Error('fail'));
+
+				erc4626CustomTokensStore.setAll([]);
+
+				await processCustomTokens({
+					identity: mockIdentity,
+					certified: true,
+					reuseQueryResponse: false,
+					refresh: acceptedCustomTokensRefresh()
+				});
+
+				expect(get(erc4626CustomTokensStore)).toBeNull();
+				expect(toastsError).toHaveBeenCalledOnce();
+			});
+
+			it('should leave the store and the error to a later refresh when it fails', async () => {
+				vi.mocked(listCustomTokens).mockRejectedValueOnce(new Error('fail'));
+
+				erc4626CustomTokensStore.setAll([]);
+
+				await processCustomTokens({
+					identity: mockIdentity,
+					certified: true,
+					reuseQueryResponse: false,
+					refresh: supersededCustomTokensRefresh()
+				});
+
+				expect(get(erc4626CustomTokensStore)).toEqual([]);
+				expect(toastsError).not.toHaveBeenCalled();
 			});
 		});
 	});

@@ -14,6 +14,7 @@ import { icrc7DefaultTokensStore } from '$icp/stores/icrc7-default-tokens.store'
 import type { Icrc7CustomToken } from '$icp/types/icrc7-custom-token';
 import { mapIcrc7CollectionMetadata } from '$icp/utils/icrc7.utils';
 import { DEFAULT_TOKEN_TAGS } from '$lib/constants/token-tag.constants';
+import { isCustomTokensRefreshSuperseded } from '$lib/services/custom-tokens-refresh.services';
 import { mapBackendTokens } from '$lib/services/load-tokens.services';
 import { i18n } from '$lib/stores/i18n.store';
 import { toastsError } from '$lib/stores/toasts.store';
@@ -173,9 +174,13 @@ export const processCustomTokens = async (params: LoadCustomTokenParams): Promis
 	try {
 		const response = await loadCustomTokensWithMetadata(params);
 
+		if (isCustomTokensRefreshSuperseded(params.refresh)) {
+			return;
+		}
+
 		loadCustomTokenData({ response, certified: params.certified });
 	} catch (err) {
-		if (params.certified) {
+		if (params.certified && !isCustomTokensRefreshSuperseded(params.refresh)) {
 			onUpdateError({ error: err });
 		}
 	}

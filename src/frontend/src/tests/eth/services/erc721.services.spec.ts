@@ -4,7 +4,11 @@ import { ETHEREUM_NETWORK } from '$env/networks/networks.eth.env';
 import { SEPOLIA_PEPE_TOKEN } from '$env/tokens/tokens-erc20/tokens.pepe.env';
 import type { AlchemyProvider } from '$eth/providers/alchemy.providers';
 import * as alchemyProvidersModule from '$eth/providers/alchemy.providers';
-import { loadCustomTokens, loadErc721Tokens } from '$eth/services/erc721.services';
+import {
+	loadCustomTokens,
+	loadErc721Tokens,
+	processCustomTokens
+} from '$eth/services/erc721.services';
 import { erc721CustomTokensStore } from '$eth/stores/erc721-custom-tokens.store';
 import type { Erc721Metadata } from '$eth/types/erc721';
 import { listCustomTokens } from '$lib/api/backend.api';
@@ -22,6 +26,10 @@ import { mockCustomTokensErc721 } from '$tests/mocks/custom-tokens.mock';
 import { mockEthAddress, mockEthAddress2, mockEthAddress3 } from '$tests/mocks/eth.mock';
 import en from '$tests/mocks/i18n.mock';
 import { mockIdentity } from '$tests/mocks/identity.mock';
+import {
+	acceptedCustomTokensRefresh,
+	supersededCustomTokensRefresh
+} from '$tests/utils/custom-tokens-refresh.test-utils';
 import * as idbKeyval from 'idb-keyval';
 import { get } from 'svelte/store';
 import type { MockInstance } from 'vitest';
@@ -344,6 +352,100 @@ describe('erc721.services', () => {
 				mockIdentity.getPrincipal().toText(),
 				expect.any(Object)
 			);
+		});
+	});
+
+	describe('processCustomTokens', () => {
+		beforeEach(() => {
+			erc721CustomTokensStore.resetAll();
+
+			vi.clearAllMocks();
+
+			vi.spyOn(toastsStore, 'toastsError');
+		});
+
+		it('should publish the tokens of the newest refresh', async () => {
+			await processCustomTokens({
+				identity: mockIdentity,
+				certified: false,
+				tokens: [],
+				refresh: acceptedCustomTokensRefresh()
+			});
+
+			expect(get(erc721CustomTokensStore)).toEqual([]);
+		});
+
+		it('should leave the store to a later refresh', async () => {
+			await processCustomTokens({
+				identity: mockIdentity,
+				certified: false,
+				tokens: [],
+				refresh: supersededCustomTokensRefresh()
+			});
+
+			expect(get(erc721CustomTokensStore)).toBeNull();
+		});
+
+		it('should publish the kept response for the newest refresh', async () => {
+			await processCustomTokens({ identity: mockIdentity, certified: false, tokens: [] });
+
+			erc721CustomTokensStore.resetAll();
+
+			await processCustomTokens({
+				identity: mockIdentity,
+				certified: true,
+				tokens: [],
+				refresh: acceptedCustomTokensRefresh()
+			});
+
+			expect(get(erc721CustomTokensStore)).toEqual([]);
+		});
+
+		it('should leave the store to a later refresh instead of publishing the kept response', async () => {
+			await processCustomTokens({ identity: mockIdentity, certified: false, tokens: [] });
+
+			erc721CustomTokensStore.resetAll();
+
+			await processCustomTokens({
+				identity: mockIdentity,
+				certified: true,
+				tokens: [],
+				refresh: supersededCustomTokensRefresh()
+			});
+
+			expect(get(erc721CustomTokensStore)).toBeNull();
+		});
+
+		it('should reset the store and show the error when the newest refresh fails', async () => {
+			vi.mocked(listCustomTokens).mockRejectedValueOnce(new Error('fail'));
+
+			erc721CustomTokensStore.setAll([]);
+
+			await processCustomTokens({
+				identity: mockIdentity,
+				certified: true,
+				reuseQueryResponse: false,
+				refresh: acceptedCustomTokensRefresh()
+			});
+
+			expect(get(erc721CustomTokensStore)).toBeNull();
+			expect(toastsError).toHaveBeenCalledOnce();
+		});
+
+		it('should leave the store and the error to a later refresh when it fails', async () => {
+			vi.mocked(listCustomTokens).mockRejectedValueOnce(new Error('fail'));
+
+			erc721CustomTokensStore.setAll([]);
+
+			await processCustomTokens({
+				identity: mockIdentity,
+				certified: true,
+				reuseQueryResponse: false,
+				refresh: supersededCustomTokensRefresh()
+			});
+
+			expect(get(erc721CustomTokensStore)).toEqual([]);
+			expect(toastsError).not.toHaveBeenCalled();
 		});
 	});
 });

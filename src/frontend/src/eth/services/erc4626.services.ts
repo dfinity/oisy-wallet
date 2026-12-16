@@ -26,6 +26,7 @@ import { signTransaction } from '$lib/api/signer.api';
 import { ZERO } from '$lib/constants/app.constants';
 import { DEFAULT_TOKEN_TAGS } from '$lib/constants/token-tag.constants';
 import { ProgressStepsStake, ProgressStepsUnstake } from '$lib/enums/progress-steps';
+import { isCustomTokensRefreshSuperseded } from '$lib/services/custom-tokens-refresh.services';
 import { loadNetworkCustomTokens } from '$lib/services/custom-tokens.services';
 import { saveCustomTokens } from '$lib/services/save-custom-tokens.services';
 import { i18n } from '$lib/stores/i18n.store';
@@ -533,7 +534,9 @@ export const processCustomTokens = async ({
 }: ProcessCustomTokenParams): Promise<void> => {
 	try {
 		if (reuseQueryResponse && certified && nonNullish(lastCustomTokensResponse)) {
-			loadCustomTokenData({ response: lastCustomTokensResponse, certified });
+			if (!isCustomTokensRefreshSuperseded(rest.refresh)) {
+				loadCustomTokenData({ response: lastCustomTokensResponse, certified });
+			}
 
 			return;
 		}
@@ -544,13 +547,17 @@ export const processCustomTokens = async ({
 			lastCustomTokensResponse = response;
 		}
 
+		if (isCustomTokensRefreshSuperseded(rest.refresh)) {
+			return;
+		}
+
 		loadCustomTokenData({ response, certified });
 	} catch (err: unknown) {
 		if (reuseQueryResponse) {
 			lastCustomTokensResponse = undefined;
 		}
 
-		if (certified) {
+		if (certified && !isCustomTokensRefreshSuperseded(rest.refresh)) {
 			onUpdateError({ error: err });
 		}
 	}

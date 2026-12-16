@@ -21,6 +21,10 @@ import {
 import { splCustomTokensStore } from '$sol/stores/spl-custom-tokens.store';
 import { splDefaultTokensStore } from '$sol/stores/spl-default-tokens.store';
 import { mockIdentity } from '$tests/mocks/identity.mock';
+import {
+	acceptedCustomTokensRefresh,
+	supersededCustomTokensRefresh
+} from '$tests/utils/custom-tokens-refresh.test-utils';
 import { toNullable } from '@dfinity/utils';
 import { TOKEN_PROGRAM_ADDRESS } from '@solana-program/token';
 import { get } from 'svelte/store';
@@ -459,6 +463,76 @@ describe('spl.services', () => {
 			await processCustomTokens({ ...baseParams, certified: true });
 
 			expect(customTokensServices.loadNetworkCustomTokens).not.toHaveBeenCalled();
+		});
+
+		it('should publish the tokens of the newest refresh', async () => {
+			await processCustomTokens({
+				...baseParams,
+				tokens: [],
+				refresh: acceptedCustomTokensRefresh()
+			});
+
+			expect(get(splCustomTokensStore)).toEqual([]);
+		});
+
+		it('should leave the store to a later refresh', async () => {
+			await processCustomTokens({
+				...baseParams,
+				tokens: [],
+				refresh: supersededCustomTokensRefresh()
+			});
+
+			expect(get(splCustomTokensStore)).toBeNull();
+		});
+
+		it('should publish the kept response for the newest refresh', async () => {
+			await processCustomTokens({ ...baseParams, tokens: [] });
+
+			splCustomTokensStore.resetAll();
+
+			await processCustomTokens({
+				...baseParams,
+				certified: true,
+				tokens: [],
+				refresh: acceptedCustomTokensRefresh()
+			});
+
+			expect(get(splCustomTokensStore)).toEqual([]);
+		});
+
+		it('should leave the store to a later refresh instead of publishing the kept response', async () => {
+			await processCustomTokens({ ...baseParams, tokens: [] });
+
+			splCustomTokensStore.resetAll();
+
+			await processCustomTokens({
+				...baseParams,
+				certified: true,
+				tokens: [],
+				refresh: supersededCustomTokensRefresh()
+			});
+
+			expect(get(splCustomTokensStore)).toBeNull();
+		});
+
+		it('should leave the store and the error to a later refresh when the certified call fails', async () => {
+			vi.mocked(customTokensServices.loadNetworkCustomTokens).mockRejectedValueOnce(
+				new Error('fail')
+			);
+
+			const toastsSpy = vi.spyOn(toastsStore, 'toastsError');
+
+			splCustomTokensStore.setAll([]);
+
+			await processCustomTokens({
+				...baseParams,
+				certified: true,
+				reuseQueryResponse: false,
+				refresh: supersededCustomTokensRefresh()
+			});
+
+			expect(get(splCustomTokensStore)).toEqual([]);
+			expect(toastsSpy).not.toHaveBeenCalled();
 		});
 	});
 });
