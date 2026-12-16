@@ -10,10 +10,23 @@ use shared::types::{
 use crate::{
     exchange,
     state::{mutate_state, read_state},
-    token::{self, MAX_TOKEN_LIST_LENGTH},
+    token::{self, MAX_EXTERNAL_CONTENT_SOURCE_URL_BYTES_PER_USER, MAX_TOKEN_LIST_LENGTH},
     types::StoredPrincipal,
     utils::guards::caller_is_registered_user,
 };
+
+/// Traps when `tokens`, the caller's whole list as it would be written, hold more than
+/// [`MAX_EXTERNAL_CONTENT_SOURCE_URL_BYTES_PER_USER`] bytes of
+/// [`CustomToken::allowed_external_content_source_urls`] entries.
+fn validate_allowed_external_content_source_url_total(tokens: &[CustomToken]) {
+    if token::external_content_source_url_bytes(tokens)
+        > MAX_EXTERNAL_CONTENT_SOURCE_URL_BYTES_PER_USER
+    {
+        ic_cdk::trap(format!(
+            "allowed_external_content_source_urls of all custom tokens should not exceed {MAX_EXTERNAL_CONTENT_SOURCE_URL_BYTES_PER_USER} bytes"
+        ));
+    }
+}
 
 /// Maximum number of entries allowed in
 /// [`CustomToken::allowed_external_content_source_urls`].
@@ -68,6 +81,7 @@ pub fn set_custom_token(token: CustomToken) {
             &mut s.custom_token,
             std::slice::from_ref(&token),
             |t: &CustomToken| CustomTokenId::from(&t.token),
+            validate_allowed_external_content_source_url_total,
         );
     });
 
@@ -100,6 +114,7 @@ pub fn set_many_custom_tokens(tokens: Vec<CustomToken>) {
             &mut s.custom_token,
             &tokens,
             |t: &CustomToken| CustomTokenId::from(&t.token),
+            validate_allowed_external_content_source_url_total,
         );
     });
 
