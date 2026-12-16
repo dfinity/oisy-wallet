@@ -198,7 +198,9 @@ const findActiveSvgContent = (buffer: Buffer): string | undefined => {
 		return 'a document type declaration';
 	}
 
-	for (const [, element] of body.matchAll(new RegExp(`<(?:${XML_NAME}:)?(${XML_NAME})`, 'g'))) {
+	for (const [, element] of body
+		.replace(/<!--[\s\S]*?(?:-->|$)|<!\[CDATA\[[\s\S]*?(?:\]\]>|$)/g, '')
+		.matchAll(new RegExp(`<(?:${XML_NAME}:)?(${XML_NAME})`, 'g'))) {
 		if (ACTIVE_SVG_ELEMENTS.includes(element.toLowerCase())) {
 			return `a <${element}> element`;
 		}
