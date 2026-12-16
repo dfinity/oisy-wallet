@@ -12,7 +12,7 @@ use shared::types::{
 use crate::{
     exchange,
     state::{mutate_state, read_state},
-    token::{self, MAX_EXTERNAL_CONTENT_SOURCE_URL_BYTES_PER_USER, MAX_TOKEN_LIST_LENGTH},
+    token::{self, MAX_TOKEN_LIST_LENGTH},
     types::StoredPrincipal,
     utils::{
         guards::caller_is_registered_user,
@@ -49,22 +49,6 @@ fn reply_or_reject(result: Result<(), String>) {
         },
         Err(err) => ic_cdk::api::msg_reject(err),
     }
-}
-
-/// Turns down `tokens`, the caller's whole list as it would be written, when they hold more than
-/// [`MAX_EXTERNAL_CONTENT_SOURCE_URL_BYTES_PER_USER`] bytes of
-/// [`CustomToken::allowed_external_content_source_urls`] entries.
-fn validate_allowed_external_content_source_url_total(
-    tokens: &[CustomToken],
-) -> Result<(), String> {
-    if token::external_content_source_url_bytes(tokens)
-        > MAX_EXTERNAL_CONTENT_SOURCE_URL_BYTES_PER_USER
-    {
-        return Err(format!(
-            "allowed_external_content_source_urls of all custom tokens should not exceed {MAX_EXTERNAL_CONTENT_SOURCE_URL_BYTES_PER_USER} bytes"
-        ));
-    }
-    Ok(())
 }
 
 /// Maximum number of entries allowed in
@@ -129,7 +113,7 @@ fn save_custom_tokens(tokens: Vec<CustomToken>) -> Result<(), String> {
             &mut s.custom_token,
             &tokens,
             |t: &CustomToken| CustomTokenId::from(&t.token),
-            validate_allowed_external_content_source_url_total,
+            token::validate_allowed_external_content_source_url_total,
         )
     })?;
 

@@ -263,7 +263,7 @@ fn bench_set_custom_token() -> BenchResult {
                 &mut s.custom_token,
                 std::slice::from_ref(&token),
                 |t: &CustomToken| CustomTokenId::from(&t.token),
-                |_| Ok(()),
+                token::validate_allowed_external_content_source_url_total,
             )
             .unwrap_or_else(|err| ic_cdk::trap(err));
         });
@@ -284,7 +284,7 @@ fn bench_set_many_custom_tokens_with_count(count: u8) -> BenchResult {
                 &mut s.custom_token,
                 &tokens,
                 |t: &CustomToken| CustomTokenId::from(&t.token),
-                |_| Ok(()),
+                token::validate_allowed_external_content_source_url_total,
             )
             .unwrap_or_else(|err| ic_cdk::trap(err));
         });
@@ -301,6 +301,36 @@ fn bench_set_many_custom_tokens_200() -> BenchResult {
     bench_set_many_custom_tokens_with_count(200)
 }
 
+/// Writes a list whose entries hold the most bytes the bound allows: tokens with one entry of
+/// 2,048 bytes each, together exactly `MAX_EXTERNAL_CONTENT_SOURCE_URL_BYTES_PER_USER`.
+#[bench(raw)]
+fn bench_set_many_custom_tokens_at_url_bound() -> BenchResult {
+    let sp = bench_stored_principal();
+
+    let entry = "a".repeat(2_048);
+    let count = u64::try_from(token::MAX_EXTERNAL_CONTENT_SOURCE_URL_BYTES_PER_USER / entry.len())
+        .unwrap_or_default();
+    let tokens: Vec<CustomToken> = (0..count)
+        .map(|i| CustomToken {
+            allowed_external_content_source_urls: Some(vec![entry.clone()]),
+            ..make_custom_token(1, i)
+        })
+        .collect();
+
+    bench_fn(|| {
+        mutate_state(|s| {
+            token::add_to_user_token(
+                sp,
+                &mut s.custom_token,
+                &tokens,
+                |t: &CustomToken| CustomTokenId::from(&t.token),
+                token::validate_allowed_external_content_source_url_total,
+            )
+            .unwrap_or_else(|err| ic_cdk::trap(err));
+        });
+    })
+}
+
 fn bench_list_custom_tokens_with_count(count: u8) -> BenchResult {
     let sp = bench_stored_principal();
 
@@ -313,7 +343,7 @@ fn bench_list_custom_tokens_with_count(count: u8) -> BenchResult {
                 &mut s.custom_token,
                 std::slice::from_ref(&token),
                 |t: &CustomToken| CustomTokenId::from(&t.token),
-                |_| Ok(()),
+                token::validate_allowed_external_content_source_url_total,
             )
             .unwrap_or_else(|err| ic_cdk::trap(err));
         });
@@ -346,7 +376,7 @@ fn bench_remove_custom_token() -> BenchResult {
             &mut s.custom_token,
             std::slice::from_ref(&token),
             |t: &CustomToken| CustomTokenId::from(&t.token),
-            |_| Ok(()),
+            token::validate_allowed_external_content_source_url_total,
         )
         .unwrap_or_else(|err| ic_cdk::trap(err));
     });

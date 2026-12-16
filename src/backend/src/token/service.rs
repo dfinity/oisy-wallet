@@ -25,6 +25,25 @@ pub fn external_content_source_url_bytes(tokens: &[CustomToken]) -> usize {
         .sum()
 }
 
+/// Turns down `tokens`, a user's whole list as it would be written, when they hold more than
+/// [`MAX_EXTERNAL_CONTENT_SOURCE_URL_BYTES_PER_USER`] bytes of
+/// [`CustomToken::allowed_external_content_source_urls`] entries. Passed as the list check of
+/// [`add_to_user_token`].
+///
+/// # Errors
+///
+/// Returns an error when the entries pass the bound.
+pub fn validate_allowed_external_content_source_url_total(
+    tokens: &[CustomToken],
+) -> Result<(), String> {
+    if external_content_source_url_bytes(tokens) > MAX_EXTERNAL_CONTENT_SOURCE_URL_BYTES_PER_USER {
+        return Err(format!(
+            "allowed_external_content_source_urls of all custom tokens should not exceed {MAX_EXTERNAL_CONTENT_SOURCE_URL_BYTES_PER_USER} bytes"
+        ));
+    }
+    Ok(())
+}
+
 /// Adds `incoming` to the caller's list, or updates the entries with the same id.
 ///
 /// `check_list` sees the whole list as it will be written and returns an error to turn it down.

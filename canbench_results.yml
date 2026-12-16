@@ -189,13 +189,13 @@ benches:
     scopes: {}
   bench_list_custom_tokens_200:
     total:
-      instructions: 5471012
+      instructions: 5455983
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
   bench_list_custom_tokens_5:
     total:
-      instructions: 419735
+      instructions: 425840
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
@@ -255,26 +255,32 @@ benches:
     scopes: {}
   bench_remove_custom_token:
     total:
-      instructions: 1038746
+      instructions: 1040162
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
   bench_set_custom_token:
     total:
-      instructions: 381612
+      instructions: 381177
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
   bench_set_many_custom_tokens_200:
     total:
-      instructions: 32837647
+      instructions: 32842123
       heap_increase: 1
       stable_memory_increase: 0
     scopes: {}
   bench_set_many_custom_tokens_5:
     total:
-      instructions: 408687
+      instructions: 408490
       heap_increase: 0
+      stable_memory_increase: 0
+    scopes: {}
+  bench_set_many_custom_tokens_at_url_bound:
+    total:
+      instructions: 1799072
+      heap_increase: 4
       stable_memory_increase: 0
     scopes: {}
   bench_set_personal_note:
