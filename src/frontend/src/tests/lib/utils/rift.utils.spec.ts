@@ -342,6 +342,13 @@ describe('rift.utils', () => {
 				expected: PLAUSIBLE_EVENT_SWAP_ERROR_TYPES.QUOTE_REJECTED
 			},
 			{
+				label: "a node's insufficient-funds refusal",
+				err: Object.assign(new Error('insufficient funds for gas * price + value'), {
+					code: 'INSUFFICIENT_FUNDS'
+				}),
+				expected: PLAUSIBLE_EVENT_SWAP_ERROR_TYPES.INSUFFICIENT_FUNDS
+			},
+			{
 				label: 'a BTC balance too low',
 				err: new BtcValidationError(BtcSendValidationError.InsufficientBalance),
 				expected: PLAUSIBLE_EVENT_SWAP_ERROR_TYPES.INSUFFICIENT_FUNDS
@@ -356,6 +363,11 @@ describe('rift.utils', () => {
 				err: mapSignerCanisterSendBtcError({
 					BuildP2wpkhError: { InvalidSourceAddress: { address: mockBtcAddress } }
 				}),
+				expected: PLAUSIBLE_EVENT_SWAP_ERROR_TYPES.UNKNOWN
+			},
+			{
+				label: 'any other failure, whatever its text',
+				err: new Error('nonce too low: 0x02f8...signed bytes'),
 				expected: PLAUSIBLE_EVENT_SWAP_ERROR_TYPES.UNKNOWN
 			}
 		])('reports $label as $expected', ({ err, expected }) => {

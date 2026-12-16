@@ -362,10 +362,11 @@ it when the selected provider is Rift (transfer-style, as for NEAR Intents).
 6. Track `TRACK_COUNT_SWAP_SUBMITTED`. The modal closes and the AUT poller takes over.
 
 A swap that stops before its deposit (`RiftSwapRefusedError`: an expired quote, a refused, unverified
-or in-flight order) says why, and the form comes back with a fresh quote. Every failed Rift swap reports
-an allow-listed category in its `TRACK_COUNT_SWAP_ERROR` event (`toRiftSwapErrorType`:
-`quote_rejected` for those refusals, `insufficient_funds`, else `unknown`), never the error's text:
-Rift's can name the user's addresses, and so can the signer's refusal to build the BTC deposit.
+or in-flight order) says why, and the form comes back with a fresh quote. Every failed Rift swap, in
+either direction, reports an allow-listed category in its `TRACK_COUNT_SWAP_ERROR` event
+(`toRiftSwapErrorType`: `quote_rejected` for those refusals, `insufficient_funds`, else `unknown`),
+never the error's text: Rift's can name the user's addresses, and so can the signer's refusal to build
+the BTC deposit; a node's refusal of an EVM deposit can carry the signed transaction.
 
 ### Execution: EVM → BTC
 

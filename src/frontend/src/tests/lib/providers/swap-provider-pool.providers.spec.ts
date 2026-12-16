@@ -27,7 +27,8 @@ describe('swapProviderPool', () => {
 				SwapProvider.VELORA,
 				SwapProvider.NEAR_INTENTS,
 				SwapProvider.CHAIN_FUSION,
-				SwapProvider.LIFI
+				SwapProvider.LIFI,
+				SwapProvider.RIFT
 			],
 			wider: [SwapProvider.ICP_SWAP, SwapProvider.OISY_TRADE]
 		});
