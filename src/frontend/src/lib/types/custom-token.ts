@@ -71,6 +71,9 @@ export type CustomToken<T extends Token> = TokenToggleable<T>;
 export type LoadCustomTokenParams = QueryAndUpdateRequestParams & {
 	tokens?: BackendCustomToken[];
 	useCache?: boolean;
+	// The refresh that loaded `tokens`, from `startCustomTokensRefresh`: once a later refresh is
+	// accepted, the processors leave the stores to it.
+	refresh?: number;
 };
 
 // The ERC and SPL processors keep the response of an uncertified call and reuse it for the next

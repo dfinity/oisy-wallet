@@ -50,6 +50,10 @@
 	} from '$lib/derived/networks.derived';
 	import { testnetsEnabled } from '$lib/derived/testnets.derived';
 	import { trackEvent } from '$lib/services/analytics.services';
+	import {
+		acceptCustomTokensRefresh,
+		startCustomTokensRefresh
+	} from '$lib/services/custom-tokens-refresh.services';
 	import { loadNetworkCustomTokens } from '$lib/services/custom-tokens.services';
 	import { backendCustomTokens } from '$lib/stores/backend-custom-tokens.store';
 	import { i18n } from '$lib/stores/i18n.store';
@@ -119,10 +123,23 @@
 		const identity = $authIdentity;
 		const generation = ++fetchGeneration;
 
-		await queryAndUpdate<CustomToken[]>({
-			request: ({ certified }) => loadNetworkCustomTokens({ certified, identity, useCache: true }),
-			onLoad: ({ response: tokens, certified }) => {
-				if (generation !== fetchGeneration) {
+		await queryAndUpdate<{ tokens: CustomToken[]; refresh: number }>({
+			// Each answer is a refresh of its own, numbered with the refreshes after a save: the backend
+			// answer outranks the cached one, and a save that starts later outranks both.
+			request: async ({ certified }) => {
+				const refresh = startCustomTokensRefresh();
+
+				const tokens = await loadNetworkCustomTokens({
+					certified,
+					identity,
+					useCache: true,
+					refresh
+				});
+
+				return { tokens, refresh };
+			},
+			onLoad: ({ response: { tokens, refresh }, certified }) => {
+				if (generation !== fetchGeneration || !acceptCustomTokensRefresh(refresh)) {
 					return;
 				}
 
@@ -132,7 +149,7 @@
 				// as it settles, so a cached answer cannot replace them.
 				backendCustomTokens.set(tokens);
 
-				loadParams = { tokens, certified, identity };
+				loadParams = { tokens, certified, identity, refresh };
 			},
 			onUpdateError: ({ error: err }) => {
 				if (generation !== fetchGeneration) {

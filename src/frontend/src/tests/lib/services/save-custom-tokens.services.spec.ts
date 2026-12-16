@@ -1,3 +1,4 @@
+import type { CustomToken } from '$declarations/backend/backend.did';
 import { BASE_NETWORK } from '$env/networks/networks-evm/networks.evm.base.env';
 import { ETHEREUM_NETWORK, SEPOLIA_NETWORK } from '$env/networks/networks.eth.env';
 import { processCustomTokens as processErc1155CustomTokens } from '$eth/services/erc1155.services';
@@ -18,6 +19,10 @@ import { icPunksCustomTokensStore } from '$icp/stores/icpunks-custom-tokens.stor
 import { icrcCustomTokensStore } from '$icp/stores/icrc-custom-tokens.store';
 import { setManyCustomTokens } from '$lib/api/backend.api';
 import { ProgressStepsAddToken } from '$lib/enums/progress-steps';
+import {
+	acceptCustomTokensRefresh,
+	startCustomTokensRefresh
+} from '$lib/services/custom-tokens-refresh.services';
 import { loadNetworkCustomTokens } from '$lib/services/custom-tokens.services';
 import type { SaveTokensParams } from '$lib/services/manage-tokens.services';
 import { saveCustomTokens } from '$lib/services/save-custom-tokens.services';
@@ -190,20 +195,25 @@ describe('save-custom-tokens.services', () => {
 			expect(loadNetworkCustomTokens).toHaveBeenCalledExactlyOnceWith({
 				identity: mockIdentity,
 				certified: true,
-				ignoreCacheWriteError: true
+				ignoreCacheWriteError: true,
+				refresh: expect.any(Number)
 			});
+
+			const [[{ refresh }]] = vi.mocked(loadNetworkCustomTokens).mock.calls;
 
 			icProcessors.forEach((process) => {
 				expect(process).toHaveBeenCalledTimes(2);
 				expect(process).toHaveBeenNthCalledWith(1, {
 					identity: mockIdentity,
 					tokens: mockListedTokens,
-					certified: false
+					certified: false,
+					refresh
 				});
 				expect(process).toHaveBeenNthCalledWith(2, {
 					identity: mockIdentity,
 					tokens: mockListedTokens,
-					certified: true
+					certified: true,
+					refresh
 				});
 			});
 
@@ -212,7 +222,8 @@ describe('save-custom-tokens.services', () => {
 					identity: mockIdentity,
 					tokens: mockListedTokens,
 					certified: true,
-					reuseQueryResponse: false
+					reuseQueryResponse: false,
+					refresh
 				})
 			);
 		};
@@ -309,12 +320,14 @@ describe('save-custom-tokens.services', () => {
 			expect(processExtCustomTokens).toHaveBeenNthCalledWith(2, {
 				identity: mockIdentity,
 				tokens: mockListedTokens,
-				certified: true
+				certified: true,
+				refresh: expect.any(Number)
 			});
 			expect(processIcrcCustomTokens).toHaveBeenCalledExactlyOnceWith({
 				identity: mockIdentity,
 				tokens: mockListedTokens,
-				certified: false
+				certified: false,
+				refresh: expect.any(Number)
 			});
 
 			settleIcrcUncertified();
@@ -336,6 +349,31 @@ describe('save-custom-tokens.services', () => {
 				msg: { text: en.init.error.load_token_list },
 				err: mockError
 			});
+
+			[...icProcessors, ...ercSplProcessors].forEach((process) =>
+				expect(process).not.toHaveBeenCalled()
+			);
+		});
+
+		it('should leave the tokens to a refresh that started later and was accepted while the list loaded', async () => {
+			let resolveList: (tokens: CustomToken[]) => void = () => {};
+
+			vi.mocked(loadNetworkCustomTokens).mockImplementationOnce(
+				() =>
+					new Promise<CustomToken[]>((resolve) => {
+						resolveList = resolve;
+					})
+			);
+
+			const saving = saveCustomTokens(mockParams);
+
+			await vi.waitFor(() => expect(loadNetworkCustomTokens).toHaveBeenCalledOnce());
+
+			acceptCustomTokensRefresh(startCustomTokensRefresh());
+
+			resolveList(mockListedTokens);
+
+			await expect(saving).resolves.toBeUndefined();
 
 			[...icProcessors, ...ercSplProcessors].forEach((process) =>
 				expect(process).not.toHaveBeenCalled()

@@ -9,6 +9,10 @@ import en from '$tests/mocks/i18n.mock';
 import { mockIndexCanisterId, mockLedgerCanisterId } from '$tests/mocks/ic-tokens.mock';
 import { mockIcPunksCanisterId } from '$tests/mocks/icpunks-tokens.mock';
 import { mockIdentity } from '$tests/mocks/identity.mock';
+import {
+	acceptedCustomTokensRefresh,
+	supersededCustomTokensRefresh
+} from '$tests/utils/custom-tokens-refresh.test-utils';
 import { toNullable } from '@dfinity/utils';
 import { Principal } from '@icp-sdk/core/principal';
 import { get } from 'svelte/store';
@@ -53,6 +57,26 @@ describe('custom-tokens.services', () => {
 			await loadNetworkCustomTokens(mockParams);
 
 			expect(get(backendCustomTokens)).toStrictEqual(mockCustomTokens);
+		});
+
+		it('should set the backend custom tokens store for the newest refresh', async () => {
+			backendCustomTokens.set([]);
+
+			await loadNetworkCustomTokens({ ...mockParams, refresh: acceptedCustomTokensRefresh() });
+
+			expect(get(backendCustomTokens)).toStrictEqual(mockCustomTokens);
+		});
+
+		it('should leave the backend custom tokens store to a later refresh but return the list', async () => {
+			backendCustomTokens.set([]);
+
+			const result = await loadNetworkCustomTokens({
+				...mockParams,
+				refresh: supersededCustomTokensRefresh()
+			});
+
+			expect(result).toStrictEqual(mockCustomTokens);
+			expect(get(backendCustomTokens)).toStrictEqual([]);
 		});
 
 		it('should handle empty token list from the backend', async () => {

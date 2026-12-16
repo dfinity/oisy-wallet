@@ -18,6 +18,10 @@ import { icrcCustomTokensStore } from '$icp/stores/icrc-custom-tokens.store';
 import { icrc7CustomTokensStore } from '$icp/stores/icrc7-custom-tokens.store';
 import { setManyCustomTokens } from '$lib/api/backend.api';
 import { ProgressStepsAddToken } from '$lib/enums/progress-steps';
+import {
+	acceptCustomTokensRefresh,
+	startCustomTokensRefresh
+} from '$lib/services/custom-tokens-refresh.services';
 import { loadNetworkCustomTokens } from '$lib/services/custom-tokens.services';
 import type { SaveTokensParams } from '$lib/services/manage-tokens.services';
 import { i18n } from '$lib/stores/i18n.store';
@@ -129,13 +133,16 @@ const reloadAllCustomTokens = async ({ identity }: { identity: Identity }) => {
 		processSplCustomTokens
 	];
 
+	const refresh = startCustomTokensRefresh();
+
 	let tokens: CustomToken[];
 
 	try {
 		tokens = await loadNetworkCustomTokens({
 			identity,
 			certified: true,
-			ignoreCacheWriteError: true
+			ignoreCacheWriteError: true,
+			refresh
 		});
 	} catch (err: unknown) {
 		toastsError({ msg: { text: get(i18n).init.error.load_token_list }, err });
@@ -143,13 +150,18 @@ const reloadAllCustomTokens = async ({ identity }: { identity: Identity }) => {
 		return;
 	}
 
+	// A refresh that started later, such as another save's, already gave the stores a newer list.
+	if (!acceptCustomTokensRefresh(refresh)) {
+		return;
+	}
+
 	await Promise.all([
 		...icCustomTokenProcessors.map(async (processTokens) => {
-			await processTokens({ identity, tokens, certified: false });
-			await processTokens({ identity, tokens, certified: true });
+			await processTokens({ identity, tokens, certified: false, refresh });
+			await processTokens({ identity, tokens, certified: true, refresh });
 		}),
 		...ercSplCustomTokenProcessors.map((processTokens) =>
-			processTokens({ identity, tokens, certified: true, reuseQueryResponse: false })
+			processTokens({ identity, tokens, certified: true, reuseQueryResponse: false, refresh })
 		)
 	]);
 };

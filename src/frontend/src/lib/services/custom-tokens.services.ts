@@ -1,6 +1,7 @@
 import type { CustomToken } from '$declarations/backend/backend.did';
 import { listCustomTokens } from '$lib/api/backend.api';
 import { getIdbAllCustomTokens, setIdbAllCustomTokens } from '$lib/api/idb-tokens.api';
+import { isCustomTokensRefreshSuperseded } from '$lib/services/custom-tokens-refresh.services';
 import { backendCustomTokens } from '$lib/stores/backend-custom-tokens.store';
 import { i18n } from '$lib/stores/i18n.store';
 import type { NullishIdentity } from '$lib/types/identity';
@@ -15,6 +16,8 @@ interface LoadCustomTokensFromBackendParams {
 	// A failed IDB write rejects the load unless this is set: then it is only logged, and the list the
 	// backend returned is used anyway.
 	ignoreCacheWriteError?: boolean;
+	// The refresh the load belongs to: its rows are not published once a later refresh is accepted.
+	refresh?: number;
 }
 
 type LoadCustomTokensParams = LoadCustomTokensFromBackendParams & {
@@ -24,7 +27,8 @@ type LoadCustomTokensParams = LoadCustomTokensFromBackendParams & {
 const loadCustomTokensFromBackend = async ({
 	identity,
 	certified,
-	ignoreCacheWriteError = false
+	ignoreCacheWriteError = false,
+	refresh
 }: LoadCustomTokensFromBackendParams): Promise<CustomToken[]> => {
 	const tokens = await listCustomTokens({
 		identity,
@@ -45,7 +49,9 @@ const loadCustomTokensFromBackend = async ({
 	} finally {
 		// Published as the request settles, also when the write fails: until then `queryAndUpdate`
 		// still accepts a cached answer, which would replace rows published before that point.
-		backendCustomTokens.set(tokens);
+		if (!isCustomTokensRefreshSuperseded(refresh)) {
+			backendCustomTokens.set(tokens);
+		}
 	}
 
 	return tokens;
@@ -55,7 +61,8 @@ export const loadNetworkCustomTokens = async ({
 	identity,
 	certified,
 	useCache = false,
-	ignoreCacheWriteError
+	ignoreCacheWriteError,
+	refresh
 }: LoadCustomTokensParams): Promise<CustomToken[]> => {
 	if (isNullish(identity)) {
 		return [];
@@ -167,6 +174,7 @@ export const loadNetworkCustomTokens = async ({
 	return await loadCustomTokensFromBackend({
 		identity,
 		certified,
-		ignoreCacheWriteError
+		ignoreCacheWriteError,
+		refresh
 	});
 };
