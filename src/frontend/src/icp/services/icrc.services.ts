@@ -77,14 +77,27 @@ export const loadCustomTokens = ({
 	identity,
 	useCache = false,
 	tokens,
+	refresh,
 	onSuccess
 }: Omit<LoadCustomTokenParams, 'certified'> & {
 	onSuccess?: () => void;
 }): Promise<void> =>
 	queryAndUpdate<IcrcCustomToken[]>({
-		request: (params) => loadIcrcCustomTokens({ ...params, useCache, tokens }),
-		onLoad: (params) => loadIcrcCustomData({ ...params, onSuccess }),
-		onUpdateError: onCustomTokensUpdateError,
+		request: (params) => loadIcrcCustomTokens({ ...params, useCache, tokens, refresh }),
+		onLoad: (params) => {
+			if (isCustomTokensRefreshSuperseded(refresh)) {
+				return;
+			}
+
+			loadIcrcCustomData({ ...params, onSuccess });
+		},
+		onUpdateError: (params) => {
+			if (isCustomTokensRefreshSuperseded(refresh)) {
+				return;
+			}
+
+			onCustomTokensUpdateError(params);
+		},
 		identity
 	});
 

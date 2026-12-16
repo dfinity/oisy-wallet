@@ -35,12 +35,25 @@ export const loadDefaultExtTokens = (): ResultSuccess => {
 export const loadCustomTokens = ({
 	identity,
 	useCache = false,
-	tokens
+	tokens,
+	refresh
 }: Omit<LoadCustomTokenParams, 'certified'>): Promise<void> =>
 	queryAndUpdate<ExtCustomToken[]>({
 		request: (params) => loadCustomTokensWithMetadata({ ...params, useCache, tokens }),
-		onLoad: loadCustomTokenData,
-		onUpdateError,
+		onLoad: (params) => {
+			if (isCustomTokensRefreshSuperseded(refresh)) {
+				return;
+			}
+
+			loadCustomTokenData(params);
+		},
+		onUpdateError: (params) => {
+			if (isCustomTokensRefreshSuperseded(refresh)) {
+				return;
+			}
+
+			onUpdateError(params);
+		},
 		identity
 	});
 

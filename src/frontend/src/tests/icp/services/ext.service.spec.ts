@@ -305,4 +305,52 @@ describe('ext.services', () => {
 			expect(toastsError).not.toHaveBeenCalled();
 		});
 	});
+
+	describe('loadCustomTokens for a refresh', () => {
+		beforeEach(() => {
+			extCustomTokensStore.resetAll();
+
+			vi.clearAllMocks();
+
+			vi.spyOn(toastsStore, 'toastsError');
+		});
+
+		it('should publish the given tokens for the newest refresh', async () => {
+			await loadCustomTokens({
+				identity: mockIdentity,
+				tokens: [],
+				refresh: acceptedCustomTokensRefresh()
+			});
+
+			expect(get(extCustomTokensStore)).toEqual([]);
+		});
+
+		it('should leave the store to a later refresh', async () => {
+			await loadCustomTokens({
+				identity: mockIdentity,
+				tokens: [],
+				refresh: supersededCustomTokensRefresh()
+			});
+
+			await new Promise((resolve) => setTimeout(resolve, 0));
+
+			expect(get(extCustomTokensStore)).toBeNull();
+		});
+
+		it('should leave the store and the error to a later refresh when the load fails', async () => {
+			vi.mocked(listCustomTokens).mockRejectedValue(new Error('fail'));
+
+			extCustomTokensStore.setAll([]);
+
+			await loadCustomTokens({
+				identity: mockIdentity,
+				refresh: supersededCustomTokensRefresh()
+			});
+
+			await new Promise((resolve) => setTimeout(resolve, 0));
+
+			expect(get(extCustomTokensStore)).toEqual([]);
+			expect(toastsError).not.toHaveBeenCalled();
+		});
+	});
 });

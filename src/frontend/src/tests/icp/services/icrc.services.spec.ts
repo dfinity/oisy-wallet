@@ -724,6 +724,96 @@ describe('icrc.services', () => {
 		});
 	});
 
+	describe('loadCustomTokens for a refresh', () => {
+		const ledgerCanisterMock = mock<IcrcLedgerCanister>();
+
+		beforeEach(() => {
+			icrcCustomTokensStore.resetAll();
+
+			vi.clearAllMocks();
+
+			vi.spyOn(IcrcLedgerCanister, 'create').mockImplementation(() => ledgerCanisterMock);
+
+			vi.spyOn(toastsStore, 'toastsError');
+			vi.spyOn(toastsStore, 'toastsShow');
+		});
+
+		it('should publish the given tokens for the newest refresh', async () => {
+			await loadCustomTokens({
+				identity: mockIdentity,
+				tokens: [],
+				refresh: acceptedCustomTokensRefresh()
+			});
+
+			expect(get(icrcCustomTokensStore)).toEqual([]);
+		});
+
+		it('should leave the store to a later refresh', async () => {
+			await loadCustomTokens({
+				identity: mockIdentity,
+				tokens: [],
+				refresh: supersededCustomTokensRefresh()
+			});
+
+			await new Promise((resolve) => setTimeout(resolve, 0));
+
+			expect(get(icrcCustomTokensStore)).toBeNull();
+		});
+
+		it('should leave the store and the error to a later refresh when the load fails', async () => {
+			const loadSpy = vi
+				.spyOn(customTokensServices, 'loadNetworkCustomTokens')
+				.mockRejectedValue(new Error('fail'));
+
+			icrcCustomTokensStore.setAll([]);
+
+			await loadCustomTokens({
+				identity: mockIdentity,
+				refresh: supersededCustomTokensRefresh()
+			});
+
+			await new Promise((resolve) => setTimeout(resolve, 0));
+
+			expect(get(icrcCustomTokensStore)).toEqual([]);
+			expect(toastsStore.toastsError).not.toHaveBeenCalled();
+
+			loadSpy.mockRestore();
+		});
+
+		it('should keep a token whose metadata fails to load for a superseded refresh, without a warning', async () => {
+			icrcCustomTokensStore.setAll([
+				{
+					data: { ...mockIcrcCustomToken, ledgerCanisterId: mockLedgerCanisterId },
+					certified: true
+				}
+			]);
+
+			ledgerCanisterMock.metadata.mockRejectedValue(new Error('test'));
+
+			await loadCustomTokens({
+				identity: mockIdentity,
+				tokens: [
+					{
+						token: {
+							Icrc: { index_id: toNullable(), ledger_id: Principal.fromText(mockLedgerCanisterId) }
+						},
+						version: [1n],
+						enabled: true,
+						section: toNullable(),
+						allow_external_content_source: toNullable(),
+						allowed_external_content_source_urls: toNullable()
+					}
+				],
+				refresh: supersededCustomTokensRefresh()
+			});
+
+			await new Promise((resolve) => setTimeout(resolve, 0));
+
+			expect(get(icrcCustomTokensStore)).toHaveLength(1);
+			expect(toastsStore.toastsShow).not.toHaveBeenCalled();
+		});
+	});
+
 	describe('loadDisabledIcrcTokensExchanges', () => {
 		const erc20Exchange = {
 			[mockEthAddress]: {
