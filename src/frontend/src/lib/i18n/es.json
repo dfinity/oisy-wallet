@@ -2,7 +2,7 @@
 	"borrow": {
 		"text": {
 			"header_title": "¡Bienvenido a Préstamos!",
-			"header_description": "Obtén liquidez sin vender. Pide prestadas stablecoins contra tus BTC, ICP y más.",
+			"header_description": "Obtén liquidez sin vender. Pide prestadas stablecoins contra tus BTC, ICP, SOL y más.",
 			"borrowing_options": "Opciones de préstamo",
 			"borrowing_potential": "Potencial de préstamo",
 			"borrowing_power_hint": "Una estimación de cuánto podrías pedir prestado si aportaras tus activos como garantía, a la mejor tasa disponible.",
@@ -1488,6 +1488,8 @@
 			"swap_button": "Intercambiar ahora",
 			"swap_is_not_offered": "Este intercambio no se ofrece actualmente.",
 			"icp_swap_pool_paused_info": "ICPSwap ha pausado el pool de este par. Por favor, inténtalo de nuevo más tarde.",
+			"oisy_trade_minimum_info": "OISY Trade requiere un mínimo de $amount $symbol.",
+			"oisy_trade_rounding_minimum_info": "Con los precios actuales y el redondeo, OISY Trade requiere un mínimo de $amount $symbol.",
 			"swap_amount_too_low": "",
 			"swap_amount_too_low_minimum": "",
 			"executing_transaction": "Ejecutando transacción...",
@@ -1512,6 +1514,7 @@
 			"best_rate": "Mejor Tarifa",
 			"expected_minimum": "Mínimo esperado",
 			"you_receive": "Tú recibes",
+			"you_receive_estimate": "",
 			"select_swap_provider": "Seleccionar proveedor de intercambio",
 			"open_icp_swap": "Abrir el sitio web de ICP Swap",
 			"open_instructions_link": "Abrir enlace de instrucciones",
@@ -1547,6 +1550,8 @@
 			"near_intents_estimated_time": "",
 			"lifi_route_via": "",
 			"lifi_route_via_estimated_time": "",
+			"rift_route_via": "",
+			"rift_estimate_warning": "",
 			"near_intents_tos": "",
 			"onesec_transfer_fee": "",
 			"onesec_protocol_fee": "",
@@ -2643,7 +2648,8 @@
 				"information": "¡Recomienda amigos y obtén sprinkles de bonificación!",
 				"not_referred_yet": "Aún no has recomendado a nadie",
 				"referred_amount": "Ya has recomendado a $amount personas",
-				"learn_more": "Saber más"
+				"learn_more": "Saber más",
+				"try_again_later": ""
 			},
 			"error": {
 				"loading_referrer_info": "Error al cargar la información del referido",
@@ -2985,6 +2991,8 @@
 			"minimum_borrow": "Préstamo mínimo",
 			"provider": "Proveedor",
 			"funds_delivered_to": "Fondos enviados a",
+			"payout_fee": "Comisión de red",
+			"you_receive": "Recibes",
 			"your_oisy_address": "Tu dirección de $oisy_short",
 			"borrow_risk_info": "Pedir prestado reduce tu factor de salud. Si cae demasiado, tu garantía puede ser liquidada.",
 			"borrow_activation_fee_info": "Liquidium añade una comisión de activación del $fee% sobre el importe prestado.",
@@ -3009,6 +3017,7 @@
 			"withdraw_exceeds_free_collateral": "No puedes retirar más de tu garantía libre mientras haya deuda abierta.",
 			"withdraw_exceeds_supplied": "El importe supera tu saldo suministrado.",
 			"withdraw_prices_unavailable": "Los precios no están disponibles temporalmente. El retiro está deshabilitado hasta que se carguen.",
+			"rail_minimum_unavailable": "No se pudo cargar la cantidad mínima para esta red. Inténtalo de nuevo más tarde.",
 			"withdraw_risk_info": "Retirar garantía reduce tu factor de salud. Si cae demasiado, tu garantía restante puede ser liquidada.",
 			"withdraw_at_risk_warning": "Este retiro reduce notablemente tu factor de salud.",
 			"withdraw_high_risk_warning": "Este retiro acerca tu posición a la liquidación.",
@@ -3031,8 +3040,8 @@
 		"info": {
 			"title": "Qué es Liquidium",
 			"description": "Liquidium es un protocolo de préstamos descentralizado y no custodiado en el que puedes suministrar o pedir prestado a través de múltiples redes blockchain. Construido sobre Internet Computer, permite préstamos cross-chain sin puentes centralizados ni tokens envueltos.",
-			"fact_1_title": "Gana con tu BTC",
-			"fact_1_description": "Presta tu Bitcoin para obtener rendimiento de préstamos sobrecolateralizados.",
+			"fact_1_title": "Gana con tu BTC y SOL",
+			"fact_1_description": "Presta tu Bitcoin o Solana para obtener rendimiento de préstamos sobrecolateralizados.",
 			"fact_2_title": "No custodiado",
 			"fact_2_description": "Los depósitos están protegidos por contratos inteligentes onchain, sin control centralizado.",
 			"fact_3_title": "Nativo, Cross-Chain",

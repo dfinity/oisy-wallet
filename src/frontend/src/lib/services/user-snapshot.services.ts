@@ -44,6 +44,7 @@ import type { Nft, NonFungibleToken } from '$lib/types/nft';
 import type { Token } from '$lib/types/token';
 import type { TransactionType } from '$lib/types/transaction';
 import type { AnyTransactionUi } from '$lib/types/transaction-ui';
+import { extractIIDelegationChain } from '$lib/utils/delegation.utils';
 import {
 	isNetworkIdBTCMainnet,
 	isNetworkIdBTCTestnet,
@@ -317,8 +318,11 @@ export const registerUserSnapshot = async () => {
 		return;
 	}
 
+	const identity = get(authIdentity);
+
 	await registerAirdropRecipient({
 		userSnapshot: { accounts, timestamp: toNullable(BigInt(timestamp)) },
-		identity: get(authIdentity)
+		iiDelegationChain: nonNullish(identity) ? extractIIDelegationChain(identity) : [],
+		identity
 	});
 };

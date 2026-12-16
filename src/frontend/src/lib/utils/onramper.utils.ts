@@ -1,12 +1,10 @@
 import { ONRAMPER_API_KEY, ONRAMPER_BASE_URL } from '$env/rest/onramper.env';
 import type { Erc20Token } from '$eth/types/erc20';
 import { isTokenErc20 } from '$eth/utils/erc20.utils';
-import { signOnramperWidgetUrl } from '$lib/api/backend.api';
-import { ONRAMPER_IDS_GRACE_MS } from '$lib/constants/onramper.constants';
+import { signOnramperWidgetUrlV2 } from '$lib/api/backend.api';
+import { ONRAMPER_IDS_WAIT_MS } from '$lib/constants/onramper.constants';
 import type { Network } from '$lib/types/network';
 import type {
-	OnramperCryptoWallet,
-	OnramperFiatId,
 	OnramperId,
 	OnramperIds,
 	OnramperIdsByAddress,
@@ -26,15 +24,15 @@ import { isNullish, nonNullish } from '@dfinity/utils';
 import type { Nullish } from '@dfinity/zod-schemas';
 import type { Identity } from '@icp-sdk/core/agent';
 
+// The backend signs only the parameters on its list (`SIGNED_PARAMS` in
+// `src/backend/src/onramper/model.rs`), so a new parameter has to be added there first.
 export interface OnramperLinkParams {
 	mode: OnramperMode;
-	defaultFiat?: OnramperFiatId;
 	defaultCrypto?: OnramperId;
 	defaultPaymentMethod?: OnramperPaymentMethodId;
 	onlyCryptos: OnramperId[];
 	onlyCryptoNetworks: OnramperNetworkId[];
 	// The Sell tab ignores the fields above and reads its own `sell_*` copies of them.
-	sell_defaultFiat?: OnramperFiatId;
 	sell_defaultCrypto?: OnramperId;
 	sell_onlyCryptos?: OnramperId[];
 	sell_onlyCryptoNetworks?: OnramperNetworkId[];
@@ -45,9 +43,8 @@ export interface OnramperLinkParams {
 
 export interface BuildOnramperLinkParams {
 	identity: Identity;
-	wallets: OnramperCryptoWallet[];
 	networkWallets: OnramperNetworkWallet[];
-	// OnRamper's lists for the tokens without a built-in id, still loading while the backend signs.
+	// OnRamper's lists for the tokens without a built-in id, still loading.
 	onramperIds?: OnramperIdsLoading;
 	toParams: (onramperIds?: OnramperIds) => OnramperLinkParams;
 }
@@ -58,7 +55,7 @@ const onramperIdsInTime = async ({ buy, sell }: OnramperIdsLoading): Promise<Onr
 		withDeadline<OnramperIdsByAddress | undefined>({
 			operation: list,
 			fallback: undefined,
-			milliseconds: ONRAMPER_IDS_GRACE_MS
+			milliseconds: ONRAMPER_IDS_WAIT_MS
 		});
 
 	const [buyIds, sellIds] = await Promise.all([inTime(buy), inTime(sell)]);
@@ -68,69 +65,77 @@ const onramperIdsInTime = async ({ buy, sell }: OnramperIdsLoading): Promise<Onr
 
 const arrayToParam = (array: OnramperId[] | OnramperNetworkId[]) => array.join(',');
 
+// The parameters that have a value, each as it goes into the URL before encoding. An empty list is
+// left out.
+const toParamEntries = (params: Partial<OnramperLinkParams>): [string, string][] =>
+	Object.entries(params).reduce<[string, string][]>(
+		(acc, [key, value]) =>
+			Array.isArray(value)
+				? value.length > 0
+					? [...acc, [key, arrayToParam(value)]]
+					: acc
+				: nonNullish(value)
+					? [...acc, [key, String(value)]]
+					: acc,
+		[]
+	);
+
 const toQueryString = (params: OnramperLinkParams) =>
-	Object.entries(params)
-		.reduce<string[]>(
-			(acc, [key, value]) =>
-				Array.isArray(value)
-					? value.length > 0
-						? [...acc, `${key}=${arrayToParam(value)}`]
-						: acc
-					: nonNullish(value)
-						? [...acc, `${key}=${value}`]
-						: acc,
-			[]
-		)
+	toParamEntries(params)
+		.map(([key, value]) => `${key}=${value}`)
 		.join('&');
 
 /**
  * Build a signed source link for the OnRamper widget, given a set of parameters.
  *
- * OnRamper requires widget URLs to carry an HMAC-SHA256 signature over the three sensitive
- * parameters (`wallets`, `networkWallets`, `walletAddressTags`) since April 2025 — unsigned
- * requests are rejected with `Invalid Signature`. The signing secret is held by the backend
- * canister so it never reaches the frontend bundle; this function calls the canister to obtain
- * both the signature and the exact canonical signed-parameter string it HMAC'd (`signed_query`),
- * appends that string verbatim, and finishes with `&signature=<hex>`. Appending the backend's own
- * serialization (rather than re-deriving `wallets`/`networkWallets` here) guarantees the signed URL
- * params are byte-identical to what was signed.
+ * The backend canister signs it, so the signing key never reaches the frontend bundle. With a
+ * Signature V2 key, the backend signs `apiKey` and every parameter except the display-only
+ * `themeName`, and returns the whole signed query: the link is that query plus the theme. Until it
+ * holds a V2 key, it signs with V1, only the network wallets, and returns that signature and the
+ * signed fragment (`signed_query`), which are appended to the unsigned parameters as before.
  *
- * OnRamper's lists for the tokens without a built-in id are loaded while the backend signs, so they
- * usually add no wait. A list still loading once the URL is signed gets `ONRAMPER_IDS_GRACE_MS`
- * more; then the link is built without that list, keeping the other one if it came in. The token
- * ids are not signed, so they never delay or repeat the signing call.
+ * The token ids are signed too, so OnRamper's lists for the tokens without a built-in id come
+ * first. Each list gets at most `ONRAMPER_IDS_WAIT_MS`; one that is not in by then is left out,
+ * keeping the other one if it came in.
  *
  * The documentation for the OnRamper widget's parameters can be found here:
  * https://docs.onramper.com/docs/supported-widget-parameters
  *
  * @param params - The parameters to build the link with.
  * @param params.identity - The authenticated identity used to call the backend signing endpoint.
- * @param params.wallets - The list of combination of cryptocurrency and wallet addresses.
  * @param params.networkWallets - The list of combination of network and wallet addresses.
  * @param params.onramperIds - The optional, still loading ids from OnRamper's lists.
  * @param params.toParams - Gives the widget's parameters, with the ids from OnRamper's lists when
  * they came in time.
  * @returns The signed OnRamper source link.
- * @throws If the backend signing call fails (e.g. the OnRamper signing secret is not configured).
+ * @throws If the backend signing call fails (e.g. no signing key or secret is configured).
  */
 export const buildOnramperLink = async ({
 	identity,
-	wallets,
 	networkWallets,
 	onramperIds,
 	toParams
 }: BuildOnramperLinkParams): Promise<string> => {
-	const { signature, signed_query } = await signOnramperWidgetUrl({
+	const ids = isNullish(onramperIds) ? undefined : await onramperIdsInTime(onramperIds);
+
+	const params = toParams(ids);
+	const { themeName, ...signedParams } = params;
+
+	const signed = await signOnramperWidgetUrlV2({
 		identity,
-		wallets,
+		params: { apiKey: ONRAMPER_API_KEY, ...Object.fromEntries(toParamEntries(signedParams)) },
 		networkWallets
 	});
 
-	const ids = isNullish(onramperIds) ? undefined : await onramperIdsInTime(onramperIds);
+	if ('V2' in signed) {
+		return `${ONRAMPER_BASE_URL}?${signed.V2.query}&themeName=${themeName}`;
+	}
 
-	const signedParams = signed_query.length > 0 ? `&${signed_query}` : '';
+	const { signature, signed_query } = signed.V1;
 
-	return `${ONRAMPER_BASE_URL}?apiKey=${ONRAMPER_API_KEY}&${toQueryString(toParams(ids))}${signedParams}&signature=${signature}`;
+	const signedQuery = signed_query.length > 0 ? `&${signed_query}` : '';
+
+	return `${ONRAMPER_BASE_URL}?apiKey=${ONRAMPER_API_KEY}&${toQueryString(params)}${signedQuery}&signature=${signature}`;
 };
 
 // EVM addresses are the same in any letter case. Solana mints are not, and never start with `0x`.

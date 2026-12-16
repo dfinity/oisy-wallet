@@ -72,6 +72,8 @@ vi.mock('$env/rest/lifi.env', async (importOriginal) => {
 	return {
 		...original,
 		LIFI_INTEGRATOR: 'oisy-test',
+		// Off in every build for now; the BTC source cases below cover the path it turns on.
+		LIFI_BTC_SWAP_ENABLED: true,
 		// None is admitted from Bitcoin yet, and without one a BTC source is not quoted.
 		LIFI_ALLOWED_BRIDGES: {
 			...original.LIFI_ALLOWED_BRIDGES,
