@@ -75,12 +75,13 @@ export const loadDefaultIcrcTokens = async () => {
 export const loadCustomTokens = ({
 	identity,
 	useCache = false,
+	tokens,
 	onSuccess
 }: Omit<LoadCustomTokenParams, 'certified'> & {
 	onSuccess?: () => void;
 }): Promise<void> =>
 	queryAndUpdate<IcrcCustomToken[]>({
-		request: (params) => loadIcrcCustomTokens({ ...params, useCache }),
+		request: (params) => loadIcrcCustomTokens({ ...params, useCache, tokens }),
 		onLoad: (params) => loadIcrcCustomData({ ...params, onSuccess }),
 		onUpdateError: onCustomTokensUpdateError,
 		identity
