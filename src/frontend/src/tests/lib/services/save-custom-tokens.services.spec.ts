@@ -252,6 +252,19 @@ describe('save-custom-tokens.services', () => {
 			);
 		};
 
+		const expectSavedTokensKept = () =>
+			[
+				icrcCustomTokensStore,
+				extCustomTokensStore,
+				dip721CustomTokensStore,
+				icPunksCustomTokensStore,
+				erc20CustomTokensStore,
+				erc721CustomTokensStore,
+				erc4626CustomTokensStore,
+				erc1155CustomTokensStore,
+				splCustomTokensStore
+			].forEach((store) => expect(store.resetByIdentifier).not.toHaveBeenCalled());
+
 		it('should call the endpoint to set many custom tokens', async () => {
 			await saveCustomTokens(mockParams);
 
@@ -380,6 +393,8 @@ describe('save-custom-tokens.services', () => {
 			[...icLoaders, ...ercSplProcessors].forEach((process) =>
 				expect(process).not.toHaveBeenCalled()
 			);
+
+			expectSavedTokensKept();
 		});
 
 		describe('when the list fails to load while it is pending', () => {
@@ -411,7 +426,7 @@ describe('save-custom-tokens.services', () => {
 				});
 			});
 
-			it('should leave the error to a refresh that started later and was accepted', async () => {
+			it('should leave the error and the tokens to a refresh that started later and was accepted', async () => {
 				const saving = saveCustomTokens(mockParams);
 
 				await vi.waitFor(() => expect(loadNetworkCustomTokens).toHaveBeenCalledOnce());
@@ -423,6 +438,8 @@ describe('save-custom-tokens.services', () => {
 				await expect(saving).resolves.toBeUndefined();
 
 				expect(toastsErrorNoTrace).not.toHaveBeenCalled();
+
+				expectSavedTokensKept();
 			});
 		});
 	});
