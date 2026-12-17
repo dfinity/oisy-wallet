@@ -4,11 +4,7 @@ import { ETHEREUM_NETWORK } from '$env/networks/networks.eth.env';
 import { SEPOLIA_PEPE_TOKEN } from '$env/tokens/tokens-erc20/tokens.pepe.env';
 import type { AlchemyProvider } from '$eth/providers/alchemy.providers';
 import * as alchemyProvidersModule from '$eth/providers/alchemy.providers';
-import {
-	loadCustomTokens,
-	loadErc1155Tokens,
-	processCustomTokens
-} from '$eth/services/erc1155.services';
+import { loadCustomTokens, processCustomTokens } from '$eth/services/erc1155.services';
 import { erc1155CustomTokensStore } from '$eth/stores/erc1155-custom-tokens.store';
 import type { Erc1155Metadata } from '$eth/types/erc1155';
 import { listCustomTokens } from '$lib/api/backend.api';
@@ -108,7 +104,7 @@ describe('erc1155.services', () => {
 		}
 	];
 
-	describe('loadErc1155Tokens', () => {
+	describe('loadCustomTokens', () => {
 		let alchemyProvidersSpy: MockInstance;
 
 		const mockMetadata = vi.fn();
@@ -136,27 +132,11 @@ describe('erc1155.services', () => {
 			} as unknown as AlchemyProvider);
 		});
 
-		it('should save the custom tokens in the store', async () => {
-			await loadErc1155Tokens({ identity: mockIdentity });
-
-			const tokens = get(erc1155CustomTokensStore);
-
-			const expected = expectedCustomTokens.map((token, index) => ({
-				...token,
-				data: {
-					...token.data,
-					id: (tokens ?? [])[index].data.id
-				}
-			}));
-
-			expect(tokens).toEqual(expected);
-		});
-
 		it('should not throw error if metadata throws', async () => {
 			const mockError = new Error('Error loading metadata');
 			vi.mocked(mockMetadata).mockRejectedValue(mockError);
 
-			await expect(loadErc1155Tokens({ identity: mockIdentity })).resolves.not.toThrow();
+			await expect(loadCustomTokens({ identity: mockIdentity })).resolves.not.toThrow();
 
 			expect(get(erc1155CustomTokensStore)).toStrictEqual([]);
 
@@ -196,27 +176,6 @@ describe('erc1155.services', () => {
 					warning: `Error loading metadata for custom ERC1155 token ${address} on network ${networkId.description}. ${mockError}`
 				});
 			});
-		});
-
-		it('should not throw error if list custom tokens throws', async () => {
-			const mockError = new Error('Error loading custom tokens');
-			vi.mocked(listCustomTokens).mockRejectedValue(mockError);
-
-			await expect(loadErc1155Tokens({ identity: mockIdentity })).resolves.not.toThrow();
-		});
-	});
-
-	describe('loadCustomTokens', () => {
-		beforeEach(() => {
-			vi.clearAllMocks();
-
-			mockAuthStore();
-
-			vi.spyOn(toastsStore, 'toastsErrorNoTrace');
-
-			erc1155CustomTokensStore.resetAll();
-
-			vi.mocked(listCustomTokens).mockResolvedValue(mockCustomTokensErc1155);
 		});
 
 		it('should load custom ERC1155 tokens', async () => {

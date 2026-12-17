@@ -4,11 +4,7 @@ import { ETHEREUM_NETWORK } from '$env/networks/networks.eth.env';
 import { SEPOLIA_PEPE_TOKEN } from '$env/tokens/tokens-erc20/tokens.pepe.env';
 import type { AlchemyProvider } from '$eth/providers/alchemy.providers';
 import * as alchemyProvidersModule from '$eth/providers/alchemy.providers';
-import {
-	loadCustomTokens,
-	loadErc721Tokens,
-	processCustomTokens
-} from '$eth/services/erc721.services';
+import { loadCustomTokens, processCustomTokens } from '$eth/services/erc721.services';
 import { erc721CustomTokensStore } from '$eth/stores/erc721-custom-tokens.store';
 import type { Erc721Metadata } from '$eth/types/erc721';
 import { listCustomTokens } from '$lib/api/backend.api';
@@ -110,7 +106,7 @@ describe('erc721.services', () => {
 		}
 	];
 
-	describe('loadErc721Tokens', () => {
+	describe('loadCustomTokens', () => {
 		let alchemyProvidersSpy: MockInstance;
 
 		const mockMetadata = vi.fn();
@@ -127,9 +123,11 @@ describe('erc721.services', () => {
 
 			vi.mocked(listCustomTokens).mockResolvedValue(mockCustomTokensErc721);
 
-			mockMetadata.mockImplementation((address) =>
-				address === mockEthAddress ? mockMetadata1 : mockMetadata2
-			);
+			mockMetadata.mockImplementation((address) => {
+				assert('Erc721' in mockCustomTokensErc721[0].token);
+
+				return address === mockEthAddress ? mockMetadata1 : mockMetadata2;
+			});
 
 			alchemyProvidersSpy = vi.spyOn(alchemyProvidersModule, 'alchemyProviders');
 
@@ -138,27 +136,11 @@ describe('erc721.services', () => {
 			} as unknown as AlchemyProvider);
 		});
 
-		it('should save the custom tokens in the store', async () => {
-			await loadErc721Tokens({ identity: mockIdentity });
-
-			const tokens = get(erc721CustomTokensStore);
-
-			const expected = expectedCustomTokens.map((token, index) => ({
-				...token,
-				data: {
-					...token.data,
-					id: (tokens ?? [])[index].data.id
-				}
-			}));
-
-			expect(tokens).toEqual(expected);
-		});
-
 		it('should not throw error if metadata throws', async () => {
 			const mockError = new Error('Error loading metadata');
 			vi.mocked(mockMetadata).mockRejectedValue(mockError);
 
-			await expect(loadErc721Tokens({ identity: mockIdentity })).resolves.not.toThrow();
+			await expect(loadCustomTokens({ identity: mockIdentity })).resolves.not.toThrow();
 
 			expect(get(erc721CustomTokensStore)).toStrictEqual([]);
 
@@ -198,43 +180,6 @@ describe('erc721.services', () => {
 					warning: `Error loading metadata for custom ERC721 token ${address} on network ${networkId.description}. ${mockError}`
 				});
 			});
-		});
-
-		it('should not throw error if list custom tokens throws', async () => {
-			const mockError = new Error('Error loading custom tokens');
-			vi.mocked(listCustomTokens).mockRejectedValue(mockError);
-
-			await expect(loadErc721Tokens({ identity: mockIdentity })).resolves.not.toThrow();
-		});
-	});
-
-	describe('loadCustomTokens', () => {
-		let alchemyProvidersSpy: MockInstance;
-
-		const mockMetadata = vi.fn();
-
-		beforeEach(() => {
-			vi.clearAllMocks();
-
-			mockAuthStore();
-
-			vi.spyOn(toastsStore, 'toastsErrorNoTrace');
-
-			erc721CustomTokensStore.resetAll();
-
-			vi.mocked(listCustomTokens).mockResolvedValue(mockCustomTokensErc721);
-
-			mockMetadata.mockImplementation((address) => {
-				assert('Erc721' in mockCustomTokensErc721[0].token);
-
-				return address === mockEthAddress ? mockMetadata1 : mockMetadata2;
-			});
-
-			alchemyProvidersSpy = vi.spyOn(alchemyProvidersModule, 'alchemyProviders');
-
-			alchemyProvidersSpy.mockReturnValue({
-				getContractMetadata: mockMetadata
-			} as unknown as AlchemyProvider);
 		});
 
 		it('should load custom ERC721 tokens', async () => {

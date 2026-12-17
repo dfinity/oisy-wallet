@@ -12,7 +12,7 @@ import * as erc20ServicesModule from '$eth/services/erc20.services';
 import {
 	depositErc4626,
 	loadCustomErc4626Tokens,
-	loadErc4626Tokens,
+	loadDefaultErc4626Tokens,
 	processCustomTokens,
 	redeemErc4626,
 	toggleErc4626Token,
@@ -226,14 +226,13 @@ describe('erc4626.services', () => {
 			} as unknown as InfuraErc4626Provider);
 		});
 
-		describe('loadErc4626Tokens', () => {
+		describe('loadDefaultErc4626Tokens', () => {
 			beforeEach(() => {
 				erc4626DefaultTokensStore.reset();
-				erc4626CustomTokensStore.resetAll();
 			});
 
-			it('should save the default tokens in the store', async () => {
-				await loadErc4626Tokens({ identity: mockIdentity });
+			it('should save the default tokens in the store', () => {
+				loadDefaultErc4626Tokens();
 
 				const tokens = get(erc4626DefaultTokensStore);
 
@@ -241,39 +240,17 @@ describe('erc4626.services', () => {
 					expect(tokens).toContainEqual(token);
 				});
 			});
-
-			it('should save the custom tokens in the store', async () => {
-				await loadErc4626Tokens({ identity: mockIdentity });
-
-				const tokens = get(erc4626CustomTokensStore);
-
-				const expected = expectedCustomTokens.map((token, index) => ({
-					...token,
-					data: {
-						...token.data,
-						id: (tokens ?? [])[index].data.id
-					}
-				}));
-
-				expect(tokens).toStrictEqual(expected);
-			});
-
-			it('should not throw error if metadata throws', async () => {
-				vi.mocked(mockMetadataFn).mockRejectedValue(new Error('Error loading metadata'));
-
-				await expect(loadErc4626Tokens({ identity: mockIdentity })).resolves.not.toThrow();
-			});
-
-			it('should not throw error if list custom tokens throws', async () => {
-				vi.mocked(listCustomTokens).mockRejectedValue(new Error('Error loading custom tokens'));
-
-				await expect(loadErc4626Tokens({ identity: mockIdentity })).resolves.not.toThrow();
-			});
 		});
 
 		describe('loadCustomErc4626Tokens', () => {
 			beforeEach(() => {
 				erc4626CustomTokensStore.resetAll();
+			});
+
+			it('should not throw error if metadata throws', async () => {
+				vi.mocked(mockMetadataFn).mockRejectedValue(new Error('Error loading metadata'));
+
+				await expect(loadCustomErc4626Tokens({ identity: mockIdentity })).resolves.not.toThrow();
 			});
 
 			it('should load custom ERC4626 tokens', async () => {

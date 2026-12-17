@@ -62,15 +62,6 @@ export const isInterfaceErc4626 = async ({
 	return await isInterfaceErc4626(address);
 };
 
-export const loadErc4626Tokens = async ({
-	identity
-}: {
-	identity: NullishIdentity;
-}): Promise<void> => {
-	loadDefaultErc4626Tokens();
-	await loadCustomErc4626Tokens({ identity, useCache: true });
-};
-
 export const loadDefaultErc4626Tokens = (): void => {
 	erc4626DefaultTokensStore.set(ERC4626_TOKENS);
 };

@@ -18,7 +18,6 @@ import { mapBackendTokens } from '$lib/services/load-tokens.services';
 import { i18n } from '$lib/stores/i18n.store';
 import { toastsError } from '$lib/stores/toasts.store';
 import type { LoadCustomTokenParams, ProcessCustomTokenParams } from '$lib/types/custom-token';
-import type { NullishIdentity } from '$lib/types/identity';
 import type { NetworkId } from '$lib/types/network';
 import { mapTokenSection } from '$lib/utils/custom-token-section.utils';
 import { isSameCustomTokenList, parseCustomTokenId } from '$lib/utils/custom-token.utils';
@@ -41,14 +40,6 @@ export const isInterfaceErc1155 = async ({
 	const { isInterfaceErc1155 } = infuraErc1155Providers(networkId);
 
 	return await isInterfaceErc1155({ address });
-};
-
-export const loadErc1155Tokens = async ({
-	identity
-}: {
-	identity: NullishIdentity;
-}): Promise<void> => {
-	await Promise.all([loadCustomTokens({ identity, useCache: true })]);
 };
 
 export const loadCustomTokens = ({
