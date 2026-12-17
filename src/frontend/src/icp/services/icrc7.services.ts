@@ -48,10 +48,11 @@ export const loadDefaultIcrc7Tokens = (): ResultSuccess => {
 
 export const loadCustomTokens = ({
 	identity,
-	useCache = false
+	useCache = false,
+	tokens
 }: Omit<LoadCustomTokenParams, 'certified'>): Promise<void> =>
 	queryAndUpdate<Icrc7CustomToken[]>({
-		request: (params) => loadCustomTokensWithMetadata({ ...params, useCache }),
+		request: (params) => loadCustomTokensWithMetadata({ ...params, useCache, tokens }),
 		onLoad: loadCustomTokenData,
 		onUpdateError,
 		identity

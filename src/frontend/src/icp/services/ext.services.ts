@@ -33,10 +33,11 @@ export const loadDefaultExtTokens = (): ResultSuccess => {
 
 export const loadCustomTokens = ({
 	identity,
-	useCache = false
+	useCache = false,
+	tokens
 }: Omit<LoadCustomTokenParams, 'certified'>): Promise<void> =>
 	queryAndUpdate<ExtCustomToken[]>({
-		request: (params) => loadCustomTokensWithMetadata({ ...params, useCache }),
+		request: (params) => loadCustomTokensWithMetadata({ ...params, useCache, tokens }),
 		onLoad: loadCustomTokenData,
 		onUpdateError,
 		identity

@@ -5,7 +5,7 @@ import { DEFAULT_TOKEN_TAGS } from '$lib/constants/token-tag.constants';
 import { loadNetworkCustomTokens } from '$lib/services/custom-tokens.services';
 import { i18n } from '$lib/stores/i18n.store';
 import { toastsError } from '$lib/stores/toasts.store';
-import type { LoadCustomTokenParams } from '$lib/types/custom-token';
+import type { LoadCustomTokenParams, ProcessCustomTokenParams } from '$lib/types/custom-token';
 import type { NullishIdentity } from '$lib/types/identity';
 import type { TokenMetadata } from '$lib/types/token';
 import type { ResultSuccess } from '$lib/types/utils';
@@ -206,20 +206,26 @@ let lastCustomTokensResponse: SplCustomToken[] | undefined;
 
 export const processCustomTokens = async ({
 	certified,
+	reuseQueryResponse = true,
 	...rest
-}: LoadCustomTokenParams): Promise<void> => {
+}: ProcessCustomTokenParams): Promise<void> => {
 	try {
-		if (certified && nonNullish(lastCustomTokensResponse)) {
+		if (reuseQueryResponse && certified && nonNullish(lastCustomTokensResponse)) {
 			loadCustomTokenData({ response: lastCustomTokensResponse, certified });
 			return;
 		}
 
 		const response = await loadCustomTokensWithMetadata({ ...rest, certified });
-		lastCustomTokensResponse = response;
+
+		if (reuseQueryResponse) {
+			lastCustomTokensResponse = response;
+		}
 
 		loadCustomTokenData({ response, certified });
 	} catch (err: unknown) {
-		lastCustomTokensResponse = undefined;
+		if (reuseQueryResponse) {
+			lastCustomTokensResponse = undefined;
+		}
 
 		if (certified) {
 			onUpdateError({ error: err });
