@@ -3,6 +3,7 @@
 	import type { Identity } from '@icp-sdk/core/agent';
 	import type { NavigationTarget } from '@sveltejs/kit';
 	import { onMount } from 'svelte';
+	import { loadCustomTokens } from '$eth/services/erc20.services';
 	import type { Erc20CustomToken } from '$eth/types/erc20-custom-token';
 	import HideTokenModal from '$lib/components/tokens/HideTokenModal.svelte';
 	import {
@@ -71,9 +72,8 @@
 		});
 	};
 
-	// The save already refreshes the custom tokens, so there is nothing more to load here.
 	// TODO(GIX-2740): no call to Infura - remove only the selected token from stores
-	const onUpdateUi = (): Promise<void> => Promise.resolve();
+	const onUpdateUi = (params: { identity: Identity }): Promise<void> => loadCustomTokens(params);
 </script>
 
 <HideTokenModal {fromRoute} {onAssertHide} {onHideToken} {onUpdateUi} />
