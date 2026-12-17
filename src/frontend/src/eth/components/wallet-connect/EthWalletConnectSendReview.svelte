@@ -425,6 +425,8 @@
 			return held === undefined || (held !== null && !isErc20ScaledUiAmountFresh({ tokenId: id }));
 		});
 
+		// Every read the store takes notifies it, also one finding the same multiplier: a read that
+		// succeeds, this review's own or a balance load's, ends here.
 		if (unread.length === 0) {
 			scaledUiAmountsFailed = false;
 			scaledUiAmountsReading = [];
@@ -435,18 +437,11 @@
 
 		let current = true;
 
-		Promise.all(unread.map((token) => loadErc20ScaledUiAmount({ token })))
-			.then(() => {
-				// A read that changes nothing does not notify the store's readers.
-				if (current) {
-					scaledUiAmountsReading = [];
-				}
-			})
-			.catch(() => {
-				if (current) {
-					scaledUiAmountsFailed = true;
-				}
-			});
+		Promise.all(unread.map((token) => loadErc20ScaledUiAmount({ token }))).catch(() => {
+			if (current) {
+				scaledUiAmountsFailed = true;
+			}
+		});
 
 		return () => {
 			current = false;

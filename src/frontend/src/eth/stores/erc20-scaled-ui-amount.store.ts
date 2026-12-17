@@ -27,8 +27,9 @@ interface Erc20ScaledUiAmountStore extends Readable<Erc20ScaledUiAmountData> {
 /**
  * The scaled UI amount of the ERC-20 tokens read so far. The issuer can change a multiplier at any
  * time, so the store notes when the read of each one began: a reader asks again once it is older
- * than it accepts, and every balance load brings those of the loaded tokens again. A read that
- * changes nothing notifies no reader.
+ * than it accepts, and every balance load brings those of the loaded tokens again. Every read it takes
+ * notifies its readers, also one that changes nothing: a reader waiting for a token to be read again
+ * learns that it was.
  *
  * Reads of one token can be answered in another order than they were sent. So each read takes an
  * order when it begins, and the store keeps, per token, the read whose order is highest: a read that
@@ -61,10 +62,6 @@ const initErc20ScaledUiAmountStore = (): Erc20ScaledUiAmountStore => {
 			}
 
 			received.set(tokenId, { read, readAt });
-
-			if (data[tokenId] === multiplier) {
-				return;
-			}
 
 			data = { ...data, [tokenId]: multiplier };
 

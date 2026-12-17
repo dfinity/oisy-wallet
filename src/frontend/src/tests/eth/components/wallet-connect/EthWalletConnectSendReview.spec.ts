@@ -481,6 +481,41 @@ describe('EthWalletConnectSendReview', () => {
 				expect(queryByText(`6 ${USDC_SYMBOL}`)).not.toBeInTheDocument();
 				expect(getByRole('button', { name: en.core.text.approve })).toBeDisabled();
 			});
+
+			it('should recover once a balance load reads the token again, the multiplier unchanged', async () => {
+				readLongAgo();
+				vi.mocked(loadErc20ScaledUiAmount).mockRejectedValue(new Error('no multiplier'));
+
+				const { findByTestId, queryByTestId, getByText, getByRole } = renderTransfer();
+
+				await expect(findByTestId(warningTestId)).resolves.toBeInTheDocument();
+
+				erc20ScaledUiAmountStore.set({ tokenId: USDC_TOKEN.id, multiplier: fourfold });
+
+				await waitFor(() => expect(queryByTestId(warningTestId)).not.toBeInTheDocument());
+
+				expect(getByText(`6 ${USDC_SYMBOL}`)).toBeInTheDocument();
+				expect(getByRole('button', { name: en.core.text.approve })).not.toBeDisabled();
+			});
+
+			it('should recover once its own retry finds the multiplier unchanged', async () => {
+				readLongAgo();
+				readAgainAs(fourfold);
+				vi.mocked(loadErc20ScaledUiAmount).mockRejectedValueOnce(new Error('no multiplier'));
+
+				const { findByTestId, queryByTestId, getByText, getByRole } = renderTransfer();
+
+				await expect(findByTestId(warningTestId)).resolves.toBeInTheDocument();
+
+				// Another token is read, and the review reads the old multiplier again.
+				erc20ScaledUiAmountStore.set({ tokenId: USDT_TOKEN.id, multiplier: null });
+
+				await waitFor(() => expect(queryByTestId(warningTestId)).not.toBeInTheDocument());
+
+				expect(loadErc20ScaledUiAmount).toHaveBeenCalledTimes(2);
+				expect(getByText(`6 ${USDC_SYMBOL}`)).toBeInTheDocument();
+				expect(getByRole('button', { name: en.core.text.approve })).not.toBeDisabled();
+			});
 		});
 	});
 

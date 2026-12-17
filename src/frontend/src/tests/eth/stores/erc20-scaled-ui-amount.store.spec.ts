@@ -97,7 +97,9 @@ describe('erc20-scaled-ui-amount.store', () => {
 		expect(get(erc20ScaledUiAmountStore)[otherTokenId]).toBeNull();
 	});
 
-	it('should notify its readers of a change only', () => {
+	it('should notify its readers of every read it takes, also one that changes nothing', () => {
+		const older = erc20ScaledUiAmountStore.nextRead();
+
 		const reader = vi.fn();
 
 		const unsubscribe = erc20ScaledUiAmountStore.subscribe(reader);
@@ -105,10 +107,11 @@ describe('erc20-scaled-ui-amount.store', () => {
 		erc20ScaledUiAmountStore.set({ tokenId, multiplier: fourfold });
 		erc20ScaledUiAmountStore.set({ tokenId, multiplier: fourfold });
 
-		// Once on subscribing, once for the change.
-		expect(reader).toHaveBeenCalledTimes(2);
+		// Once on subscribing, once for each read.
+		expect(reader).toHaveBeenCalledTimes(3);
 
-		erc20ScaledUiAmountStore.set({ tokenId, multiplier: 2n * fourfold });
+		// A read it ignores notifies no one.
+		erc20ScaledUiAmountStore.set({ tokenId, multiplier: 2n * fourfold, read: older });
 
 		expect(reader).toHaveBeenCalledTimes(3);
 
