@@ -37,6 +37,7 @@ import { toNullable } from '@dfinity/utils';
 import * as idbKeyval from 'idb-keyval';
 import { get } from 'svelte/store';
 import type { MockInstance } from 'vitest';
+import { mock } from 'vitest-mock-extended';
 
 vi.mock('$lib/api/backend.api', () => ({
 	listCustomTokens: vi.fn()
@@ -620,7 +621,7 @@ describe('erc20.services', () => {
 					allowed_external_content_source_urls: toNullable()
 				}
 			];
-			const mockKeptMetadata = vi.fn();
+			const mockKeptMetadata = vi.fn<InfuraErc20Provider['metadata']>();
 
 			let older: number;
 			let newer: number;
@@ -633,9 +634,9 @@ describe('erc20.services', () => {
 
 				mockKeptMetadata.mockResolvedValue({ name: 'Token', symbol: 'TKN', decimals: 18 });
 
-				vi.spyOn(infuraProvidersModule, 'infuraErc20Providers').mockReturnValue({
-					metadata: mockKeptMetadata
-				} as unknown as InfuraErc20Provider);
+				vi.spyOn(infuraProvidersModule, 'infuraErc20Providers').mockReturnValue(
+					mock<InfuraErc20Provider>({ metadata: mockKeptMetadata })
+				);
 			});
 
 			it('should keep the response of the newest refresh when a superseded run loads another list', async () => {

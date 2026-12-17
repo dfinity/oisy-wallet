@@ -37,6 +37,7 @@ import {
 import * as idbKeyval from 'idb-keyval';
 import { get } from 'svelte/store';
 import type { MockInstance } from 'vitest';
+import { mock } from 'vitest-mock-extended';
 
 vi.mock('$lib/api/backend.api', () => ({
 	listCustomTokens: vi.fn()
@@ -395,9 +396,13 @@ describe('erc1155.services', () => {
 		});
 
 		it('should load anew and publish the certified list when it differs from the one of the kept response', async () => {
-			vi.spyOn(alchemyProvidersModule, 'alchemyProviders').mockReturnValue({
-				getContractMetadata: vi.fn().mockResolvedValue(mockMetadata1)
-			} as unknown as AlchemyProvider);
+			vi.spyOn(alchemyProvidersModule, 'alchemyProviders').mockReturnValue(
+				mock<AlchemyProvider>({
+					getContractMetadata: vi
+						.fn<AlchemyProvider['getContractMetadata']>()
+						.mockResolvedValue(mockMetadata1)
+				})
+			);
 
 			const [cachedToken] = mockCustomTokensErc1155;
 
@@ -422,7 +427,7 @@ describe('erc1155.services', () => {
 		});
 
 		describe('with a superseded run', () => {
-			const mockKeptMetadata = vi.fn();
+			const mockKeptMetadata = vi.fn<AlchemyProvider['getContractMetadata']>();
 
 			let older: number;
 			let newer: number;
@@ -433,11 +438,11 @@ describe('erc1155.services', () => {
 
 				acceptCustomTokensRefresh(newer);
 
-				mockKeptMetadata.mockResolvedValue({ name: 'Collection', symbol: 'COL' });
+				mockKeptMetadata.mockResolvedValue(mockMetadata1);
 
-				vi.spyOn(alchemyProvidersModule, 'alchemyProviders').mockReturnValue({
-					getContractMetadata: mockKeptMetadata
-				} as unknown as AlchemyProvider);
+				vi.spyOn(alchemyProvidersModule, 'alchemyProviders').mockReturnValue(
+					mock<AlchemyProvider>({ getContractMetadata: mockKeptMetadata })
+				);
 			});
 
 			it('should keep the response of the newest refresh when a superseded run loads another list', async () => {
