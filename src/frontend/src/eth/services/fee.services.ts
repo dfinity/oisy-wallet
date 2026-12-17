@@ -14,6 +14,7 @@ import { infuraErc20IcpProviders } from '$eth/providers/infura-erc20-icp.provide
 import { infuraErc20Providers } from '$eth/providers/infura-erc20.providers';
 import { infuraProviders, type InfuraProvider } from '$eth/providers/infura.providers';
 import { InfuraGasRest } from '$eth/rest/infura.rest';
+import { toErc20RawAmount } from '$eth/services/erc20-scaled-ui-amount.services';
 import type { EthAddress, OptionEthAddress } from '$eth/types/address';
 import type { Erc20Token } from '$eth/types/erc20';
 import type { EthFeePerGas, EthFeePriorities } from '$eth/types/fee';
@@ -119,7 +120,14 @@ export const getErc20FeeData = async ({
 		const { getFeeData } = isNetworkIdICP(targetNetworkId)
 			? infuraErc20IcpProviders(targetNetworkId as NetworkId)
 			: infuraErc20Providers(targetNetworkId ?? sourceNetworkId);
-		const fee = await getFeeData({ ...rest, contract, amount });
+
+		// The estimate runs the transfer itself: a token with a scaled UI amount is typed in its scaled
+		// terms, which can exceed the raw balance the transfer is checked against.
+		const fee = await getFeeData({
+			...rest,
+			contract,
+			amount: await toErc20RawAmount({ token: contract, amount })
+		});
 
 		const isResearchCoin = contract.symbol === 'RSC' && contract.name === 'ResearchCoin';
 

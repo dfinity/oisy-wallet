@@ -3,7 +3,6 @@
 	import { getContext, untrack } from 'svelte';
 	import { oisyTradeSwapEnabled } from '$env/oisy-trade-swap';
 	import { isTokenCkBtcLedger } from '$icp/utils/ic-send.utils';
-	import { isIcToken } from '$icp/validation/ic-token.validation';
 	import SwapFeeRow from '$lib/components/swap/SwapFeeRow.svelte';
 	import SwapFees from '$lib/components/swap/SwapFees.svelte';
 	import SwapForm from '$lib/components/swap/SwapForm.svelte';
@@ -26,8 +25,7 @@
 	import { formatToken } from '$lib/utils/format.utils';
 	import { replacePlaceholders } from '$lib/utils/i18n.utils';
 	import { invalidAmount } from '$lib/utils/input.utils';
-	import { findOisyTradePair, oisyTradeAmountObjection } from '$lib/utils/oisy-trade-swap.utils';
-	import { formatTradeAmount, toPairView } from '$lib/utils/oisy-trade.utils';
+	import { findOisyTradePair, resolveOisyTradeSide } from '$lib/utils/oisy-trade-swap.utils';
 	import { tryParseToken } from '$lib/utils/parse.utils';
 	import { fade } from '$lib/utils/transitions.utils';
 	import { validateUserAmount } from '$lib/utils/user-amount.utils';
@@ -181,82 +179,56 @@
 		});
 	});
 
-	// Derived from the pair rather than read off the fan-out: the fan-out carries offers
-	// only, so a rejection never reaches the store.
-	let oisyTradeErrorKind = $derived.by(() => {
-		if (
-			!noOfferQuoted ||
-			// A source ledger without ICRC-2 cannot be deposited on OISY Trade at all —
-			// the fan-out drops its quote in the mapping branch — so the grid is not the
-			// reason there is no offer, and naming a lot size would wrongly imply that
-			// fixing the amount could produce one.
-			$isSourceTokenIcrc2 !== true ||
-			isNullish(oisyTradePair) ||
-			isNullish($sourceToken) ||
-			isNullish($destinationToken) ||
-			!isIcToken($sourceToken) ||
-			!isIcToken($destinationToken)
-		) {
+	// OISY Trade's minimum, named by the quote from the book rather than by the form from the
+	// pair: only the book can tell whether any order would fill at all, and what one lot
+	// costs. Where the minimum is the pair's own — a Buy's floor, a Sell's one lot — it reads
+	// as that; where the book's prices set it, as the rounding text.
+	//
+	// Info, not error: the amount itself is valid, and only OISY Trade sets a floor above
+	// it. This form compares providers, so one provider's floor is a fact about its offer,
+	// not a fault in the input. Mutually exclusive with a Chain Fusion input error in
+	// practice: that needs an offer to exist, and this only appears when none did.
+	let oisyTradeInfoMessage = $derived.by(() => {
+		const quoteError = $swapAmountsStore?.quoteError;
+
+		if (!noOfferQuoted || quoteError?.type !== 'oisy-trade-minimum' || isNullish($sourceToken)) {
 			return undefined;
 		}
 
-		const sourceAmount = tryParseToken({
-			value: `${swapAmount}`,
-			unitName: $sourceToken.decimals
-		});
+		const { minAmount } = quoteError;
+		const side = nonNullish(oisyTradePair)
+			? resolveOisyTradeSide({ sourceToken: $sourceToken, pair: oisyTradePair })
+			: undefined;
+		const isPairMinimum =
+			(side === 'sell' && minAmount === oisyTradePair?.lot_size) ||
+			(side === 'buy' && minAmount === oisyTradePair?.min_notional);
+		const t = $i18n.swap.text;
 
-		if (isNullish(sourceAmount)) {
-			return undefined;
-		}
-
-		// Judged from the pair alone rather than by re-running the quote. The quote now
-		// awaits the order book, and this sits in a `$derived.by`, which cannot await —
-		// so the two objections a pair settles on its own are what the form can name.
-		// Anything book-dependent stays unexplained and falls back to the generic
-		// "swap is not offered". See `oisyTradeAmountObjection`.
-		return oisyTradeAmountObjection({
-			sourceToken: $sourceToken,
-			amount: sourceAmount,
-			pair: oisyTradePair
-		});
+		return replacePlaceholders(
+			isPairMinimum ? t.oisy_trade_minimum_info : t.oisy_trade_rounding_minimum_info,
+			{
+				$amount: formatToken({
+					value: minAmount,
+					unitName: $sourceToken.decimals,
+					displayDecimals: $sourceToken.decimals
+				}),
+				$symbol: $sourceToken.symbol
+			}
+		);
 	});
 
-	// The shipped Limit Order copy, filled from the same `toPairView` fields that
-	// `LimitOrderTradePairBox` fills it from, so the two surfaces cannot come to disagree
-	// about what is orderable.
-	let oisyTradeNotOfferedMessage = $derived.by(() => {
-		if (isNullish(oisyTradeErrorKind) || isNullish(oisyTradePair)) {
-			return undefined;
-		}
+	let messageBoxInfo = $derived(infoMessage ?? oisyTradeInfoMessage);
 
-		const { baseSymbol, quoteSymbol, baseDecimals, quoteDecimals, lotSize, minNotional } =
-			toPairView(oisyTradePair);
-		const t = $i18n.trading.limit_order;
-
-		// Exhaustive over what `oisyTradeAmountObjection` can return, which is only these
-		// two. `max_notional` needs a price and so a book, and `balance` never arises at
-		// quote time — the quote validates with no balance on purpose, so an unaffordable
-		// amount still produces an offer and the form's own insufficient-funds check
-		// reports it, exactly as for every other provider.
-		switch (oisyTradeErrorKind) {
-			// The minimum, not the Limit Order form's "multiple": a Sell is floored onto the
-			// lot grid, so the only lot objection left is an amount that cannot fill one.
-			case 'lot':
-				return replacePlaceholders(t.error_lot_minimum, {
-					$step: formatTradeAmount({ amount: lotSize, decimals: baseDecimals }),
-					$symbol: baseSymbol
-				});
-			case 'min_notional':
-				return replacePlaceholders(t.error_min_notional, {
-					$amount: formatTradeAmount({ amount: minNotional, decimals: quoteDecimals }),
-					$symbol: quoteSymbol
-				});
-		}
-	});
-
-	// Both are error-level and mutually exclusive in practice: a Chain Fusion input error
-	// needs an offer to exist, and this message only appears when none did.
-	let messageBoxError = $derived(errorMessage ?? oisyTradeNotOfferedMessage);
+	// ICPSwap still quotes from a paused pool, but that quote is no offer. When nothing else is
+	// offered, the fan-out names the pause, and the form says so instead of "not offered" —
+	// unless OISY Trade names a minimum: that says a swap is possible for a larger amount,
+	// the pause only that this one pool takes none. The fan-out reports the minimum over
+	// the pause, so the two never reach the form together.
+	let icpSwapPoolPausedMessage = $derived(
+		noOfferQuoted && $swapAmountsStore?.quoteError?.type === 'icp-swap-pool-paused'
+			? $i18n.swap.text.icp_swap_pool_paused_info
+			: undefined
+	);
 
 	const customValidate = (userAmount: bigint): TokenActionErrorType => {
 		if (isNullish($sourceToken)) {
@@ -324,7 +296,7 @@
 <SwapForm
 	fee={totalFee}
 	{isSwapAmountsLoading}
-	notOfferedExplained={nonNullish(oisyTradeNotOfferedMessage)}
+	notOfferedExplained={nonNullish(oisyTradeInfoMessage) || nonNullish(icpSwapPoolPausedMessage)}
 	{onClose}
 	onCustomValidate={customValidate}
 	{onNext}
@@ -335,11 +307,17 @@
 	bind:errorType
 >
 	{#snippet message()}
-		{#if nonNullish(messageBoxError) || nonNullish(infoMessage)}
+		{#if nonNullish(errorMessage) || nonNullish(messageBoxInfo)}
 			<div in:fade>
-				<MessageBox level={nonNullish(messageBoxError) ? 'error' : 'info'}>
-					{messageBoxError ?? infoMessage}
+				<MessageBox level={nonNullish(errorMessage) ? 'error' : 'info'}>
+					{errorMessage ?? messageBoxInfo}
 				</MessageBox>
+			</div>
+		{/if}
+
+		{#if nonNullish(icpSwapPoolPausedMessage)}
+			<div in:fade>
+				<MessageBox level="info">{icpSwapPoolPausedMessage}</MessageBox>
 			</div>
 		{/if}
 	{/snippet}

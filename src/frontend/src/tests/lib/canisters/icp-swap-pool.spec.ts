@@ -8,6 +8,7 @@ import type {
 import { CanisterInternalError } from '$lib/canisters/errors';
 import { ICPSwapPoolCanister } from '$lib/canisters/icp-swap-pool.canister';
 import type { CreateCanisterOptions } from '$lib/types/canister';
+import { IcpSwapPoolPausedError } from '$lib/types/errors';
 import { mockIdentity } from '$tests/mocks/identity.mock';
 import type { ActorSubclass } from '@icp-sdk/core/agent';
 import { Principal } from '@icp-sdk/core/principal';
@@ -70,6 +71,16 @@ describe('icp_swap_pool.canister', () => {
 			await expect(quote(args)).rejects.toThrow(
 				new CanisterInternalError('Internal error: Internal failure')
 			);
+		});
+
+		// The text is ICPSwap's own reply, as its pools sent it on 2026-12-15.
+		it('throws IcpSwapPoolPausedError when the pool is in withdraw-only mode', async () => {
+			service.quote.mockResolvedValue({
+				err: { InternalError: 'Pool is in withdraw-only mode' }
+			});
+			const { quote } = await createPool({ serviceOverride: service });
+
+			await expect(quote(args)).rejects.toBeInstanceOf(IcpSwapPoolPausedError);
 		});
 
 		it('throws raw error if quote throws', async () => {
@@ -233,6 +244,23 @@ describe('icp_swap_pool.canister', () => {
 			const result = getUserUnusedBalance(principal);
 
 			await expect(result).rejects.toThrow(mockResponseError);
+		});
+	});
+
+	describe('getAvailabilityState', () => {
+		it('returns the availability state', async () => {
+			const state = { available: false, whiteList: [principal] };
+			service.getAvailabilityState.mockResolvedValue(state);
+			const { getAvailabilityState } = await createPool({ serviceOverride: service });
+
+			await expect(getAvailabilityState()).resolves.toEqual(state);
+		});
+
+		it('throws raw error if getAvailabilityState throws', async () => {
+			service.getAvailabilityState.mockRejectedValue(mockResponseError);
+			const { getAvailabilityState } = await createPool({ serviceOverride: service });
+
+			await expect(getAvailabilityState()).rejects.toThrow(mockResponseError);
 		});
 	});
 

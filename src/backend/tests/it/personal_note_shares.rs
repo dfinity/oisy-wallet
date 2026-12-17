@@ -14,7 +14,7 @@ use shared::types::{
 
 use crate::utils::{
     mock::CALLER,
-    pocketic::{controller, setup, PicBackend, PicCanisterTrait},
+    pocketic::{controller, setup, PicBackend, PicCanisterTrait, REFUSED_BY_INSPECTION},
 };
 
 // Mirrors `personal_notes.rs`: these tests deliberately share a small number
@@ -102,7 +102,7 @@ fn guards_and_reusable_share_lifecycle() {
     let anonymous = Principal::anonymous();
     let now = now_ns(&pic_setup);
 
-    // Anonymous create is rejected by the guard.
+    // Anonymous create is refused by message inspection.
     let anon_create = pic_setup.update::<Result<(), PersonalNoteShareError>>(
         anonymous,
         "create_personal_note_share",
@@ -114,10 +114,8 @@ fn guards_and_reusable_share_lifecycle() {
         },
     );
     assert!(
-        anon_create
-            .unwrap_err()
-            .contains("Anonymous caller not authorized"),
-        "anonymous create must be rejected by the guard"
+        anon_create.unwrap_err().contains(REFUSED_BY_INSPECTION),
+        "anonymous create must be refused by message inspection"
     );
 
     let reusable = token(2);
@@ -341,6 +339,53 @@ fn create_personal_note_share_rate_limits_repeated_callers() {
     assert!(
         matches!(limited, Err(PersonalNoteShareError::RateLimited(_))),
         "the create exceeding the limit should be rate limited; got {limited:?}"
+    );
+}
+
+// Anonymous calls with tokens that name no share, more of them within a minute
+// than any limit shared by all anonymous callers would allow, leave a
+// single-use share to open for the person holding its link.
+#[test]
+fn a_single_use_share_opens_after_many_calls_with_unknown_tokens() {
+    const UNKNOWN_TOKEN_CALLS: usize = 700;
+
+    let pic_setup = setup();
+    let alice = Principal::from_text(CALLER).unwrap();
+    pic_setup.ensure_user_profile(alice);
+    let anonymous = Principal::anonymous();
+    let now = now_ns(&pic_setup);
+
+    let single = token(1);
+    create_share(&pic_setup, alice, &single, now + ONE_HOUR_NS, true)
+        .expect("create should succeed");
+
+    let submitted: Vec<_> = (0..UNKNOWN_TOKEN_CALLS)
+        .map(|i| {
+            pic_setup
+                .pic
+                .submit_call(
+                    pic_setup.canister_id(),
+                    anonymous,
+                    "consume_personal_note_share",
+                    encode_one(format!("unknown-token-{i}")).unwrap(),
+                )
+                .expect("consume_personal_note_share should be accepted")
+        })
+        .collect();
+    for call in submitted {
+        let reply = pic_setup
+            .pic
+            .await_call(call)
+            .expect("consume_personal_note_share should reach the handler");
+        let result: Result<PersonalNoteShareContent, PersonalNoteShareError> =
+            decode_one(&reply).unwrap();
+        assert_eq!(result, Err(PersonalNoteShareError::NotFound));
+    }
+
+    let opened = consume_share(&pic_setup, anonymous, &single);
+    assert!(
+        opened.is_ok(),
+        "the single-use share opens for the holder of its link; got {opened:?}"
     );
 }
 

@@ -34,6 +34,8 @@
 		pendingRepay?: bigint;
 		// Provider fee (base units of the repaid token).
 		inflowFee?: bigint;
+		// The provider fee is a quote that can differ from what is charged (native SOL): shown with "~".
+		inflowFeeApproximate?: boolean;
 		// Per-rail fee row (EthFeeDisplay / BtcUtxosFeeDisplay).
 		feeDisplay: Snippet;
 		onBack: () => void;
@@ -48,6 +50,7 @@
 		maxRepayUnavailable = false,
 		pendingRepay = ZERO,
 		inflowFee,
+		inflowFeeApproximate = false,
 		feeDisplay,
 		onBack,
 		onConfirm
@@ -87,7 +90,7 @@
 
 		<LiquidiumRepayDebtRows {amount} {pendingRepay} {reserve} />
 
-		<LiquidiumProviderFee {inflowFee} />
+		<LiquidiumProviderFee approximate={inflowFeeApproximate} {inflowFee} />
 
 		{@render feeDisplay()}
 

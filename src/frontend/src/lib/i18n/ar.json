@@ -11,8 +11,7 @@
 			"active_loans": "",
 			"no_active_loans": "",
 			"amount_borrowed": "",
-			"apr": "",
-			"borrow_apr_from": ""
+			"borrow_apy_from": ""
 		},
 		"cards": {
 			"liquidium": {
@@ -1221,6 +1220,7 @@
 			"no_pending_bitcoin_transaction": "حدث خطأ أثناء تحميل معاملات البيتكوين المعلقة. يرجى المحاولة مرة أخرى لاحقًا.",
 			"unexpected_utxos_fee": "حدث خطأ ما أثناء حساب رسوم المعاملة.",
 			"unable_to_retrieve_amount": "غير متاح (لا يمكن استرداده)",
+			"scaled_ui_amount_unreadable": "",
 			"ethereum_insufficient_funds": "",
 			"ethereum_out_of_gas": "",
 			"ethereum_out_of_gas_gas": "",
@@ -1488,6 +1488,9 @@
 			"max_slippage_error": "",
 			"swap_button": "تبديل الآن",
 			"swap_is_not_offered": "هذا التبديل غير متاح حاليًا.",
+			"icp_swap_pool_paused_info": "",
+			"oisy_trade_minimum_info": "",
+			"oisy_trade_rounding_minimum_info": "",
 			"swap_amount_too_low": "",
 			"swap_amount_too_low_minimum": "",
 			"executing_transaction": "جاري تنفيذ المعاملة...",
@@ -1512,6 +1515,7 @@
 			"best_rate": "أفضل سعر",
 			"expected_minimum": "الحد الأدنى المتوقع",
 			"you_receive": "أنت تستلم",
+			"you_receive_estimate": "",
 			"select_swap_provider": "حدد مزود التبديل",
 			"open_icp_swap": "افتح موقع ICP Swap",
 			"open_instructions_link": "افتح رابط التعليمات",
@@ -1547,6 +1551,8 @@
 			"near_intents_estimated_time": "",
 			"lifi_route_via": "",
 			"lifi_route_via_estimated_time": "",
+			"rift_route_via": "",
+			"rift_estimate_warning": "",
 			"near_intents_tos": "",
 			"onesec_transfer_fee": "",
 			"onesec_protocol_fee": "",
@@ -1579,6 +1585,12 @@
 			"cannot_save_provider_agreement": "",
 			"swap_refunded": "",
 			"swap_replaced_or_dropped": "",
+			"rift_quote_expired": "",
+			"rift_order_refused": "",
+			"rift_order_unverified": "",
+			"rift_order_in_flight": "",
+			"rift_deposit_expired": "",
+			"rift_order_frozen": "",
 			"swap_expired": "",
 			"near_intents_quote_unverified": "",
 			"near_intents_quote_expired": "",
@@ -2643,7 +2655,8 @@
 				"information": "أحِل الأصدقاء واحصل على رشات إضافية!",
 				"not_referred_yet": "لم تقم بإحالة أي شخص بعد",
 				"referred_amount": "لقد قمت بالفعل بإحالة $amount أشخاص",
-				"learn_more": "تعرف على المزيد"
+				"learn_more": "تعرف على المزيد",
+				"try_again_later": ""
 			},
 			"error": {
 				"loading_referrer_info": "خطأ أثناء تحميل معلومات المُحيل",
@@ -2816,7 +2829,9 @@
 		"text": {
 			"next_slide": "الشريحة التالية",
 			"prev_slide": "الشريحة السابقة",
-			"indicator": "انتقل إلى الشريحة $index"
+			"indicator": "انتقل إلى الشريحة $index",
+			"liquidium_top_rate_title": "",
+			"liquidium_top_rate_cta": ""
 		}
 	},
 	"agreements": {
@@ -2890,6 +2905,8 @@
 			"tab_title": "",
 			"tab_title_short": "",
 			"earning_opportunities": "",
+			"top_rates": "",
+			"top_rate_tag": "",
 			"header_title": "",
 			"header_description": "",
 			"go_to_earn": ""
@@ -2935,6 +2952,7 @@
 			"health_at_risk": "",
 			"health_critical": "",
 			"net_value": "",
+			"top_earn_rates": "",
 			"markets": "",
 			"total_supplied": "",
 			"no_assets_supplied": "",
@@ -2951,6 +2969,7 @@
 			"action_repay": "",
 			"action_withdraw": "",
 			"transaction_failed": "",
+			"destination_not_confirmed": "",
 			"select_supply_token": "",
 			"select_borrow_token": "",
 			"select_withdraw_token": "",
@@ -2980,6 +2999,8 @@
 			"minimum_borrow": "",
 			"provider": "",
 			"funds_delivered_to": "",
+			"payout_fee": "",
+			"you_receive": "",
 			"your_oisy_address": "",
 			"borrow_risk_info": "",
 			"borrow_activation_fee_info": "",
@@ -3004,6 +3025,7 @@
 			"withdraw_exceeds_free_collateral": "",
 			"withdraw_exceeds_supplied": "",
 			"withdraw_prices_unavailable": "",
+			"rail_minimum_unavailable": "",
 			"withdraw_risk_info": "",
 			"withdraw_at_risk_warning": "",
 			"withdraw_high_risk_warning": "",
@@ -3077,6 +3099,7 @@
 			"active_earning": "",
 			"active_earning_per_year": "",
 			"active_earning_per_year_short": "",
+			"potential_earning_per_year_short": "",
 			"unproductive_assets": "",
 			"invested_assets": "",
 			"visit_provider": "",

@@ -109,6 +109,20 @@ describe('LiquidiumSupplySolWizard', () => {
 		expect(container).toHaveTextContent(en.liquidium.text.minimum_supply);
 	});
 
+	// Liquidium quotes it ahead of the transfer, and what it charges can differ.
+	it.each([WizardStepsLiquidiumSupply.SUPPLY, WizardStepsLiquidiumSupply.REVIEW])(
+		'shows the provider fee as an estimate on the %s step',
+		(name) => {
+			const { container } = render(LiquidiumSupplySolWizard, {
+				props: { ...baseProps, currentStep: step(name) },
+				context: context()
+			});
+
+			expect(container).toHaveTextContent(en.liquidium.text.provider_fee);
+			expect(container).toHaveTextContent('~0.001884122 SOL');
+		}
+	);
+
 	it('renders the progress step', () => {
 		const { container } = render(LiquidiumSupplySolWizard, {
 			props: { ...baseProps, currentStep: step(WizardStepsLiquidiumSupply.SUPPLYING) },

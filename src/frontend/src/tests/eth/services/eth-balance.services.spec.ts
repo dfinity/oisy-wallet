@@ -9,12 +9,15 @@ import * as infuraErc20ProvidersLib from '$eth/providers/infura-erc20.providers'
 import { infuraErc20Providers } from '$eth/providers/infura-erc20.providers';
 import * as infuraProvidersLib from '$eth/providers/infura.providers';
 import { infuraProviders } from '$eth/providers/infura.providers';
+import { loadErc20ScaledUiAmount } from '$eth/services/erc20-scaled-ui-amount.services';
 import {
 	loadErc20Balances,
 	loadEthBalances,
 	readEthBalance,
-	reloadEthereumBalance
+	reloadEthereumBalance,
+	restateErc20Balances
 } from '$eth/services/eth-balance.services';
+import { erc20ScaledUiAmountStore } from '$eth/stores/erc20-scaled-ui-amount.store';
 import type { Erc20Token } from '$eth/types/erc20';
 import { TRACK_COUNT_ETH_LOADING_BALANCE_ERROR } from '$lib/constants/analytics.constants';
 import { trackEvent } from '$lib/services/analytics.services';
@@ -44,6 +47,10 @@ vi.mock('ethers/contract', () => {
 	contract.prototype.balaceOf = vi.fn();
 	return { Contract: contract };
 });
+
+vi.mock('$eth/services/erc20-scaled-ui-amount.services', () => ({
+	loadErc20ScaledUiAmount: vi.fn()
+}));
 
 vi.mock('$lib/services/analytics.services', () => ({
 	trackEvent: vi.fn()
@@ -300,6 +307,132 @@ describe('eth-balance.services', () => {
 
 			mockErc20DefaultTokens.forEach(({ id }) => {
 				expect(get(balancesStore)?.[id]).toEqual(null);
+			});
+		});
+
+		describe('a token with a scaled UI amount', () => {
+			const [scaledToken] = mockErc20DefaultTokens;
+
+			const fourfold = 4_000_000_000_000_000_000n;
+
+			const nextFrame = () =>
+				new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+
+			beforeEach(() => {
+				erc20ScaledUiAmountStore.reset();
+
+				// As the service does: the store keeps what it reads.
+				vi.mocked(loadErc20ScaledUiAmount).mockImplementation(({ token }) => {
+					const multiplier = token.id === scaledToken.id ? fourfold : null;
+
+					erc20ScaledUiAmountStore.set({ tokenId: token.id, multiplier });
+
+					return Promise.resolve(multiplier ?? undefined);
+				});
+			});
+
+			afterEach(() => {
+				vi.mocked(loadErc20ScaledUiAmount).mockReset();
+			});
+
+			it('should store its balance in its scaled terms, every other one as read', async () => {
+				const result = await loadErc20Balances(mockParams);
+
+				expect(result).toEqual({ success: true });
+
+				await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+
+				expect(get(balancesStore)?.[scaledToken.id]).toEqual({
+					certified: false,
+					data: mockBalance * 4n
+				});
+
+				mockErc20DefaultTokens.slice(1).forEach(({ id }) => {
+					expect(get(balancesStore)?.[id]).toEqual({ certified: false, data: mockBalance });
+				});
+			});
+
+			it('should read the multiplier again with every balance', async () => {
+				await loadErc20Balances(mockParams);
+
+				mockErc20DefaultTokens.forEach((token) => {
+					expect(loadErc20ScaledUiAmount).toHaveBeenCalledWith({ token, maxAgeMillis: 0 });
+				});
+			});
+
+			it('should not store a balance whose multiplier cannot be read', async () => {
+				vi.mocked(loadErc20ScaledUiAmount).mockRejectedValue(new Error('no multiplier'));
+
+				const result = await loadErc20Balances(mockParams);
+
+				expect(result).toEqual({ success: false });
+
+				await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+
+				mockErc20DefaultTokens.forEach(({ id }) => {
+					expect(get(balancesStore)?.[id]).toEqual(null);
+				});
+			});
+
+			it('should state its balance with the multiplier the store holds when it is written', async () => {
+				vi.mocked(loadErc20ScaledUiAmount).mockImplementation(({ token }) => {
+					if (token.id !== scaledToken.id) {
+						erc20ScaledUiAmountStore.set({ tokenId: token.id, multiplier: null });
+
+						return Promise.resolve(undefined);
+					}
+
+					erc20ScaledUiAmountStore.set({ tokenId: token.id, multiplier: fourfold });
+
+					// A read for a send lands with a newer multiplier while the balance is read.
+					erc20ScaledUiAmountStore.set({ tokenId: token.id, multiplier: 2n * fourfold });
+
+					return Promise.resolve(fourfold);
+				});
+
+				await loadErc20Balances(mockParams);
+
+				await nextFrame();
+
+				expect(get(balancesStore)?.[scaledToken.id]).toEqual({
+					certified: false,
+					data: mockBalance * 8n
+				});
+			});
+
+			it('should state a loaded balance again from its raw one when its multiplier changes', async () => {
+				await loadErc20Balances(mockParams);
+
+				erc20ScaledUiAmountStore.set({ tokenId: scaledToken.id, multiplier: 2n * fourfold });
+
+				restateErc20Balances();
+
+				await nextFrame();
+
+				expect(get(balancesStore)?.[scaledToken.id]).toEqual({
+					certified: false,
+					data: mockBalance * 8n
+				});
+
+				mockErc20DefaultTokens.slice(1).forEach(({ id }) => {
+					expect(get(balancesStore)?.[id]).toEqual({ certified: false, data: mockBalance });
+				});
+			});
+
+			it('should not state a balance again whose last load failed', async () => {
+				await loadErc20Balances(mockParams);
+
+				vi.mocked(loadErc20ScaledUiAmount).mockRejectedValue(new Error('no multiplier'));
+
+				await loadErc20Balances(mockParams);
+
+				erc20ScaledUiAmountStore.set({ tokenId: scaledToken.id, multiplier: 2n * fourfold });
+
+				restateErc20Balances();
+
+				await nextFrame();
+
+				expect(get(balancesStore)?.[scaledToken.id]).toEqual(null);
 			});
 		});
 	});

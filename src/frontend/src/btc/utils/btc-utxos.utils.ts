@@ -249,6 +249,33 @@ export const filterAvailableUtxos = ({
 };
 
 /**
+ * The `limit` largest of `utxos` by value, largest first; all of them, in their order, when there
+ * are no more than `limit`.
+ */
+export const pickLargestUtxos = <T extends { value: bigint }>({
+	utxos,
+	limit
+}: {
+	utxos: T[];
+	limit: number;
+}): T[] =>
+	utxos.length <= limit
+		? utxos
+		: [...utxos].sort(({ value: a }, { value: b }) => (a > b ? -1 : a < b ? 1 : 0)).slice(0, limit);
+
+// The Bitcoin canister's answers that refuse a `get_utxos` page token for good: it no longer keeps
+// the block the token's snapshot ends at, which stays among its unstable blocks for about 144 blocks
+// (its default stability threshold), or it cannot read the token.
+const UTXOS_PAGE_REFUSED_MARKERS = ['UnknownTipBlockHash', 'MalformedPage'];
+
+/**
+ * Whether `err` is the Bitcoin canister refusing a `get_utxos` page token for good, so that reading
+ * the same page again can never succeed, and a read has to start over from the first page.
+ */
+export const isUtxosPageRefusedError = (err: unknown): boolean =>
+	err instanceof Error && UTXOS_PAGE_REFUSED_MARKERS.some((marker) => err.message.includes(marker));
+
+/**
  * The largest amount a send from `utxos` can actually carry: every available UTXO spent,
  * minus the fee for a transaction with that many inputs.
  *
@@ -293,12 +320,9 @@ export const calculateMaxSpendableAmount = ({
 		return ZERO;
 	}
 
-	const spentUtxos =
-		isNullish(maxInputs) || availableUtxos.length <= maxInputs
-			? availableUtxos
-			: [...availableUtxos]
-					.sort(({ value: a }, { value: b }) => (a > b ? -1 : a < b ? 1 : 0))
-					.slice(0, maxInputs);
+	const spentUtxos = isNullish(maxInputs)
+		? availableUtxos
+		: pickLargestUtxos({ utxos: availableUtxos, limit: maxInputs });
 
 	const totalValue = spentUtxos.reduce((sum, { value }) => sum + BigInt(value), ZERO);
 

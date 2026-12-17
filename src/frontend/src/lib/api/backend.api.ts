@@ -10,6 +10,7 @@ import type {
 	CreateTipRequest,
 	CustomToken,
 	DeletePersonalNoteRequest,
+	FrontendApiKeys,
 	GetActiveUserTransactionsResponse,
 	GetAllowedCyclesResponse,
 	MyTip,
@@ -17,7 +18,7 @@ import type {
 	PersonalNoteShareContent,
 	PublicTip,
 	SetTipSecretRequest,
-	SignOnramperWidgetUrlResponse,
+	SignOnramperWidgetUrlV2Response,
 	TipClaim,
 	TipClaimRequest,
 	TipDetails,
@@ -45,6 +46,8 @@ import type {
 	GetContactImagesParams,
 	GetContactParams,
 	GetContactsPageParams,
+	GetEncryptedVetkeyParams,
+	GetFrontendApiKeysParams,
 	GetPendingTransactionsOutcome,
 	GetUserProfileResponse,
 	GetUserTransactionsParams,
@@ -54,7 +57,7 @@ import type {
 	SaveUserNetworksSettings,
 	SaveUserTransactionsParams,
 	SetUserShowTestnetsParams,
-	SignOnramperWidgetUrlParams,
+	SignOnramperWidgetUrlV2Params,
 	UpdateActiveUserTransactionParams,
 	UpdateContactParams,
 	UpdateUserExperimentalFeatureSettings,
@@ -62,6 +65,7 @@ import type {
 } from '$lib/types/api';
 import type { CanisterApiFunctionParams } from '$lib/types/canister';
 import type { BackendExchangeRate } from '$lib/types/exchange';
+import { splitByBackendArgBytes } from '$lib/utils/backend-arg-size.utils';
 import { assertNonNullish, type QueryParams } from '@dfinity/utils';
 
 const backendApi = new CanisterApi<BackendCanister>();
@@ -82,7 +86,17 @@ export const setManyCustomTokens = async ({
 }>): Promise<void> => {
 	const { setManyCustomTokens } = await backendCanister({ identity });
 
-	return setManyCustomTokens({ tokens });
+	// A call has to stay within the backend's limit on the size of its argument, so a long list is
+	// saved in several calls, one after the other.
+	const batches = splitByBackendArgBytes({
+		items: tokens,
+		method: 'set_many_custom_tokens',
+		toArgs: (batchTokens) => [batchTokens]
+	});
+
+	for (const batch of batches) {
+		await setManyCustomTokens({ tokens: batch });
+	}
 };
 
 export const setCustomToken = async ({
@@ -138,6 +152,15 @@ export const exchangeRateEnabled = async ({
 	const { exchangeRateEnabled } = await backendCanister({ identity });
 
 	return exchangeRateEnabled({ certified });
+};
+
+export const getFrontendApiKeys = async ({
+	identity,
+	...params
+}: CanisterApiFunctionParams<GetFrontendApiKeysParams>): Promise<FrontendApiKeys> => {
+	const { getFrontendApiKeys } = await backendCanister({ identity });
+
+	return getFrontendApiKeys(params);
 };
 
 export const addPendingBtcTransaction = async ({
@@ -211,13 +234,13 @@ export const allowSigning = async ({
 	return allowSigning(params);
 };
 
-export const signOnramperWidgetUrl = async ({
+export const signOnramperWidgetUrlV2 = async ({
 	identity,
 	...params
-}: CanisterApiFunctionParams<SignOnramperWidgetUrlParams>): Promise<SignOnramperWidgetUrlResponse> => {
-	const { signOnramperWidgetUrl } = await backendCanister({ identity });
+}: CanisterApiFunctionParams<SignOnramperWidgetUrlV2Params>): Promise<SignOnramperWidgetUrlV2Response> => {
+	const { signOnramperWidgetUrlV2 } = await backendCanister({ identity });
 
-	return signOnramperWidgetUrl(params);
+	return signOnramperWidgetUrlV2(params);
 };
 
 export const addUserHiddenDappId = async ({
@@ -455,12 +478,10 @@ export const getPersonalNotesCount = async ({
 
 export const getPersonalNotesEncryptedVetkey = async ({
 	identity,
-	transportPublicKey
-}: CanisterApiFunctionParams<{
-	transportPublicKey: Uint8Array;
-}>): Promise<Uint8Array | number[]> => {
+	...params
+}: CanisterApiFunctionParams<GetEncryptedVetkeyParams>): Promise<Uint8Array | number[]> => {
 	const { getPersonalNotesEncryptedVetkey } = await backendCanister({ identity });
-	return getPersonalNotesEncryptedVetkey(transportPublicKey);
+	return getPersonalNotesEncryptedVetkey(params);
 };
 
 export const getPersonalNotesVetkeyPublicKey = async ({
@@ -488,12 +509,10 @@ export const getTipSecret = async ({
 
 export const getTipEncryptedVetkey = async ({
 	identity,
-	transportPublicKey
-}: CanisterApiFunctionParams<{
-	transportPublicKey: Uint8Array;
-}>): Promise<Uint8Array | number[]> => {
+	...params
+}: CanisterApiFunctionParams<GetEncryptedVetkeyParams>): Promise<Uint8Array | number[]> => {
 	const { getTipEncryptedVetkey } = await backendCanister({ identity });
-	return getTipEncryptedVetkey(transportPublicKey);
+	return getTipEncryptedVetkey(params);
 };
 
 export const getTipVetkeyPublicKey = async ({
