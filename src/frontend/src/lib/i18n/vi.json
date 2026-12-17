@@ -3079,16 +3079,12 @@
 			"vault_description": "Pool này được thiết kế như một dịch vụ quản lý lợi nhuận \"cài đặt và quên đi\" cho $asset_symbol của bạn. Nó tự động tối ưu hóa vị thế DeFi của bạn với nỗ lực tối thiểu bằng cách phân bổ vốn linh hoạt vào các cơ hội tốt nhất.",
 			"stake": "Staking",
 			"stake_now": "Staking ngay",
-			"stake_amount": "Staking $amount $token_symbol",
-			"not_enough_to_stake": "Không có $token_symbol để staking",
 			"estimated_received": "Dự kiến nhận được",
 			"estimated_yearly_yield": "Lợi nhuận hàng năm dự kiến",
 			"unstake": "Unstaking",
 			"unstake_now": "Unstaking ngay",
 			"unstaking": "Đang unstaking...",
 			"unstake_token": "Unstaking $token_symbol",
-			"enable_token_text": "Bạn cần kích hoạt $token_symbol",
-			"enable_token_button": "Kích hoạt $token_symbol",
 			"review": "Xem lại giao dịch",
 			"executing_transaction": "Đang thực hiện giao dịch...",
 			"unsupported_token_staking": "Staking cho token đã chọn không được hỗ trợ.",
@@ -3106,19 +3102,6 @@
 			"max_apy_label": "APY tối đa",
 			"stake_review_subtitle": "Bạn đang staking",
 			"unstake_review_subtitle": "Bạn đang unstaking",
-			"delayed_dissolve": "Nhận có trễ hạn",
-			"immediate_dissolve": "Nhận ngay lập tức",
-			"included_token_fee": "Bao gồm phí mạng",
-			"included_dissolve_fee": "Bao gồm phí mở khóa",
-			"delayed_dissolve_terms": "Khi mở khóa $token khỏi staking, các token sẽ bị khóa trong $delay ngày mà không nhận thêm phần thưởng trước khi có thể rút.",
-			"delayed_dissolve_info": "Khi bạn bắt đầu mở khóa stake $token, bạn sẽ không còn nhận được phần thưởng mới.",
-			"immediate_dissolve_terms": "Bạn sẽ nhận $token ngay lập tức nhưng sẽ bị tính phí trên các token $token đang được mở khóa.",
-			"amount_to_receive": "Số tiền nhận được",
-			"unlock_requests": "Yêu cầu mở khóa",
-			"unlocking_in": "Mở khóa sau $time",
-			"unlocked": "Đã mở khóa",
-			"withdraw": "Rút tiền",
-			"withdraw_successful": "Token đã được rút thành công.",
 			"get_tokens_with_amount": "Nhận tới $amount $token_symbol",
 			"get_asset_tokens": "Nhận $token_symbol",
 			"staked": "Đã staking",
@@ -3132,10 +3115,8 @@
 			"recent_history": "Đóng toàn bộ lịch sử"
 		},
 		"error": {
-			"unexpected_error_on_withdraw": "Đã xảy ra lỗi khi rút token.",
 			"unexpected_error_on_unstake": "Đã xảy ra lỗi khi unstaking token.",
-			"unexpected_error_on_stake": "Đã xảy ra lỗi khi staking token.",
-			"dissolvement_limit_reached": "Bạn đã đạt tối đa $limit yêu cầu mở khóa đang hoạt động. Hãy hoàn thành một số yêu cầu trước khi tạo yêu cầu mới.<br/>Lưu ý rằng bạn luôn có thể unstaking bằng tùy chọn \"ngay lập tức\"."
+			"unexpected_error_on_stake": "Đã xảy ra lỗi khi staking token."
 		},
 		"info": {
 			"harvest_autopilot": {

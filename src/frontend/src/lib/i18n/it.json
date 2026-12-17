@@ -3079,16 +3079,12 @@
 			"vault_description": "Questo pool è progettato come un servizio di gestione del rendimento \"imposta e dimentica\" per i tuoi $asset_symbol. Ottimizza automaticamente la tua posizione DeFi con il minimo sforzo da parte tua, allocando dinamicamente il capitale nelle migliori opportunità.",
 			"stake": "Fare staking",
 			"stake_now": "Fai staking ora",
-			"stake_amount": "Fai staking di $amount $token_symbol",
-			"not_enough_to_stake": "Nessun $token_symbol da mettere in staking",
 			"estimated_received": "Ricezione stimata",
 			"estimated_yearly_yield": "Rendimento annuale stimato",
 			"unstake": "Fare unstaking",
 			"unstake_now": "Fai unstaking ora",
 			"unstaking": "Unstaking in corso...",
 			"unstake_token": "Fai unstaking di $token_symbol",
-			"enable_token_text": "Devi abilitare $token_symbol",
-			"enable_token_button": "Abilita $token_symbol",
 			"review": "Rivedi la transazione",
 			"executing_transaction": "Esecuzione della transazione in corso...",
 			"unsupported_token_staking": "Lo staking per il token selezionato non è supportato.",
@@ -3106,19 +3102,6 @@
 			"max_apy_label": "APY max.",
 			"stake_review_subtitle": "Stai mettendo in staking",
 			"unstake_review_subtitle": "Stai facendo unstaking di",
-			"delayed_dissolve": "Ricevi con ritardo",
-			"immediate_dissolve": "Ricevi immediatamente",
-			"included_token_fee": "Commissione di rete inclusa",
-			"included_dissolve_fee": "Commissione di sblocco inclusa",
-			"delayed_dissolve_terms": "Quando si sblocca $token dallo staking, i token vengono bloccati per $delay giorni senza ricevere ulteriori premi, prima di poter essere prelevati.",
-			"delayed_dissolve_info": "Non appena inizi a sbloccare il tuo stake $token, smetterai di ricevere nuovi premi.",
-			"immediate_dissolve_terms": "Riceverai i tuoi $token immediatamente, ma verrà applicata una commissione sui token $token che stai sbloccando.",
-			"amount_to_receive": "Importo da ricevere",
-			"unlock_requests": "Richieste di sblocco",
-			"unlocking_in": "Sblocco tra $time",
-			"unlocked": "Sbloccato",
-			"withdraw": "Preleva",
-			"withdraw_successful": "I token sono stati prelevati con successo.",
 			"get_tokens_with_amount": "Ottieni fino a $amount $token_symbol",
 			"get_asset_tokens": "Ottieni $token_symbol",
 			"staked": "In staking",
@@ -3132,10 +3115,8 @@
 			"recent_history": "Chiudi cronologia completa"
 		},
 		"error": {
-			"unexpected_error_on_withdraw": "Si è verificato un errore durante il prelievo dei token.",
 			"unexpected_error_on_unstake": "Si è verificato un errore durante l'unstaking dei token.",
-			"unexpected_error_on_stake": "Si è verificato un errore durante lo staking dei token.",
-			"dissolvement_limit_reached": "Hai raggiunto il numero massimo di $limit richieste di sblocco attive. Completane alcune prima di crearne una nuova.<br/>Tieni presente che puoi sempre fare unstaking usando l'opzione \"immediatamente\"."
+			"unexpected_error_on_stake": "Si è verificato un errore durante lo staking dei token."
 		},
 		"info": {
 			"harvest_autopilot": {

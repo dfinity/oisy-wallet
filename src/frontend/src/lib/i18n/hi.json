@@ -3079,16 +3079,12 @@
 			"vault_description": "यह पूल आपके $asset_symbol के लिए \"सेट करें और भूल जाएं\" यील्ड प्रबंधन सेवा के रूप में डिज़ाइन किया गया है। यह सर्वोत्तम अवसरों में पूंजी को गतिशील रूप से आवंटित करके आपकी DeFi पोज़ीशन को न्यूनतम प्रयास के साथ स्वचालित रूप से अनुकूलित करता है।",
 			"stake": "स्टेक करें",
 			"stake_now": "अभी स्टेक करें",
-			"stake_amount": "$amount $token_symbol स्टेक करें",
-			"not_enough_to_stake": "स्टेक करने के लिए कोई $token_symbol नहीं",
 			"estimated_received": "अनुमानित प्राप्ति",
 			"estimated_yearly_yield": "अनुमानित वार्षिक यील्ड",
 			"unstake": "अनस्टेक करें",
 			"unstake_now": "अभी अनस्टेक करें",
 			"unstaking": "अनस्टेक हो रहा है...",
 			"unstake_token": "$token_symbol अनस्टेक करें",
-			"enable_token_text": "आपको $token_symbol सक्षम करना होगा",
-			"enable_token_button": "$token_symbol सक्षम करें",
 			"review": "लेन-देन की समीक्षा करें",
 			"executing_transaction": "लेन-देन निष्पादित हो रहा है...",
 			"unsupported_token_staking": "चयनित टोकन के लिए स्टेकिंग समर्थित नहीं है।",
@@ -3106,19 +3102,6 @@
 			"max_apy_label": "अधिकतम APY",
 			"stake_review_subtitle": "आप स्टेक कर रहे हैं",
 			"unstake_review_subtitle": "आप अनस्टेक कर रहे हैं",
-			"delayed_dissolve": "देरी से प्राप्त करें",
-			"immediate_dissolve": "तुरंत प्राप्त करें",
-			"included_token_fee": "नेटवर्क शुल्क शामिल",
-			"included_dissolve_fee": "अनलॉक शुल्क शामिल",
-			"delayed_dissolve_terms": "$token को स्टेकिंग से अनलॉक करते समय, टोकन $delay दिनों के लिए बिना किसी पुरस्कार के लॉक रहते हैं, उसके बाद ही निकाले जा सकते हैं।",
-			"delayed_dissolve_info": "जब आप अपना $token स्टेक अनलॉक करना शुरू करते हैं, तो आपको नए पुरस्कार मिलने बंद हो जाएंगे।",
-			"immediate_dissolve_terms": "आपको अपना $token तुरंत मिलेगा, लेकिन अनलॉक किए जा रहे $token टोकन पर शुल्क लगाया जाएगा।",
-			"amount_to_receive": "प्राप्त करने की राशि",
-			"unlock_requests": "अनलॉक अनुरोध",
-			"unlocking_in": "$time में अनलॉक",
-			"unlocked": "अनलॉक हो गया",
-			"withdraw": "निकालें",
-			"withdraw_successful": "टोकन सफलतापूर्वक निकाले गए।",
 			"get_tokens_with_amount": "$amount $token_symbol तक प्राप्त करें",
 			"get_asset_tokens": "$token_symbol प्राप्त करें",
 			"staked": "स्टेक किया गया",
@@ -3132,10 +3115,8 @@
 			"recent_history": "पूरा इतिहास बंद करें"
 		},
 		"error": {
-			"unexpected_error_on_withdraw": "टोकन निकालते समय कुछ गलत हो गया।",
 			"unexpected_error_on_unstake": "टोकन अनस्टेक करते समय कुछ गलत हो गया।",
-			"unexpected_error_on_stake": "टोकन स्टेक करते समय कुछ गलत हो गया।",
-			"dissolvement_limit_reached": "आप $limit सक्रिय अनलॉक अनुरोधों की अधिकतम सीमा तक पहुंच गए हैं। नया बनाने से पहले कुछ पूरे करें।<br/>ध्यान दें कि आप हमेशा \"तुरंत\" विकल्प का उपयोग करके अनस्टेक कर सकते हैं।"
+			"unexpected_error_on_stake": "टोकन स्टेक करते समय कुछ गलत हो गया।"
 		},
 		"info": {
 			"harvest_autopilot": {
