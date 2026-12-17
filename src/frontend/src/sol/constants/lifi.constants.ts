@@ -27,6 +27,12 @@ export const JUPITER_V6_PROGRAM: SolAddress = 'JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZo
 export const JUPITER_ROUTE_V2_DISCRIMINATOR = 'bb64facc31c4af14';
 export const JUPITER_SHARED_ACCOUNTS_ROUTE_V2_DISCRIMINATOR = 'd19853937cfed8e9';
 
+// How both entrypoints record the legs they ran: one `SwapsEvent` (the program's on-chain IDL,
+// 2026-12-01), emitted as Anchor emits events, by an instruction of the program to itself whose data
+// starts with Anchor's event tag (`EVENT_IX_TAG`, little-endian) and then the event's discriminator.
+export const ANCHOR_EVENT_IX_TAG = 'e445a52e51cb9a1d';
+export const JUPITER_SWAPS_EVENT_DISCRIMINATOR = '982f4eebc0606e6a';
+
 /**
  * The programs a LI.FI Solana route may call, top-level or nested, besides
  * `SOLANA_KNOWN_PROGRAM_ADDRESSES`: LI.FI's fee program, and every venue Jupiter publishes

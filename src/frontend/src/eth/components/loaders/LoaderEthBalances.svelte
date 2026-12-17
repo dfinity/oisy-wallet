@@ -2,7 +2,12 @@
 	import { debounce, isNullish, nonNullish } from '@dfinity/utils';
 	import { onMount } from 'svelte';
 	import { enabledEthEvmNativeTokens } from '$eth/derived/native-tokens.derived';
-	import { loadErc20Balances, loadEthBalances } from '$eth/services/eth-balance.services';
+	import {
+		loadErc20Balances,
+		loadEthBalances,
+		restateErc20Balances
+	} from '$eth/services/eth-balance.services';
+	import { erc20ScaledUiAmountStore } from '$eth/stores/erc20-scaled-ui-amount.store';
 	import IntervalLoader from '$lib/components/core/IntervalLoader.svelte';
 	import { WALLET_TIMER_INTERVAL_MILLIS } from '$lib/constants/app.constants';
 	import { ethAddress } from '$lib/derived/address.derived';
@@ -58,6 +63,13 @@
 		[$ethAddress, $enabledEthEvmNativeTokens, $enabledErc20Tokens, $enabledErc4626Tokens];
 
 		debounceLoad();
+	});
+
+	// A read for a send, a quote or the review can bring a new multiplier between two loads.
+	$effect(() => {
+		[$erc20ScaledUiAmountStore];
+
+		restateErc20Balances();
 	});
 
 	onMount(async () => {

@@ -2,7 +2,7 @@
 	"borrow": {
 		"text": {
 			"header_title": "대출에 오신 것을 환영합니다!",
-			"header_description": "매도하지 않고도 유동성을 확보하세요. BTC, ICP 등을 담보로 스테이블코인을 대출받으세요.",
+			"header_description": "매도하지 않고도 유동성을 확보하세요. BTC, ICP, SOL 등을 담보로 스테이블코인을 대출받으세요.",
 			"borrowing_options": "대출 옵션",
 			"borrowing_potential": "대출 가능 한도",
 			"borrowing_power_hint": "자산을 담보로 제공할 경우 최적의 금리로 대출받을 수 있는 예상 금액입니다.",
@@ -11,14 +11,13 @@
 			"active_loans": "활성 대출",
 			"no_active_loans": "활성 대출 없음",
 			"amount_borrowed": "",
-			"apr": "APR",
-			"borrow_apr_from": "대출 APR"
+			"borrow_apy_from": ""
 		},
 		"cards": {
 			"liquidium": {
-				"title": "",
-				"description": "",
-				"action": ""
+				"title": "Liquidium",
+				"description": "공급한 담보로 USDC, USDT, BTC 또는 SOL을 대출받으세요.",
+				"action": "대출받기"
 			}
 		},
 		"provider_unavailable": {
@@ -556,9 +555,9 @@
 				"description": "Parcl은 사용자가 합성 부동산 지수를 롱 또는 숏할 수 있는 부동산 가격 영구 계약을 위한 솔라나 기반 탈중앙화 거래소입니다. Parcl Labs의 가격 데이터와 LP 지원 유동성을 사용하여 크로스 마진 거래를 제공합니다. 이 프로토콜은 기초 부동산을 보유하지 않고도 실물 자산 성과에 노출을 원하는 트레이더를 위해 맞춤화되었습니다."
 			},
 			"liquidium": {
-				"name": "",
-				"one_liner": "",
-				"description": ""
+				"name": "Liquidium",
+				"one_liner": "USDT를 상대로 네이티브 Bitcoin과 Solana를 빌리고 빌려주세요.",
+				"description": "Liquidium은 탈중앙화 크로스체인 대출 프로토콜입니다. Bitcoin, Ethereum, Internet Computer, Solana는 물론 Ethereum의 USDC와 USDT도 지원합니다. 기존 DeFi 프로토콜과 달리 Liquidium을 사용하면 한 체인의 담보로 다른 체인에서 대출받을 수 있으며, 중앙화된 브리지나 래핑된 토큰이 필요하지 않습니다. Chain Fusion이 크로스체인 작업을 백그라운드에서 안전하게 처리합니다."
 			},
 			"icpindex": {
 				"name": "",
@@ -1221,6 +1220,7 @@
 			"no_pending_bitcoin_transaction": "보류 중인 Bitcoin 트랜잭션을 불러오는 중에 오류가 발생했습니다. 나중에 다시 시도해 주세요.",
 			"unexpected_utxos_fee": "트랜잭션 수수료를 계산하는 중에 오류가 발생했습니다.",
 			"unable_to_retrieve_amount": "n/a (가져올 수 없음)",
+			"scaled_ui_amount_unreadable": "$symbol의 금액을 컨트랙트에서 읽을 수 없었습니다.",
 			"ethereum_insufficient_funds": "",
 			"ethereum_out_of_gas": "예상보다 많은 가스가 필요하여 전송에 실패했습니다. 자금은 지갑에 그대로 있지만, 네트워크가 실패한 트랜잭션에 대해 수수료를 청구했을 수 있습니다. 다시 시도해 주세요.",
 			"ethereum_out_of_gas_gas": "보낸 가스: $gasSent · 필요한 가스: $gasNeeded",
@@ -1488,6 +1488,9 @@
 			"max_slippage_error": "슬리피지 허용 범위는 0%이거나 $maxSlippage%를 초과할 수 없습니다",
 			"swap_button": "지금 스왑",
 			"swap_is_not_offered": "이 스왑은 현재 제공되지 않습니다.",
+			"icp_swap_pool_paused_info": "ICPSwap이 이 쌍의 풀을 일시 중지했습니다. 나중에 다시 시도해 주세요.",
+			"oisy_trade_minimum_info": "OISY Trade의 최소 금액은 $amount $symbol입니다.",
+			"oisy_trade_rounding_minimum_info": "현재 가격과 반올림을 반영한 OISY Trade의 최소 금액은 $amount $symbol입니다.",
 			"swap_amount_too_low": "",
 			"swap_amount_too_low_minimum": "",
 			"executing_transaction": "트랜잭션 실행 중...",
@@ -1512,6 +1515,7 @@
 			"best_rate": "최선 환율",
 			"expected_minimum": "예상 최소값",
 			"you_receive": "받는 금액",
+			"you_receive_estimate": "",
 			"select_swap_provider": "스왑 제공자 선택",
 			"open_icp_swap": "ICP Swap 웹사이트 열기",
 			"open_instructions_link": "안내 링크 열기",
@@ -1547,6 +1551,8 @@
 			"near_intents_estimated_time": "",
 			"lifi_route_via": "",
 			"lifi_route_via_estimated_time": "",
+			"rift_route_via": "",
+			"rift_estimate_warning": "",
 			"near_intents_tos": "",
 			"onesec_transfer_fee": "",
 			"onesec_protocol_fee": "",
@@ -1579,6 +1585,12 @@
 			"cannot_save_provider_agreement": "",
 			"swap_refunded": "",
 			"swap_replaced_or_dropped": "",
+			"rift_quote_expired": "",
+			"rift_order_refused": "",
+			"rift_order_unverified": "",
+			"rift_order_in_flight": "",
+			"rift_deposit_expired": "",
+			"rift_order_frozen": "",
 			"swap_expired": "",
 			"near_intents_quote_unverified": "",
 			"near_intents_quote_expired": "",
@@ -1992,6 +2004,7 @@
 			"events": "이벤트",
 			"message": "메시지",
 			"expiration": "만료",
+			"expiration_never": "",
 			"token": "토큰",
 			"network": "네트워크",
 			"networks": "네트워크",
@@ -2642,7 +2655,8 @@
 				"information": "친구를 추천하고 보너스 스프링클을 받으세요!",
 				"not_referred_yet": "아직 추천한 사람이 없습니다",
 				"referred_amount": "이미 $amount명을 추천하셨습니다",
-				"learn_more": "자세히 알아보기"
+				"learn_more": "자세히 알아보기",
+				"try_again_later": ""
 			},
 			"error": {
 				"loading_referrer_info": "추천 정보를 불러오는 중 오류가 발생했습니다",
@@ -2815,7 +2829,9 @@
 		"text": {
 			"next_slide": "다음 슬라이드",
 			"prev_slide": "이전 슬라이드",
-			"indicator": "$index번 슬라이드로 이동"
+			"indicator": "$index번 슬라이드로 이동",
+			"liquidium_top_rate_title": "",
+			"liquidium_top_rate_cta": ""
 		}
 	},
 	"agreements": {
@@ -2889,6 +2905,8 @@
 			"tab_title": "수익 창출 중",
 			"tab_title_short": "수익",
 			"earning_opportunities": "수익 창출 기회",
+			"top_rates": "",
+			"top_rate_tag": "",
 			"header_title": "수익 창출에 오신 것을 환영합니다!",
 			"header_description": "토큰을 수익 창출 기회에 할당하여 디지털 자산 포트폴리오를 늘리세요.",
 			"go_to_earn": "수익 창출로 이동"
@@ -2900,9 +2918,9 @@
 				"action": "Autopilot으로 이동"
 			},
 			"liquidium": {
-				"title": "",
-				"description": "",
-				"action": ""
+				"title": "Liquidium",
+				"description": "자산을 빌려주고 수익을 얻거나, 이를 담보로 대출받으세요.",
+				"action": "빌려주기 및 대출받기"
 			}
 		},
 		"card_fields": {
@@ -2927,13 +2945,14 @@
 	},
 	"liquidium": {
 		"text": {
-			"description": "Bitcoin 공급. 스테이블코인 대출. 네이티브 유지.",
+			"description": "스테이블코인으로 수익 창출. 여러 체인에서 네이티브로 대출.",
 			"health_factor": "건강 지수",
-			"health_no_debt": "",
-			"health_healthy": "",
-			"health_at_risk": "",
-			"health_critical": "",
+			"health_no_debt": "부채 없음",
+			"health_healthy": "양호",
+			"health_at_risk": "위험",
+			"health_critical": "심각",
 			"net_value": "순자산 가치",
+			"top_earn_rates": "최고 수익률",
 			"markets": "마켓",
 			"total_supplied": "총 공급액",
 			"no_assets_supplied": "공급된 자산 없음",
@@ -2950,10 +2969,11 @@
 			"action_repay": "상환하기",
 			"action_withdraw": "출금",
 			"transaction_failed": "트랜잭션 실패",
-			"select_supply_token": "",
-			"select_borrow_token": "",
-			"select_withdraw_token": "",
-			"select_repay_token": "",
+			"destination_not_confirmed": "자금이 전송되지 않았습니다. OISY가 Liquidium 계정을 확인할 수 없었습니다.",
+			"select_supply_token": "공급할 토큰 선택",
+			"select_borrow_token": "대출할 토큰 선택",
+			"select_withdraw_token": "출금할 토큰 선택",
+			"select_repay_token": "상환할 토큰 선택",
 			"supply_review": "공급 검토",
 			"supply_review_subtitle": "공급 금액",
 			"supplying": "공급 중",
@@ -2979,14 +2999,16 @@
 			"minimum_borrow": "최소 대출 금액",
 			"provider": "제공업체",
 			"funds_delivered_to": "자금 전송 주소",
+			"payout_fee": "네트워크 수수료",
+			"you_receive": "받는 금액",
 			"your_oisy_address": "회원님의 $oisy_short 주소",
 			"borrow_risk_info": "대출을 받으면 건강 지수가 낮아집니다. 너무 낮아지면 담보가 청산될 수 있습니다.",
 			"borrow_activation_fee_info": "Liquidium은 대출 금액에 $fee%의 활성화 수수료를 추가로 부과합니다.",
 			"borrow_at_risk_warning": "이 대출로 건강 지수가 눈에 띄게 낮아집니다.",
 			"borrow_exceeds_power": "금액이 대출 가능 한도를 초과합니다.",
 			"borrow_below_minimum": "금액이 최소 대출 금액보다 적습니다.",
-			"minimum_withdraw": "",
-			"withdraw_below_minimum": "",
+			"minimum_withdraw": "최소 출금액",
+			"withdraw_below_minimum": "입력 금액이 최소 출금액 미만입니다.",
 			"borrow_prices_unavailable": "가격 정보를 일시적으로 사용할 수 없습니다. 로드될 때까지 대출이 비활성화됩니다.",
 			"borrow_high_risk_warning": "이 대출로 포지션이 청산에 가까워집니다.",
 			"borrow_risk_confirm": "이 대출로 청산 위험이 높아진다는 것을 이해합니다.",
@@ -2998,11 +3020,12 @@
 			"starting_to_withdraw": "출금을 제출하는 중…",
 			"withdraw_started": "출금이 처리되고 있습니다.",
 			"supplied_label": "공급됨",
-			"withdrawable": "",
+			"withdrawable": "출금 가능",
 			"reserved_by_debt": "미상환 부채로 예약됨",
 			"withdraw_exceeds_free_collateral": "부채가 남아 있는 동안에는 여유 담보보다 많이 출금할 수 없습니다.",
 			"withdraw_exceeds_supplied": "금액이 공급 잔액을 초과합니다.",
 			"withdraw_prices_unavailable": "가격 정보를 일시적으로 사용할 수 없습니다. 로드될 때까지 출금이 비활성화됩니다.",
+			"rail_minimum_unavailable": "이 네트워크의 최소 금액을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.",
 			"withdraw_risk_info": "담보를 출금하면 건강 지수가 낮아집니다. 너무 낮아지면 남은 담보가 청산될 수 있습니다.",
 			"withdraw_at_risk_warning": "이 출금으로 건강 지수가 눈에 띄게 낮아집니다.",
 			"withdraw_high_risk_warning": "이 출금으로 포지션이 청산에 가까워집니다.",
@@ -3017,7 +3040,7 @@
 			"interest_accrued": "발생 이자",
 			"debt_after_repay": "상환 후 부채",
 			"repay_exceeds_debt": "금액이 미상환 부채를 초과합니다.",
-			"repay_below_native_minimum": "",
+			"repay_below_native_minimum": "SOL 상환액은 Liquidium이 반영하는 최소 금액인 $amount 이상이어야 합니다. 더 적게 상환하려면 ckSOL을 사용하세요.",
 			"repay_prices_unavailable": "가격 정보를 일시적으로 사용할 수 없습니다. 로드될 때까지 상환이 비활성화됩니다.",
 			"repay_debt_unavailable": "미상환 부채 정보를 일시적으로 사용할 수 없습니다. 로드될 때까지 상환이 비활성화됩니다.",
 			"repay_pending_covers_debt": "이 포지션의 상환이 아직 처리 중입니다. 처리가 완료되면 추가로 상환할 수 있습니다."
@@ -3025,8 +3048,8 @@
 		"info": {
 			"title": "Liquidium이란?",
 			"description": "Liquidium은 여러 블록체인 네트워크에서 공급하거나 대출받을 수 있는 탈중앙화된 비수탁형 대출 프로토콜입니다. Internet Computer 위에 구축되어 중앙화된 브리지나 래핑된 토큰 없이 크로스체인 대출을 가능하게 합니다.",
-			"fact_1_title": "BTC로 수익 창출",
-			"fact_1_description": "Bitcoin을 대출해 주고 초과 담보 대출에서 수익을 얻으세요.",
+			"fact_1_title": "BTC와 SOL로 수익 창출",
+			"fact_1_description": "Bitcoin이나 Solana를 대출해 주고 초과 담보 대출에서 수익을 얻으세요.",
 			"fact_2_title": "비수탁형",
 			"fact_2_description": "예치금은 온체인 스마트 컨트랙트로 보호되며 중앙화된 통제가 없습니다.",
 			"fact_3_title": "네이티브, 크로스체인",
@@ -3076,6 +3099,7 @@
 			"active_earning": "활성 수익",
 			"active_earning_per_year": "$amount/년",
 			"active_earning_per_year_short": "$amount/년",
+			"potential_earning_per_year_short": "",
 			"unproductive_assets": "이용 가능",
 			"invested_assets": "할당됨",
 			"visit_provider": "웹사이트 방문",
@@ -3349,6 +3373,8 @@
 			"open_or_create": "",
 			"open_or_create_hint": "",
 			"claimer_disclosure": "",
+			"token_not_listed": "OISY에 등록되지 않은 토큰입니다. 누구나 어떤 이름과 심볼로든 토큰을 만들 수 있으므로, 보낸 사람을 신뢰하는 경우에만 받으세요.",
+			"token_copies_listed": "이 토큰은 $token 토큰이 아닙니다. 같은 이름이나 심볼을 사용하지만 다른 토큰입니다. 보낸 사람을 신뢰하는 경우에만 받으세요.",
 			"claimed_title": "",
 			"claimed_description": "",
 			"claiming_title": "",
@@ -3356,6 +3382,9 @@
 			"claim_retry": "",
 			"received_title": "",
 			"received_description": "",
+			"added_token_not_listed": "OISY에 등록되지 않은 토큰입니다. 지갑으로 이동하면 목록에 추가되므로, 보낸 사람을 신뢰하는 경우에만 이동하세요.",
+			"added_token_copies": "이 토큰은 $token 토큰이 아닙니다. 같은 이름이나 심볼을 사용하지만 다른 토큰입니다. 지갑으로 이동하면 별도의 토큰으로 목록에 추가됩니다.",
+			"dont_add_token": "추가하지 않기",
 			"network": "",
 			"status_completed": "",
 			"take_me_to_wallet": "",

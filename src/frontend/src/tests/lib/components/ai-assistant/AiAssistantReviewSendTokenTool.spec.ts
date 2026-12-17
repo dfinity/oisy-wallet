@@ -107,9 +107,17 @@ describe('AiAssistantReviewSendTokenTool', () => {
 			next_page: []
 		});
 		vi.spyOn(btcUtxosService, 'getFeeRateFromPercentiles').mockResolvedValue(1000n);
+		// Fills the store as the service does, since the UTXOs load once the pending transactions have.
 		loadBtcPendingSentTransactionsSpy = vi
 			.spyOn(btcPendingSentTransactionsServices, 'loadBtcPendingSentTransactions')
-			.mockResolvedValue({ success: true });
+			.mockImplementation(({ address }) => {
+				btcPendingSentTransactionsStore.setPendingTransactions({
+					address,
+					pendingTransactions: []
+				});
+
+				return Promise.resolve({ success: true });
+			});
 	});
 
 	it('renders correctly for a BTC token', () => {

@@ -72,6 +72,15 @@ export type ActiveUserTransactionData =
 	  }
 	| {
 			/**
+			 * Rift swap. A single variant covers both v1 directions (BTC → EVM,
+			 * EVM → BTC); the order id, deposit address, deposit tx and settlement refs
+			 * ride in `external_refs`. The two chains are those of `source_token` /
+			 * `dest_token`.
+			 */
+			Rift: LifiData;
+	  }
+	| {
+			/**
 			 * OISY Trade order-book swap. Both legs are Internet Computer ledgers, and
 			 * the row is opened *before* the deposit — it is the record that tells a
 			 * later session which token to pull back out of the DEX's custody: the
@@ -139,9 +148,10 @@ export type ActiveUserTransactionError =
 	| { InvalidId: null }
 	| {
 			/**
-			 * A non-terminal record already tracks the same subject, and the flow only
-			 * allows one at a time. Distinct from `AlreadyExists`, which is about the
-			 * record's own id: this one is about what the record is *for*.
+			 * A record already tracks the same subject, and the flow only allows one: a
+			 * non-terminal one for most flows, any record at all for a Rift order.
+			 * Distinct from `AlreadyExists`, which is about the record's own id: this one
+			 * is about what the record is *for*.
 			 */
 			AlreadyInFlight: null;
 	  }
@@ -379,7 +389,7 @@ export type BtcAddPendingTransactionError =
 	| {
 			/**
 			 * One of the UTXOs, or the txid with other UTXOs or at another address, is already reserved
-			 * by the caller, or a broadcast of this transaction is in flight.
+			 * by the caller.
 			 */
 			UtxosAlreadyReserved: null;
 	  };
@@ -1061,6 +1071,11 @@ export interface CreateTipRequest {
 	 */
 	tip_id: string;
 	/**
+	 * The sender's Internet Identity delegation chain, checked before the
+	 * limit shared by all senders. Controllers need none.
+	 */
+	ii_delegation_chain: [] | [IIDelegationChain];
+	/**
 	 * SHA-256 of the claim code held in the link fragment.
 	 */
 	claim_code_hash: Uint8Array;
@@ -1283,6 +1298,17 @@ export interface ExperimentalFeaturesSettings {
 export interface ExtV2Token {
 	canister_id: Principal;
 }
+/**
+ * The API keys the frontend uses, as `get_frontend_api_keys` returns them. `None` means the
+ * backend has no key for that provider, so the frontend uses the one built into it.
+ *
+ * Also the argument of `set_frontend_api_keys` in the Candid interface, which merges records of
+ * the same shape: there a key left as `None` keeps its stored value.
+ */
+export interface FrontendApiKeys {
+	etherscan_api_key: [] | [string];
+	coingecko_api_key: [] | [string];
+}
 export interface GetActiveUserTransactionsResponse {
 	/**
 	 * The user has seen every record updated at or before this time, on whichever device they
@@ -1389,6 +1415,15 @@ export type GetContactsResult =
 			 */
 			Err: ContactError;
 	  };
+export type GetFrontendApiKeysError =
+	| {
+			/**
+			 * The II delegation chain is missing or failed verification.
+			 */
+			InvalidDelegationChain: { msg: string };
+	  }
+	| { RateLimited: RateLimitError };
+export type GetFrontendApiKeysResult = { Ok: FrontendApiKeys } | { Err: GetFrontendApiKeysError };
 export type GetMyTipsResult = { Ok: Array<MyTip> } | { Err: TipError };
 export type GetPersonalNoteShareResult =
 	{ Ok: PersonalNoteShareContent } | { Err: PersonalNoteShareError };
@@ -1840,10 +1875,19 @@ export interface OneSecIcpToEvmData {
  * A `(key, value)` entry of an `OnRamper` signed parameter — e.g. `(btc, <address>)` inside
  * `wallets`, or `(ethereum, <address>)` inside `networkWallets`. The canister normalizes the
  * `key` to lowercase before signing.
+ *
+ * In `SignOnramperWidgetUrlV2Request::params`, an entry is a whole widget parameter instead: its
+ * name and its value as it goes into the URL before encoding, e.g. `(onlyCryptos, btc,eth)`.
  */
 export interface OnramperSignedEntry {
 	key: string;
 	value: string;
+}
+/**
+ * A widget URL query signed with `OnRamper`'s Signature V2.
+ */
+export interface OnramperSignedQueryV2 {
+	query: string;
 }
 /**
  * A reference to a transaction output.
@@ -1891,6 +1935,13 @@ export type PersonalNoteError =
 			 * a *new* note. No existing note is evicted.
 			 */
 			TooManyNotes: null;
+	  }
+	| {
+			/**
+			 * The caller's Internet Identity delegation chain is missing or did not
+			 * pass the check that comes before a vetKD derivation.
+			 */
+			InvalidDelegationChain: { msg: string };
 	  }
 	| {
 			/**
@@ -2071,6 +2122,43 @@ export type SetExchangeRatePriceToleranceError = {
 };
 export type SetExchangeRatePriceToleranceResult =
 	{ Ok: null } | { Err: SetExchangeRatePriceToleranceError };
+/**
+ * The principals who may call `set_frontend_api_keys`, besides the controllers. Replaces the
+ * whole list: an empty list leaves the keys to the controllers.
+ *
+ * At most [`MAX_FRONTEND_API_KEY_ROTATORS`] principals, and never the anonymous one, which would
+ * let anyone replace the keys.
+ */
+export interface SetFrontendApiKeyRotatorsRequest {
+	rotators: Array<Principal>;
+}
+export type SetFrontendApiKeysError = { RateLimited: RateLimitError };
+export type SetFrontendApiKeysResult =
+	| {
+			/**
+			 * The keys given in the request were stored.
+			 */
+			Ok: null;
+	  }
+	| { Err: SetFrontendApiKeysError };
+/**
+ * Errors returned by `set_onramper_signing_key`.
+ */
+export type SetOnramperSigningKeyError = {
+	/**
+	 * The text is not an Ed25519 private key in PKCS#8 PEM, as
+	 * `openssl genpkey -algorithm ED25519` writes it.
+	 */
+	InvalidKey: null;
+};
+export type SetOnramperSigningKeyResult =
+	| {
+			/**
+			 * The key was set, replaced or cleared.
+			 */
+			Ok: null;
+	  }
+	| { Err: SetOnramperSigningKeyError };
 export type SetPersonalNoteResult =
 	| {
 			/**
@@ -2204,6 +2292,89 @@ export type SignOnramperWidgetUrlResult =
 			Ok: SignOnramperWidgetUrlResponse;
 	  }
 	| { Err: SignOnramperWidgetUrlError };
+/**
+ * Errors returned by `sign_onramper_widget_url_v2`.
+ */
+export type SignOnramperWidgetUrlV2Error =
+	| {
+			/**
+			 * A parameter is not one the backend signs, comes twice, or has a value outside its form or
+			 * size, or `apiKey` is missing. Carries the parameter's name. Nothing is signed.
+			 */
+			InvalidParam: string;
+	  }
+	| {
+			/**
+			 * As for `sign_onramper_widget_url`: a supplied address is not the caller's.
+			 */
+			AddressMismatch: null;
+	  }
+	| {
+			/**
+			 * The caller exceeded the per-principal rate limit, which this endpoint shares with
+			 * `sign_onramper_widget_url`.
+			 */
+			RateLimited: RateLimitError;
+	  }
+	| {
+			/**
+			 * The backend holds neither a V2 key nor a V1 secret, so the widget cannot open.
+			 */
+			NotConfigured: null;
+	  }
+	| {
+			/**
+			 * The backend could not get random bytes for the nonce.
+			 */
+			NonceUnavailable: null;
+	  }
+	| {
+			/**
+			 * As for `sign_onramper_widget_url`: an address could not be derived, so it could not be
+			 * verified.
+			 */
+			AddressDerivationFailed: null;
+	  };
+/**
+ * Request body for `sign_onramper_widget_url_v2`.
+ */
+export interface SignOnramperWidgetUrlV2Request {
+	/**
+	 * `<networkId>:<address>` pairs for the `networkWallets` parameter. Each address must be the
+	 * one the backend derives for the caller on that network.
+	 */
+	network_wallets: Array<OnramperSignedEntry>;
+	/**
+	 * The parameters to sign as `(name, value)` entries, `apiKey` included: every parameter of
+	 * the URL except `networkWallets` and display-only ones such as `themeName`. Signed only with
+	 * Signature V2; the V1 fallback signs `network_wallets` alone.
+	 */
+	params: Array<OnramperSignedEntry>;
+}
+/**
+ * Successful response of `sign_onramper_widget_url_v2`.
+ */
+export type SignOnramperWidgetUrlV2Response =
+	| {
+			/**
+			 * The backend holds no V2 key: the V1 signature, as `sign_onramper_widget_url` returns it.
+			 */
+			V1: SignOnramperWidgetUrlResponse;
+	  }
+	| {
+			/**
+			 * The backend holds a V2 key: the whole query, signed with V2.
+			 */
+			V2: OnramperSignedQueryV2;
+	  };
+export type SignOnramperWidgetUrlV2Result =
+	| {
+			/**
+			 * The query signed with V2, or the V1 signature while the backend holds no V2 key.
+			 */
+			Ok: SignOnramperWidgetUrlV2Response;
+	  }
+	| { Err: SignOnramperWidgetUrlV2Error };
 /**
  * A signed delegation from the delegation chain.
  */
@@ -2398,6 +2569,13 @@ export type TipError =
 			 * The `tip_id` is empty or exceeds [`MAX_TIP_ID_BYTES`].
 			 */
 			InvalidTipId: null;
+	  }
+	| {
+			/**
+			 * The caller's Internet Identity delegation chain is missing or did not
+			 * pass the check that comes before creating a tip or deriving its vetKey.
+			 */
+			InvalidDelegationChain: { msg: string };
 	  }
 	| { RateLimited: RateLimitError }
 	| {
@@ -2679,7 +2857,8 @@ export interface TopUpCyclesLedgerRequest {
 	 */
 	threshold: [] | [bigint];
 	/**
-	 * The percentage of the backend canister's own cycles to send to the cycles ledger.
+	 * The most to send to the cycles ledger, as a percentage of the backend canister's cycles
+	 * above its frozen reserve.
 	 */
 	percentage: [] | [number];
 }
@@ -3038,40 +3217,28 @@ export interface _SERVICE {
 		BtcAddPendingTransactionResult
 	>;
 	/**
-	 * Validates a signed transaction of the caller, reserves its inputs and broadcasts it, paying the
-	 * Bitcoin canister from the backend's own cycles.
+	 * Disabled: refuses every call with `BroadcastRejected`, and broadcasts nothing.
 	 *
-	 * The checks that need no paid call run first, so a bad request costs no Bitcoin canister call.
-	 * The inputs are reserved in the same synchronous block that checks them against the caller's
-	 * other pending transactions, before the broadcast. Sending the same bytes again is safe: after
-	 * a success it returns the txid without a second broadcast for as long as the inputs stay
-	 * reserved, and after an unclear outcome it broadcasts again, at most `MAX_BROADCAST_ATTEMPTS`
-	 * times in all. Once the reservation is pruned, the same bytes are handled as a new request.
-	 *
-	 * Requires a valid II delegation chain to verify the caller authenticated through Internet
-	 * Identity. Controllers bypass this check.
+	 * Only the frontend's BTC send through the backend called it, and OISY no longer uses that path.
+	 * It stays in the interface until it is removed, and returns before anything that costs more than
+	 * the call itself: no rate limit, no delegation check, no Bitcoin canister call.
 	 *
 	 * # Errors
-	 * Errors are enumerated by: `BtcBroadcastTransactionError`.
+	 * Always `BroadcastRejected`.
 	 */
 	btc_broadcast_transaction: ActorMethod<
 		[BtcBroadcastTransactionRequest],
 		BtcBroadcastTransactionResult
 	>;
 	/**
-	 * Returns the balance of the caller's P2WPKH address, counting only the outputs with at least
-	 * `min_confirmations` confirmations.
+	 * Disabled: refuses every call with `InternalError`.
 	 *
-	 * An update call, so the answer is certified. The backend pays for the Bitcoin canister call from
-	 * its own cycles. It used to pay the chain fusion signer's `btc_caller_balance` instead, from its
-	 * cycles ledger account and against the approval it grants each caller for signing, so every read
-	 * used up part of what the caller could sign.
-	 *
-	 * Requires a valid II delegation chain to verify the caller authenticated
-	 * through Internet Identity. Controllers bypass this check.
+	 * Only the frontend's BTC send through the backend called it, and OISY no longer uses that path.
+	 * It stays in the interface until it is removed, and returns before anything that costs more than
+	 * the call itself: no rate limit, no delegation check, no Bitcoin canister call.
 	 *
 	 * # Errors
-	 * Errors are enumerated by: `BtcGetBalanceError`.
+	 * Always `InternalError`.
 	 */
 	btc_get_balance: ActorMethod<[BtcGetBalanceRequest], BtcGetBalanceResult>;
 	/**
@@ -3108,21 +3275,14 @@ export interface _SERVICE {
 		BtcGetPendingTransactionsResult
 	>;
 	/**
-	 * Returns the caller's spendable UTXOs and pending transactions on the given network.
+	 * Disabled: refuses every call with `InternalError`.
 	 *
-	 * The UTXOs are those at the caller's address with at least 4 confirmations (1 on regtest), from
-	 * all pages, that no pending transaction of the caller reserves on any of its addresses: the
-	 * largest by value, largest first, at most 10 000 and fewer if the pending transactions leave less
-	 * room in the reply. The pending transactions are those at that address, as
-	 * `btc_get_pending_transactions` returns them.
-	 *
-	 * Requires a valid II delegation chain to verify the caller authenticated
-	 * through Internet Identity. Controllers bypass this check.
+	 * Only the frontend's BTC send through the backend called it, and OISY no longer uses that path.
+	 * It stays in the interface until it is removed, and returns before anything that costs more than
+	 * the call itself: no rate limit, no delegation check, no Bitcoin canister call.
 	 *
 	 * # Errors
-	 * Errors are enumerated by: `BtcGetSpendableUtxosError`. `InternalError` also covers pending
-	 * transactions too large for a reply, which only the caller's own reservations can cause, until
-	 * they are pruned.
+	 * Always `InternalError`.
 	 */
 	btc_get_spendable_utxos: ActorMethod<[BtcGetSpendableUtxosRequest], BtcGetSpendableUtxosResult>;
 	/**
@@ -3150,18 +3310,30 @@ export interface _SERVICE {
 	 */
 	claim_tip: ActorMethod<[TipClaimRequest], ClaimTipResult>;
 	/**
+	 * Removes every frontend API key the backend holds, so the frontend falls back to the keys built
+	 * into it, as before the backend held any.
+	 *
+	 * For the same callers as [`set_frontend_api_keys`], and counted against the same rate limit.
+	 *
+	 * # Errors
+	 * Errors are enumerated by: `SetFrontendApiKeysError`.
+	 */
+	clear_frontend_api_keys: ActorMethod<[], SetFrontendApiKeysResult>;
+	/**
 	 * Gets the canister configuration.
 	 */
 	config: ActorMethod<[], Config>;
 	/**
 	 * Returns a **single-use** share's content exactly once, atomically deleting
-	 * it on success. Callable anonymously; guarded only by a coarse global rate
-	 * limiter, since an anonymous update call has no distinguishing principal to
-	 * rate-limit per-caller — every anonymous caller shares one bucket.
+	 * it on success. Callable anonymously, and not rate-limited: every anonymous
+	 * caller is the same principal, so a limit here would be one budget for all
+	 * of them, which any caller could use up for everyone holding a link. There is
+	 * nothing for a limit to bound: a call looks up one length-checked token and
+	 * removes at most the share that token names.
 	 *
 	 * # Errors
 	 * Errors are enumerated by `PersonalNoteShareError` (`NotFound` for expired,
-	 * unknown, already-consumed, or reusable; `RateLimited` at the global cap).
+	 * unknown, already-consumed, or reusable).
 	 */
 	consume_personal_note_share: ActorMethod<[string], ConsumePersonalNoteShareResult>;
 	/**
@@ -3204,11 +3376,15 @@ export interface _SERVICE {
 	 * No tokens move here, and none are held: the amount stays in the caller's
 	 * account until someone claims it, and lapses in place if nobody does.
 	 *
+	 * The caller's own rate-limit tiers come first, then the Internet Identity check
+	 * on the request's `ii_delegation_chain` (controllers need none), then the
+	 * tiers shared by all senders.
+	 *
 	 * # Errors
 	 * Errors are enumerated by `TipError` (e.g. `Uncovered` when the allowance does
 	 * not cover the amount plus its fee, or the amount is wider than any allowance
 	 * can be, `TooManyTips`, `AmountTooSmall`, `InvalidExpiry`, `DuplicateTipId`,
-	 * `RateLimited`).
+	 * `RateLimited`, `InvalidDelegationChain`).
 	 */
 	create_tip: ActorMethod<[CreateTipRequest], CancelTipResult>;
 	/**
@@ -3373,6 +3549,28 @@ export interface _SERVICE {
 	 */
 	get_exchange_rates: ActorMethod<[], Array<[TokenId, [] | [ExchangeRate]]>>;
 	/**
+	 * Returns the list of principals who may call [`set_frontend_api_keys`].
+	 *
+	 * For the same callers as [`set_frontend_api_keys`], because the backend is the only record of
+	 * the list.
+	 */
+	get_frontend_api_key_rotators: ActorMethod<[], Array<Principal>>;
+	/**
+	 * Returns the API keys the frontend sends to third-party providers, where the backend has one.
+	 *
+	 * They are not secrets: every browser that runs OISY sends them. Still, only callers signed in
+	 * with Internet Identity get them, so that reading them takes an II sign-in rather than a key pair
+	 * a script makes. Requires a valid II delegation chain that runs no longer than an OISY sign-in,
+	 * counted from II's signature; controllers bypass this check.
+	 *
+	 * An update, so that a delegation chain checked once is remembered for its caller (checking a new
+	 * one costs about 1.15B cycles) and the per-caller rate limit holds.
+	 *
+	 * # Errors
+	 * Errors are enumerated by: `GetFrontendApiKeysError`.
+	 */
+	get_frontend_api_keys: ActorMethod<[AllowSigningRequest], GetFrontendApiKeysResult>;
+	/**
 	 * Returns the caller's own tips, newest first, for History. Bounded by
 	 * `MAX_TIPS_RETURNED`.
 	 *
@@ -3380,10 +3578,21 @@ export interface _SERVICE {
 	 * a no-op on the non-certified query path. The row cap is what bounds the work
 	 * here, and a caller can only ever read their own tips.
 	 *
+	 * Refuses update calls (see [`called_as_query`]): the app reads it as a query
+	 * only.
+	 *
 	 * # Errors
 	 * Errors are enumerated by `TipError`.
 	 */
 	get_my_tips: ActorMethod<[], GetMyTipsResult>;
+	/**
+	 * The public key of the Signature V2 private key as PEM, as `openssl pkey -pubout` writes it,
+	 * or `null` when no key is set. To send it to `OnRamper` and to check which key an environment
+	 * holds.
+	 *
+	 * Restricted to controllers and allowed callers.
+	 */
+	get_onramper_signing_public_key: ActorMethod<[], [] | [string]>;
 	/**
 	 * Returns the note ciphertext for a **reusable** (non-single-use), unexpired
 	 * share. A single-use share's content is only ever returned by
@@ -3391,6 +3600,10 @@ export interface _SERVICE {
 	 * narrowly-scoped exception to notes endpoints normally requiring an
 	 * authenticated caller, since the recipient of a share link has no OISY
 	 * identity.
+	 *
+	 * Not rate-limited: state changes made during a query are not persisted, so a
+	 * limiter would do nothing on the non-certified query path. A call is one
+	 * lookup of a token that cannot be guessed.
 	 *
 	 * # Errors
 	 * Errors are enumerated by `PersonalNoteShareError` (`NotFound` for expired,
@@ -3426,16 +3639,25 @@ export interface _SERVICE {
 	 * This is an `update` because it makes an inter-canister call to the vetKD
 	 * system API.
 	 *
+	 * The caller's own rate-limit tiers come first, then the Internet Identity check
+	 * on `ii_delegation_chain` (controllers need none), then the tiers shared by all
+	 * callers.
+	 *
 	 * # Errors
-	 * Errors are enumerated by `PersonalNoteError`.
+	 * Errors are enumerated by `PersonalNoteError` (`RateLimited`,
+	 * `InvalidDelegationChain`, `InternalError`).
 	 */
-	get_personal_notes_encrypted_vetkey: ActorMethod<[Uint8Array], PersonalNotesVetkeyResult>;
+	get_personal_notes_encrypted_vetkey: ActorMethod<
+		[Uint8Array, [] | [IIDelegationChain]],
+		PersonalNotesVetkeyResult
+	>;
 	/**
 	 * Returns the personal-notes vetKey verification (public) key. The browser uses
-	 * it to verify the derived vetKey. Same value for every user.
+	 * it to verify the derived vetKey. Same value for every user, so the canister
+	 * fetches it once and caches it.
 	 *
-	 * This is an `update` because it makes an inter-canister call to the vetKD
-	 * system API.
+	 * This is an `update` because the first call makes an inter-canister call to
+	 * the vetKD system API.
 	 *
 	 * # Errors
 	 * Errors are enumerated by `PersonalNoteError`.
@@ -3477,10 +3699,15 @@ export interface _SERVICE {
 	 * Derives the caller's vetKey for the tip-secrets store, secured to a
 	 * browser-supplied transport public key.
 	 *
+	 * The caller's own rate-limit tiers come first, then the Internet Identity check
+	 * on `ii_delegation_chain` (controllers need none), then the tiers shared by all
+	 * callers.
+	 *
 	 * # Errors
-	 * Errors are enumerated by `TipError` (`RateLimited`, `InternalError`).
+	 * Errors are enumerated by `TipError` (`RateLimited`, `InvalidDelegationChain`,
+	 * `InternalError`).
 	 */
-	get_tip_encrypted_vetkey: ActorMethod<[Uint8Array], TipVetkeyResult>;
+	get_tip_encrypted_vetkey: ActorMethod<[Uint8Array, [] | [IIDelegationChain]], TipVetkeyResult>;
 	/**
 	 * The caller's encrypted claim code for one of their own tips, if stored.
 	 *
@@ -3657,6 +3884,22 @@ export interface _SERVICE {
 	 * Restricted to canister controllers only.
 	 */
 	set_exchange_rate_replicated: ActorMethod<[boolean], undefined>;
+	/**
+	 * Replaces the list of principals who may call [`set_frontend_api_keys`].
+	 *
+	 * Restricted to canister controllers.
+	 */
+	set_frontend_api_key_rotators: ActorMethod<[SetFrontendApiKeyRotatorsRequest], undefined>;
+	/**
+	 * Replaces the frontend API keys the request gives; a key it leaves out keeps its stored value.
+	 *
+	 * For the principals on the rotators list and the controllers, so that rotating a key takes
+	 * neither a controller call nor a release.
+	 *
+	 * # Errors
+	 * Errors are enumerated by: `SetFrontendApiKeysError`.
+	 */
+	set_frontend_api_keys: ActorMethod<[FrontendApiKeys], SetFrontendApiKeysResult>;
 	set_many_custom_tokens: ActorMethod<[Array<CustomToken>], undefined>;
 	/**
 	 * Toggles whether sign-ups of new users are allowed. Restricted to canister controllers.
@@ -3666,6 +3909,15 @@ export interface _SERVICE {
 	 * fields are preserved.
 	 */
 	set_new_user_signups_allowed: ActorMethod<[boolean], undefined>;
+	/**
+	 * Sets, replaces or clears (with `null`) the private key for Signature V2: an Ed25519 key in
+	 * PKCS#8 PEM, as `openssl genpkey -algorithm ED25519` writes it. While a key is set,
+	 * [`sign_onramper_widget_url_v2`] signs with V2.
+	 *
+	 * Restricted to canister controllers. No endpoint returns the key; `get_api_keys` cannot either,
+	 * since the key is stored outside the API keys.
+	 */
+	set_onramper_signing_key: ActorMethod<[[] | [string]], SetOnramperSigningKeyResult>;
 	/**
 	 * Sets or clears the `OnRamper` signing secret used by [`sign_onramper_widget_url`].
 	 *
@@ -3693,7 +3945,7 @@ export interface _SERVICE {
 	 *
 	 * # Errors
 	 * Errors are enumerated by `TipError` (`RateLimited`, `InvalidTipId`,
-	 * `SecretCiphertextTooLarge`, `InternalError`).
+	 * `SecretCiphertextTooLarge`, `NotFound`, `NotYourTip`, `InternalError`).
 	 */
 	set_tip_secret: ActorMethod<[SetTipSecretRequest], CancelTipResult>;
 	/**
@@ -3723,6 +3975,21 @@ export interface _SERVICE {
 	sign_onramper_widget_url: ActorMethod<
 		[SignOnramperWidgetUrlRequest],
 		SignOnramperWidgetUrlResult
+	>;
+	/**
+	 * Sign the `OnRamper` widget URL with Signature V2 when this backend holds a V2 key
+	 * (`set_onramper_signing_key`), and with V1 until then, exactly as [`sign_onramper_widget_url`].
+	 *
+	 * With V2, the backend signs `apiKey`, the caller's verified network wallets and the other
+	 * widget parameters, but only parameters on its fixed list, with values in the form OISY sends
+	 * them. Each call gets a fresh nonce and timestamp, so a signed URL works once.
+	 *
+	 * Same guard and rate limit as [`sign_onramper_widget_url`]: both endpoints count against
+	 * [`SIGN_ONRAMPER_WIDGET_URL_RATE_LIMITER`].
+	 */
+	sign_onramper_widget_url_v2: ActorMethod<
+		[SignOnramperWidgetUrlV2Request],
+		SignOnramperWidgetUrlV2Result
 	>;
 	/**
 	 * Gets statistics about the canister.

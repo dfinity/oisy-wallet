@@ -301,8 +301,10 @@ fn test_save_user_transactions_rate_limits_repeated_callers() {
     );
 }
 
+// TODO: when the clear in `post_upgrade` is removed, assert again that the saved transactions
+// survive the upgrade.
 #[test]
-fn test_user_transactions_survive_canister_upgrade() {
+fn test_canister_upgrade_empties_user_transactions_until_they_are_saved_again() {
     let pic_setup = setup();
     let caller = Principal::from_text(CALLER).unwrap();
     pic_setup.ensure_user_profile(caller);
@@ -331,6 +333,21 @@ fn test_user_transactions_survive_canister_upgrade() {
         .expect("canister upgrade should succeed");
 
     for token_id in [&eth_native_token(), &erc20] {
+        assert_eq!(
+            stored_transaction_ids(&pic_setup, caller, token_id),
+            Vec::<String>::new()
+        );
+    }
+
+    // The frontend saves a user's transactions again when the backend holds none for a token.
+    for token_id in [&eth_native_token(), &erc20] {
+        save_transactions(
+            &pic_setup,
+            caller,
+            token_id,
+            vec![evm_transaction("0xa", 1), evm_transaction("0xb", 2)],
+        );
+
         assert_eq!(
             stored_transaction_ids(&pic_setup, caller, token_id),
             vec!["0xb".to_string(), "0xa".to_string()]

@@ -20,6 +20,7 @@ import {
 	isSlippageExceeded,
 	requoteAtLeast
 } from '$lib/services/lifi-swap-execution.services';
+import { toRawTokenAmount, toScaledTokenAmount } from '$lib/services/scaled-ui-amount.services';
 import { enableSwapDestinationToken, waitForSwapAllowance } from '$lib/services/swap.services';
 import { i18n } from '$lib/stores/i18n.store';
 import { LifiFeeChangedError } from '$lib/types/errors';
@@ -231,6 +232,35 @@ const waitForApproval = async ({ networkId, hash }: { networkId: NetworkId; hash
 };
 
 /**
+ * The request carries raw amounts, and a token with a scaled UI amount is typed and shown in its
+ * scaled terms. Both tokens are read again, as a send reads its own: with a multiplier changed since
+ * the quote, the swap would move another amount than the one typed, or guarantee less than the
+ * minimum shown.
+ */
+const assertLifiScaledAmounts = async ({
+	sourceToken,
+	destinationToken,
+	amount,
+	fromAmount,
+	toAmountMin,
+	receiveOutMinimum
+}: Pick<SwapLifiEvmParams, 'sourceToken' | 'destinationToken'> & {
+	amount: bigint;
+	fromAmount: bigint;
+	toAmountMin: bigint;
+	receiveOutMinimum: bigint;
+}) => {
+	const [rawAmount, guaranteedToAmountMin] = await Promise.all([
+		toRawTokenAmount({ token: sourceToken, amount, maxAgeMillis: 0 }),
+		toScaledTokenAmount({ token: destinationToken, amount: toAmountMin, maxAgeMillis: 0 })
+	]);
+
+	if (fromAmount !== rawAmount || guaranteedToAmountMin < receiveOutMinimum) {
+		throw new Error(get(i18n).swap.error.unexpected);
+	}
+};
+
+/**
  * Executes a LI.FI swap from an EVM token, as `fetchVeloraMarketSwap` does a Velora one: approve
  * the pinned Diamond, then sign and broadcast LI.FI's transaction. LI.FI's quotes are unsigned, so
  * nothing of the transaction is taken on trust: the quote whose bytes are signed is re-requested,
@@ -261,11 +291,22 @@ export const fetchLifiEvmSwap = async ({
 	const diamond = LIFI_DIAMOND_ADDRESSES[sourceNetworkId];
 	const request = toExecutionRequest(offer);
 	const amount = parseToken({ value: `${swapAmount}`, unitName: sourceToken.decimals });
+	const rawAmount = BigInt(request.fromAmount);
 	const displayedToAmountMin = BigInt(offer.swapDetails.estimate.toAmountMin);
 
-	if (isNullish(diamond) || BigInt(request.fromAmount) !== amount) {
+	if (isNullish(diamond)) {
 		throw new Error(get(i18n).swap.error.unexpected);
 	}
+
+	// Before the approval, so that a multiplier changed since the quote costs none.
+	await assertLifiScaledAmounts({
+		sourceToken,
+		destinationToken,
+		amount,
+		fromAmount: rawAmount,
+		toAmountMin: displayedToAmountMin,
+		receiveOutMinimum: offer.receiveOutMinimum
+	});
 
 	if (request.fromToken !== ZERO_ETH_ADDRESS) {
 		// The balance check below comes after the approval is paid, so the balance must first cover
@@ -296,7 +337,7 @@ export const fetchLifiEvmSwap = async ({
 			token: sourceToken,
 			from: userAddress,
 			to: diamond,
-			amount,
+			amount: rawAmount,
 			sourceNetwork,
 			identity,
 			gas,
@@ -316,7 +357,7 @@ export const fetchLifiEvmSwap = async ({
 			owner: userAddress,
 			spender: diamond,
 			networkId: sourceNetworkId,
-			amount
+			amount: rawAmount
 		});
 	}
 
@@ -370,6 +411,17 @@ export const fetchLifiEvmSwap = async ({
 		throw insufficientFundsError({ from: userAddress, to, data, value });
 	}
 
+	// Again right before signing: a multiplier can change while the approval mines. The minimum is
+	// the one the calldata is bound to, rather than the signed quote's estimate, which is unsigned.
+	await assertLifiScaledAmounts({
+		sourceToken,
+		destinationToken,
+		amount,
+		fromAmount: BigInt(executionRequest.fromAmount),
+		toAmountMin: displayedToAmountMin,
+		receiveOutMinimum: offer.receiveOutMinimum
+	});
+
 	const rowData = toLifiData({ sourceToken, destinationToken, amount });
 
 	if (isNullish(rowData)) {
@@ -412,7 +464,7 @@ export const fetchLifiEvmSwap = async ({
 				gas: `${swapGas}`,
 				chainId: Number(sourceNetwork.chainId)
 			},
-			amount,
+			amount: rawAmount,
 			identity,
 			token: sourceToken,
 			sourceNetwork,

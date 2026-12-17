@@ -154,6 +154,7 @@ dependencies = [
  "ic-cdk-management-canister 0.1.1",
  "ic-cdk-management-canister 0.3.0",
  "ic-cdk-timers",
+ "ic-certification",
  "ic-cycles-ledger-client",
  "ic-ed25519",
  "ic-ledger-types",
@@ -167,6 +168,7 @@ dependencies = [
  "pretty_assertions",
  "serde",
  "serde_bytes",
+ "serde_cbor",
  "serde_json",
  "sha2 0.11.1",
  "shared",
@@ -291,6 +293,15 @@ dependencies = [
  "hex-conservative 0.2.2",
  "hex_lit",
  "secp256k1",
+]
+
+[[package]]
+name = "bitcoin-canister-stub"
+version = "0.1.0"
+dependencies = [
+ "candid",
+ "ic-cdk 0.20.3",
+ "ic-cdk-bitcoin-canister",
 ]
 
 [[package]]
@@ -3096,9 +3107,9 @@ dependencies = [
 
 [[package]]
 name = "rustls"
-version = "0.23.43"
+version = "0.23.46"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0283386ce02abc0151e1761d08802dfe86c173b0b494af5cbc086574e453da06"
+checksum = "48e13bd8c0e9365c43cfa5c9e8f9ad49d3c8444926c9aac819e0e4dc503c8fdf"
 dependencies = [
  "aws-lc-rs",
  "once_cell",
@@ -3159,9 +3170,9 @@ checksum = "eec689c0bc40ff2458a5977b6619cb718087084a18e02a131c599b62d05e1a5f"
 
 [[package]]
 name = "rustls-webpki"
-version = "0.103.13"
+version = "0.103.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "61c429a8649f110dddef65e2a5ad240f747e85f7758a6bccc7e5777bd33f756e"
+checksum = "e3a0760a887c14823fca5a1c970b01d47c328c696c0c64829d1df50e8f853fd5"
 dependencies = [
  "aws-lc-rs",
  "ring",

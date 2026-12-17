@@ -2,7 +2,7 @@
 	"borrow": {
 		"text": {
 			"header_title": "欢迎来到借贷！",
-			"header_description": "无需卖出即可获得流动性。以您的 BTC、ICP 等资产作为抵押借入稳定币。",
+			"header_description": "无需卖出即可获得流动性。以您的 BTC、ICP、SOL 等资产作为抵押借入稳定币。",
 			"borrowing_options": "借贷选项",
 			"borrowing_potential": "可借额度",
 			"borrowing_power_hint": "如果您将资产作为抵押品提供，按最优利率估算的可借金额。",
@@ -11,14 +11,13 @@
 			"active_loans": "活跃借款",
 			"no_active_loans": "暂无活跃借款",
 			"amount_borrowed": "",
-			"apr": "APR",
-			"borrow_apr_from": "借款APR 低至"
+			"borrow_apy_from": ""
 		},
 		"cards": {
 			"liquidium": {
-				"title": "",
-				"description": "",
-				"action": ""
+				"title": "Liquidium",
+				"description": "以您已提供的抵押品借入 USDC、USDT、BTC 或 SOL。",
+				"action": "借款"
 			}
 		},
 		"provider_unavailable": {
@@ -556,9 +555,9 @@
 				"description": ""
 			},
 			"liquidium": {
-				"name": "",
-				"one_liner": "",
-				"description": ""
+				"name": "Liquidium",
+				"one_liner": "以 USDT 借入和出借原生 Bitcoin 和 Solana。",
+				"description": "Liquidium 是一个去中心化的跨链借贷协议。它支持 Bitcoin、Ethereum、Internet Computer 和 Solana，以及 Ethereum 上的 USDC 和 USDT。与传统 DeFi 协议不同，Liquidium 让您可以使用一条链上的抵押品在另一条链上借款，无需中心化桥接或包装代币。Chain Fusion 在后台安全地处理跨链操作。"
 			},
 			"icpindex": {
 				"name": "",
@@ -1221,6 +1220,7 @@
 			"no_pending_bitcoin_transaction": "加载待处理的Bitcoin交易时出现错误。请稍后重试。",
 			"unexpected_utxos_fee": "计算交易费用时出现错误。",
 			"unable_to_retrieve_amount": "n/a（无法获取）",
+			"scaled_ui_amount_unreadable": "无法从合约读取 $symbol 的金额。",
 			"ethereum_insufficient_funds": "",
 			"ethereum_out_of_gas": "发送失败，因为所需的 Gas 超过了预估。您的资金仍在钱包中，但网络可能仍已就这笔失败的交易收取了手续费。请重试。",
 			"ethereum_out_of_gas_gas": "已发送 Gas：$gasSent · 所需 Gas：$gasNeeded",
@@ -1488,6 +1488,9 @@
 			"max_slippage_error": "滑点容忍度不能为 0% 或超过 $maxSlippage%",
 			"swap_button": "立即兑换",
 			"swap_is_not_offered": "当前不支持此兑换。",
+			"icp_swap_pool_paused_info": "ICPSwap 已暂停此代币对的资金池，请稍后重试。",
+			"oisy_trade_minimum_info": "OISY Trade 要求最低 $amount $symbol。",
+			"oisy_trade_rounding_minimum_info": "根据当前价格和取整，OISY Trade 要求最低 $amount $symbol。",
 			"swap_amount_too_low": "",
 			"swap_amount_too_low_minimum": "",
 			"executing_transaction": "正在执行交易...",
@@ -1512,6 +1515,7 @@
 			"best_rate": "最佳汇率",
 			"expected_minimum": "预计最少获得",
 			"you_receive": "你将收到",
+			"you_receive_estimate": "",
 			"select_swap_provider": "选择兑换服务商",
 			"open_icp_swap": "打开 ICP Swap 网站",
 			"open_instructions_link": "打开说明链接",
@@ -1547,6 +1551,8 @@
 			"near_intents_estimated_time": "",
 			"lifi_route_via": "",
 			"lifi_route_via_estimated_time": "",
+			"rift_route_via": "",
+			"rift_estimate_warning": "",
 			"near_intents_tos": "",
 			"onesec_transfer_fee": "",
 			"onesec_protocol_fee": "",
@@ -1579,6 +1585,12 @@
 			"cannot_save_provider_agreement": "",
 			"swap_refunded": "",
 			"swap_replaced_or_dropped": "",
+			"rift_quote_expired": "",
+			"rift_order_refused": "",
+			"rift_order_unverified": "",
+			"rift_order_in_flight": "",
+			"rift_deposit_expired": "",
+			"rift_order_frozen": "",
 			"swap_expired": "",
 			"near_intents_quote_unverified": "",
 			"near_intents_quote_expired": "",
@@ -1992,6 +2004,7 @@
 			"events": "事件",
 			"message": "消息",
 			"expiration": "过期时间",
+			"expiration_never": "",
 			"token": "代币",
 			"network": "网络",
 			"networks": "网络",
@@ -2642,7 +2655,8 @@
 				"information": "邀请好友，获得额外奖励！",
 				"not_referred_yet": "你还没有推荐任何人",
 				"referred_amount": "你已成功推荐了 $amount 位用户",
-				"learn_more": "了解更多"
+				"learn_more": "了解更多",
+				"try_again_later": ""
 			},
 			"error": {
 				"loading_referrer_info": "加载推荐人信息时出错",
@@ -2815,7 +2829,9 @@
 		"text": {
 			"next_slide": "下一张幻灯片",
 			"prev_slide": "上一张幻灯片",
-			"indicator": "跳转到第 $index 幻灯片"
+			"indicator": "跳转到第 $index 幻灯片",
+			"liquidium_top_rate_title": "",
+			"liquidium_top_rate_cta": ""
 		}
 	},
 	"agreements": {
@@ -2889,6 +2905,8 @@
 			"tab_title": "赚取中",
 			"tab_title_short": "赚取",
 			"earning_opportunities": "赚取机会",
+			"top_rates": "",
+			"top_rate_tag": "",
 			"header_title": "欢迎来到赚取！",
 			"header_description": "将您的代币分配到赚取机会中，发展您的数字资产投资组合。",
 			"go_to_earn": "前往赚取"
@@ -2900,9 +2918,9 @@
 				"action": "前往Autopilot"
 			},
 			"liquidium": {
-				"title": "",
-				"description": "",
-				"action": ""
+				"title": "Liquidium",
+				"description": "出借您的资产以赚取收益，或以其为抵押借款。",
+				"action": "出借与借款"
 			}
 		},
 		"card_fields": {
@@ -2927,13 +2945,14 @@
 	},
 	"liquidium": {
 		"text": {
-			"description": "提供 Bitcoin。借入稳定币。保持原生。",
+			"description": "用您的稳定币赚取收益。跨链原生借款。",
 			"health_factor": "健康系数",
-			"health_no_debt": "",
-			"health_healthy": "",
-			"health_at_risk": "",
-			"health_critical": "",
+			"health_no_debt": "无债务",
+			"health_healthy": "健康",
+			"health_at_risk": "有风险",
+			"health_critical": "危险",
 			"net_value": "净值",
+			"top_earn_rates": "最高收益率",
 			"markets": "市场",
 			"total_supplied": "总供应量",
 			"no_assets_supplied": "尚未提供任何资产",
@@ -2950,10 +2969,11 @@
 			"action_repay": "还款",
 			"action_withdraw": "提取",
 			"transaction_failed": "交易失败",
-			"select_supply_token": "",
-			"select_borrow_token": "",
-			"select_withdraw_token": "",
-			"select_repay_token": "",
+			"destination_not_confirmed": "您的资金未发送：OISY 无法确认 Liquidium 账户。",
+			"select_supply_token": "选择要提供的代币",
+			"select_borrow_token": "选择要借入的代币",
+			"select_withdraw_token": "选择要提取的代币",
+			"select_repay_token": "选择要偿还的代币",
 			"supply_review": "查看提供详情",
 			"supply_review_subtitle": "您提供",
 			"supplying": "提供中",
@@ -2979,14 +2999,16 @@
 			"minimum_borrow": "最低借款额",
 			"provider": "服务商",
 			"funds_delivered_to": "资金发送至",
+			"payout_fee": "网络费用",
+			"you_receive": "您将收到",
 			"your_oisy_address": "您的 $oisy_short 地址",
 			"borrow_risk_info": "借款会降低您的健康系数。如果降得太低，您的抵押品可能会被清算。",
 			"borrow_activation_fee_info": "Liquidium 会在借款金额之上额外收取 $fee% 的激活费。",
 			"borrow_at_risk_warning": "此笔借款会明显降低您的健康系数。",
 			"borrow_exceeds_power": "金额超过您的可借额度。",
 			"borrow_below_minimum": "金额低于最低借款额。",
-			"minimum_withdraw": "",
-			"withdraw_below_minimum": "",
+			"minimum_withdraw": "最低提取额",
+			"withdraw_below_minimum": "金额低于最低提取额。",
 			"borrow_prices_unavailable": "价格暂时不可用。加载完成前，借款功能已禁用。",
 			"borrow_high_risk_warning": "此笔借款会使您的仓位接近清算。",
 			"borrow_risk_confirm": "我理解此笔借款会增加我的清算风险。",
@@ -2998,11 +3020,12 @@
 			"starting_to_withdraw": "正在提交您的提取请求…",
 			"withdraw_started": "您的提取请求正在处理中。",
 			"supplied_label": "已提供",
-			"withdrawable": "",
+			"withdrawable": "可提取",
 			"reserved_by_debt": "因未偿债务而被保留",
 			"withdraw_exceeds_free_collateral": "在债务未偿清前，您无法提取超过自由抵押品的金额。",
 			"withdraw_exceeds_supplied": "金额超过您已提供的余额。",
 			"withdraw_prices_unavailable": "价格暂时不可用。加载完成前，提取功能已禁用。",
+			"rail_minimum_unavailable": "无法加载此网络的最低金额。请稍后再试。",
 			"withdraw_risk_info": "提取抵押品会降低您的健康系数。如果降得太低，您剩余的抵押品可能会被清算。",
 			"withdraw_at_risk_warning": "此笔提取会明显降低您的健康系数。",
 			"withdraw_high_risk_warning": "此笔提取会使您的仓位接近清算。",
@@ -3017,7 +3040,7 @@
 			"interest_accrued": "累计利息",
 			"debt_after_repay": "还款后债务",
 			"repay_exceeds_debt": "金额超过您的未偿债务。",
-			"repay_below_native_minimum": "",
+			"repay_below_native_minimum": "SOL 还款金额至少为 $amount，这是 Liquidium 可入账的最低金额。如需还款更少，请使用 ckSOL。",
 			"repay_prices_unavailable": "价格暂时不可用。加载完成前，还款功能已禁用。",
 			"repay_debt_unavailable": "您的未偿债务暂时不可用。加载完成前，还款功能已禁用。",
 			"repay_pending_covers_debt": "此仓位的一笔还款仍在处理中。完成后您可以继续还款。"
@@ -3025,8 +3048,8 @@
 		"info": {
 			"title": "什么是 Liquidium",
 			"description": "Liquidium 是一个去中心化、非托管的借贷协议，您可以在多个区块链网络中提供资产或借款。它构建在 Internet Computer 之上，无需中心化桥接或包装代币即可实现跨链借贷。",
-			"fact_1_title": "用您的 BTC 赚取收益",
-			"fact_1_description": "出借您的 Bitcoin，从超额抵押贷款中获得收益。",
+			"fact_1_title": "用您的 BTC 和 SOL 赚取收益",
+			"fact_1_description": "出借您的 Bitcoin 或 Solana，从超额抵押贷款中获得收益。",
 			"fact_2_title": "非托管",
 			"fact_2_description": "存款由链上智能合约保护，没有中心化控制。",
 			"fact_3_title": "原生、跨链",
@@ -3076,6 +3099,7 @@
 			"active_earning": "活跃收益",
 			"active_earning_per_year": "$amount/年",
 			"active_earning_per_year_short": "$amount/年",
+			"potential_earning_per_year_short": "",
 			"unproductive_assets": "可用",
 			"invested_assets": "已分配",
 			"visit_provider": "访问网站",
@@ -3349,6 +3373,8 @@
 			"open_or_create": "",
 			"open_or_create_hint": "",
 			"claimer_disclosure": "",
+			"token_not_listed": "OISY 未收录此代币。任何人都可以用任意名称和符号创建代币，因此请仅在信任发送者时领取。",
+			"token_copies_listed": "此代币不是 $token。它使用相同的名称或符号，但属于另一种代币。请仅在信任发送者时领取。",
 			"claimed_title": "",
 			"claimed_description": "",
 			"claiming_title": "",
@@ -3356,6 +3382,9 @@
 			"claim_retry": "",
 			"received_title": "",
 			"received_description": "",
+			"added_token_not_listed": "OISY 未收录此代币。前往钱包会将其添加到您的列表中，因此请仅在信任发送者时这样做。",
+			"added_token_copies": "此代币不是 $token。它使用相同的名称或符号，但属于另一种代币。前往钱包会将其作为单独的代币添加到您的列表中。",
+			"dont_add_token": "不添加",
 			"network": "",
 			"status_completed": "",
 			"take_me_to_wallet": "",

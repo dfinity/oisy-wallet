@@ -157,6 +157,20 @@ describe('NftHero', () => {
 		expect(imageElement.getAttribute('src')).toContain(mockValidErc1155Nft.imageUrl);
 	});
 
+	it('should contain the painting of the banner background within its box', () => {
+		const { container } = render(NftHero, {
+			props: {
+				nft: mockValidErc1155Nft
+			}
+		});
+
+		const background: HTMLDivElement | null = container.querySelector('.h-64 div.blur');
+
+		assertNonNullish(background);
+
+		expect(background.parentElement).toHaveClass('contain-paint');
+	});
+
 	it('should render the nft thumbnail in the banner if it exists', () => {
 		const thumbnailUrl =
 			'https://ipfs.io/ipfs/QmUYeQEm8FquanaaiGKkubmvRwKLnMV8T3c4Ph9Eoup9Gy/10.png';

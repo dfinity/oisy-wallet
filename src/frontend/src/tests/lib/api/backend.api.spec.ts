@@ -1,4 +1,9 @@
-import type { CustomToken, PendingTransaction, TokenId } from '$declarations/backend/backend.did';
+import type {
+	CustomToken,
+	FrontendApiKeys,
+	PendingTransaction,
+	TokenId
+} from '$declarations/backend/backend.did';
 import {
 	addPendingBtcTransaction,
 	addUserDismissedNotification,
@@ -11,6 +16,7 @@ import {
 	getBtcBalance,
 	getExchangeRate,
 	getExchangeRates,
+	getFrontendApiKeys,
 	getPendingBtcTransactions,
 	getSpendableBtcUtxos,
 	getUserProfile,
@@ -27,6 +33,7 @@ import {
 	updateUserTransactionFilterSettings
 } from '$lib/api/backend.api';
 import { BackendCanister } from '$lib/canisters/backend.canister';
+import { MAX_BACKEND_INGRESS_ARG_BYTES } from '$lib/constants/backend.constants';
 import type {
 	AddPendingTransactionOutcome,
 	AddUserDismissedNotificationParams,
@@ -37,6 +44,7 @@ import type {
 	BtcGetPendingTransactionParams,
 	CreateActiveUserTransactionParams,
 	CreateUserProfileResponse,
+	GetFrontendApiKeysParams,
 	GetUserProfileResponse,
 	GetUserTransactionsParams,
 	SaveUserTransactionsParams,
@@ -46,6 +54,7 @@ import type {
 } from '$lib/types/api';
 import type { CanisterApiFunctionParams } from '$lib/types/canister';
 import type { BackendExchangeRate } from '$lib/types/exchange';
+import { backendArgBytes } from '$lib/utils/backend-arg-size.utils';
 import {
 	mockActiveUserTransaction,
 	mockActiveUserTransactionId,
@@ -62,7 +71,7 @@ import {
 	mockGetUserTransactionsResponse,
 	mockUserTransactionTokenId
 } from '$tests/mocks/user-transactions.mock';
-import type { QueryParams } from '@dfinity/utils';
+import { toNullable, type QueryParams } from '@dfinity/utils';
 import { Principal } from '@icp-sdk/core/principal';
 import { mock } from 'vitest-mock-extended';
 
@@ -129,6 +138,29 @@ describe('backend.api', () => {
 			expect(backendCanisterMock.setManyCustomTokens).toHaveBeenCalledExactlyOnceWith({
 				tokens: mockCustomTokens
 			});
+		});
+
+		it('should save a list too large for one call in several calls, in order', async () => {
+			const urls = Array.from({ length: 20 }, () => 'https://example.com/'.padEnd(2_000, 'a'));
+			const tokens = Array.from({ length: 10 }, (_, index) => ({
+				...mockCustomTokens[0],
+				version: toNullable(BigInt(index)),
+				allowed_external_content_source_urls: toNullable(urls)
+			}));
+
+			await setManyCustomTokens({ ...mockParams, tokens });
+
+			const { calls } = backendCanisterMock.setManyCustomTokens.mock;
+
+			expect(calls.length).toBeGreaterThan(1);
+
+			calls.forEach(([{ tokens: batch }]) => {
+				expect(
+					backendArgBytes({ method: 'set_many_custom_tokens', args: [batch] })
+				).toBeLessThanOrEqual(MAX_BACKEND_INGRESS_ARG_BYTES);
+			});
+
+			expect(calls.flatMap(([{ tokens: batch }]) => batch)).toEqual(tokens);
 		});
 
 		it('should throw an error if identity is undefined', async () => {
@@ -324,6 +356,34 @@ describe('backend.api', () => {
 
 		it('should throw an error if identity is undefined', async () => {
 			await expect(newUserSignupsAllowed({ ...mockParams, identity: undefined })).rejects.toThrow();
+		});
+	});
+
+	describe('getFrontendApiKeys', () => {
+		const mockParams: CanisterApiFunctionParams<GetFrontendApiKeysParams> = {
+			...baseParams,
+			iiDelegationChain: mockIIDelegationChain
+		};
+		const keys: FrontendApiKeys = {
+			etherscan_api_key: ['ETHERSCANKEY'],
+			coingecko_api_key: ['COINGECKOKEY']
+		};
+
+		beforeEach(() => {
+			backendCanisterMock.getFrontendApiKeys.mockResolvedValue(keys);
+		});
+
+		it('should successfully call getFrontendApiKeys endpoint', async () => {
+			const result = await getFrontendApiKeys(mockParams);
+
+			expect(result).toEqual(keys);
+			expect(backendCanisterMock.getFrontendApiKeys).toHaveBeenCalledExactlyOnceWith({
+				iiDelegationChain: mockIIDelegationChain
+			});
+		});
+
+		it('should throw an error if identity is undefined', async () => {
+			await expect(getFrontendApiKeys({ ...mockParams, identity: undefined })).rejects.toThrow();
 		});
 	});
 

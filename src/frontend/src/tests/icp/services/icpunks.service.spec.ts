@@ -2,7 +2,11 @@ import type { CustomToken } from '$declarations/backend/backend.did';
 import { ICP_NETWORK } from '$env/networks/networks.icp.env';
 import { IC_PUNKS_BUILTIN_TOKENS } from '$env/tokens/tokens-icpunks/tokens.icpunks.env';
 import { collectionMetadata } from '$icp/api/icpunks.api';
-import { loadCustomTokens, loadIcPunksTokens } from '$icp/services/icpunks.services';
+import {
+	loadCustomTokens,
+	loadIcPunksTokens,
+	processCustomTokens
+} from '$icp/services/icpunks.services';
 import { icPunksCustomTokensStore } from '$icp/stores/icpunks-custom-tokens.store';
 import { icPunksDefaultTokensStore } from '$icp/stores/icpunks-default-tokens.store';
 import { listCustomTokens } from '$lib/api/backend.api';
@@ -13,7 +17,11 @@ import { parseTokenId } from '$lib/validation/token.validation';
 import { mockAuthStore } from '$tests/mocks/auth.mock';
 import { mockCustomTokensIcPunks } from '$tests/mocks/custom-tokens.mock';
 import en from '$tests/mocks/i18n.mock';
-import { mockIdentity } from '$tests/mocks/identity.mock';
+import { mockIdentity, mockPrincipal } from '$tests/mocks/identity.mock';
+import {
+	acceptedCustomTokensRefresh,
+	supersededCustomTokensRefresh
+} from '$tests/utils/custom-tokens-refresh.test-utils';
 import { toNullable } from '@dfinity/utils';
 import type { Principal } from '@icp-sdk/core/principal';
 import * as idbKeyval from 'idb-keyval';
@@ -38,6 +46,13 @@ describe('icpunks.services', () => {
 			}
 		}
 	];
+
+	// Not a built-in collection, so its metadata is fetched.
+	const [mockBuiltInIcPunksToken] = mockCustomTokensIcPunks;
+	const mockFetchedIcPunksToken: CustomToken = {
+		...mockBuiltInIcPunksToken,
+		token: { IcPunks: { canister_id: mockPrincipal } }
+	};
 
 	describe('loadIcPunksTokens', () => {
 		beforeEach(() => {
@@ -250,6 +265,143 @@ describe('icpunks.services', () => {
 				mockIdentity.getPrincipal().toText(),
 				expect.any(Object)
 			);
+		});
+	});
+
+	describe('processCustomTokens', () => {
+		beforeEach(() => {
+			icPunksCustomTokensStore.resetAll();
+
+			vi.clearAllMocks();
+
+			vi.spyOn(toastsStore, 'toastsError');
+		});
+
+		it('should publish the tokens of the newest refresh', async () => {
+			await processCustomTokens({
+				identity: mockIdentity,
+				certified: false,
+				tokens: [],
+				refresh: acceptedCustomTokensRefresh()
+			});
+
+			expect(get(icPunksCustomTokensStore)).toEqual([]);
+		});
+
+		it('should leave the store to a later refresh', async () => {
+			await processCustomTokens({
+				identity: mockIdentity,
+				certified: false,
+				tokens: [],
+				refresh: supersededCustomTokensRefresh()
+			});
+
+			expect(get(icPunksCustomTokensStore)).toBeNull();
+		});
+
+		it('should reset the store and show the error when the newest refresh fails', async () => {
+			vi.mocked(listCustomTokens).mockRejectedValueOnce(new Error('fail'));
+
+			icPunksCustomTokensStore.setAll([]);
+
+			await processCustomTokens({
+				identity: mockIdentity,
+				certified: true,
+				refresh: acceptedCustomTokensRefresh()
+			});
+
+			expect(get(icPunksCustomTokensStore)).toBeNull();
+			expect(toastsError).toHaveBeenCalledOnce();
+		});
+
+		it('should leave the store and the error to a later refresh when it fails', async () => {
+			vi.mocked(listCustomTokens).mockRejectedValueOnce(new Error('fail'));
+
+			icPunksCustomTokensStore.setAll([]);
+
+			await processCustomTokens({
+				identity: mockIdentity,
+				certified: true,
+				refresh: supersededCustomTokensRefresh()
+			});
+
+			expect(get(icPunksCustomTokensStore)).toEqual([]);
+			expect(toastsError).not.toHaveBeenCalled();
+		});
+
+		it('should leave the error of a failed metadata load to a later refresh', async () => {
+			vi.mocked(collectionMetadata).mockRejectedValue(new Error('fail'));
+
+			await processCustomTokens({
+				identity: mockIdentity,
+				certified: true,
+				tokens: [mockFetchedIcPunksToken],
+				refresh: supersededCustomTokensRefresh()
+			});
+
+			expect(toastsError).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('loadCustomTokens for a refresh', () => {
+		beforeEach(() => {
+			icPunksCustomTokensStore.resetAll();
+
+			vi.clearAllMocks();
+
+			vi.spyOn(toastsStore, 'toastsError');
+		});
+
+		it('should publish the given tokens for the newest refresh', async () => {
+			await loadCustomTokens({
+				identity: mockIdentity,
+				tokens: [],
+				refresh: acceptedCustomTokensRefresh()
+			});
+
+			expect(get(icPunksCustomTokensStore)).toEqual([]);
+		});
+
+		it('should leave the store to a later refresh', async () => {
+			await loadCustomTokens({
+				identity: mockIdentity,
+				tokens: [],
+				refresh: supersededCustomTokensRefresh()
+			});
+
+			await new Promise((resolve) => setTimeout(resolve, 0));
+
+			expect(get(icPunksCustomTokensStore)).toBeNull();
+		});
+
+		it('should leave the store and the error to a later refresh when the load fails', async () => {
+			vi.mocked(listCustomTokens).mockRejectedValue(new Error('fail'));
+
+			icPunksCustomTokensStore.setAll([]);
+
+			await loadCustomTokens({
+				identity: mockIdentity,
+				refresh: supersededCustomTokensRefresh()
+			});
+
+			await new Promise((resolve) => setTimeout(resolve, 0));
+
+			expect(get(icPunksCustomTokensStore)).toEqual([]);
+			expect(toastsError).not.toHaveBeenCalled();
+		});
+
+		it('should leave the error of a failed metadata load to a later refresh', async () => {
+			vi.mocked(collectionMetadata).mockRejectedValue(new Error('fail'));
+
+			await loadCustomTokens({
+				identity: mockIdentity,
+				tokens: [mockFetchedIcPunksToken],
+				refresh: supersededCustomTokensRefresh()
+			});
+
+			await new Promise((resolve) => setTimeout(resolve, 0));
+
+			expect(toastsError).not.toHaveBeenCalled();
 		});
 	});
 });

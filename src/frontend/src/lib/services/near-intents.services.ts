@@ -9,6 +9,7 @@ import {
 	fetchNearIntentsTokens,
 	submitNearIntentsDeposit
 } from '$lib/rest/near-intents.rest';
+import { isScaledUiAmountToken } from '$lib/services/scaled-ui-amount.services';
 import type {
 	NearIntentsQuoteRequest,
 	NearIntentsQuoteResponse,
@@ -149,6 +150,15 @@ export const fetchNearIntentsSwapQuote = async ({
 	const assets = resolveNearIntentsSwapAssets({ nearTokens, sourceToken, destinationToken });
 
 	if (isNullish(assets)) {
+		return;
+	}
+
+	// 1Click counts in raw amounts, and nothing converts an amount of a token with a scaled UI
+	// amount for it: such a pair gets no offer.
+	if (
+		(await isScaledUiAmountToken(sourceToken)) ||
+		(await isScaledUiAmountToken(destinationToken))
+	) {
 		return;
 	}
 

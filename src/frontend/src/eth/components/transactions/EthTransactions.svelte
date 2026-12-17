@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { isNullish, nonNullish } from '@dfinity/utils';
+	import { nonNullish } from '@dfinity/utils';
 	import EthTokenModal from '$eth/components/tokens/EthTokenModal.svelte';
 	import EthTransactionModal from '$eth/components/transactions/EthTransactionModal.svelte';
 	import EthTransactionsScroll from '$eth/components/transactions/EthTransactionsScroll.svelte';
@@ -76,19 +76,21 @@
 <HiddenMicroTransactionsInfoBox />
 
 <EthTransactionsSkeletons>
-	{#if filteredTransactions.length > 0}
-		<EthTransactionsScroll {token}>
-			{#if nonNullish(groupedTransactions) && Object.values(groupedTransactions).length > 0}
-				{#each Object.entries(groupedTransactions) as [formattedDate, transactions], index (formattedDate)}
-					<TransactionsDateGroup
-						{formattedDate}
-						testId={`${TRANSACTIONS_DATE_GROUP_PREFIX}-eth-${index}`}
-						{transactions}
-					/>
-				{/each}
-			{/if}
-		</EthTransactionsScroll>
-	{:else if isNullish(groupedTransactions) || Object.values(groupedTransactions).length === 0}
+	<!-- Mounted over an empty list too, so that it pages further back: the newest transactions can
+		all be ones that failed, which the list leaves out. -->
+	<EthTransactionsScroll {token}>
+		{#if nonNullish(groupedTransactions) && Object.values(groupedTransactions).length > 0}
+			{#each Object.entries(groupedTransactions) as [formattedDate, transactions], index (formattedDate)}
+				<TransactionsDateGroup
+					{formattedDate}
+					testId={`${TRANSACTIONS_DATE_GROUP_PREFIX}-eth-${index}`}
+					{transactions}
+				/>
+			{/each}
+		{/if}
+	</EthTransactionsScroll>
+
+	{#if filteredTransactions.length === 0}
 		<TransactionsPlaceholder />
 	{/if}
 </EthTransactionsSkeletons>

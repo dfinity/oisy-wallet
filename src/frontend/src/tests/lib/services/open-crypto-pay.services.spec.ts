@@ -2,6 +2,7 @@ import { USDC_TOKEN } from '$env/tokens/tokens-erc20/tokens.usdc.env';
 import { BTC_MAINNET_TOKEN } from '$env/tokens/tokens.btc.env';
 import { ETHEREUM_TOKEN } from '$env/tokens/tokens.eth.env';
 import { ICP_TOKEN } from '$env/tokens/tokens.icp.env';
+import { isErc20ScaledUiAmountToken } from '$eth/services/erc20-scaled-ui-amount.services';
 import * as ethPayServices from '$eth/services/eth-open-crypto-pay.services';
 import { buildTransactionBaseParams } from '$eth/services/eth-open-crypto-pay.services';
 import { getNonce } from '$eth/services/nonce.services';
@@ -69,6 +70,15 @@ vi.mock('$eth/services/eth-open-crypto-pay.services', async (importOriginal) => 
 	return {
 		...(actual as Record<string, unknown>),
 		calculateEthFee: vi.fn()
+	};
+});
+
+// Every ERC-20 reads as one without a scaled UI amount, unless a case says otherwise.
+vi.mock('$eth/services/erc20-scaled-ui-amount.services', async (importOriginal) => {
+	const actual = await importOriginal();
+	return {
+		...(actual as Record<string, unknown>),
+		isErc20ScaledUiAmountToken: vi.fn()
 	};
 });
 
@@ -305,6 +315,29 @@ describe('open-crypto-pay.service', () => {
 			expect(result).toHaveLength(1);
 			expect(result[0].fee).toBeDefined();
 			expect(ethPayServices.calculateEthFee).toHaveBeenCalledWith(mockErc20Token);
+		});
+
+		it('should give an ERC-20 with a scaled UI amount no fee, so that it is not offered', async () => {
+			vi.mocked(isErc20ScaledUiAmountToken).mockResolvedValueOnce(true);
+
+			const result = await calculateTokensWithFees([mockErc20Token]);
+
+			expect(result).toHaveLength(1);
+			expect(result[0].fee).toBeUndefined();
+			expect(isErc20ScaledUiAmountToken).toHaveBeenCalledExactlyOnceWith(mockErc20Token);
+			expect(ethPayServices.calculateEthFee).not.toHaveBeenCalled();
+		});
+
+		it('should leave out an ERC-20 that cannot be read', async () => {
+			vi.mocked(isErc20ScaledUiAmountToken).mockRejectedValueOnce(new Error('no multiplier'));
+
+			await expect(calculateTokensWithFees([mockErc20Token])).resolves.toEqual([]);
+		});
+
+		it('should ask only an ERC-20 whether it has a scaled UI amount', async () => {
+			await calculateTokensWithFees([mockPayableToken, mockBtcToken]);
+
+			expect(isErc20ScaledUiAmountToken).not.toHaveBeenCalled();
 		});
 
 		it('should skip Bitcoin tokens', async () => {

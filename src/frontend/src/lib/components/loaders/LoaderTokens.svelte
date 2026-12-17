@@ -50,7 +50,13 @@
 	} from '$lib/derived/networks.derived';
 	import { testnetsEnabled } from '$lib/derived/testnets.derived';
 	import { trackEvent } from '$lib/services/analytics.services';
+	import {
+		acceptCustomTokensRefresh,
+		isCustomTokensRefreshSuperseded,
+		startCustomTokensRefresh
+	} from '$lib/services/custom-tokens-refresh.services';
 	import { loadNetworkCustomTokens } from '$lib/services/custom-tokens.services';
+	import { backendCustomTokens } from '$lib/stores/backend-custom-tokens.store';
 	import { i18n } from '$lib/stores/i18n.store';
 	import { toastsError } from '$lib/stores/toasts.store';
 	import type { LoadCustomTokenParams } from '$lib/types/custom-token';
@@ -118,17 +124,43 @@
 		const identity = $authIdentity;
 		const generation = ++fetchGeneration;
 
-		await queryAndUpdate<CustomToken[]>({
-			request: ({ certified }) => loadNetworkCustomTokens({ certified, identity, useCache: true }),
-			onLoad: ({ response: tokens, certified }) => {
-				if (generation !== fetchGeneration) {
+		// The refresh of the certified request, the only one whose failure reaches `onUpdateError`.
+		let backendRefresh: number | undefined;
+
+		await queryAndUpdate<{ tokens: CustomToken[]; refresh: number }>({
+			// Each answer is a refresh of its own, numbered with the refreshes after a save: the backend
+			// answer outranks the cached one, and a save that starts later outranks both.
+			request: async ({ certified }) => {
+				const refresh = startCustomTokensRefresh();
+
+				if (certified) {
+					backendRefresh = refresh;
+				}
+
+				const tokens = await loadNetworkCustomTokens({
+					certified,
+					identity,
+					useCache: true,
+					refresh
+				});
+
+				return { tokens, refresh };
+			},
+			onLoad: ({ response: { tokens, refresh }, certified }) => {
+				if (generation !== fetchGeneration || !acceptCustomTokensRefresh(refresh)) {
 					return;
 				}
 
-				loadParams = { tokens, certified, identity };
+				// A cached answer sets the rows too, so they stand until the backend answers. Set
+				// here rather than where the cache is read: `queryAndUpdate` skips a cached answer
+				// once the fresh request has settled, and the service publishes the fresh rows only
+				// as it settles, so a cached answer cannot replace them.
+				backendCustomTokens.set(tokens);
+
+				loadParams = { tokens, certified, identity, refresh };
 			},
 			onUpdateError: ({ error: err }) => {
-				if (generation !== fetchGeneration) {
+				if (generation !== fetchGeneration || isCustomTokensRefreshSuperseded(backendRefresh)) {
 					return;
 				}
 
