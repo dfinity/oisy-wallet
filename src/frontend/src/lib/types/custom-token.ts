@@ -71,11 +71,14 @@ export type CustomToken<T extends Token> = TokenToggleable<T>;
 export type LoadCustomTokenParams = QueryAndUpdateRequestParams & {
 	tokens?: BackendCustomToken[];
 	useCache?: boolean;
+	// The refresh that loaded `tokens`, from `startCustomTokensRefresh`: once a later refresh is
+	// accepted, they no longer reach the stores.
+	refresh?: number;
 };
 
 // The ERC and SPL processors keep the response of an uncertified call and reuse it for the next
-// certified one. With `reuseQueryResponse` off, a call neither reuses nor keeps that response, so a
-// caller with its own list does not mix with other refreshes.
+// certified one with the same list. With `reuseQueryResponse` off, a call neither reuses nor keeps
+// that response, so a caller with its own list does not mix with other refreshes.
 export type ProcessCustomTokenParams = LoadCustomTokenParams & {
 	reuseQueryResponse?: boolean;
 };

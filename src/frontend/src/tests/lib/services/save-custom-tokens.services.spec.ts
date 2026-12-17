@@ -1,3 +1,4 @@
+import type { CustomToken } from '$declarations/backend/backend.did';
 import { BASE_NETWORK } from '$env/networks/networks-evm/networks.evm.base.env';
 import { ETHEREUM_NETWORK, SEPOLIA_NETWORK } from '$env/networks/networks.eth.env';
 import { processCustomTokens as processErc1155CustomTokens } from '$eth/services/erc1155.services';
@@ -18,9 +19,14 @@ import { icPunksCustomTokensStore } from '$icp/stores/icpunks-custom-tokens.stor
 import { icrcCustomTokensStore } from '$icp/stores/icrc-custom-tokens.store';
 import { setManyCustomTokens } from '$lib/api/backend.api';
 import { ProgressStepsAddToken } from '$lib/enums/progress-steps';
+import {
+	acceptCustomTokensRefresh,
+	startCustomTokensRefresh
+} from '$lib/services/custom-tokens-refresh.services';
 import { loadNetworkCustomTokens } from '$lib/services/custom-tokens.services';
 import type { SaveTokensParams } from '$lib/services/manage-tokens.services';
 import { saveCustomTokens } from '$lib/services/save-custom-tokens.services';
+import { backendCustomTokens } from '$lib/stores/backend-custom-tokens.store';
 import { toastsErrorNoTrace } from '$lib/stores/toasts.store';
 import type {
 	Dip721SaveCustomToken,
@@ -48,6 +54,7 @@ import { mockIndexCanisterId, mockLedgerCanisterId } from '$tests/mocks/ic-token
 import { mockIcPunksCanisterId } from '$tests/mocks/icpunks-tokens.mock';
 import { mockIdentity } from '$tests/mocks/identity.mock';
 import { mockSplAddress } from '$tests/mocks/sol.mock';
+import { get } from 'svelte/store';
 
 vi.mock('$lib/api/backend.api', () => ({
 	setManyCustomTokens: vi.fn()
@@ -190,13 +197,17 @@ describe('save-custom-tokens.services', () => {
 			expect(loadNetworkCustomTokens).toHaveBeenCalledExactlyOnceWith({
 				identity: mockIdentity,
 				certified: true,
-				ignoreCacheWriteError: true
+				ignoreCacheWriteError: true,
+				refresh: expect.any(Number)
 			});
+
+			const [[{ refresh }]] = vi.mocked(loadNetworkCustomTokens).mock.calls;
 
 			icLoaders.forEach((load) =>
 				expect(load).toHaveBeenCalledExactlyOnceWith({
 					identity: mockIdentity,
-					tokens: mockListedTokens
+					tokens: mockListedTokens,
+					refresh
 				})
 			);
 
@@ -205,7 +216,8 @@ describe('save-custom-tokens.services', () => {
 					identity: mockIdentity,
 					tokens: mockListedTokens,
 					certified: true,
-					reuseQueryResponse: false
+					reuseQueryResponse: false,
+					refresh
 				})
 			);
 		};
@@ -239,6 +251,19 @@ describe('save-custom-tokens.services', () => {
 				mockSplAddress
 			);
 		};
+
+		const expectSavedTokensKept = () =>
+			[
+				icrcCustomTokensStore,
+				extCustomTokensStore,
+				dip721CustomTokensStore,
+				icPunksCustomTokensStore,
+				erc20CustomTokensStore,
+				erc721CustomTokensStore,
+				erc4626CustomTokensStore,
+				erc1155CustomTokensStore,
+				splCustomTokensStore
+			].forEach((store) => expect(store.resetByIdentifier).not.toHaveBeenCalled());
 
 		it('should call the endpoint to set many custom tokens', async () => {
 			await saveCustomTokens(mockParams);
@@ -275,6 +300,19 @@ describe('save-custom-tokens.services', () => {
 			await saveCustomTokens(mockParams);
 
 			expectAllCustomTokensReloaded();
+		});
+
+		it('should set the backend custom tokens store to the accepted list, whatever was published while it loaded', async () => {
+			vi.mocked(loadNetworkCustomTokens).mockImplementationOnce(() => {
+				// An older list published while the save's list loads.
+				backendCustomTokens.set(mockListedTokens.slice(1));
+
+				return Promise.resolve(mockListedTokens);
+			});
+
+			await saveCustomTokens(mockParams);
+
+			expect(get(backendCustomTokens)).toEqual(mockListedTokens);
 		});
 
 		it('should still reload custom tokens when setManyCustomTokens fails', async () => {
@@ -340,6 +378,79 @@ describe('save-custom-tokens.services', () => {
 				erc1155CustomTokensStore,
 				splCustomTokensStore
 			].forEach((store) => expect(store.resetByIdentifier).not.toHaveBeenCalled());
+		});
+
+		it('should leave the tokens to a refresh that started later and was accepted while the list loaded', async () => {
+			let resolveList: (tokens: CustomToken[]) => void = () => {};
+
+			vi.mocked(loadNetworkCustomTokens).mockImplementationOnce(
+				() =>
+					new Promise<CustomToken[]>((resolve) => {
+						resolveList = resolve;
+					})
+			);
+
+			const saving = saveCustomTokens(mockParams);
+
+			await vi.waitFor(() => expect(loadNetworkCustomTokens).toHaveBeenCalledOnce());
+
+			acceptCustomTokensRefresh(startCustomTokensRefresh());
+
+			resolveList(mockListedTokens);
+
+			await expect(saving).resolves.toBeUndefined();
+
+			[...icLoaders, ...ercSplProcessors].forEach((process) =>
+				expect(process).not.toHaveBeenCalled()
+			);
+
+			expectSavedTokensKept();
+		});
+
+		describe('when the list fails to load while it is pending', () => {
+			const mockError = new Error('Mocked error when loading the list');
+
+			let rejectList: (err: Error) => void = () => {};
+
+			beforeEach(() => {
+				vi.mocked(loadNetworkCustomTokens).mockImplementationOnce(
+					() =>
+						new Promise<CustomToken[]>((_, reject) => {
+							rejectList = reject;
+						})
+				);
+			});
+
+			it('should show the error when no later refresh was accepted', async () => {
+				const saving = saveCustomTokens(mockParams);
+
+				await vi.waitFor(() => expect(loadNetworkCustomTokens).toHaveBeenCalledOnce());
+
+				rejectList(mockError);
+
+				await expect(saving).resolves.toBeUndefined();
+
+				expect(toastsErrorNoTrace).toHaveBeenCalledExactlyOnceWith({
+					msg: { text: en.init.error.load_token_list },
+					err: mockError
+				});
+			});
+
+			it('should leave the error and the tokens to a refresh that started later and was accepted', async () => {
+				const saving = saveCustomTokens(mockParams);
+
+				await vi.waitFor(() => expect(loadNetworkCustomTokens).toHaveBeenCalledOnce());
+
+				acceptCustomTokensRefresh(startCustomTokensRefresh());
+
+				rejectList(mockError);
+
+				await expect(saving).resolves.toBeUndefined();
+
+				expect(toastsErrorNoTrace).not.toHaveBeenCalled();
+
+				expectSavedTokensKept();
+			});
 		});
 	});
 });

@@ -419,6 +419,10 @@ An ERC-20 token can carry a scaled UI amount too (ERC-8056): a multiplier its is
 
 An NFT's image, its metadata and its collection's banner sit on hosts the collection chooses, and any request to such a host shares the user's IP address with it. So OISY contacts none of them until the user enables media for the collection: before that it neither shows the media nor checks its type and size, and it does not read the token's metadata from the address the contract names. This holds on every network, and for the collections OISY adds by itself because the user's address holds one of their NFTs. The checks run when the user enables media, and stop again when the user turns media off.
 
+### Loading the token list
+
+OISY loads the user's token list after sign-in, first the copy the browser keeps and then the backend's, and loads it again after every save. These loads can overlap, and the last one to finish is not always the newest. So once the list of a later load reaches the tokens, an earlier load changes nothing: a token switched on or off right after sign-in stays as saved. The browser's copy never stands in for the backend's list: where the two differ, the tokens are built again from the backend's list.
+
 ---
 
 ## Send

@@ -22,6 +22,7 @@ import type { Erc20CustomToken } from '$eth/types/erc20-custom-token';
 import type { EthereumNetwork } from '$eth/types/network';
 import { mapErc20Token } from '$eth/utils/erc20.utils';
 import { DEFAULT_TOKEN_TAGS } from '$lib/constants/token-tag.constants';
+import { isCustomTokensRefreshSuperseded } from '$lib/services/custom-tokens-refresh.services';
 import { loadNetworkCustomTokens } from '$lib/services/custom-tokens.services';
 import { i18n } from '$lib/stores/i18n.store';
 import { toastsError, toastsErrorNoTrace } from '$lib/stores/toasts.store';
@@ -30,7 +31,7 @@ import type { NullishIdentity } from '$lib/types/identity';
 import type { NetworkId } from '$lib/types/network';
 import type { ResultSuccess } from '$lib/types/utils';
 import { consoleError } from '$lib/utils/console.utils';
-import { parseCustomTokenId } from '$lib/utils/custom-token.utils';
+import { isSameCustomTokenList, parseCustomTokenId } from '$lib/utils/custom-token.utils';
 import { getCodebaseTokenIconPath } from '$lib/utils/tokens.utils';
 import { assertNonNullish, fromNullable, nonNullish, queryAndUpdate } from '@dfinity/utils';
 import { get } from 'svelte/store';
@@ -244,7 +245,9 @@ const onUpdateError = ({ error: err }: { error: unknown }) => {
 // ERC20 metadata is fetched from third-party APIs (Infura) that don't depend on
 // the IC certified flag. On the certified round we reuse the query round's response
 // to avoid redundant HTTP calls — only the store's certified tag is updated.
-let lastCustomTokensResponse: Erc20CustomToken[] | undefined;
+// Only for the list it was built from: the query round's list can be the cached one.
+let lastCustomTokensResponse:
+	{ tokens: ProcessCustomTokenParams['tokens']; response: Erc20CustomToken[] } | undefined;
 
 export const processCustomTokens = async ({
 	certified,
@@ -252,20 +255,36 @@ export const processCustomTokens = async ({
 	...rest
 }: ProcessCustomTokenParams): Promise<void> => {
 	try {
-		if (reuseQueryResponse && certified && nonNullish(lastCustomTokensResponse)) {
-			loadCustomTokenData({ response: lastCustomTokensResponse, certified });
+		if (
+			reuseQueryResponse &&
+			certified &&
+			nonNullish(lastCustomTokensResponse) &&
+			isSameCustomTokenList({ a: lastCustomTokensResponse.tokens, b: rest.tokens })
+		) {
+			if (!isCustomTokensRefreshSuperseded(rest.refresh)) {
+				loadCustomTokenData({ response: lastCustomTokensResponse.response, certified });
+			}
 
 			return;
 		}
 
 		const response = await loadCustomTokensWithMetadata({ ...rest, certified });
 
+		// A superseded run leaves the kept response, like the store, to the newest refresh.
+		if (isCustomTokensRefreshSuperseded(rest.refresh)) {
+			return;
+		}
+
 		if (reuseQueryResponse) {
-			lastCustomTokensResponse = response;
+			lastCustomTokensResponse = { tokens: rest.tokens, response };
 		}
 
 		loadCustomTokenData({ response, certified });
 	} catch (err: unknown) {
+		if (isCustomTokensRefreshSuperseded(rest.refresh)) {
+			return;
+		}
+
 		if (reuseQueryResponse) {
 			lastCustomTokensResponse = undefined;
 		}

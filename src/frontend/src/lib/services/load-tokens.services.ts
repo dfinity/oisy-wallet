@@ -1,4 +1,5 @@
 import type { CustomToken as BackendCustomToken } from '$declarations/backend/backend.did';
+import { isCustomTokensRefreshSuperseded } from '$lib/services/custom-tokens-refresh.services';
 import { loadNetworkCustomTokens } from '$lib/services/custom-tokens.services';
 import { toastsError } from '$lib/stores/toasts.store';
 import type { CustomToken, LoadCustomTokenParams } from '$lib/types/custom-token';
@@ -45,7 +46,12 @@ export const mapBackendTokens = async <
 			acc.push(result.value);
 		}
 
-		if (result.status === 'rejected' && params.certified) {
+		// A superseded refresh leaves the errors to the refresh that replaced it.
+		if (
+			result.status === 'rejected' &&
+			params.certified &&
+			!isCustomTokensRefreshSuperseded(params.refresh)
+		) {
 			toastsError({
 				msg: { text: errorMsg },
 				err: result.reason

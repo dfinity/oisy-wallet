@@ -39,6 +39,7 @@ import {
 	PLAUSIBLE_EVENT_SUBCONTEXT_TOKENS
 } from '$lib/enums/plausible';
 import { trackEvent } from '$lib/services/analytics.services';
+import { isCustomTokensRefreshSuperseded } from '$lib/services/custom-tokens-refresh.services';
 import { loadNetworkCustomTokens } from '$lib/services/custom-tokens.services';
 import { exchangeRateERC20ToUsd, exchangeRateICRCToUsd } from '$lib/services/exchange.services';
 import { balancesStore } from '$lib/stores/balances.store';
@@ -76,14 +77,27 @@ export const loadCustomTokens = ({
 	identity,
 	useCache = false,
 	tokens,
+	refresh,
 	onSuccess
 }: Omit<LoadCustomTokenParams, 'certified'> & {
 	onSuccess?: () => void;
 }): Promise<void> =>
 	queryAndUpdate<IcrcCustomToken[]>({
-		request: (params) => loadIcrcCustomTokens({ ...params, useCache, tokens }),
-		onLoad: (params) => loadIcrcCustomData({ ...params, onSuccess }),
-		onUpdateError: onCustomTokensUpdateError,
+		request: (params) => loadIcrcCustomTokens({ ...params, useCache, tokens, refresh }),
+		onLoad: (params) => {
+			if (isCustomTokensRefreshSuperseded(refresh)) {
+				return;
+			}
+
+			loadIcrcCustomData({ ...params, onSuccess });
+		},
+		onUpdateError: (params) => {
+			if (isCustomTokensRefreshSuperseded(refresh)) {
+				return;
+			}
+
+			onCustomTokensUpdateError(params);
+		},
 		identity
 	});
 
@@ -130,31 +144,36 @@ const loadIcrcCustomTokens = async ({
 	identity,
 	certified,
 	tokens,
-	useCache = false
+	useCache = false,
+	refresh
 }: LoadCustomTokenParams): Promise<IcrcCustomToken[]> => {
 	const customTokens =
 		tokens ??
 		(await loadNetworkCustomTokens({
 			identity,
 			certified,
-			useCache
+			useCache,
+			refresh
 		}));
 
 	return await loadCustomIcrcTokensData({
 		tokens: customTokens,
 		identity,
-		certified
+		certified,
+		refresh
 	});
 };
 
 const loadCustomIcrcTokensData = async ({
 	tokens,
 	certified,
-	identity
+	identity,
+	refresh
 }: {
 	tokens: CustomToken[];
 	certified: boolean;
 	identity: NullishIdentity;
+	refresh?: number;
 }): Promise<IcrcCustomToken[]> => {
 	const indexedIcrcCustomTokens = {
 		...SUPPORTED_ICP_TOKENS_INDEXED,
@@ -240,7 +259,8 @@ const loadCustomIcrcTokensData = async ({
 
 			const { enabled, token } = tokens[index];
 
-			if ('Icrc' in token) {
+			// A superseded refresh leaves the store, and the warning, to the refresh that replaced it.
+			if ('Icrc' in token && !isCustomTokensRefreshSuperseded(refresh)) {
 				const {
 					Icrc: { ledger_id }
 				} = token;
@@ -306,9 +326,13 @@ export const processCustomTokens = async (params: LoadCustomTokenParams): Promis
 	try {
 		const response = await loadIcrcCustomTokens(params);
 
+		if (isCustomTokensRefreshSuperseded(params.refresh)) {
+			return;
+		}
+
 		loadIcrcCustomData({ response, certified: params.certified });
 	} catch (err) {
-		if (params.certified) {
+		if (params.certified && !isCustomTokensRefreshSuperseded(params.refresh)) {
 			onCustomTokensUpdateError({ error: err });
 		}
 	}

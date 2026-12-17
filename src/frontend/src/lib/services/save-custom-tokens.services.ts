@@ -18,8 +18,14 @@ import { icrcCustomTokensStore } from '$icp/stores/icrc-custom-tokens.store';
 import { icrc7CustomTokensStore } from '$icp/stores/icrc7-custom-tokens.store';
 import { setManyCustomTokens } from '$lib/api/backend.api';
 import { ProgressStepsAddToken } from '$lib/enums/progress-steps';
+import {
+	acceptCustomTokensRefresh,
+	isCustomTokensRefreshSuperseded,
+	startCustomTokensRefresh
+} from '$lib/services/custom-tokens-refresh.services';
 import { loadNetworkCustomTokens } from '$lib/services/custom-tokens.services';
 import type { SaveTokensParams } from '$lib/services/manage-tokens.services';
+import { backendCustomTokens } from '$lib/stores/backend-custom-tokens.store';
 import { i18n } from '$lib/stores/i18n.store';
 import { toastsErrorNoTrace } from '$lib/stores/toasts.store';
 import type {
@@ -130,24 +136,41 @@ const reloadAllCustomTokens = async ({ identity }: { identity: Identity }) => {
 		processSplCustomTokens
 	];
 
+	const refresh = startCustomTokensRefresh();
+
 	let tokens: CustomToken[];
 
 	try {
 		tokens = await loadNetworkCustomTokens({
 			identity,
 			certified: true,
-			ignoreCacheWriteError: true
+			ignoreCacheWriteError: true,
+			refresh
 		});
 	} catch (err: unknown) {
+		// A later refresh has already brought the tokens up to date.
+		if (isCustomTokensRefreshSuperseded(refresh)) {
+			return;
+		}
+
 		toastsErrorNoTrace({ msg: { text: get(i18n).init.error.load_token_list }, err });
 
 		return;
 	}
 
+	// A refresh that started later, such as another save's, already gave the stores a newer list.
+	if (!acceptCustomTokensRefresh(refresh)) {
+		return;
+	}
+
+	// Set again once accepted, as `LoaderTokens` does, so the rows follow the accepted list without
+	// relying on the order in which the loads published theirs.
+	backendCustomTokens.set(tokens);
+
 	await Promise.all([
-		...icCustomTokenLoaders.map((loadTokens) => loadTokens({ identity, tokens })),
+		...icCustomTokenLoaders.map((loadTokens) => loadTokens({ identity, tokens, refresh })),
 		...ercSplCustomTokenProcessors.map((processTokens) =>
-			processTokens({ identity, tokens, certified: true, reuseQueryResponse: false })
+			processTokens({ identity, tokens, certified: true, reuseQueryResponse: false, refresh })
 		)
 	]);
 };
