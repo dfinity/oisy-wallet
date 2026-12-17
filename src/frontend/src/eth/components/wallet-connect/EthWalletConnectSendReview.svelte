@@ -417,6 +417,28 @@
 
 	let scaledUiAmountsFailed = $state(false);
 
+	// The review's read of each token while it is pending: the effect reruns at every read the store
+	// takes, and a rerun awaits the pending read rather than starting another. Settled, it is gone, so
+	// a later rerun reads a token again after a failure. Not reactive: its settling must not rerun the
+	// effect, or a failed read would be retried at once, again and again.
+	const pendingScaledUiAmountReads: Partial<Record<TokenId, Promise<bigint | undefined>>> = {};
+
+	const readScaledUiAmount = (token: (typeof statedErc20Tokens)[number]) => {
+		const pending = pendingScaledUiAmountReads[token.id];
+
+		if (nonNullish(pending)) {
+			return pending;
+		}
+
+		const read = loadErc20ScaledUiAmount({ token }).finally(() => {
+			pendingScaledUiAmountReads[token.id] = undefined;
+		});
+
+		pendingScaledUiAmountReads[token.id] = read;
+
+		return read;
+	};
+
 	$effect(() => {
 		// Not read yet, or a multiplier read longer ago than a balance load would read it again.
 		const unread = statedErc20Tokens.filter(({ id }) => {
@@ -437,7 +459,7 @@
 
 		let current = true;
 
-		Promise.all(unread.map((token) => loadErc20ScaledUiAmount({ token }))).catch(() => {
+		Promise.all(unread.map(readScaledUiAmount)).catch(() => {
 			if (current) {
 				scaledUiAmountsFailed = true;
 			}

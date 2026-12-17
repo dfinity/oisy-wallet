@@ -85,6 +85,7 @@ import { Principal } from '@icp-sdk/core/principal';
 import type { Pool } from '@liquidium/client';
 import { fireEvent, render, waitFor, within } from '@testing-library/svelte';
 import { AbiCoder, Interface } from 'ethers/abi';
+import { flushSync } from 'svelte';
 import { writable } from 'svelte/store';
 
 vi.mock('$eth/services/erc20-scaled-ui-amount.services', async (importOriginal) => ({
@@ -395,6 +396,20 @@ describe('EthWalletConnectSendReview', () => {
 			expect(getByTestId('wallet-connect-scaled-ui-amount-loading')).toBeInTheDocument();
 			expect(queryByText(`1.5 ${USDC_SYMBOL}`)).not.toBeInTheDocument();
 			expect(getByRole('button', { name: en.core.text.approve })).toBeDisabled();
+		});
+
+		it('should read a token once while its read is pending, whatever else the store takes', () => {
+			vi.mocked(loadErc20ScaledUiAmount).mockReturnValue(new Promise(() => {}));
+
+			renderTransfer();
+
+			// A balance load reads other tokens meanwhile.
+			erc20ScaledUiAmountStore.set({ tokenId: USDT_TOKEN.id, multiplier: null });
+			flushSync();
+			erc20ScaledUiAmountStore.set({ tokenId: USDT_TOKEN.id, multiplier: null });
+			flushSync();
+
+			expect(loadErc20ScaledUiAmount).toHaveBeenCalledOnce();
 		});
 
 		it('should warn and disable approval when the token cannot be read', async () => {
