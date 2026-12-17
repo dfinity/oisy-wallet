@@ -78,7 +78,7 @@
 		const { params } = request.params.request;
 		const message: string | undefined = getSignParamsMessageHex(params);
 
-		return isNullish(message) ? '' : visibleMessageText(getSignParamsMessageUtf8(params));
+		return typeof message === 'string' ? visibleMessageText(getSignParamsMessageUtf8(params)) : '';
 	});
 
 	// Only a typed-data method is previewed as typed data. A raw-message request

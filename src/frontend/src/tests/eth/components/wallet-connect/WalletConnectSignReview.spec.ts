@@ -533,6 +533,20 @@ describe('WalletConnectSignReview', () => {
 			expect(getByText(en.wallet_connect.text.invalid_sign_message)).toBeInTheDocument();
 			expect(getByRole('button', { name: en.core.text.approve })).toBeDisabled();
 		});
+
+		// The dApp chooses the JSON type of every param, so the message param need not be a string.
+		it('warns and disables approval for a message param that is not a string', () => {
+			const { getByText, getByRole, getByTestId } = render(WalletConnectSignReview, {
+				props: {
+					...props,
+					request: messageRequest({ params: [42 as unknown as string, HOLDER] })
+				}
+			});
+
+			expect(getByText(en.wallet_connect.text.invalid_sign_message)).toBeInTheDocument();
+			expect(getByRole('button', { name: en.core.text.approve })).toBeDisabled();
+			expect(getByTestId('wallet-connect-message').textContent).toBe('');
+		});
 	});
 
 	// Verify states its verdict on every request, so a site flagged after it connected is caught here.
