@@ -8,7 +8,12 @@ import type {
 	SolTransactionUi
 } from '$sol/types/sol-transaction';
 import type { CompilableTransactionMessage } from '$sol/types/sol-transaction-message';
-import { mockSolAddress, mockSolAddress2 } from '$tests/mocks/sol.mock';
+import {
+	mockAtaAddress,
+	mockAtaAddress2,
+	mockSolAddress,
+	mockSolAddress2
+} from '$tests/mocks/sol.mock';
 import {
 	AccountRole,
 	address,
@@ -1057,6 +1062,87 @@ export const mockSolTransactionDetail: SolRpcTransaction = {
 	signature: signature(
 		'4E88TD8dpeivGbAn83DQcfQYyBcPF869Q9Nw9xfRvbZMDB46EMwC8FEqidJ5PoCZRSZVrBJJz486Ncju7duD3kwn'
 	)
+};
+
+/**
+ * A confirmed unchecked SPL `transfer` from the wallet's token account to another token account of
+ * the wallet, which signs it and pays the fee. The instruction states no decimals: only the token
+ * balances around it carry them, and the token nets to nothing.
+ */
+export const createMockSolTransferToOwnAccountDetail = ({
+	mint,
+	decimals,
+	amount
+}: {
+	mint: SolAddress;
+	decimals: number;
+	amount: bigint;
+}): SolRpcTransaction => {
+	const tokenBalance = ({ accountIndex, held }: { accountIndex: number; held: bigint }) => ({
+		accountIndex,
+		mint: address(mint),
+		owner: address(mockSolAddress),
+		programId: address(TOKEN_PROGRAM_ADDRESS),
+		uiTokenAmount: {
+			amount: stringifiedBigInt(`${held}`),
+			decimals,
+			uiAmount: Number(held) / 10 ** decimals,
+			uiAmountString: stringifiedNumber(`${Number(held) / 10 ** decimals}`)
+		}
+	});
+
+	const account = ({ pubkey, signer = false }: { pubkey: SolAddress; signer?: boolean }) => ({
+		pubkey: address(pubkey),
+		signer,
+		source: 'transaction' as const,
+		writable: true
+	});
+
+	return {
+		...mockSolTransactionDetail,
+		meta: {
+			...mockSolTransactionDetail.meta,
+			fee: lamports(5_000n),
+			innerInstructions: [],
+			preBalances: [lamports(10_000_000n), lamports(2_039_280n), lamports(2_039_280n)],
+			postBalances: [lamports(9_995_000n), lamports(2_039_280n), lamports(2_039_280n)],
+			preTokenBalances: [
+				tokenBalance({ accountIndex: 1, held: amount }),
+				tokenBalance({ accountIndex: 2, held: ZERO })
+			],
+			postTokenBalances: [
+				tokenBalance({ accountIndex: 1, held: ZERO }),
+				tokenBalance({ accountIndex: 2, held: amount })
+			]
+		},
+		transaction: {
+			...mockSolTransactionDetail.transaction,
+			message: {
+				...mockSolTransactionDetail.transaction.message,
+				accountKeys: [
+					account({ pubkey: mockSolAddress, signer: true }),
+					account({ pubkey: mockAtaAddress }),
+					account({ pubkey: mockAtaAddress2 })
+				],
+				instructions: [
+					{
+						parsed: {
+							info: {
+								amount: `${amount}`,
+								authority: address(mockSolAddress),
+								destination: address(mockAtaAddress2),
+								source: address(mockAtaAddress)
+							},
+							type: 'transfer'
+						},
+						program: 'spl-token',
+						programId: address(TOKEN_PROGRAM_ADDRESS),
+						stackHeight: undefined
+					}
+				]
+			}
+		}
+	} as SolRpcTransaction;
 };
 
 export const mockSolTransactionMessage: SolTransactionMessage = {

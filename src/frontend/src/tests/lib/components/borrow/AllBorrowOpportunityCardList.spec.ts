@@ -40,7 +40,7 @@ describe('AllBorrowOpportunityCardList', () => {
 	it('renders the borrow APY badge framing', () => {
 		const { container } = render(AllBorrowOpportunityCardList);
 
-		expect(screen.getByText(get(i18n).borrow.text.borrow_apr_from)).toBeInTheDocument();
+		expect(screen.getByText(get(i18n).borrow.text.borrow_apy_from)).toBeInTheDocument();
 		expect(container.querySelector('.text-warning-primary')).toHaveTextContent('4.5%');
 	});
 

@@ -7,6 +7,8 @@ import { etherscanProviders } from '$eth/providers/etherscan.providers';
 import { infuraProviders } from '$eth/providers/infura.providers';
 import { ethTransactionsStore } from '$eth/stores/eth-transactions.store';
 import type { EthAddress, OptionEthAddress } from '$eth/types/address';
+import type { EtherscanHistoryCursor } from '$eth/types/etherscan-transaction';
+import { isEthHistoryRow } from '$eth/utils/transactions.utils';
 import {
 	isTransactionFinalized,
 	mapTransactionToUserTransaction,
@@ -54,6 +56,67 @@ export const setEthBackendPaginationCursor = ({
 
 export const getEthBackendPaginationCursor = (tokenId: TokenId): bigint | undefined =>
 	ethBackendPaginationCursors.get(tokenId);
+
+/**
+ * Where paging back through Etherscan has got to, per token: the cursor of the last page read.
+ *
+ * Etherscan keeps two lists of the history and cuts each answer off at a fixed number of rows, so
+ * the two reach back to different blocks. The cursor carries each list on from where it stopped;
+ * starting both below the oldest row on screen would pass over rows the shorter one did not return.
+ * A token without one starts below the oldest row on screen, or at the newest block when there is
+ * none.
+ *
+ * A token is in the map once its history has been read from the newest page or paged back, without a
+ * cursor once that reached the end. The cache can write a list before the network has read anything,
+ * so a written list does not tell.
+ */
+const etherscanHistoryCursors = new Map<TokenId, EtherscanHistoryCursor | undefined>();
+
+export const setEtherscanHistoryCursor = ({
+	tokenId,
+	cursor
+}: {
+	tokenId: TokenId;
+	cursor: EtherscanHistoryCursor | undefined;
+}) => {
+	etherscanHistoryCursors.set(tokenId, cursor);
+};
+
+export const getEtherscanHistoryCursor = (tokenId: TokenId): EtherscanHistoryCursor | undefined =>
+	etherscanHistoryCursors.get(tokenId);
+
+export const isEtherscanHistoryCursorSet = (tokenId: TokenId): boolean =>
+	etherscanHistoryCursors.has(tokenId);
+
+/**
+ * The newest block of the history when it was read from its newest page, failed rows included, per
+ * token: 0 when it held no row. A list with no row starts its next load above it.
+ */
+const etherscanHistoryNewestBlocks = new Map<TokenId, number>();
+
+export const setEtherscanHistoryNewestBlock = ({
+	tokenId,
+	newestBlock
+}: {
+	tokenId: TokenId;
+	newestBlock: number;
+}) => {
+	etherscanHistoryNewestBlocks.set(tokenId, newestBlock);
+};
+
+export const getEtherscanHistoryNewestBlock = (tokenId: TokenId): number | undefined =>
+	etherscanHistoryNewestBlocks.get(tokenId);
+
+// How many times the token's history has been forgotten. A page asked before the count moved is of a
+// history no longer on screen.
+const etherscanHistoryResets = new Map<TokenId, number>();
+
+// Forgets how far the token's history has been read, both down and up.
+export const resetEtherscanHistory = (tokenId: TokenId) => {
+	etherscanHistoryCursors.delete(tokenId);
+	etherscanHistoryNewestBlocks.delete(tokenId);
+	etherscanHistoryResets.set(tokenId, (etherscanHistoryResets.get(tokenId) ?? 0) + 1);
+};
 
 /**
  * Tokens whose stored history has reached the per-token cap, from the `totalStored` of the last
@@ -222,7 +285,8 @@ export const saveEthFinalizedTransactions = ({
  * @param networkId - The network to query when falling back to Etherscan.
  * @param cursor - The `nextStart` value from a previous page; `undefined` when the backend is exhausted.
  * @param oldestLoadedBlockNumber - The lowest block number among transactions already
- *   displayed in the UI. Used as the upper bound when querying Etherscan for older history.
+ *   displayed in the UI. Etherscan is asked below it until the token has a cursor of its own
+ *   (see `getEtherscanHistoryCursor`), and from the newest block when it is `undefined`.
  * @param beAtCapacity - When `true`, skip persisting Etherscan results to the backend
  *   (e.g. the backend storage is full).
  * @returns Whether more pages may exist beyond the returned batch. `err` is set when the page
@@ -309,7 +373,9 @@ export const loadNextEthUserTransactions = async ({
 
 /**
  * Fetches transactions older than what the UI currently has from Etherscan,
- * persists finalized ones in the backend, and appends them to the store.
+ * persists finalized ones in the backend, and appends them to the store. Pages that add no row to
+ * the list are read on past, so a call adds rows unless the history ended or a page failed.
+ * A history already read to its end is not asked again.
  *
  * @param identity - The caller's identity, used when persisting finalized transactions.
  * @param address - The user's ETH address to query Etherscan with;
@@ -317,9 +383,9 @@ export const loadNextEthUserTransactions = async ({
  * @param transactionTokenId - The backend-typed token identifier used for saving.
  * @param tokenId - The frontend token identifier used to key the transactions store.
  * @param networkId - The network whose Etherscan provider will be used.
- * @param oldestLoadedBlockNumber - The lowest block number currently displayed;
- *   Etherscan is queried for blocks strictly below this value. Returns early when
- *   `undefined` or `<= 0`.
+ * @param oldestLoadedBlockNumber - The lowest block number currently displayed. Without a cursor
+ *   for the token, Etherscan is queried for blocks strictly below it, or from the newest block when
+ *   it is `undefined`. Returns early when it is `<= 0`, as nothing is older than block 0.
  * @param skipSave - When `true`, fetched transactions are appended to the store
  *   but not persisted to the backend (e.g. storage is at capacity).
  */
@@ -340,25 +406,37 @@ const loadOlderFromEtherscan = async ({
 	oldestLoadedBlockNumber: number | undefined;
 	skipSave: boolean;
 }): Promise<{ hasMore: boolean; err?: unknown }> => {
-	if (isNullish(oldestLoadedBlockNumber) || oldestLoadedBlockNumber <= 0) {
-		return { hasMore: false };
-	}
-
 	if (isNullish(address)) {
 		return { hasMore: false };
 	}
+
+	const cursor = getEtherscanHistoryCursor(tokenId);
+
+	// Read to its end already. Asking again would read it once more: over a list with no row, the whole
+	// of it from the newest block.
+	if (isNullish(cursor) && isEtherscanHistoryCursorSet(tokenId)) {
+		return { hasMore: false };
+	}
+
+	if (isNullish(cursor) && nonNullish(oldestLoadedBlockNumber) && oldestLoadedBlockNumber <= 0) {
+		return { hasMore: false };
+	}
+
+	const from = nonNullish(cursor)
+		? { cursor }
+		: nonNullish(oldestLoadedBlockNumber)
+			? { endBlock: oldestLoadedBlockNumber - 1 }
+			: {};
+
+	const resets = etherscanHistoryResets.get(tokenId);
 
 	const result = await requestOlderEtherscanPage({
 		address,
 		tokenId,
 		request: () => {
-			const { transactions: transactionsProvider } = etherscanProviders(networkId);
+			const { transactionsPage } = etherscanProviders(networkId);
 
-			return transactionsProvider({
-				address,
-				endBlock: oldestLoadedBlockNumber - 1,
-				sort: 'desc'
-			});
+			return transactionsPage({ address, ...from });
 		}
 	});
 
@@ -368,33 +446,108 @@ const loadOlderFromEtherscan = async ({
 		return { hasMore: false, err: result.err };
 	}
 
-	const { page: olderTransactions } = result;
-
-	if (olderTransactions.length === 0) {
-		return { hasMore: false };
+	// A failed load dropped the list and forgot how far the history was read while this page was read.
+	// Kept, its cursor could end the history over the empty list, where the next load then keeps none of
+	// its own, or replace the one that load set. Asked again, the token pages from wherever its history
+	// stands by then: `hasMore: false` would end it on the token page and in Activity.
+	if (etherscanHistoryResets.get(tokenId) !== resets) {
+		return { hasMore: true };
 	}
 
-	const certifiedTransactions = olderTransactions.map((transaction) => ({
-		data: transaction,
-		certified: false
-	}));
-
-	ethTransactionsStore.append({ tokenId, transactions: certifiedTransactions });
-
-	if (!skipSave) {
-		// Not awaited: the page is already on screen, and a save the canister's rate limit refuses
-		// waits out the limit's window before it is sent again, which would hold the next page.
-		saveOlderEtherscanPage({
+	// The first load or other older pages read the newest page meanwhile and set where the history goes
+	// on. This page can be of the history before rows came in, which the newer one left below its cut:
+	// kept, its cursor would pass over them. Carried on from the one set instead.
+	if (isNullish(cursor) && isEtherscanHistoryCursorSet(tokenId)) {
+		return loadOlderFromEtherscan({
 			identity,
+			address,
 			transactionTokenId,
+			tokenId,
 			networkId,
-			transactions: olderTransactions
-		}).catch(() => {
-			// We silently ignore the saving errors since it is just useful for the next time, and not necessary for the user experience
+			oldestLoadedBlockNumber,
+			skipSave
 		});
 	}
 
-	return { hasMore: true };
+	const {
+		page: { transactions: olderTransactions, cursor: nextCursor, newestBlock }
+	} = result;
+
+	// Read from the newest page, which a list the cache wrote empty lets older pages do before the
+	// first load: the first load then starts above that page's newest block. Reading the newest page
+	// again instead, it would keep only the rows above its cut, and set no cursor below it.
+	if (
+		isNullish(cursor) &&
+		isNullish(oldestLoadedBlockNumber) &&
+		isNullish(getEtherscanHistoryNewestBlock(tokenId))
+	) {
+		setEtherscanHistoryNewestBlock({ tokenId, newestBlock: newestBlock ?? 0 });
+	}
+
+	setEtherscanHistoryCursor({ tokenId, cursor: nextCursor });
+
+	// Only the end of the cursor is the end of the history: a page can hold no row the list shows
+	// while the lists go on, for instance past rows that all failed.
+	const hasMore = nonNullish(nextCursor);
+
+	const rows = get(ethTransactionsStore)?.[tokenId] ?? [];
+
+	const held = new Set(rows.filter(isEthHistoryRow).map(({ data: { hash } }) => hash));
+
+	const sent = new Set(
+		rows.filter((row) => !isEthHistoryRow(row)).map(({ data: { hash } }) => hash)
+	);
+
+	const fresh = olderTransactions.filter(({ hash }) => !held.has(hash));
+
+	if (fresh.length > 0) {
+		// The history's row replaces the one the send flow added, which `append` would keep as a row the
+		// list holds.
+		const replaced = fresh.filter(({ hash }) => sent.has(hash)).map(({ hash }) => hash);
+
+		if (replaced.length > 0) {
+			ethTransactionsStore.cleanUp({ tokenId, transactionIds: replaced });
+		}
+
+		ethTransactionsStore.append({
+			tokenId,
+			transactions: fresh.map((transaction) => ({ data: transaction, certified: false }))
+		});
+
+		if (!skipSave) {
+			// Not awaited: the page is already on screen, and a save the canister's rate limit refuses
+			// waits out the limit's window before it is sent again, which would hold the next page.
+			saveOlderEtherscanPage({
+				identity,
+				transactionTokenId,
+				networkId,
+				transactions: olderTransactions
+			}).catch(() => {
+				// We silently ignore the saving errors since it is just useful for the next time, and not necessary for the user experience
+			});
+		}
+	}
+
+	// Such a page is read on past in the same call, until one adds a row, the history ends or a page
+	// fails: the Activity list tells whether a round moved on by the rows it added. A page of rows the
+	// list already holds adds none either, for instance below rows the cache wrote right after the
+	// first load kept its cursor, nor does one that only replaces rows the send flow added. Every page
+	// moves the cursor on, so this ends.
+	if (fresh.every(({ hash }) => sent.has(hash))) {
+		return hasMore
+			? await loadOlderFromEtherscan({
+					identity,
+					address,
+					transactionTokenId,
+					tokenId,
+					networkId,
+					oldestLoadedBlockNumber,
+					skipSave
+				})
+			: { hasMore };
+	}
+
+	return { hasMore };
 };
 
 const saveOlderEtherscanPage = async ({

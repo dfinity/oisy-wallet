@@ -49,7 +49,7 @@ describe('ActiveLoansCard', () => {
 
 		expect(container).toHaveTextContent(en.liquidium.text.health_factor);
 		expect(container).not.toHaveTextContent(en.borrow.text.no_active_loans);
-		expect(container).toHaveTextContent(en.borrow.text.apr);
+		expect(container).toHaveTextContent(en.liquidium.text.apy_suffix);
 	});
 
 	it('hides the health factor when showHealthFactor is false', () => {
@@ -58,6 +58,6 @@ describe('ActiveLoansCard', () => {
 		const { container } = render(ActiveLoansCard, { props: { showHealthFactor: false } });
 
 		expect(container).not.toHaveTextContent(en.liquidium.text.health_factor);
-		expect(container).toHaveTextContent(en.borrow.text.apr);
+		expect(container).toHaveTextContent(en.liquidium.text.apy_suffix);
 	});
 });

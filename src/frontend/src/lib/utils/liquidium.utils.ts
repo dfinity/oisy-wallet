@@ -15,9 +15,12 @@ import {
 	LIQUIDIUM_INFLOW_SUBACCOUNT_PURPOSES,
 	LIQUIDIUM_NETWORK_ORDER,
 	LIQUIDIUM_POOL_ORDER,
+	LIQUIDIUM_PROVIDER_ID,
 	LIQUIDIUM_SUPPORTED_ASSETS,
 	type LiquidiumHealthLevel
 } from '$lib/constants/liquidium.constants';
+import type { BalancesData } from '$lib/stores/balances.store';
+import type { CertifiedStoreData } from '$lib/stores/certified.store';
 import type { LiquidiumMarket, LiquidiumPortfolio, LiquidiumReserve } from '$lib/types/liquidium';
 import type { Token } from '$lib/types/token';
 import { parseToken } from '$lib/utils/parse.utils';
@@ -116,6 +119,77 @@ export const liquidiumEnabledRailToken = ({
 	const token = liquidiumMarketToken({ chain, asset, tokens: enabledTokens });
 
 	return nonNullish(token) && enabledTokens.some(({ id }) => id === token.id) ? token : undefined;
+};
+
+// The id of a Liquidium pool's top rate in `earningTopRates`.
+export const liquidiumTopRateId = (poolId: string): string => `${LIQUIDIUM_PROVIDER_ID}-${poolId}`;
+
+// The supply market of `asset` on the network where the user holds the most of it, among the tokens
+// they enabled; undefined when they hold none of it on any network.
+export const liquidiumHeldSupplyMarket = ({
+	markets,
+	asset,
+	enabledTokens,
+	balances
+}: {
+	markets: LiquidiumMarket[];
+	asset: string;
+	enabledTokens: Token[];
+	balances: CertifiedStoreData<BalancesData>;
+}): LiquidiumMarket | undefined => {
+	const held = markets.reduce<{ market: LiquidiumMarket; amount: number } | undefined>(
+		(acc, market) => {
+			if (market.asset !== asset) {
+				return acc;
+			}
+
+			const token = liquidiumEnabledRailToken({
+				chain: market.chain,
+				asset: market.asset,
+				enabledTokens
+			});
+			const balance = nonNullish(token) ? balances?.[token.id]?.data : undefined;
+
+			if (isNullish(token) || isNullish(balance) || balance <= ZERO) {
+				return acc;
+			}
+
+			// Rails of one asset can differ in decimals, so compare whole tokens.
+			const amount = Number(balance) / 10 ** token.decimals;
+
+			return isNullish(acc) || amount > acc.amount ? { market, amount } : acc;
+		},
+		undefined
+	);
+
+	return held?.market;
+};
+
+// The supply market a Liquidium top rate opens: in the rate's own pool, on the network where the user
+// holds the most of its asset, or on the pool's first network the user enabled when they hold none.
+// Undefined when they enabled none, so the supply dialog opens on its token picker: a rail whose
+// network is off can't be supplied from.
+export const liquidiumTopRateSupplyMarket = ({
+	markets,
+	topRateId,
+	asset,
+	enabledTokens,
+	balances
+}: {
+	markets: LiquidiumMarket[];
+	topRateId: string;
+	asset: string;
+	enabledTokens: Token[];
+	balances: CertifiedStoreData<BalancesData>;
+}): LiquidiumMarket | undefined => {
+	const poolMarkets = markets.filter(({ poolId }) => liquidiumTopRateId(poolId) === topRateId);
+
+	return (
+		liquidiumHeldSupplyMarket({ markets: poolMarkets, asset, enabledTokens, balances }) ??
+		poolMarkets.find(({ chain }) =>
+			nonNullish(liquidiumEnabledRailToken({ chain, asset, enabledTokens }))
+		)
+	);
 };
 
 // Scaled protocol rate → percentage.
@@ -307,8 +381,10 @@ export const mapLiquidiumMarket = (pool: Pool): LiquidiumMarket => ({
 	poolId: pool.id,
 	asset: pool.asset,
 	chain: pool.chain,
-	supplyApy: rateToPercent({ rate: pool.lendingRate, rateDecimals: pool.rateDecimals }),
-	borrowApy: rateToPercent({ rate: pool.borrowingRate, rateDecimals: pool.rateDecimals }),
+	// The SDK's estimated APYs, compounded as the protocol does. The pool's `lendingRate` and
+	// `borrowingRate` are APRs, and the rates show as APY next to Harvest's compounded APYs.
+	supplyApy: rateToPercent({ rate: pool.estimatedLendingApy, rateDecimals: pool.rateDecimals }),
+	borrowApy: rateToPercent({ rate: pool.estimatedBorrowingApy, rateDecimals: pool.rateDecimals }),
 	// pool.maxLtv is basis points (the SDK uses it directly as `maxAllowedLtvBps`), not the
 	// rate scale — convert to a 0–1 ratio.
 	maxLtv: Number(pool.maxLtv) / 10_000,
@@ -391,8 +467,9 @@ export const mapLiquidiumReserve = ({
 	poolId: position.poolId,
 	asset: position.asset,
 	chain: pool.chain,
-	supplyApy: rateToPercent({ rate: pool.lendingRate, rateDecimals: pool.rateDecimals }),
-	borrowApy: rateToPercent({ rate: pool.borrowingRate, rateDecimals: pool.rateDecimals }),
+	// APYs, not APRs, as in `mapLiquidiumMarket`.
+	supplyApy: rateToPercent({ rate: pool.estimatedLendingApy, rateDecimals: pool.rateDecimals }),
+	borrowApy: rateToPercent({ rate: pool.estimatedBorrowingApy, rateDecimals: pool.rateDecimals }),
 	deposited: position.deposited,
 	depositedDecimals: Number(position.depositedDecimals),
 	borrowed: position.borrowed,
@@ -505,12 +582,38 @@ const LIQUIDIUM_INFLOW_SUBACCOUNT_LENGTH = 32;
 const LIQUIDIUM_INFLOW_PRINCIPAL_OFFSET = 3;
 
 /**
- * Whether a subaccount of a Liquidium pool is the one that credits what reaches the pool to the
- * given profile, as a supply or as a repayment.
+ * The subaccount of a Liquidium pool that credits what reaches the pool to the given profile, for
+ * the given purpose, or `undefined` when the profile's principal does not fit.
  *
  * The Liquidium client lays it out as what the inflow is for in the first byte, the length of the
- * profile's principal in the third, the principal from the fourth byte and zeros after it. Any
- * other subaccount, including one that names the profile with bytes after it, is not.
+ * profile's principal in the third, the principal from the fourth byte and zeros after it.
+ */
+export const encodeLiquidiumInflowSubaccount = ({
+	purpose,
+	profileId
+}: {
+	purpose: number;
+	profileId: Principal;
+}): Uint8Array | undefined => {
+	const principal = profileId.toUint8Array();
+
+	if (principal.length > LIQUIDIUM_INFLOW_SUBACCOUNT_LENGTH - LIQUIDIUM_INFLOW_PRINCIPAL_OFFSET) {
+		return;
+	}
+
+	const subaccount = new Uint8Array(LIQUIDIUM_INFLOW_SUBACCOUNT_LENGTH);
+
+	subaccount[0] = purpose;
+	subaccount[LIQUIDIUM_INFLOW_PRINCIPAL_OFFSET - 1] = principal.length;
+	subaccount.set(principal, LIQUIDIUM_INFLOW_PRINCIPAL_OFFSET);
+
+	return subaccount;
+};
+
+/**
+ * Whether a subaccount of a Liquidium pool is the one that credits what reaches the pool to the
+ * given profile, as a supply or as a repayment. Any other subaccount, including one that names the
+ * profile with bytes after it, is not.
  */
 export const isLiquidiumInflowSubaccount = ({
 	subaccount,
@@ -518,20 +621,11 @@ export const isLiquidiumInflowSubaccount = ({
 }: {
 	subaccount: Uint8Array;
 	profileId: Principal;
-}): boolean => {
-	const principal = profileId.toUint8Array();
+}): boolean =>
+	Object.values(LIQUIDIUM_INFLOW_SUBACCOUNT_PURPOSES).some((purpose) => {
+		const expected = encodeLiquidiumInflowSubaccount({ purpose, profileId });
 
-	if (principal.length > LIQUIDIUM_INFLOW_SUBACCOUNT_LENGTH - LIQUIDIUM_INFLOW_PRINCIPAL_OFFSET) {
-		return false;
-	}
-
-	return Object.values(LIQUIDIUM_INFLOW_SUBACCOUNT_PURPOSES).some((purpose) => {
-		const expected = new Uint8Array(LIQUIDIUM_INFLOW_SUBACCOUNT_LENGTH);
-
-		expected[0] = purpose;
-		expected[LIQUIDIUM_INFLOW_PRINCIPAL_OFFSET - 1] = principal.length;
-		expected.set(principal, LIQUIDIUM_INFLOW_PRINCIPAL_OFFSET);
-
-		return uint8ArrayToHexString(expected) === uint8ArrayToHexString(subaccount);
+		return (
+			nonNullish(expected) && uint8ArrayToHexString(expected) === uint8ArrayToHexString(subaccount)
+		);
 	});
-};
