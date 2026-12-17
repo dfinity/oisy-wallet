@@ -472,10 +472,15 @@
 
 	// An approval or allowance increase of the largest amount stays as it is: the summary calls it
 	// unlimited rather than stating a quantity. Of any other call it is a quantity like any other.
+	// Decided on the calldata: a finite approval that scales to the largest amount is a quantity.
+	let unlimitedErc20Approval = $derived(
+		(erc20Approve || allowanceIncrease) && isMaxUint256(decodedErc20Data?.value)
+	);
+
 	let erc20AmountDisplay = $derived.by(() => {
 		const value = decodedErc20Data?.value;
 
-		if (isNullish(value) || ((erc20Approve || allowanceIncrease) && isMaxUint256(value))) {
+		if (isNullish(value) || unlimitedErc20Approval) {
 			return value;
 		}
 
@@ -724,7 +729,7 @@
 				showBalance={!noAmount && !unlistedBalanceUnknown}
 				showNullishAmountLabel={unverifiableErc20}
 				showSigner={false}
-				showUnlimitedAmountLabel={erc20Approve || allowanceIncrease}
+				showUnlimitedAmountLabel={unlimitedErc20Approval}
 				source={$ethAddress ?? ''}
 				{sourceNetwork}
 				{token}

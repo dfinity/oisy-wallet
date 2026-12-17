@@ -358,6 +358,37 @@ describe('EthWalletConnectSendReview', () => {
 			expect(getByText(`Unlimited ${USDC_SYMBOL}`)).toBeInTheDocument();
 		});
 
+		it('should state a finite approval that scales to the largest amount as a quantity', () => {
+			// At one and a half, (2^257 - 2) / 3 raw scales to exactly 2^256 - 1.
+			erc20ScaledUiAmountStore.set({
+				tokenId: USDC_TOKEN.id,
+				multiplier: 1_500_000_000_000_000_000n
+			});
+
+			const data = encodeCall({
+				selector: ERC20_APPROVE_HASH,
+				to: RECIPIENT,
+				value: (2n ** 257n - 2n) / 3n
+			});
+
+			const { getByText, queryByText } = render(EthWalletConnectSendReview, {
+				props: {
+					...props,
+					call: classifyWalletConnectEthCall(data),
+					data,
+					destination: USDC_TOKEN.address
+				},
+				context: mockContext
+			});
+
+			expect(queryByText(`Unlimited ${USDC_SYMBOL}`)).not.toBeInTheDocument();
+			expect(
+				getByText(
+					`${formatToken({ value: MAX_UINT_256, unitName: USDC_TOKEN.decimals, displayDecimals: EIGHT_DECIMALS })} ${USDC_SYMBOL}`
+				)
+			).toBeInTheDocument();
+		});
+
 		it('should state a transfer of the largest amount in its scaled terms, as a quantity', () => {
 			erc20ScaledUiAmountStore.set({ tokenId: USDC_TOKEN.id, multiplier: fourfold });
 
