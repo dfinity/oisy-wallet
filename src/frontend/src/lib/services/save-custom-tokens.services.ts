@@ -27,7 +27,7 @@ import { loadNetworkCustomTokens } from '$lib/services/custom-tokens.services';
 import type { SaveTokensParams } from '$lib/services/manage-tokens.services';
 import { backendCustomTokens } from '$lib/stores/backend-custom-tokens.store';
 import { i18n } from '$lib/stores/i18n.store';
-import { toastsError } from '$lib/stores/toasts.store';
+import { toastsErrorNoTrace } from '$lib/stores/toasts.store';
 import type {
 	LoadCustomTokenParams,
 	ProcessCustomTokenParams,
@@ -111,10 +111,11 @@ const hideTokenByKey = (token: SaveCustomTokenWithKey) => {
 // ICRC, EXT, ICPunks and ICRC-7 loaders take that list and load their metadata with queries and
 // certified at once, keeping the certified answer (`queryAndUpdate`). The ERC and SPL processors get
 // one certified pass, without the response they keep between the passes of `LoaderTokens`, which
-// another refresh may have replaced. A list that fails to load leaves the tokens as they are and does not
-// fail the save, which has already run. A failed cache write does not count as a failed load, since
-// the list has arrived.
-const reloadAllCustomTokens = async ({ identity }: { identity: Identity }) => {
+// another refresh may have replaced. A list that fails to load does not fail the save, which has
+// already run; it returns `false`, unless a refresh that started later has already brought the
+// tokens up to date. A failed cache write does not count as a failed load, since the list has
+// arrived.
+const reloadAllCustomTokens = async ({ identity }: { identity: Identity }): Promise<boolean> => {
 	// Built here, not when the module loads: `erc4626.services` imports this module, so an import
 	// could still be unset at that point.
 	const icCustomTokenLoaders: ((
@@ -149,16 +150,18 @@ const reloadAllCustomTokens = async ({ identity }: { identity: Identity }) => {
 		});
 	} catch (err: unknown) {
 		// A later refresh has already brought the tokens up to date.
-		if (!isCustomTokensRefreshSuperseded(refresh)) {
-			toastsError({ msg: { text: get(i18n).init.error.load_token_list }, err });
+		if (isCustomTokensRefreshSuperseded(refresh)) {
+			return true;
 		}
 
-		return;
+		toastsErrorNoTrace({ msg: { text: get(i18n).init.error.load_token_list }, err });
+
+		return false;
 	}
 
 	// A refresh that started later, such as another save's, already gave the stores a newer list.
 	if (!acceptCustomTokensRefresh(refresh)) {
-		return;
+		return true;
 	}
 
 	// Set again once accepted, as `LoaderTokens` does, so the rows follow the accepted list without
@@ -171,6 +174,8 @@ const reloadAllCustomTokens = async ({ identity }: { identity: Identity }) => {
 			processTokens({ identity, tokens, certified: true, reuseQueryResponse: false, refresh })
 		)
 	]);
+
+	return true;
 };
 
 export const saveCustomTokens = async ({
@@ -180,12 +185,16 @@ export const saveCustomTokens = async ({
 }: SaveTokensParams<SaveCustomTokenWithKey>) => {
 	progress?.(ProgressStepsAddToken.SAVE);
 
+	let saved = false;
+
 	const save = async () => {
 		await setManyCustomTokens({
 			identity,
 			tokens: tokens.map(toCustomToken),
 			nullishIdentityErrorMessage: get(i18n).auth.error.no_internet_identity
 		});
+
+		saved = true;
 
 		progress?.(ProgressStepsAddToken.UPDATE_UI);
 
@@ -197,6 +206,12 @@ export const saveCustomTokens = async ({
 	try {
 		await save();
 	} finally {
-		await reloadAllCustomTokens({ identity });
+		const reloaded = await reloadAllCustomTokens({ identity });
+
+		// Without the new list, the stores still hold the saved tokens as they were before the save, for
+		// example with media consent the save has turned off. Drop them until the next load.
+		if (saved && !reloaded) {
+			tokens.forEach(hideTokenByKey);
+		}
 	}
 };

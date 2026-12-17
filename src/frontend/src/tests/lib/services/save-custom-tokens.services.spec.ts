@@ -27,7 +27,7 @@ import { loadNetworkCustomTokens } from '$lib/services/custom-tokens.services';
 import type { SaveTokensParams } from '$lib/services/manage-tokens.services';
 import { saveCustomTokens } from '$lib/services/save-custom-tokens.services';
 import { backendCustomTokens } from '$lib/stores/backend-custom-tokens.store';
-import { toastsError } from '$lib/stores/toasts.store';
+import { toastsErrorNoTrace } from '$lib/stores/toasts.store';
 import type {
 	Dip721SaveCustomToken,
 	ErcSaveCustomToken,
@@ -65,7 +65,7 @@ vi.mock('$lib/services/custom-tokens.services', () => ({
 }));
 
 vi.mock('$lib/stores/toasts.store', () => ({
-	toastsError: vi.fn()
+	toastsErrorNoTrace: vi.fn()
 }));
 
 vi.mock('$eth/services/erc20.services', () => ({
@@ -222,6 +222,36 @@ describe('save-custom-tokens.services', () => {
 			);
 		};
 
+		const expectSavedTokensDropped = () => {
+			expect(icrcCustomTokensStore.resetByIdentifier).toHaveBeenCalledExactlyOnceWith(
+				mockLedgerCanisterId
+			);
+			expect(extCustomTokensStore.resetByIdentifier).toHaveBeenCalledExactlyOnceWith(
+				mockExtV2TokenCanisterId
+			);
+			expect(dip721CustomTokensStore.resetByIdentifier).toHaveBeenCalledExactlyOnceWith(
+				mockDip721TokenCanisterId
+			);
+			expect(icPunksCustomTokensStore.resetByIdentifier).toHaveBeenCalledExactlyOnceWith(
+				mockIcPunksCanisterId
+			);
+			expect(erc20CustomTokensStore.resetByIdentifier).toHaveBeenCalledExactlyOnceWith(
+				`${mockEthAddress}#${ETHEREUM_NETWORK.chainId}`
+			);
+			expect(erc4626CustomTokensStore.resetByIdentifier).toHaveBeenCalledExactlyOnceWith(
+				`${mockEthAddress4}#${ETHEREUM_NETWORK.chainId}`
+			);
+			expect(erc721CustomTokensStore.resetByIdentifier).toHaveBeenCalledExactlyOnceWith(
+				`${mockEthAddress2}#${BASE_NETWORK.chainId}`
+			);
+			expect(erc1155CustomTokensStore.resetByIdentifier).toHaveBeenCalledExactlyOnceWith(
+				`${mockEthAddress3}#${SEPOLIA_NETWORK.chainId}`
+			);
+			expect(splCustomTokensStore.resetByIdentifier).toHaveBeenCalledExactlyOnceWith(
+				mockSplAddress
+			);
+		};
+
 		it('should call the endpoint to set many custom tokens', async () => {
 			await saveCustomTokens(mockParams);
 
@@ -250,33 +280,7 @@ describe('save-custom-tokens.services', () => {
 
 			await saveCustomTokens({ ...mockParams, tokens });
 
-			expect(icrcCustomTokensStore.resetByIdentifier).toHaveBeenCalledExactlyOnceWith(
-				mockLedgerCanisterId
-			);
-			expect(extCustomTokensStore.resetByIdentifier).toHaveBeenCalledExactlyOnceWith(
-				mockExtV2TokenCanisterId
-			);
-			expect(dip721CustomTokensStore.resetByIdentifier).toHaveBeenCalledExactlyOnceWith(
-				mockDip721TokenCanisterId
-			);
-			expect(icPunksCustomTokensStore.resetByIdentifier).toHaveBeenCalledExactlyOnceWith(
-				mockIcPunksCanisterId
-			);
-			expect(erc20CustomTokensStore.resetByIdentifier).toHaveBeenCalledExactlyOnceWith(
-				`${mockEthAddress}#${ETHEREUM_NETWORK.chainId}`
-			);
-			expect(erc4626CustomTokensStore.resetByIdentifier).toHaveBeenCalledExactlyOnceWith(
-				`${mockEthAddress4}#${ETHEREUM_NETWORK.chainId}`
-			);
-			expect(erc721CustomTokensStore.resetByIdentifier).toHaveBeenCalledExactlyOnceWith(
-				`${mockEthAddress2}#${BASE_NETWORK.chainId}`
-			);
-			expect(erc1155CustomTokensStore.resetByIdentifier).toHaveBeenCalledExactlyOnceWith(
-				`${mockEthAddress3}#${SEPOLIA_NETWORK.chainId}`
-			);
-			expect(splCustomTokensStore.resetByIdentifier).toHaveBeenCalledExactlyOnceWith(
-				mockSplAddress
-			);
+			expectSavedTokensDropped();
 		});
 
 		it('should reload custom tokens on success', async () => {
@@ -310,7 +314,7 @@ describe('save-custom-tokens.services', () => {
 			expectAllCustomTokensReloaded();
 		});
 
-		it('should keep the tokens and not fail the save when the list fails to load', async () => {
+		it('should drop the saved tokens and not fail the save when the list fails to load', async () => {
 			const mockError = new Error('Mocked error when loading the list');
 
 			vi.mocked(loadNetworkCustomTokens).mockRejectedValueOnce(mockError);
@@ -318,7 +322,7 @@ describe('save-custom-tokens.services', () => {
 			await expect(saveCustomTokens(mockParams)).resolves.toBeUndefined();
 
 			expect(setManyCustomTokens).toHaveBeenCalledOnce();
-			expect(toastsError).toHaveBeenCalledExactlyOnceWith({
+			expect(toastsErrorNoTrace).toHaveBeenCalledExactlyOnceWith({
 				msg: { text: en.init.error.load_token_list },
 				err: mockError
 			});
@@ -326,6 +330,31 @@ describe('save-custom-tokens.services', () => {
 			[...icLoaders, ...ercSplProcessors].forEach((process) =>
 				expect(process).not.toHaveBeenCalled()
 			);
+
+			expectSavedTokensDropped();
+		});
+
+		it('should keep the tokens when both the save and the list load fail', async () => {
+			const mockError = new Error('Mocked error when setting tokens');
+
+			vi.mocked(setManyCustomTokens).mockRejectedValueOnce(mockError);
+			vi.mocked(loadNetworkCustomTokens).mockRejectedValueOnce(
+				new Error('Mocked error when loading the list')
+			);
+
+			await expect(saveCustomTokens(mockParams)).rejects.toThrow(mockError);
+
+			[
+				icrcCustomTokensStore,
+				extCustomTokensStore,
+				dip721CustomTokensStore,
+				icPunksCustomTokensStore,
+				erc20CustomTokensStore,
+				erc721CustomTokensStore,
+				erc4626CustomTokensStore,
+				erc1155CustomTokensStore,
+				splCustomTokensStore
+			].forEach((store) => expect(store.resetByIdentifier).not.toHaveBeenCalled());
 		});
 
 		it('should leave the tokens to a refresh that started later and was accepted while the list loaded', async () => {
@@ -376,7 +405,7 @@ describe('save-custom-tokens.services', () => {
 
 				await expect(saving).resolves.toBeUndefined();
 
-				expect(toastsError).toHaveBeenCalledExactlyOnceWith({
+				expect(toastsErrorNoTrace).toHaveBeenCalledExactlyOnceWith({
 					msg: { text: en.init.error.load_token_list },
 					err: mockError
 				});
@@ -393,7 +422,7 @@ describe('save-custom-tokens.services', () => {
 
 				await expect(saving).resolves.toBeUndefined();
 
-				expect(toastsError).not.toHaveBeenCalled();
+				expect(toastsErrorNoTrace).not.toHaveBeenCalled();
 			});
 		});
 	});
