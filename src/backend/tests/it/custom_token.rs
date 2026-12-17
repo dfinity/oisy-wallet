@@ -1082,8 +1082,16 @@ fn test_custom_token_writes_are_limited_per_caller() {
     pic_setup.ensure_user_profile(caller);
     pic_setup.ensure_user_profile(another_caller);
 
+    assert_eq!(
+        pic_setup.update::<()>(
+            caller,
+            "set_many_custom_tokens",
+            vec![ANOTHER_USER_TOKEN.clone()],
+        ),
+        Ok(())
+    );
     // Removing a token that is not in the list changes nothing, but it is a write.
-    for _ in 0..30 {
+    for _ in 0..29 {
         assert_eq!(
             pic_setup.update::<()>(caller, "remove_custom_token", USER_TOKEN.clone()),
             Ok(())
@@ -1097,6 +1105,8 @@ fn test_custom_token_writes_are_limited_per_caller() {
     let set_many =
         pic_setup.update::<()>(caller, "set_many_custom_tokens", vec![USER_TOKEN.clone()]);
     assert!(set_many.unwrap_err().contains(refusal));
+    let remove = pic_setup.update::<()>(caller, "remove_custom_token", ANOTHER_USER_TOKEN.clone());
+    assert!(remove.unwrap_err().contains(refusal));
 
     // Reading the list and other callers' writes are counted apart.
     assert!(pic_setup

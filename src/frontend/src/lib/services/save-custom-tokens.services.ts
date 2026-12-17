@@ -112,10 +112,9 @@ const hideTokenByKey = (token: SaveCustomTokenWithKey) => {
 // certified at once, keeping the certified answer (`queryAndUpdate`). The ERC and SPL processors get
 // one certified pass, without the response they keep between the passes of `LoaderTokens`, which
 // another refresh may have replaced. A list that fails to load does not fail the save, which has
-// already run; it returns `false`, unless a refresh that started later has already brought the
-// tokens up to date. A failed cache write does not count as a failed load, since the list has
-// arrived.
-const reloadAllCustomTokens = async ({ identity }: { identity: Identity }): Promise<boolean> => {
+// already run; the stores keep their rows until the next load. A failed cache write does not count as
+// a failed load, since the list has arrived.
+const reloadAllCustomTokens = async ({ identity }: { identity: Identity }) => {
 	// Built here, not when the module loads: `erc4626.services` imports this module, so an import
 	// could still be unset at that point.
 	const icCustomTokenLoaders: ((
@@ -151,17 +150,17 @@ const reloadAllCustomTokens = async ({ identity }: { identity: Identity }): Prom
 	} catch (err: unknown) {
 		// A later refresh has already brought the tokens up to date.
 		if (isCustomTokensRefreshSuperseded(refresh)) {
-			return true;
+			return;
 		}
 
 		toastsErrorNoTrace({ msg: { text: get(i18n).init.error.load_token_list }, err });
 
-		return false;
+		return;
 	}
 
 	// A refresh that started later, such as another save's, already gave the stores a newer list.
 	if (!acceptCustomTokensRefresh(refresh)) {
-		return true;
+		return;
 	}
 
 	// Set again once accepted, as `LoaderTokens` does, so the rows follow the accepted list without
@@ -174,8 +173,6 @@ const reloadAllCustomTokens = async ({ identity }: { identity: Identity }): Prom
 			processTokens({ identity, tokens, certified: true, reuseQueryResponse: false, refresh })
 		)
 	]);
-
-	return true;
 };
 
 export const saveCustomTokens = async ({
@@ -202,13 +199,6 @@ export const saveCustomTokens = async ({
 	try {
 		await save();
 	} finally {
-		const reloaded = await reloadAllCustomTokens({ identity });
-
-		// Without the new list, the stores still hold the saved tokens as they were before the save, for
-		// example with media consent the save has turned off. A failed save may still have written some
-		// of its batches, so drop them in either case until the next load.
-		if (!reloaded) {
-			tokens.forEach(hideTokenByKey);
-		}
+		await reloadAllCustomTokens({ identity });
 	}
 };
