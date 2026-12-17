@@ -2969,6 +2969,7 @@
 			"action_repay": "",
 			"action_withdraw": "",
 			"transaction_failed": "",
+			"destination_not_confirmed": "",
 			"select_supply_token": "",
 			"select_borrow_token": "",
 			"select_withdraw_token": "",

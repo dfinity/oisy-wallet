@@ -2969,6 +2969,7 @@
 			"action_repay": "Rembourser",
 			"action_withdraw": "Retirer",
 			"transaction_failed": "La transaction a échoué",
+			"destination_not_confirmed": "Vos fonds n'ont pas été envoyés : OISY n'a pas pu confirmer le compte Liquidium.",
 			"select_supply_token": "Sélectionnez le token à fournir",
 			"select_borrow_token": "Sélectionnez le token à emprunter",
 			"select_withdraw_token": "Sélectionnez le token à retirer",

@@ -2969,6 +2969,7 @@
 			"action_repay": "Spłać",
 			"action_withdraw": "Wypłać",
 			"transaction_failed": "Transakcja nie powiodła się",
+			"destination_not_confirmed": "Twoje środki nie zostały wysłane: OISY nie mógł potwierdzić konta Liquidium.",
 			"select_supply_token": "Wybierz token do dostarczenia",
 			"select_borrow_token": "Wybierz token do pożyczenia",
 			"select_withdraw_token": "Wybierz token do wypłaty",
