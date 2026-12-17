@@ -7,8 +7,8 @@
 //! its tokens and their versions; only the URL entries go, no matter which caller added them.
 //! The wallet can write back existing entries when saving other token preferences.
 //!
-//! TODO: remove this module and its start in `post_upgrade` once every canister has been upgraded
-//! past the release that ships it.
+//! TODO: remove this module and its start in `post_upgrade` only after every upgraded canister
+//! has logged cleanup completion. An upgrade can interrupt the timer before it visits every list.
 
 use std::{ops::Bound, time::Duration};
 

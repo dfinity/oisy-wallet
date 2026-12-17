@@ -13,8 +13,8 @@ import { get } from 'svelte/store';
 interface LoadCustomTokensFromBackendParams {
 	identity: NullishIdentity;
 	certified: boolean;
-	// A failed IDB write rejects the load unless this is set: then it is only logged, and the list the
-	// backend returned is used anyway.
+	// A failed IDB write rejects the load unless this is set: then the write runs in the background, a
+	// failure is only logged, and the list the backend returned is used anyway.
 	ignoreCacheWriteError?: boolean;
 	// The refresh the load belongs to: its rows are not published, nor its list cached, once a later
 	// refresh is accepted.
@@ -58,14 +58,14 @@ const loadCustomTokensFromBackend = async ({
 	try {
 		// Caching the custom tokens in the IDB if update call
 		if (certified && tokens.length > 0 && claimCacheWrite(refresh)) {
-			await setIdbAllCustomTokens({ identity, tokens });
-		}
-	} catch (err: unknown) {
-		if (!ignoreCacheWriteError) {
-			throw err;
-		}
+			const cacheWrite = setIdbAllCustomTokens({ identity, tokens });
 
-		consoleError('Caching the custom tokens failed:', err);
+			if (ignoreCacheWriteError) {
+				cacheWrite.catch((err: unknown) => consoleError('Caching the custom tokens failed:', err));
+			} else {
+				await cacheWrite;
+			}
+		}
 	} finally {
 		// Published as the request settles, also when the write fails: until then `queryAndUpdate`
 		// still accepts a cached answer, which would replace rows published before that point.

@@ -2968,6 +2968,7 @@
 			"action_repay": "Zurückzahlen",
 			"action_withdraw": "Abheben",
 			"transaction_failed": "Transaktion fehlgeschlagen",
+			"destination_not_confirmed": "Deine Mittel wurden nicht gesendet: OISY konnte das Liquidium-Konto nicht bestätigen.",
 			"select_supply_token": "Token zum Verleihen auswählen",
 			"select_borrow_token": "Token zum Leihen auswählen",
 			"select_withdraw_token": "Token zum Abheben auswählen",

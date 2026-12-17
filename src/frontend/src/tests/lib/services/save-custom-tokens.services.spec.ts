@@ -347,7 +347,7 @@ describe('save-custom-tokens.services', () => {
 			expectSavedTokensDropped();
 		});
 
-		it('should keep the tokens when both the save and the list load fail', async () => {
+		it('should drop the tokens and throw the write error when both the save and the list load fail', async () => {
 			const mockError = new Error('Mocked error when setting tokens');
 
 			vi.mocked(setManyCustomTokens).mockRejectedValueOnce(mockError);
@@ -357,17 +357,7 @@ describe('save-custom-tokens.services', () => {
 
 			await expect(saveCustomTokens(mockParams)).rejects.toThrow(mockError);
 
-			[
-				icrcCustomTokensStore,
-				extCustomTokensStore,
-				dip721CustomTokensStore,
-				icPunksCustomTokensStore,
-				erc20CustomTokensStore,
-				erc721CustomTokensStore,
-				erc4626CustomTokensStore,
-				erc1155CustomTokensStore,
-				splCustomTokensStore
-			].forEach((store) => expect(store.resetByIdentifier).not.toHaveBeenCalled());
+			expectSavedTokensDropped();
 		});
 
 		it('should leave the tokens to a refresh that started later and was accepted while the list loaded', async () => {
