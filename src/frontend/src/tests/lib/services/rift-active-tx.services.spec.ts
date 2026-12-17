@@ -1,4 +1,5 @@
 import type { ActiveUserTransaction } from '$declarations/backend/backend.did';
+import { BASE_NETWORK } from '$env/networks/networks-evm/networks.evm.base.env';
 import { BASE_ETH_TOKEN } from '$env/tokens/tokens-evm/tokens-base/tokens.eth.env';
 import { ETHEREUM_TOKEN } from '$env/tokens/tokens.eth.env';
 import type * as ethBalanceServices from '$eth/services/eth-balance.services';
@@ -369,7 +370,7 @@ describe('rift-active-tx.services', () => {
 						Rift: {
 							...mockRiftData,
 							source_token: { Erc20: [usdc.address, 1n] },
-							dest_token: { EvmNative: BASE_ETH_TOKEN.network.chainId }
+							dest_token: { EvmNative: BASE_NETWORK.chainId }
 						}
 					}
 				},
