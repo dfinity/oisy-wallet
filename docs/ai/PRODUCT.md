@@ -1298,6 +1298,10 @@ The Liquidium page shows a **Top earn rates** section above its markets, with Li
 
 ## Trade (OISY Trade)
 
+### Trading pairs
+
+OISY reads OISY Trade's trading pairs (each pair's tokens and their decimals, tick and lot sizes, minimum order value and fees) with a certified call, answered by the subnet as a whole. Swap quotes, the orders placed from them and the Trading tab all work from that table, so loading it takes a few seconds.
+
 ### Price warnings on a limit order
 
 A limit order is priced against two independent references: **current value** — the cross of the two legs' USD prices from the wallet's own price feed — and the venue's **order book** (best bid / best ask). The price section warns whenever those two together say the order is likely to cost the user value, and the wording says which of the situations they are in.
