@@ -25,6 +25,7 @@ import {
 } from '$lib/services/custom-tokens-refresh.services';
 import { loadNetworkCustomTokens } from '$lib/services/custom-tokens.services';
 import type { SaveTokensParams } from '$lib/services/manage-tokens.services';
+import { backendCustomTokens } from '$lib/stores/backend-custom-tokens.store';
 import { i18n } from '$lib/stores/i18n.store';
 import { toastsError } from '$lib/stores/toasts.store';
 import type {
@@ -159,6 +160,10 @@ const reloadAllCustomTokens = async ({ identity }: { identity: Identity }) => {
 	if (!acceptCustomTokensRefresh(refresh)) {
 		return;
 	}
+
+	// Set again once accepted, as `LoaderTokens` does, so the rows follow the accepted list without
+	// relying on the order in which the loads published theirs.
+	backendCustomTokens.set(tokens);
 
 	await Promise.all([
 		...icCustomTokenLoaders.map((loadTokens) => loadTokens({ identity, tokens, refresh })),

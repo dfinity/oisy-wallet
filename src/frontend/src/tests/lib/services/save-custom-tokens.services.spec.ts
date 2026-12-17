@@ -26,6 +26,7 @@ import {
 import { loadNetworkCustomTokens } from '$lib/services/custom-tokens.services';
 import type { SaveTokensParams } from '$lib/services/manage-tokens.services';
 import { saveCustomTokens } from '$lib/services/save-custom-tokens.services';
+import { backendCustomTokens } from '$lib/stores/backend-custom-tokens.store';
 import { toastsError } from '$lib/stores/toasts.store';
 import type {
 	Dip721SaveCustomToken,
@@ -53,6 +54,7 @@ import { mockIndexCanisterId, mockLedgerCanisterId } from '$tests/mocks/ic-token
 import { mockIcPunksCanisterId } from '$tests/mocks/icpunks-tokens.mock';
 import { mockIdentity } from '$tests/mocks/identity.mock';
 import { mockSplAddress } from '$tests/mocks/sol.mock';
+import { get } from 'svelte/store';
 
 vi.mock('$lib/api/backend.api', () => ({
 	setManyCustomTokens: vi.fn()
@@ -281,6 +283,19 @@ describe('save-custom-tokens.services', () => {
 			await saveCustomTokens(mockParams);
 
 			expectAllCustomTokensReloaded();
+		});
+
+		it('should set the backend custom tokens store to the accepted list, whatever was published while it loaded', async () => {
+			vi.mocked(loadNetworkCustomTokens).mockImplementationOnce(() => {
+				// An older list published while the save's list loads.
+				backendCustomTokens.set(mockListedTokens.slice(1));
+
+				return Promise.resolve(mockListedTokens);
+			});
+
+			await saveCustomTokens(mockParams);
+
+			expect(get(backendCustomTokens)).toEqual(mockListedTokens);
 		});
 
 		it('should still reload custom tokens when setManyCustomTokens fails', async () => {
