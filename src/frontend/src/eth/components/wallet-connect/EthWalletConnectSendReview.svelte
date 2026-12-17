@@ -20,7 +20,10 @@
 		ETH_WALLET_CONNECT_GAS_WARNING_MULTIPLIER
 	} from '$eth/constants/eth.constants';
 	import { ercFungibleTokens } from '$eth/derived/erc-fungible.derived';
-	import { loadErc20ScaledUiAmount } from '$eth/services/erc20-scaled-ui-amount.services';
+	import {
+		isErc20ScaledUiAmountFresh,
+		loadErc20ScaledUiAmount
+	} from '$eth/services/erc20-scaled-ui-amount.services';
 	import {
 		loadUnlistedErc20TokenData,
 		type UnlistedErc20TokenData
@@ -60,6 +63,7 @@
 	import { i18n } from '$lib/stores/i18n.store';
 	import { SEND_CONTEXT_KEY, type SendContext } from '$lib/stores/send.store';
 	import type { Network } from '$lib/types/network';
+	import type { TokenId } from '$lib/types/token';
 	import { areAddressesEqual } from '$lib/utils/address.utils';
 	import { maxBigInt } from '$lib/utils/bigint.utils';
 	import { formatToken } from '$lib/utils/format.utils';
@@ -401,29 +405,48 @@
 			.filter(isTokenErc20)
 	);
 
+	// The tokens read again on opening: one no balance load reads, as one not enabled, keeps the
+	// multiplier it was once read with. Not stated until that read is in.
+	let scaledUiAmountsReading = $state<TokenId[]>([]);
+
 	let scaledUiAmountsUnread = $derived(
-		statedErc20Tokens.some(({ id }) => $erc20ScaledUiAmountStore[id] === undefined)
+		statedErc20Tokens.some(
+			({ id }) => $erc20ScaledUiAmountStore[id] === undefined || scaledUiAmountsReading.includes(id)
+		)
 	);
 
 	let scaledUiAmountsFailed = $state(false);
 
 	$effect(() => {
-		const unread = statedErc20Tokens.filter(
-			({ id }) => $erc20ScaledUiAmountStore[id] === undefined
-		);
+		// Not read yet, or a multiplier read longer ago than a balance load would read it again.
+		const unread = statedErc20Tokens.filter(({ id }) => {
+			const held = $erc20ScaledUiAmountStore[id];
+
+			return held === undefined || (held !== null && !isErc20ScaledUiAmountFresh({ tokenId: id }));
+		});
 
 		if (unread.length === 0) {
 			scaledUiAmountsFailed = false;
+			scaledUiAmountsReading = [];
 			return;
 		}
 
+		scaledUiAmountsReading = unread.map(({ id }) => id);
+
 		let current = true;
 
-		Promise.all(unread.map((token) => loadErc20ScaledUiAmount({ token }))).catch(() => {
-			if (current) {
-				scaledUiAmountsFailed = true;
-			}
-		});
+		Promise.all(unread.map((token) => loadErc20ScaledUiAmount({ token })))
+			.then(() => {
+				// A read that changes nothing does not notify the store's readers.
+				if (current) {
+					scaledUiAmountsReading = [];
+				}
+			})
+			.catch(() => {
+				if (current) {
+					scaledUiAmountsFailed = true;
+				}
+			});
 
 		return () => {
 			current = false;

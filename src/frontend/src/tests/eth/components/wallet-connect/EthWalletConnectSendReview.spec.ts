@@ -36,7 +36,12 @@ import {
 	classifyWalletConnectEthCall,
 	classifyWalletConnectEthSendTransaction
 } from '$eth/utils/wallet-connect.utils';
-import { EIGHT_DECIMALS, MAX_UINT_256, ZERO } from '$lib/constants/app.constants';
+import {
+	EIGHT_DECIMALS,
+	MAX_UINT_256,
+	WALLET_TIMER_INTERVAL_MILLIS,
+	ZERO
+} from '$lib/constants/app.constants';
 import {
 	CONVERT_AMOUNT_EXCHANGE_VALUE,
 	ETH_FEE_PRIORITY,
@@ -415,6 +420,67 @@ describe('EthWalletConnectSendReview', () => {
 
 			expect(getByText(`6 ${USDC_SYMBOL}`)).toBeInTheDocument();
 			expect(getByRole('button', { name: en.core.text.approve })).not.toBeDisabled();
+		});
+
+		describe('a multiplier read longer ago than the balance refresh interval', () => {
+			const readLongAgo = () =>
+				erc20ScaledUiAmountStore.set({
+					tokenId: USDC_TOKEN.id,
+					multiplier: fourfold,
+					readAt: Date.now() - WALLET_TIMER_INTERVAL_MILLIS
+				});
+
+			const readAgainAs = (multiplier: bigint) =>
+				vi.mocked(loadErc20ScaledUiAmount).mockImplementation(({ token }) => {
+					erc20ScaledUiAmountStore.set({ tokenId: token.id, multiplier });
+
+					return Promise.resolve(multiplier);
+				});
+
+			it('should read the token again, and hold approval until it is', () => {
+				readLongAgo();
+				vi.mocked(loadErc20ScaledUiAmount).mockReturnValue(new Promise(() => {}));
+
+				const { getByTestId, queryByText, getByRole } = renderTransfer();
+
+				expect(loadErc20ScaledUiAmount).toHaveBeenCalledExactlyOnceWith({
+					token: expect.objectContaining({ address: USDC_TOKEN.address })
+				});
+				expect(getByTestId('wallet-connect-scaled-ui-amount-loading')).toBeInTheDocument();
+				expect(queryByText(`6 ${USDC_SYMBOL}`)).not.toBeInTheDocument();
+				expect(getByRole('button', { name: en.core.text.approve })).toBeDisabled();
+			});
+
+			it('should state the amount with the multiplier read again', async () => {
+				readLongAgo();
+				readAgainAs(2n * fourfold);
+
+				const { findByText, getByRole } = renderTransfer();
+
+				await expect(findByText(`12 ${USDC_SYMBOL}`)).resolves.toBeInTheDocument();
+				expect(getByRole('button', { name: en.core.text.approve })).not.toBeDisabled();
+			});
+
+			it('should state the amount once the read finds the multiplier unchanged', async () => {
+				readLongAgo();
+				readAgainAs(fourfold);
+
+				const { findByText, getByRole } = renderTransfer();
+
+				await expect(findByText(`6 ${USDC_SYMBOL}`)).resolves.toBeInTheDocument();
+				expect(getByRole('button', { name: en.core.text.approve })).not.toBeDisabled();
+			});
+
+			it('should warn and disable approval when the token cannot be read again', async () => {
+				readLongAgo();
+				vi.mocked(loadErc20ScaledUiAmount).mockRejectedValue(new Error('no multiplier'));
+
+				const { findByTestId, queryByText, getByRole } = renderTransfer();
+
+				await expect(findByTestId(warningTestId)).resolves.toBeInTheDocument();
+				expect(queryByText(`6 ${USDC_SYMBOL}`)).not.toBeInTheDocument();
+				expect(getByRole('button', { name: en.core.text.approve })).toBeDisabled();
+			});
 		});
 	});
 

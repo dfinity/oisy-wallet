@@ -14,6 +14,22 @@ import { isNullish, nonNullish } from '@dfinity/utils';
 import { get } from 'svelte/store';
 
 /**
+ * Whether the store's entry for a token was read within `maxAgeMillis`, by default the balance
+ * refresh interval: `loadErc20ScaledUiAmount` serves a multiplier read since without reading again.
+ */
+export const isErc20ScaledUiAmountFresh = ({
+	tokenId,
+	maxAgeMillis = WALLET_TIMER_INTERVAL_MILLIS
+}: {
+	tokenId: TokenId;
+	maxAgeMillis?: number;
+}): boolean => {
+	const receivedAt = erc20ScaledUiAmountStore.receivedAt(tokenId);
+
+	return nonNullish(receivedAt) && Date.now() - receivedAt < maxAgeMillis;
+};
+
+/**
  * The multiplier of an ERC-20 with a scaled UI amount (ERC-8056), with 18 decimals, or `undefined`
  * for every other token. Whether a token has one is asked once; its multiplier is read again once
  * the one in `erc20ScaledUiAmountStore` is older than `maxAgeMillis`, by default the balance refresh
@@ -44,9 +60,7 @@ export const loadErc20ScaledUiAmount = async ({
 		return;
 	}
 
-	const receivedAt = erc20ScaledUiAmountStore.receivedAt(tokenId);
-
-	if (nonNullish(held) && nonNullish(receivedAt) && Date.now() - receivedAt < maxAgeMillis) {
+	if (nonNullish(held) && isErc20ScaledUiAmountFresh({ tokenId, maxAgeMillis })) {
 		return held;
 	}
 
