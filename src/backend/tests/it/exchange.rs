@@ -521,7 +521,10 @@ fn every_saved_case_of_an_evm_address_shares_one_lookup_and_its_price() {
     // The recurring refresh takes the tokens of both holders.
     pic_setup.pic.advance_time(Duration::from_secs(60));
 
-    let urls = pending_outcall_urls(&pic_setup);
+    let urls: Vec<String> = pending_requests(&pic_setup)
+        .into_iter()
+        .map(|request| request.url)
+        .collect();
     let lookup = urls
         .iter()
         .find(|url| url.contains("/simple/token_price/ethereum"))
