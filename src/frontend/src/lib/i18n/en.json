@@ -1492,6 +1492,7 @@
 			"oisy_trade_rounding_minimum_info": "With current prices and rounding, OISY Trade requires a minimum of $amount $symbol.",
 			"swap_amount_too_low": "The amount is below the provider's minimum. Please enter a higher amount.",
 			"swap_amount_too_low_minimum": "The amount is below the provider's minimum. Enter at least $amount $symbol.",
+			"swap_amount_too_low_minimum_fiat": "The amount is below the provider's minimum. Enter at least $amount.",
 			"executing_transaction": "Executing transaction...",
 			"initializing": "Initializing transaction...",
 			"swapping": "Swapping...",

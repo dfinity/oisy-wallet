@@ -1492,6 +1492,7 @@
 			"oisy_trade_rounding_minimum_info": "현재 가격과 반올림을 반영한 OISY Trade의 최소 금액은 $amount $symbol입니다.",
 			"swap_amount_too_low": "",
 			"swap_amount_too_low_minimum": "",
+			"swap_amount_too_low_minimum_fiat": "",
 			"executing_transaction": "트랜잭션 실행 중...",
 			"initializing": "트랜잭션 초기화 중...",
 			"swapping": "스왑 중...",

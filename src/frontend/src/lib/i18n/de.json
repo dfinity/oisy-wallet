@@ -1492,6 +1492,7 @@
 			"oisy_trade_rounding_minimum_info": "Bei aktuellen Preisen und Rundung erfordert OISY Trade mindestens $amount $symbol.",
 			"swap_amount_too_low": "",
 			"swap_amount_too_low_minimum": "",
+			"swap_amount_too_low_minimum_fiat": "",
 			"executing_transaction": "Führe Transaktion aus...",
 			"initializing": "Transaktion initialisieren...",
 			"swapping": "Tausche...",
