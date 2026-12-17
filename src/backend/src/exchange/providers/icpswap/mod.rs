@@ -128,8 +128,7 @@ impl IcpSwapProvider {
             MAX_RESPONSE_BYTES,
             |body| {
                 Ok(parse_icpswap_body(body)
-                    .map(|data| HashMap::from([(ledger_text.to_string(), data)]))
-                    .unwrap_or_default())
+                    .map_or_default(|data| HashMap::from([(ledger_text.to_string(), data)])))
             },
         )
         .await?;
