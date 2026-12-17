@@ -4,14 +4,15 @@ import { ICP_NETWORK_ID } from '$env/networks/networks.icp.env';
 import { swapProviderPool } from '$lib/providers/swap-provider-pool.providers';
 import { SwapProvider } from '$lib/types/swap';
 
-// KongSwap and 1Sec are disabled; every other provider, LI.FI included, is enabled everywhere.
+// KongSwap and 1Sec are disabled; every other provider, LI.FI and Rift included, is enabled
+// everywhere.
 describe('swapProviderPool', () => {
 	it('starts an ICP pair with the ICP providers and its bridges, then the rest', () => {
 		expect(
 			swapProviderPool({ sourceNetworkId: ICP_NETWORK_ID, destinationNetworkId: ICP_NETWORK_ID })
 		).toEqual({
 			related: [SwapProvider.ICP_SWAP, SwapProvider.OISY_TRADE, SwapProvider.CHAIN_FUSION],
-			wider: [SwapProvider.VELORA, SwapProvider.NEAR_INTENTS, SwapProvider.LIFI]
+			wider: [SwapProvider.VELORA, SwapProvider.NEAR_INTENTS, SwapProvider.LIFI, SwapProvider.RIFT]
 		});
 	});
 
@@ -26,7 +27,8 @@ describe('swapProviderPool', () => {
 				SwapProvider.VELORA,
 				SwapProvider.NEAR_INTENTS,
 				SwapProvider.CHAIN_FUSION,
-				SwapProvider.LIFI
+				SwapProvider.LIFI,
+				SwapProvider.RIFT
 			],
 			wider: [SwapProvider.ICP_SWAP, SwapProvider.OISY_TRADE]
 		});
@@ -50,7 +52,7 @@ describe('swapProviderPool', () => {
 				sourceNetworkId: BTC_MAINNET_NETWORK_ID,
 				destinationNetworkId: BTC_MAINNET_NETWORK_ID
 			}).related
-		).toEqual([SwapProvider.CHAIN_FUSION, SwapProvider.NEAR_INTENTS]);
+		).toEqual([SwapProvider.CHAIN_FUSION, SwapProvider.NEAR_INTENTS, SwapProvider.RIFT]);
 	});
 
 	it('never includes a disabled provider', () => {

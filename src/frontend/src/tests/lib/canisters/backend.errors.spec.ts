@@ -9,7 +9,7 @@ import {
 	mapGetAllowedCyclesError,
 	mapGetFrontendApiKeysError,
 	mapPersonalNotesVetkeyError,
-	mapSignOnramperWidgetUrlError
+	mapSignOnramperWidgetUrlV2Error
 } from '$lib/canisters/backend.errors';
 import {
 	BtcBroadcastTransactionCanisterError,
@@ -417,20 +417,20 @@ describe('backend.errors', () => {
 		});
 	});
 
-	describe('mapSignOnramperWidgetUrlError', () => {
-		it('should map SecretNotConfigured', () => {
-			const err = mapSignOnramperWidgetUrlError({
-				SecretNotConfigured: null
+	describe('mapSignOnramperWidgetUrlV2Error', () => {
+		it('should map NotConfigured', () => {
+			const err = mapSignOnramperWidgetUrlV2Error({
+				NotConfigured: null
 			});
 
 			expect(err).toBeInstanceOf(OnramperSecretNotConfiguredError);
 			expect(err.message).toBe(
-				'OnRamper signing secret is not configured on the backend canister.'
+				'Neither an OnRamper signing key nor a signing secret is configured on the backend canister.'
 			);
 		});
 
 		it('should map RateLimited', () => {
-			const err = mapSignOnramperWidgetUrlError({
+			const err = mapSignOnramperWidgetUrlV2Error({
 				RateLimited: { max_calls: 3, window_ns: 120_000_000_000n, caller: mockPrincipal }
 			});
 
@@ -440,12 +440,48 @@ describe('backend.errors', () => {
 			);
 		});
 
-		it('should return unknown error for unrecognized variant', () => {
-			// @ts-expect-error testing unknown error variant
-			const err = mapSignOnramperWidgetUrlError({ SomeOther: null });
+		it('should map AddressMismatch', () => {
+			const err = mapSignOnramperWidgetUrlV2Error({ AddressMismatch: null });
 
 			expect(err).toBeInstanceOf(CanisterInternalError);
-			expect(err.message).toBe('Unknown SignOnramperWidgetUrlError');
+			expect(err.message).toBe(
+				'A wallet address did not match the one derived for the caller on the backend.'
+			);
+		});
+
+		it('should map AddressDerivationFailed', () => {
+			const err = mapSignOnramperWidgetUrlV2Error({ AddressDerivationFailed: null });
+
+			expect(err).toBeInstanceOf(CanisterInternalError);
+			expect(err.message).toBe(
+				'Could not derive the wallet addresses to verify the OnRamper widget URL.'
+			);
+		});
+
+		it('should map InvalidParam with the parameter name', () => {
+			const err = mapSignOnramperWidgetUrlV2Error({ InvalidParam: 'defaultFiat' });
+
+			expect(err).toBeInstanceOf(CanisterInternalError);
+			expect(err.message).toBe(
+				'The backend refused to sign the OnRamper widget parameter "defaultFiat".'
+			);
+		});
+
+		it('should map NonceUnavailable', () => {
+			const err = mapSignOnramperWidgetUrlV2Error({ NonceUnavailable: null });
+
+			expect(err).toBeInstanceOf(CanisterInternalError);
+			expect(err.message).toBe(
+				'The backend could not create a nonce to sign the OnRamper widget URL.'
+			);
+		});
+
+		it('should return unknown error for unrecognized variant', () => {
+			// @ts-expect-error testing unknown error variant
+			const err = mapSignOnramperWidgetUrlV2Error({ SomeOther: null });
+
+			expect(err).toBeInstanceOf(CanisterInternalError);
+			expect(err.message).toBe('Unknown SignOnramperWidgetUrlV2Error');
 		});
 	});
 });

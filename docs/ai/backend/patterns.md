@@ -79,6 +79,19 @@ in the same PR — that's the
   itself (HTTP outcall data, merged lists, server-set fields) must pass
   `Validate` before it is written. See `update_price` in
   [`exchange/mod.rs`](../../../src/backend/src/exchange/mod.rs).
+- **A stricter rule goes on the write path.** A tighter `Validate` on a type
+  that is read back from stable memory would make the values saved before it
+  unreadable. Check new values where they are saved instead:
+  `UpdateContactRequest::validate` for contact addresses,
+  `ErcTokenId::is_hex_address` in `set_custom_token` /
+  `set_many_custom_tokens` for EVM token addresses.
+- **Bound what one user stores in total, not only each item.** Limits per
+  item multiply with the number of items. Check the whole list as it will be
+  written, the stored and the incoming items together, before writing it:
+  `validate_allowed_external_content_source_url_total` in
+  [`token/service.rs`](../../../src/backend/src/token/service.rs) enforces
+  `MAX_EXTERNAL_CONTENT_SOURCE_URL_BYTES_PER_USER` and is passed as the
+  `check_list` argument of `add_to_user_token`.
 - **Keys must decode cheaply.** A `StableBTreeMap` decodes every key it
   compares, so a lookup decodes a few keys in every node on its path.
   Write a key's bytes by hand, as `StoredTokenId` and
@@ -147,6 +160,44 @@ principals, and principals cost nothing to make, so:
 - A value that is the same for every caller is cached after the first call and
   gets an ordinary per-caller `RateLimiter`: `get_personal_notes_vetkey_public_key`,
   `get_tip_vetkey_public_key`.
+- An anonymous update whose call only looks up a code that cannot be guessed
+  and removes at most what that code names gets no limiter. Every anonymous
+  caller is the same principal, so a limit there is one budget for all of
+  them, which any caller could use up for everyone holding a code. Example:
+  `consume_personal_note_share`.
+- Size a per-caller limit by the wallet's own peak, and have the wallet load
+  what several loaders need once per action: after a token save,
+  `reloadAllCustomTokens` loads the custom token list once for every
+  standard, and `LIST_CUSTOM_TOKENS_RATE_LIMITER` allows 120 calls a minute.
+  An endpoint whose interface has no error to return traps when its limiter
+  turns a call away; the refused call is not counted (`list_custom_tokens`).
+  A call such an endpoint turns down after the limiter counted it is answered
+  with `ic_cdk::api::msg_reject` from a `manual_reply = true` endpoint: unlike
+  a trap, a reject keeps the count, and the Candid signature stays as it is
+  (`set_custom_token` with `reply_or_reject`).
+
+## Ingress inspection — refuse before the canister pays
+
+The canister pays to accept an ingress message, more for a larger one, before
+the guard runs. `inspect_message` in [`lib.rs`](../../../src/backend/src/lib.rs)
+runs before that at no cost to the canister. It refuses, by the rules in
+[`shared::ingress`](../../../src/shared/src/ingress.rs):
+
+- the anonymous principal, except on `ANONYMOUS_METHODS`, the endpoints
+  without a guard;
+- an argument above `MAX_INGRESS_ARG_BYTES` (160 KiB), on any method.
+
+An endpoint without a guard goes into `ANONYMOUS_METHODS`. An endpoint whose
+valid requests can exceed the cap should take smaller requests (pages,
+batches): the frontend's `splitByBackendArgBytes` splits a batch until each
+call fits, so the largest valid item has to fit on its own, as the transaction
+and custom-token tests check. If an endpoint can't take smaller requests, raise
+the cap together with a test that encodes its largest valid request, as the
+contact test does.
+
+Keep the guards: inspection runs on one node only and never for calls from
+other canisters. It doesn't check registration either, because that node may
+not yet have applied a user's sign-up.
 
 ## Endpoint shape
 
@@ -215,10 +266,11 @@ is nothing to match it against.
   follow it: the same stamp **and** the same `to` account. A transfer to
   another account is a new transaction, so the first payout and the second
   would both execute. Tips hand a claim left without an answer to its own
-  claimer only (`TipRecord::is_claimable_by`), and only while the ledger can
-  still deduplicate the retry: past `TIP_PAYOUT_DEDUP_WINDOW_NS` such a claim is
-  not retried at all, since a fresh stamp would make it a new transaction
-  (`TipRecord::is_claimable`).
+  claimer only (`TipRecord::is_claimable_by`). Past
+  `TIP_PAYOUT_DEDUP_WINDOW_NS` its retry carries a fresh stamp and is a new
+  transaction, which the allowance below keeps from paying twice; a refusal for
+  a used-up allowance then ends the tip, since nothing is left to pay out
+  (`TipRecord::returned_to_unanswered_claim`).
 - Deduplication narrows the ambiguous window; it does not replace the invariant
   that makes a second payout impossible. For tips that is the allowance covering
   exactly one payout. Keep both.
@@ -242,6 +294,16 @@ answers when it likes and with what it likes, so:
 
 - Use `Call::bounded_wait` with a deadline of its own, well below the 300 s
   default. The deadline bounds how long one call holds its reservation.
+  Shorten it as the calls open at once near their cap, gradually rather than
+  in one step, so places come back sooner when they are scarce.
+- Stop calling a canister that missed a deadline for a while, and turn its
+  requests away before any call: a minute the first time, twice as long after
+  each further miss, with misses by calls sent before the pause began counting
+  as one. An answer an hour after the pause last changed halves it, so a
+  canister that recovers, as after a subnet upgrade, is soon back to a short
+  pause. Cap the pause well inside any window in which a request must still be
+  retried, such as the ledger's window for recognising a payout it already
+  holds, or the pause alone can close it.
 - Cap how many such calls are open at once, and turn a request away before its
   call leaves the canister when the cap is reached. How many calls are open
   follows the request rate, so only a cap bounds what is held in total.
@@ -266,7 +328,8 @@ two quotas in [`tips/icrc2.rs`](../../../src/backend/src/tips/icrc2.rs).
 `MAX_OPEN_TIP_LEDGER_CALLS` and every other ledger another, so at most twice
 that is open in total, and holds only unlisted ledgers to
 `MAX_OPEN_CALLS_PER_TIP_LEDGER`. Both caps are in
-[`shared::types::tip`](../../../src/shared/src/types/tip.rs).
+[`shared::types::tip`](../../../src/shared/src/types/tip.rs). The deadline per
+call is `ledger_call_timeout_seconds`, and `LedgerPauses` keeps the pauses.
 
 ## Threshold signatures — chain-fusion signer only
 
@@ -339,6 +402,12 @@ that is open in total, and holds only unlisted ledgers to
     `QUEUED_FOR_REFRESH`).
   - A refresh fetches the native tokens and the custom tokens as two groups
     and caches each as soon as its own lookups return.
+  - **Contract addresses** are looked up once each. An EVM address names the
+    same contract in any case, so the refresh asks for it in lower case and
+    gives its price to every token saved under it; a Solana mint is matched
+    exactly, since case is part of a base58 address. The addresses go into
+    the lookup URLs as they are, so the refresh leaves out an EVM address
+    that is not `0x` followed by 40 hex digits (`ErcTokenId::is_hex_address`).
   - `get_exchange_rate(TokenId)` is a legacy cache-only query for callers
     that already know the token ID and do not need activation or freshness.
 

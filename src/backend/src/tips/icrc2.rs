@@ -45,8 +45,11 @@ use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
 };
 
-use candid::{decode_one_with_config, CandidType, DecoderConfig, Deserialize, Nat, Principal};
-use ic_cdk::call::{Call, CallFailed, RejectCode};
+use candid::{
+    decode_one_with_config, utils::ArgumentEncoder, CandidType, DecoderConfig, Deserialize, Nat,
+    Principal,
+};
+use ic_cdk::call::{Call, CallFailed, RejectCode, Response};
 // Re-exported so callers keep importing the ledger shapes from the module that
 // speaks to the ledger.
 pub use icrc_ledger_types::{
@@ -230,14 +233,21 @@ pub struct LedgerCallSlot {
 }
 
 impl LedgerCallSlot {
-    /// Takes a place for `caller`'s request to `ledger`.
+    /// Takes a place for `caller`'s request to `ledger` at `now_ns`.
     ///
     /// # Errors
     /// A [`RateLimitError`] when every place in `ledger`'s share is taken, or
     /// every place for `ledger`, naming that cap and, as the window, the longest
     /// a place can stay taken: two call deadlines, because a create keeps its
-    /// place across its fee and allowance reads.
-    pub fn acquire(caller: Principal, ledger: Principal) -> Result<Self, RateLimitError> {
+    /// place across its fee and allowance reads. While `ledger` is paused (see
+    /// [`LedgerPauses`]), a [`RateLimitError`] that allows no call and names how
+    /// long the pause still runs; nothing is taken and nothing is called.
+    pub fn acquire(
+        caller: Principal,
+        ledger: Principal,
+        now_ns: u64,
+    ) -> Result<Self, RateLimitError> {
+        refuse_while_paused(&ledger, caller, now_ns)?;
         let turned_away = |max_calls| RateLimitError {
             max_calls,
             window_ns: 2 * u64::from(LEDGER_CALL_TIMEOUT_SECONDS) * 1_000_000_000,
@@ -264,6 +274,22 @@ impl LedgerCallSlot {
             Ok(Self { ledger, share })
         })
     }
+
+    /// Checks again that this place's ledger is not paused, before a call that
+    /// follows an await: the ledger may have been paused in between. Every call
+    /// goes out in the same execution as the check that allows it.
+    ///
+    /// # Errors
+    /// The [`RateLimitError`] [`Self::acquire`] gives for a paused ledger.
+    pub fn check_not_paused(&self, caller: Principal, now_ns: u64) -> Result<(), RateLimitError> {
+        refuse_while_paused(&self.ledger, caller, now_ns)
+    }
+
+    /// How long a call sent now on this place waits for its answer, set by how
+    /// many places its share holds at this moment.
+    fn timeout_seconds(&self) -> u32 {
+        ledger_call_timeout_seconds(self.share.open_calls().with(Cell::get))
+    }
 }
 
 impl Drop for LedgerCallSlot {
@@ -283,6 +309,197 @@ impl Drop for LedgerCallSlot {
             });
         }
     }
+}
+
+/// A [`RateLimitError`] that allows no call, for as long as `ledger` stays paused
+/// at `now_ns`.
+fn refuse_while_paused(
+    ledger: &Principal,
+    caller: Principal,
+    now_ns: u64,
+) -> Result<(), RateLimitError> {
+    match LEDGER_PAUSES.with(|pauses| pauses.borrow().remaining_ns(ledger, now_ns)) {
+        Some(window_ns) => Err(RateLimitError {
+            max_calls: 0,
+            window_ns,
+            caller,
+        }),
+        None => Ok(()),
+    }
+}
+
+/// Up to this many places taken in a share, a call waits the full
+/// [`LEDGER_CALL_TIMEOUT_SECONDS`]: a quarter of them.
+const QUIET_SHARE_CALLS: u32 = MAX_OPEN_TIP_LEDGER_CALLS / 4;
+
+/// From this many places taken in a share, a call waits only
+/// [`BUSY_LEDGER_CALL_TIMEOUT_SECONDS`]: three quarters of them.
+const BUSY_SHARE_CALLS: u32 = (MAX_OPEN_TIP_LEDGER_CALLS * 3).div_ceil(4);
+
+/// The wait for a call sent while its share is busy.
+const BUSY_LEDGER_CALL_TIMEOUT_SECONDS: u32 = 10;
+
+/// How long a call waits for its answer when `open` places are taken in its
+/// share: the full [`LEDGER_CALL_TIMEOUT_SECONDS`] while the share is quiet, so
+/// a slow but working ledger still answers in time, and less as it fills, so
+/// places come back sooner when they are scarce. The wait drops gradually rather
+/// than in one step, so keeping the count just below a step gains nothing.
+fn ledger_call_timeout_seconds(open: u32) -> u32 {
+    if open <= QUIET_SHARE_CALLS {
+        LEDGER_CALL_TIMEOUT_SECONDS
+    } else if open >= BUSY_SHARE_CALLS {
+        BUSY_LEDGER_CALL_TIMEOUT_SECONDS
+    } else {
+        let range = LEDGER_CALL_TIMEOUT_SECONDS - BUSY_LEDGER_CALL_TIMEOUT_SECONDS;
+        LEDGER_CALL_TIMEOUT_SECONDS
+            - range * (open - QUIET_SHARE_CALLS) / (BUSY_SHARE_CALLS - QUIET_SHARE_CALLS)
+    }
+}
+
+/// How long a ledger is not called after its first missed deadline.
+const FIRST_LEDGER_PAUSE_NS: u64 = 60 * 1_000_000_000;
+
+/// The longest a ledger is not called, however often it missed. It stays well
+/// inside `TIP_PAYOUT_DEDUP_WINDOW_NS`, so a payout with no answer can still be
+/// retried several times inside its window once its ledger answers again.
+const MAX_LEDGER_PAUSE_NS: u64 = 4 * 60 * 60 * 1_000_000_000;
+
+/// An answer halves a ledger's pause once it has stood this long unchanged.
+const LEDGER_PAUSE_HALVING_AFTER_NS: u64 = 60 * 60 * 1_000_000_000;
+
+/// How many ledgers outside [`LISTED_TIP_LEDGERS`] [`LedgerPauses`] keeps
+/// before it drops the oldest, for the same reason as [`MAX_REFUSED_LEDGERS`].
+/// A listed ledger's pause is never dropped this way, so no number of other
+/// ledgers can cut it short.
+const MAX_PAUSED_LEDGERS: usize = 50_000;
+
+/// A ledger's pause: the last one, and what the next one would be.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct LedgerPause {
+    /// How long the latest pause runs.
+    length_ns: u64,
+    /// When the latest pause began. A miss by a call sent before this belongs
+    /// to the outage that started it.
+    started_at_ns: u64,
+    /// When `length_ns` last changed.
+    changed_at_ns: u64,
+}
+
+impl LedgerPause {
+    const fn until_ns(&self) -> u64 {
+        self.started_at_ns.saturating_add(self.length_ns)
+    }
+}
+
+thread_local! {
+    /// On the heap, like [`REFUSED_LEDGERS`]: an upgrade clears every pause.
+    static LEDGER_PAUSES: RefCell<LedgerPauses> = const { RefCell::new(LedgerPauses::new()) };
+}
+
+/// Ledgers that missed a call's deadline, and for how long none of their calls
+/// is made.
+///
+/// A missed deadline pauses the ledger for [`FIRST_LEDGER_PAUSE_NS`], and every
+/// further miss doubles it, up to [`MAX_LEDGER_PAUSE_NS`]. While a ledger is
+/// paused, a create or claim on it is turned away before any call, so a ledger
+/// that does not answer holds open calls for one deadline at a time rather than
+/// for as long as requests keep coming. Calls sent before a pause began that
+/// miss too are the same outage and change nothing. An answered call halves the
+/// pause once it has stood an hour unchanged, and a ledger back below the first
+/// pause is forgotten, so a ledger that recovers from a subnet upgrade returns
+/// to a short pause.
+struct LedgerPauses {
+    by_ledger: BTreeMap<Principal, LedgerPause>,
+    /// The paused ledgers outside [`LISTED_TIP_LEDGERS`], oldest first.
+    oldest_first: VecDeque<Principal>,
+}
+
+impl LedgerPauses {
+    const fn new() -> Self {
+        Self {
+            by_ledger: BTreeMap::new(),
+            oldest_first: VecDeque::new(),
+        }
+    }
+
+    /// How long `ledger` stays paused from `now_ns`, if it is paused.
+    fn remaining_ns(&self, ledger: &Principal, now_ns: u64) -> Option<u64> {
+        let until_ns = self.by_ledger.get(ledger)?.until_ns();
+        (until_ns > now_ns).then(|| until_ns - now_ns)
+    }
+
+    /// A call to `ledger` sent at `sent_at_ns` missed its deadline at `now_ns`.
+    fn missed(&mut self, ledger: Principal, sent_at_ns: u64, now_ns: u64) {
+        if let Some(pause) = self.by_ledger.get_mut(&ledger) {
+            // Strictly later: a call sent in the round the pause began, before it
+            // did, has the same time, and no call is sent once it has begun.
+            if sent_at_ns > pause.started_at_ns {
+                pause.length_ns = pause.length_ns.saturating_mul(2).min(MAX_LEDGER_PAUSE_NS);
+                pause.started_at_ns = now_ns;
+                pause.changed_at_ns = now_ns;
+            }
+            return;
+        }
+        let listed = Share::of(&ledger) == Share::Listed;
+        if !listed && self.oldest_first.len() >= MAX_PAUSED_LEDGERS {
+            if let Some(oldest) = self.oldest_first.pop_front() {
+                self.by_ledger.remove(&oldest);
+            }
+        }
+        self.by_ledger.insert(
+            ledger,
+            LedgerPause {
+                length_ns: FIRST_LEDGER_PAUSE_NS,
+                started_at_ns: now_ns,
+                changed_at_ns: now_ns,
+            },
+        );
+        if !listed {
+            self.oldest_first.push_back(ledger);
+        }
+    }
+
+    /// A call to `ledger` was answered at `now_ns`.
+    fn answered(&mut self, ledger: &Principal, now_ns: u64) {
+        let Some(pause) = self.by_ledger.get_mut(ledger) else {
+            return;
+        };
+        if now_ns.saturating_sub(pause.changed_at_ns) < LEDGER_PAUSE_HALVING_AFTER_NS {
+            return;
+        }
+        if pause.length_ns / 2 >= FIRST_LEDGER_PAUSE_NS {
+            pause.length_ns /= 2;
+            pause.changed_at_ns = now_ns;
+        } else {
+            self.by_ledger.remove(ledger);
+            self.oldest_first.retain(|kept| kept != ledger);
+        }
+    }
+}
+
+/// Sends `method` to the ledger of `slot`, waiting as long as
+/// [`LedgerCallSlot::timeout_seconds`] says, and tells [`LedgerPauses`] whether
+/// the ledger answered or missed the deadline. A call the system rejects before
+/// the ledger could answer is neither.
+async fn call_ledger<A: ArgumentEncoder>(
+    slot: &LedgerCallSlot,
+    method: &str,
+    args: &A,
+) -> Result<Response, CallFailed> {
+    let sent_at_ns = ic_cdk::api::time();
+    let result = Call::bounded_wait(slot.ledger, method)
+        .change_timeout(slot.timeout_seconds())
+        .with_args(args)
+        .await;
+    let now_ns = ic_cdk::api::time();
+    match &result {
+        Ok(_) => LEDGER_PAUSES.with(|pauses| pauses.borrow_mut().answered(&slot.ledger, now_ns)),
+        Err(err) if is_unresolved(err) => LEDGER_PAUSES.with(|pauses| {
+            pauses.borrow_mut().missed(slot.ledger, sent_at_ns, now_ns);
+        }),
+        Err(_) => {}
+    }
+    result
 }
 
 /// The largest reply a call to a sender's ledger may bring back.
@@ -405,11 +622,10 @@ where
 /// Returns the ledger's own message when the call fails or cannot be decoded,
 /// and a message of its own when the ledger is refused or its reply is over
 /// [`MAX_LEDGER_REPLY_BYTES`].
-pub async fn fee(ledger: Principal) -> Result<Nat, String> {
+pub async fn fee(slot: &LedgerCallSlot) -> Result<Nat, String> {
+    let ledger = slot.ledger;
     ensure_not_refused(ledger, "icrc1_fee")?;
-    let response = Call::bounded_wait(ledger, "icrc1_fee")
-        .change_timeout(LEDGER_CALL_TIMEOUT_SECONDS)
-        .with_args(&())
+    let response = call_ledger(slot, "icrc1_fee", &())
         .await
         .map_err(|err| format!("icrc1_fee call failed: {err:?}"))?;
     check_reply_size(ledger, "icrc1_fee", response.len())?;
@@ -422,11 +638,10 @@ pub async fn fee(ledger: Principal) -> Result<Nat, String> {
 /// Returns the ledger's own message when the call fails or cannot be decoded,
 /// and a message of its own when the ledger is refused or its reply is over
 /// [`MAX_LEDGER_REPLY_BYTES`].
-pub async fn allowance(ledger: Principal, args: AllowanceArgs) -> Result<Allowance, String> {
+pub async fn allowance(slot: &LedgerCallSlot, args: AllowanceArgs) -> Result<Allowance, String> {
+    let ledger = slot.ledger;
     ensure_not_refused(ledger, "icrc2_allowance")?;
-    let response = Call::bounded_wait(ledger, "icrc2_allowance")
-        .change_timeout(LEDGER_CALL_TIMEOUT_SECONDS)
-        .with_args(&(args,))
+    let response = call_ledger(slot, "icrc2_allowance", &(args,))
         .await
         .map_err(|err| format!("icrc2_allowance call failed: {err:?}"))?;
     check_reply_size(ledger, "icrc2_allowance", response.len())?;
@@ -434,8 +649,9 @@ pub async fn allowance(ledger: Principal, args: AllowanceArgs) -> Result<Allowan
         .map_err(|err| format!("icrc2_allowance decode failed: {err:?}"))
 }
 
-/// How long a call to the sender's ledger waits for an answer: the two reads at
-/// creation and the payout alike. For the payout, this is when its outcome
+/// How long a call to the sender's ledger waits for an answer at most: the two
+/// reads at creation and the payout alike, while its share is quiet (see
+/// [`ledger_call_timeout_seconds`]). For the payout, this is when its outcome
 /// counts as unknown.
 ///
 /// A cross-subnet ledger call takes seconds, so thirty is roughly ten times what
@@ -470,13 +686,12 @@ const LEDGER_CALL_TIMEOUT_SECONDS: u32 = 30;
 /// ledger rejection or transport failure, and for a ledger that is refused or
 /// whose reply is over [`MAX_LEDGER_REPLY_BYTES`].
 pub async fn transfer_from(
-    ledger: Principal,
+    slot: &LedgerCallSlot,
     args: TransferFromArgs,
 ) -> Result<Nat, TransferFromCallError> {
+    let ledger = slot.ledger;
     ensure_not_refused(ledger, "icrc2_transfer_from").map_err(TransferFromCallError::Failed)?;
-    let response = Call::bounded_wait(ledger, "icrc2_transfer_from")
-        .change_timeout(LEDGER_CALL_TIMEOUT_SECONDS)
-        .with_args(&(args,))
+    let response = call_ledger(slot, "icrc2_transfer_from", &(args,))
         .await
         .map_err(|err| {
             let msg = format!("icrc2_transfer_from call failed: {err:?}");
@@ -505,8 +720,14 @@ mod tests {
     use candid::{encode_args, encode_one};
     use ic_cdk::call::{CallPerformFailed, CallRejected, InsufficientLiquidCycleBalance};
     use pretty_assertions::assert_eq;
+    use shared::types::tip::TIP_PAYOUT_DEDUP_WINDOW_NS;
 
     use super::*;
+
+    /// A place at time 0, with no ledger paused.
+    fn take(caller: Principal, ledger: Principal) -> Result<LedgerCallSlot, RateLimitError> {
+        LedgerCallSlot::acquire(caller, ledger, 0)
+    }
 
     fn nat(value: u64) -> Nat {
         Nat::from(value)
@@ -655,11 +876,11 @@ mod tests {
         // A ledger of its own for every place, so the cap per ledger stays out of the way.
         let ledger = |i: u32| Principal::from_slice(&(1_000 + i).to_be_bytes());
         let mut held: Vec<LedgerCallSlot> = (0..MAX_OPEN_TIP_LEDGER_CALLS)
-            .map(|i| LedgerCallSlot::acquire(caller, ledger(i)).expect("a place below the cap"))
+            .map(|i| take(caller, ledger(i)).expect("a place below the cap"))
             .collect();
 
         assert_eq!(
-            LedgerCallSlot::acquire(caller, ledger(MAX_OPEN_TIP_LEDGER_CALLS)).err(),
+            take(caller, ledger(MAX_OPEN_TIP_LEDGER_CALLS)).err(),
             Some(RateLimitError {
                 max_calls: MAX_OPEN_TIP_LEDGER_CALLS,
                 window_ns: 60_000_000_000,
@@ -670,7 +891,7 @@ mod tests {
         held.pop();
 
         assert!(
-            LedgerCallSlot::acquire(caller, ledger(MAX_OPEN_TIP_LEDGER_CALLS)).is_ok(),
+            take(caller, ledger(MAX_OPEN_TIP_LEDGER_CALLS)).is_ok(),
             "a place handed back is free for the next request"
         );
     }
@@ -683,11 +904,11 @@ mod tests {
         let ledger = Principal::from_slice(&[9]);
         let other = Principal::from_slice(&[10]);
         let mut held: Vec<LedgerCallSlot> = (0..MAX_OPEN_CALLS_PER_TIP_LEDGER)
-            .map(|_| LedgerCallSlot::acquire(caller, ledger).expect("a place below its cap"))
+            .map(|_| take(caller, ledger).expect("a place below its cap"))
             .collect();
 
         assert_eq!(
-            LedgerCallSlot::acquire(caller, ledger).err(),
+            take(caller, ledger).err(),
             Some(RateLimitError {
                 max_calls: MAX_OPEN_CALLS_PER_TIP_LEDGER,
                 window_ns: 60_000_000_000,
@@ -695,12 +916,12 @@ mod tests {
             })
         );
         assert!(
-            LedgerCallSlot::acquire(caller, other).is_ok(),
+            take(caller, other).is_ok(),
             "another ledger is not held back"
         );
 
         held.pop();
-        let again = LedgerCallSlot::acquire(caller, ledger);
+        let again = take(caller, ledger);
         assert!(again.is_ok(), "a place handed back is free again");
 
         drop(again);
@@ -731,18 +952,18 @@ mod tests {
         let listed = Principal::from_text(LISTED_TIP_LEDGERS[0]).unwrap();
 
         let _unlisted_places: Vec<LedgerCallSlot> = (0..MAX_OPEN_TIP_LEDGER_CALLS)
-            .map(|i| LedgerCallSlot::acquire(caller, unlisted(i)).expect("a place below the cap"))
+            .map(|i| take(caller, unlisted(i)).expect("a place below the cap"))
             .collect();
         assert!(
-            LedgerCallSlot::acquire(caller, unlisted(MAX_OPEN_TIP_LEDGER_CALLS)).is_err(),
+            take(caller, unlisted(MAX_OPEN_TIP_LEDGER_CALLS)).is_err(),
             "the other share is full"
         );
 
         let mut listed_places: Vec<LedgerCallSlot> = (0..MAX_OPEN_TIP_LEDGER_CALLS)
-            .map(|_| LedgerCallSlot::acquire(caller, listed).expect("a place in the listed share"))
+            .map(|_| take(caller, listed).expect("a place in the listed share"))
             .collect();
         assert_eq!(
-            LedgerCallSlot::acquire(caller, listed).err(),
+            take(caller, listed).err(),
             Some(RateLimitError {
                 max_calls: MAX_OPEN_TIP_LEDGER_CALLS,
                 window_ns: 60_000_000_000,
@@ -753,7 +974,7 @@ mod tests {
 
         listed_places.pop();
         assert!(
-            LedgerCallSlot::acquire(caller, listed).is_ok(),
+            take(caller, listed).is_ok(),
             "a place handed back is free again"
         );
         assert!(
@@ -890,5 +1111,230 @@ mod tests {
 
         let payout = followed_by_long_empty_vector(Ok::<Nat, TransferFromError>(nat(1)));
         assert!(decode_reply::<Result<Nat, TransferFromError>>(&payout).is_err_and(stopped));
+    }
+
+    const ONE_SEC: u64 = 1_000_000_000;
+    const ONE_MIN: u64 = 60 * ONE_SEC;
+    const ONE_HOUR: u64 = 60 * ONE_MIN;
+
+    #[test]
+    fn a_calls_wait_drops_from_thirty_to_ten_seconds_as_its_share_fills() {
+        assert_eq!((QUIET_SHARE_CALLS, BUSY_SHARE_CALLS), (12, 38));
+        let waits: Vec<u32> = [0, 12, 13, 25, 37, 38, MAX_OPEN_TIP_LEDGER_CALLS]
+            .into_iter()
+            .map(ledger_call_timeout_seconds)
+            .collect();
+        assert_eq!(waits, vec![30, 30, 30, 20, 11, 10, 10]);
+    }
+
+    #[test]
+    fn a_missed_deadline_pauses_the_ledger_and_each_further_miss_doubles_it() {
+        let ledger = Principal::from_slice(&[21]);
+        let mut pauses = LedgerPauses::new();
+
+        pauses.missed(ledger, 0, 10 * ONE_SEC);
+        assert_eq!(pauses.remaining_ns(&ledger, 10 * ONE_SEC), Some(ONE_MIN));
+        assert_eq!(pauses.remaining_ns(&ledger, 10 * ONE_SEC + ONE_MIN), None);
+
+        let next = 2 * ONE_MIN;
+        pauses.missed(ledger, next, next + 10 * ONE_SEC);
+        assert_eq!(
+            pauses.remaining_ns(&ledger, next + 10 * ONE_SEC),
+            Some(2 * ONE_MIN)
+        );
+        assert_eq!(
+            pauses.remaining_ns(&Principal::from_slice(&[22]), next),
+            None,
+            "other ledgers are not paused"
+        );
+    }
+
+    #[test]
+    fn misses_by_calls_sent_before_a_pause_began_count_as_one() {
+        let ledger = Principal::from_slice(&[21]);
+        let mut pauses = LedgerPauses::new();
+
+        pauses.missed(ledger, 0, 10 * ONE_SEC);
+        pauses.missed(ledger, 5 * ONE_SEC, 12 * ONE_SEC);
+        pauses.missed(ledger, 9 * ONE_SEC, 19 * ONE_SEC);
+        // Sent in the round the pause began, before it did: the same instant.
+        pauses.missed(ledger, 10 * ONE_SEC, 20 * ONE_SEC);
+        assert_eq!(
+            pauses.remaining_ns(&ledger, 12 * ONE_SEC),
+            Some(ONE_MIN - 2 * ONE_SEC),
+            "still the first pause, from the first miss"
+        );
+    }
+
+    #[test]
+    fn an_answer_halves_a_pause_only_an_hour_after_it_last_changed() {
+        let ledger = Principal::from_slice(&[21]);
+        let mut pauses = LedgerPauses::new();
+        // Three misses, each after the pause before it: 1, 2, then 4 minutes.
+        let mut now = 0;
+        for _ in 0..3 {
+            pauses.missed(ledger, now, now);
+            now += ONE_HOUR / 4;
+        }
+        let changed = ONE_HOUR / 2;
+        let length = |pauses: &LedgerPauses| pauses.by_ledger.get(&ledger).map(|p| p.length_ns);
+        assert_eq!(length(&pauses), Some(4 * ONE_MIN));
+
+        pauses.answered(&ledger, changed + ONE_HOUR - 1);
+        assert_eq!(length(&pauses), Some(4 * ONE_MIN), "not within the hour");
+        pauses.answered(&ledger, changed + ONE_HOUR);
+        assert_eq!(length(&pauses), Some(2 * ONE_MIN));
+        pauses.answered(&ledger, changed + ONE_HOUR + ONE_SEC);
+        assert_eq!(length(&pauses), Some(2 * ONE_MIN), "one step an hour");
+        pauses.answered(&ledger, changed + 2 * ONE_HOUR);
+        assert_eq!(length(&pauses), Some(ONE_MIN));
+        pauses.answered(&ledger, changed + 3 * ONE_HOUR);
+        assert_eq!(
+            length(&pauses),
+            None,
+            "back below the first pause, forgotten"
+        );
+        assert!(pauses.oldest_first.is_empty());
+    }
+
+    /// The cap is not a power of two minutes, so halving from it does not land
+    /// on one minute; a pause never drops below it, and is then forgotten.
+    #[test]
+    fn a_pause_recovers_from_the_cap_to_nothing() {
+        let ledger = Principal::from_slice(&[21]);
+        let mut pauses = LedgerPauses::new();
+        let mut now = 0;
+        while pauses.by_ledger.get(&ledger).map(|p| p.length_ns) != Some(MAX_LEDGER_PAUSE_NS) {
+            pauses.missed(ledger, now, now);
+            now += 2 * MAX_LEDGER_PAUSE_NS;
+        }
+
+        while let Some(pause) = pauses.by_ledger.get(&ledger).copied() {
+            assert!(pause.length_ns >= FIRST_LEDGER_PAUSE_NS, "{pause:?}");
+            now += LEDGER_PAUSE_HALVING_AFTER_NS;
+            pauses.answered(&ledger, now);
+        }
+
+        pauses.missed(ledger, now, now);
+        assert_eq!(
+            pauses.by_ledger.get(&ledger).map(|p| p.length_ns),
+            Some(FIRST_LEDGER_PAUSE_NS),
+            "the next miss starts over at the first pause"
+        );
+    }
+
+    #[test]
+    fn a_pause_stops_growing_at_the_cap() {
+        let ledger = Principal::from_slice(&[21]);
+        let mut pauses = LedgerPauses::new();
+        let mut now = 0;
+        for _ in 0..20 {
+            pauses.missed(ledger, now, now);
+            now += 2 * MAX_LEDGER_PAUSE_NS;
+        }
+        assert_eq!(
+            pauses.by_ledger.get(&ledger).map(|p| p.length_ns),
+            Some(MAX_LEDGER_PAUSE_NS)
+        );
+    }
+
+    /// A payout with no answer can be retried only inside
+    /// `TIP_PAYOUT_DEDUP_WINDOW_NS`. A ledger paused at the cap, whose every call
+    /// misses, is still called at least once a cap until that window closes, so a
+    /// retry gets through once the ledger answers again.
+    #[test]
+    fn a_ledger_paused_at_the_cap_leaves_room_to_retry_a_payout_in_doubt() {
+        let ledger = Principal::from_slice(&[21]);
+        let mut pauses = LedgerPauses::new();
+        let mut now = 0;
+        while pauses.by_ledger.get(&ledger).map(|p| p.length_ns) != Some(MAX_LEDGER_PAUSE_NS) {
+            pauses.missed(ledger, now, now);
+            now += 2 * MAX_LEDGER_PAUSE_NS;
+        }
+
+        let paid_at = now;
+        let window_closes_at = paid_at + TIP_PAYOUT_DEDUP_WINDOW_NS;
+        pauses.missed(ledger, paid_at, paid_at);
+        let mut last_call = paid_at;
+        let mut calls = 0;
+        loop {
+            let next_call = last_call + pauses.remaining_ns(&ledger, last_call).unwrap_or(0);
+            if next_call >= window_closes_at {
+                break;
+            }
+            assert!(next_call - last_call <= MAX_LEDGER_PAUSE_NS);
+            calls += 1;
+            pauses.missed(ledger, next_call, next_call);
+            last_call = next_call;
+        }
+
+        assert!(calls >= 4, "{calls} calls inside the window");
+        assert!(window_closes_at - last_call <= MAX_LEDGER_PAUSE_NS);
+    }
+
+    #[test]
+    fn paused_ledgers_keep_the_latest_up_to_the_cap() {
+        let ledger = |i: usize| Principal::from_slice(&(i as u64).to_be_bytes());
+        let mut pauses = LedgerPauses::new();
+        for i in 0..=MAX_PAUSED_LEDGERS {
+            pauses.missed(ledger(i), 0, 0);
+        }
+        assert_eq!(pauses.by_ledger.len(), MAX_PAUSED_LEDGERS);
+        assert_eq!(pauses.remaining_ns(&ledger(0), 0), None, "the oldest went");
+        assert!(pauses
+            .remaining_ns(&ledger(MAX_PAUSED_LEDGERS), 0)
+            .is_some());
+    }
+
+    #[test]
+    fn a_listed_ledgers_pause_is_never_dropped_for_other_ledgers() {
+        let ledger = |i: usize| Principal::from_slice(&(i as u64).to_be_bytes());
+        let listed = Principal::from_text(LISTED_TIP_LEDGERS[0]).unwrap();
+        let mut pauses = LedgerPauses::new();
+        pauses.missed(listed, 0, 0);
+        for i in 0..=MAX_PAUSED_LEDGERS {
+            pauses.missed(ledger(i), 0, 0);
+        }
+        assert!(
+            pauses.remaining_ns(&listed, 0).is_some(),
+            "the listed ledger is still paused"
+        );
+        assert_eq!(pauses.oldest_first.len(), MAX_PAUSED_LEDGERS);
+        assert_eq!(pauses.by_ledger.len(), MAX_PAUSED_LEDGERS + 1);
+        assert_eq!(
+            pauses.remaining_ns(&ledger(0), 0),
+            None,
+            "the oldest other ledger went"
+        );
+    }
+
+    #[test]
+    fn a_paused_ledger_is_turned_away_before_a_place_is_taken() {
+        let caller = Principal::from_slice(&[7]);
+        let ledger = Principal::from_slice(&[21]);
+        let taken_before = take(caller, ledger).expect("a place before the pause");
+        LEDGER_PAUSES.with(|pauses| pauses.borrow_mut().missed(ledger, 0, 0));
+        assert!(
+            taken_before.check_not_paused(caller, 20 * ONE_SEC).is_err(),
+            "a place taken before the pause allows no further call during it"
+        );
+        drop(taken_before);
+
+        assert_eq!(
+            LedgerCallSlot::acquire(caller, ledger, 20 * ONE_SEC).err(),
+            Some(RateLimitError {
+                max_calls: 0,
+                window_ns: 40 * ONE_SEC,
+                caller,
+            }),
+            "no call allowed for the rest of the pause"
+        );
+        assert_eq!(OPEN_UNLISTED_LEDGER_CALLS.with(Cell::get), 0);
+        assert!(OPEN_CALLS_PER_LEDGER.with(|per_ledger| per_ledger.borrow().is_empty()));
+
+        assert!(
+            LedgerCallSlot::acquire(caller, ledger, ONE_MIN).is_ok(),
+            "called again once the pause is over"
+        );
     }
 }

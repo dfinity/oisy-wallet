@@ -15,9 +15,9 @@
 		},
 		"cards": {
 			"liquidium": {
-				"title": "",
-				"description": "",
-				"action": ""
+				"title": "Liquidium",
+				"description": "Pożycz USDC, USDT, BTC lub SOL pod zastaw dostarczonego zabezpieczenia.",
+				"action": "Pożycz"
 			}
 		},
 		"provider_unavailable": {
@@ -555,9 +555,9 @@
 				"description": ""
 			},
 			"liquidium": {
-				"name": "",
-				"one_liner": "",
-				"description": ""
+				"name": "Liquidium",
+				"one_liner": "Pożyczaj i udzielaj pożyczek natywnego Bitcoina i Solany pod zastaw USDT.",
+				"description": "Liquidium to zdecentralizowany protokół pożyczkowy cross-chain. Obsługuje Bitcoin, Ethereum, Internet Computer i Solanę, a także USDC i USDT na Ethereum. W przeciwieństwie do tradycyjnych protokołów DeFi Liquidium pozwala ci użyć zabezpieczenia na jednym łańcuchu, aby pożyczyć na innym, bez scentralizowanych mostów czy tokenów wrapped. Chain Fusion bezpiecznie obsługuje operacje cross-chain w tle."
 			},
 			"icpindex": {
 				"name": "",
@@ -1220,6 +1220,7 @@
 			"no_pending_bitcoin_transaction": "Wystąpił błąd podczas ładowania oczekujących transakcji Bitcoin. Spróbuj ponownie później.",
 			"unexpected_utxos_fee": "Podczas obliczania opłaty transakcyjnej wystąpił błąd.",
 			"unable_to_retrieve_amount": "n/d (nie można pobrać)",
+			"scaled_ui_amount_unreadable": "Nie udało się odczytać kwoty $symbol z jego kontraktu.",
 			"ethereum_insufficient_funds": "",
 			"ethereum_out_of_gas": "Wysłanie nie powiodło się, ponieważ wymagało więcej gazu, niż oszacowano. Twoje środki nadal są w portfelu, ale sieć mogła mimo to pobrać opłatę za nieudaną transakcję. Spróbuj ponownie.",
 			"ethereum_out_of_gas_gas": "Wysłany gaz: $gasSent · Potrzebny gaz: $gasNeeded",
@@ -1488,6 +1489,8 @@
 			"swap_button": "Wymień teraz",
 			"swap_is_not_offered": "Ta wymiana nie jest obecnie oferowana.",
 			"icp_swap_pool_paused_info": "ICPSwap wstrzymał pulę dla tej pary. Spróbuj ponownie później.",
+			"oisy_trade_minimum_info": "OISY Trade wymaga co najmniej $amount $symbol.",
+			"oisy_trade_rounding_minimum_info": "Przy obecnych cenach i zaokrągleniu OISY Trade wymaga co najmniej $amount $symbol.",
 			"swap_amount_too_low": "",
 			"swap_amount_too_low_minimum": "",
 			"executing_transaction": "Wykonywanie transakcji...",
@@ -1512,6 +1515,7 @@
 			"best_rate": "Najlepsza stawka",
 			"expected_minimum": "Oczekiwane minimum",
 			"you_receive": "Otrzymasz",
+			"you_receive_estimate": "",
 			"select_swap_provider": "Wybierz dostawcę wymiany",
 			"open_icp_swap": "Otwórz stronę internetową ICP Swap",
 			"open_instructions_link": "Otwórz link z instrukcjami",
@@ -1547,6 +1551,8 @@
 			"near_intents_estimated_time": "",
 			"lifi_route_via": "",
 			"lifi_route_via_estimated_time": "",
+			"rift_route_via": "",
+			"rift_estimate_warning": "",
 			"near_intents_tos": "",
 			"onesec_transfer_fee": "",
 			"onesec_protocol_fee": "",
@@ -1579,6 +1585,12 @@
 			"cannot_save_provider_agreement": "",
 			"swap_refunded": "",
 			"swap_replaced_or_dropped": "",
+			"rift_quote_expired": "",
+			"rift_order_refused": "",
+			"rift_order_unverified": "",
+			"rift_order_in_flight": "",
+			"rift_deposit_expired": "",
+			"rift_order_frozen": "",
 			"swap_expired": "",
 			"near_intents_quote_unverified": "",
 			"near_intents_quote_expired": "",
@@ -2645,7 +2657,8 @@
 				"information": "Polecaj znajomych i zdobywaj bonusowe sprinkles!",
 				"not_referred_yet": "Nie poleciłeś jeszcze nikogo",
 				"referred_amount": "Poleciłeś już $amount osób",
-				"learn_more": "Dowiedz się więcej"
+				"learn_more": "Dowiedz się więcej",
+				"try_again_later": ""
 			},
 			"error": {
 				"loading_referrer_info": "Błąd podczas ładowania informacji o polecającym",
@@ -2907,9 +2920,9 @@
 				"action": "Przejdź do Autopilot"
 			},
 			"liquidium": {
-				"title": "",
-				"description": "",
-				"action": ""
+				"title": "Liquidium",
+				"description": "Pożyczaj swoje aktywa, aby uzyskać zysk, lub pożycz pod ich zastaw.",
+				"action": "Dostarcz i pożycz"
 			}
 		},
 		"card_fields": {
@@ -2958,6 +2971,7 @@
 			"action_repay": "Spłać",
 			"action_withdraw": "Wypłać",
 			"transaction_failed": "Transakcja nie powiodła się",
+			"destination_not_confirmed": "Twoje środki nie zostały wysłane: OISY nie mógł potwierdzić konta Liquidium.",
 			"select_supply_token": "Wybierz token do dostarczenia",
 			"select_borrow_token": "Wybierz token do pożyczenia",
 			"select_withdraw_token": "Wybierz token do wypłaty",

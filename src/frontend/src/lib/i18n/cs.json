@@ -15,9 +15,9 @@
 		},
 		"cards": {
 			"liquidium": {
-				"title": "",
-				"description": "",
-				"action": ""
+				"title": "Liquidium",
+				"description": "Půjč si USDC, USDT, BTC nebo SOL oproti svému poskytnutému zajištění.",
+				"action": "Půjčit si"
 			}
 		},
 		"provider_unavailable": {
@@ -555,9 +555,9 @@
 				"description": ""
 			},
 			"liquidium": {
-				"name": "",
-				"one_liner": "",
-				"description": ""
+				"name": "Liquidium",
+				"one_liner": "Půjčuj si a půjčuj nativní Bitcoin a Solanu oproti USDT.",
+				"description": "Liquidium je decentralizovaný cross-chain lending protokol. Podporuje Bitcoin, Ethereum, Internet Computer a Solanu, stejně jako USDC a USDT na Ethereu. Na rozdíl od tradičních DeFi protokolů ti Liquidium umožňuje použít zajištění na jednom chainu k půjčce na jiném, bez centralizovaných bridge nebo wrapped tokenů. Chain Fusion bezpečně zajišťuje cross-chain operace na pozadí."
 			},
 			"icpindex": {
 				"name": "",
@@ -1220,6 +1220,7 @@
 			"no_pending_bitcoin_transaction": "Při načítání čekajících transakcí Bitcoin došlo k chybě. Zkuste to prosím později.",
 			"unexpected_utxos_fee": "Při výpočtu poplatku za transakci došlo k chybě.",
 			"unable_to_retrieve_amount": "n/a (nelze načíst)",
+			"scaled_ui_amount_unreadable": "Částku $symbol se nepodařilo načíst z jeho smlouvy.",
 			"ethereum_insufficient_funds": "",
 			"ethereum_out_of_gas": "Vaše odeslání selhalo, protože vyžadovalo více gasu, než byl odhad. Vaše prostředky jsou stále ve vaší peněžence, ale síť mohla za neúspěšnou transakci přesto účtovat poplatek. Zkuste to znovu.",
 			"ethereum_out_of_gas_gas": "Odeslaný gas: $gasSent · Potřebný gas: $gasNeeded",
@@ -1488,6 +1489,8 @@
 			"swap_button": "Vyměnit nyní",
 			"swap_is_not_offered": "Tato výměna v současné době není nabízena.",
 			"icp_swap_pool_paused_info": "ICPSwap pozastavil pool pro tento pár. Zkuste to prosím později znovu.",
+			"oisy_trade_minimum_info": "OISY Trade vyžaduje minimálně $amount $symbol.",
+			"oisy_trade_rounding_minimum_info": "Při aktuálních cenách a zaokrouhlení vyžaduje OISY Trade minimálně $amount $symbol.",
 			"swap_amount_too_low": "",
 			"swap_amount_too_low_minimum": "",
 			"executing_transaction": "Provádění transakce...",
@@ -1512,6 +1515,7 @@
 			"best_rate": "Nejlepší kurz",
 			"expected_minimum": "Očekávané minimum",
 			"you_receive": "Obdržíte",
+			"you_receive_estimate": "",
 			"select_swap_provider": "Vybrat poskytovatele výměny",
 			"open_icp_swap": "Otevřít webové stránky ICP Swap",
 			"open_instructions_link": "Otevřít odkaz na pokyny",
@@ -1547,6 +1551,8 @@
 			"near_intents_estimated_time": "",
 			"lifi_route_via": "",
 			"lifi_route_via_estimated_time": "",
+			"rift_route_via": "",
+			"rift_estimate_warning": "",
 			"near_intents_tos": "",
 			"onesec_transfer_fee": "",
 			"onesec_protocol_fee": "",
@@ -1579,6 +1585,12 @@
 			"cannot_save_provider_agreement": "",
 			"swap_refunded": "",
 			"swap_replaced_or_dropped": "",
+			"rift_quote_expired": "",
+			"rift_order_refused": "",
+			"rift_order_unverified": "",
+			"rift_order_in_flight": "",
+			"rift_deposit_expired": "",
+			"rift_order_frozen": "",
 			"swap_expired": "",
 			"near_intents_quote_unverified": "",
 			"near_intents_quote_expired": "",
@@ -2645,7 +2657,8 @@
 				"information": "Doporučte přátele a získejte bonusové sprinkles!",
 				"not_referred_yet": "Zatím jste nikoho nedoporučili",
 				"referred_amount": "Už jste doporučili $amount lidí",
-				"learn_more": "Zjistit více"
+				"learn_more": "Zjistit více",
+				"try_again_later": ""
 			},
 			"error": {
 				"loading_referrer_info": "Chyba při načítání informací o doporučení",
@@ -2907,9 +2920,9 @@
 				"action": "Přejít na Autopilot"
 			},
 			"liquidium": {
-				"title": "",
-				"description": "",
-				"action": ""
+				"title": "Liquidium",
+				"description": "Půjčuj svá aktiva a získávej výnos, nebo si proti nim půjč.",
+				"action": "Poskytnout a půjčit si"
 			}
 		},
 		"card_fields": {
@@ -2958,6 +2971,7 @@
 			"action_repay": "Splatit",
 			"action_withdraw": "Vybrat",
 			"transaction_failed": "Transakce se nezdařila",
+			"destination_not_confirmed": "Tvé prostředky nebyly odeslány: OISY nemohl ověřit účet Liquidium.",
 			"select_supply_token": "Vyber token k poskytnutí",
 			"select_borrow_token": "Vyber token k půjčení",
 			"select_withdraw_token": "Vyber token k výběru",

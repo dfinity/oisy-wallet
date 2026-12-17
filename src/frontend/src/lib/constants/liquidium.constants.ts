@@ -29,6 +29,12 @@ export const LIQUIDIUM_TOP_RATE_CAROUSEL_WAIT_MILLIS = 3_000;
 // allowlists it on their side, so it must stay exactly this value.
 export const LIQUIDIUM_PARTNER_ID = 'oisy';
 
+// Liquidium's lending canister (profiles and pools) and the canister that gives a pool account its
+// Ethereum deposit address. The Liquidium client gets them too, so OISY's own certified reads and the
+// client's reads always reach the same canisters.
+export const LIQUIDIUM_LENDING_CANISTER_ID = 'hyk4r-jqaaa-aaaar-qb4ca-cai';
+export const LIQUIDIUM_ETH_DEPOSIT_CANISTER_ID = 'z5jz7-nyaaa-aaaar-qb6pq-cai';
+
 // Advertised v1 asset set, for the Earn-card Networks/Assets icon rows only (a static
 // marketing summary, distinct from the live per-market display token which is resolved
 // by (chain, asset) via `liquidiumMarketToken`).

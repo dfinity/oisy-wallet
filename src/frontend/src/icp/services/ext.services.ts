@@ -8,6 +8,7 @@ import { extCustomTokensStore } from '$icp/stores/ext-custom-tokens.store';
 import { extDefaultTokensStore } from '$icp/stores/ext-default-tokens.store';
 import type { ExtCustomToken } from '$icp/types/ext-custom-token';
 import { DEFAULT_TOKEN_TAGS } from '$lib/constants/token-tag.constants';
+import { isCustomTokensRefreshSuperseded } from '$lib/services/custom-tokens-refresh.services';
 import { mapBackendTokens } from '$lib/services/load-tokens.services';
 import { i18n } from '$lib/stores/i18n.store';
 import { toastsError } from '$lib/stores/toasts.store';
@@ -33,12 +34,26 @@ export const loadDefaultExtTokens = (): ResultSuccess => {
 
 export const loadCustomTokens = ({
 	identity,
-	useCache = false
+	useCache = false,
+	tokens,
+	refresh
 }: Omit<LoadCustomTokenParams, 'certified'>): Promise<void> =>
 	queryAndUpdate<ExtCustomToken[]>({
-		request: (params) => loadCustomTokensWithMetadata({ ...params, useCache }),
-		onLoad: loadCustomTokenData,
-		onUpdateError,
+		request: (params) => loadCustomTokensWithMetadata({ ...params, useCache, tokens, refresh }),
+		onLoad: (params) => {
+			if (isCustomTokensRefreshSuperseded(refresh)) {
+				return;
+			}
+
+			loadCustomTokenData(params);
+		},
+		onUpdateError: (params) => {
+			if (isCustomTokensRefreshSuperseded(refresh)) {
+				return;
+			}
+
+			onUpdateError(params);
+		},
 		identity
 	});
 
@@ -133,9 +148,13 @@ export const processCustomTokens = async (params: LoadCustomTokenParams): Promis
 	try {
 		const response = await loadCustomTokensWithMetadata(params);
 
+		if (isCustomTokensRefreshSuperseded(params.refresh)) {
+			return;
+		}
+
 		loadCustomTokenData({ response, certified: params.certified });
 	} catch (err) {
-		if (params.certified) {
+		if (params.certified && !isCustomTokensRefreshSuperseded(params.refresh)) {
 			onUpdateError({ error: err });
 		}
 	}

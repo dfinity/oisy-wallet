@@ -11,10 +11,7 @@ use crate::{
     personal_notes::share::service,
     utils::{
         guards::{caller_is_not_anonymous, caller_is_registered_user},
-        rate_limiter::{
-            self, CONSUME_PERSONAL_NOTE_SHARE_ANONYMOUS_RATE_LIMITER,
-            CREATE_PERSONAL_NOTE_SHARE_RATE_LIMITER,
-        },
+        rate_limiter::{self, CREATE_PERSONAL_NOTE_SHARE_RATE_LIMITER},
     },
 };
 
@@ -45,6 +42,10 @@ pub fn create_personal_note_share(
 /// authenticated caller, since the recipient of a share link has no OISY
 /// identity.
 ///
+/// Not rate-limited: state changes made during a query are not persisted, so a
+/// limiter would do nothing on the non-certified query path. A call is one
+/// lookup of a token that cannot be guessed.
+///
 /// # Errors
 /// Errors are enumerated by `PersonalNoteShareError` (`NotFound` for expired,
 /// unknown, or single-use).
@@ -55,21 +56,18 @@ pub fn get_personal_note_share(token: String) -> GetPersonalNoteShareResult {
 }
 
 /// Returns a **single-use** share's content exactly once, atomically deleting
-/// it on success. Callable anonymously; guarded only by a coarse global rate
-/// limiter, since an anonymous update call has no distinguishing principal to
-/// rate-limit per-caller — every anonymous caller shares one bucket.
+/// it on success. Callable anonymously, and not rate-limited: every anonymous
+/// caller is the same principal, so a limit here would be one budget for all
+/// of them, which any caller could use up for everyone holding a link. There is
+/// nothing for a limit to bound: a call looks up one length-checked token and
+/// removes at most the share that token names.
 ///
 /// # Errors
 /// Errors are enumerated by `PersonalNoteShareError` (`NotFound` for expired,
-/// unknown, already-consumed, or reusable; `RateLimited` at the global cap).
+/// unknown, already-consumed, or reusable).
 #[update]
 #[must_use]
 pub fn consume_personal_note_share(token: String) -> ConsumePersonalNoteShareResult {
-    if let Err(e) = CONSUME_PERSONAL_NOTE_SHARE_ANONYMOUS_RATE_LIMITER
-        .with(rate_limiter::RateLimiter::check_caller)
-    {
-        return ConsumePersonalNoteShareResult::Err(PersonalNoteShareError::RateLimited(e));
-    }
     service::consume_personal_note_share(token).into()
 }
 

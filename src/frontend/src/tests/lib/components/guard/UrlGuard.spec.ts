@@ -178,5 +178,37 @@ describe('UrlGuard', () => {
 				expect(removeSearchParamSpy).not.toHaveBeenCalled();
 			});
 		});
+
+		it('should send a kept referral code once if no referrer search param is provided', async () => {
+			mockPage.mockUrl(new URL(`http://localhost:5173/`));
+
+			const setPendingReferrerSpy = vi
+				.spyOn(rewardService, 'setPendingReferrer')
+				.mockResolvedValue(undefined);
+
+			render(UrlGuard);
+
+			await vi.waitFor(() => {
+				expect(setPendingReferrerSpy).toHaveBeenCalledExactlyOnceWith({ identity: mockIdentity });
+			});
+		});
+
+		it('should not send a kept referral code if a referrer search param is provided', async () => {
+			mockPage.mockUrl(new URL(`http://localhost:5173/?referrer=123456`));
+
+			const setReferrerSpy = vi.spyOn(rewardService, 'setReferrer').mockImplementation(vi.fn());
+			const setPendingReferrerSpy = vi
+				.spyOn(rewardService, 'setPendingReferrer')
+				.mockResolvedValue(undefined);
+			vi.spyOn(navUtils, 'removeSearchParam').mockImplementation(vi.fn());
+
+			render(UrlGuard);
+
+			await vi.waitFor(() => {
+				expect(setReferrerSpy).toHaveBeenCalledOnce();
+			});
+
+			expect(setPendingReferrerSpy).not.toHaveBeenCalled();
+		});
 	});
 });

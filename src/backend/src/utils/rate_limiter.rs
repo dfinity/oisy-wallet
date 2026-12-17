@@ -57,9 +57,10 @@ thread_local! {
     pub(crate) static BTC_UTXO_TIP_PAGES_RATE_LIMITER: RateLimiter =
         RateLimiter::new(20, 60 * 1_000_000_000);
 
-    /// Rate-limits `sign_onramper_widget_url`: max 30 calls per caller per minute. The widget
-    /// re-signs on reactive input changes, so the limit is generous for legitimate use while still
-    /// bounding abuse of the endpoint as a signing oracle for the shared `OnRamper` secret.
+    /// Rate-limits `sign_onramper_widget_url` and `sign_onramper_widget_url_v2` together: max 30
+    /// calls per caller per minute across both. The widget re-signs on reactive input changes, so
+    /// the limit is generous for legitimate use while still bounding abuse of the endpoints as a
+    /// signing oracle for `OnRamper`'s secret or key.
     pub(crate) static SIGN_ONRAMPER_WIDGET_URL_RATE_LIMITER: RateLimiter =
         RateLimiter::new(30, 60 * 1_000_000_000);
 
@@ -81,6 +82,18 @@ thread_local! {
     pub(crate) static SAVE_USER_TRANSACTIONS_RATE_LIMITER: RateLimiter =
         RateLimiter::new(30, 60 * 1_000_000_000);
 
+    /// Rate-limits `set_custom_token`, `set_many_custom_tokens` and `remove_custom_token`
+    /// together: max 30 calls per caller per minute. The wallet saves a set of tokens in one
+    /// call, and the suggested tokens (at most 15) in one call each.
+    pub(crate) static CUSTOM_TOKEN_WRITE_RATE_LIMITER: RateLimiter =
+        RateLimiter::new(30, 60 * 1_000_000_000);
+
+    /// Rate-limits `list_custom_tokens`: max 120 calls per caller per minute. The wallet loads
+    /// the list once or twice when it starts and once after each save, for every token standard
+    /// together.
+    pub(crate) static LIST_CUSTOM_TOKENS_RATE_LIMITER: RateLimiter =
+        RateLimiter::new(120, 60 * 1_000_000_000);
+
     /// Rate-limits `set_personal_note`: max 30 calls per caller per minute.
     /// Generous — a single `set` covers both add and edit — while bounding write
     /// abuse of the encrypted store.
@@ -96,21 +109,6 @@ thread_local! {
     /// normal per-caller limit (mirrors `SET_PERSONAL_NOTE_RATE_LIMITER`).
     pub(crate) static CREATE_PERSONAL_NOTE_SHARE_RATE_LIMITER: RateLimiter =
         RateLimiter::new(20, 60 * 1_000_000_000);
-
-    /// Coarse **global** limiter for `consume_personal_note_share`: max 600
-    /// calls total per minute, across *every* anonymous caller. An anonymous
-    /// update call has no distinguishing principal — `msg_caller()` is always
-    /// `Principal::anonymous()` — so `check_caller()` naturally buckets all
-    /// anonymous callers together under this one limiter, capping total
-    /// anonymous update-call volume rather than limiting any single caller
-    /// (which isn't possible here). `get_personal_note_share` is an anonymous
-    /// *query*, not an update: state changes made during query execution are
-    /// not persisted on the IC, so a stateful limiter on it would be a no-op on
-    /// the common (non-certified) query path and is intentionally not used — its
-    /// abuse surface is instead bounded by a cheap O(log n) lookup and the
-    /// token-guessing search space.
-    pub(crate) static CONSUME_PERSONAL_NOTE_SHARE_ANONYMOUS_RATE_LIMITER: RateLimiter =
-        RateLimiter::new(600, 60 * 1_000_000_000);
 
     /// Rate-limits `create_tip`. The sender is an authenticated principal, so the
     /// per-caller tiers (20/min, 200/hour) carry most of the weight; the global
@@ -133,9 +131,9 @@ thread_local! {
     pub(crate) static CREATE_TIP_RATE_LIMITER: TieredRateLimiter =
         TieredRateLimiter::with_tiers(20, 200, 150, 1500);
 
-    /// Rate-limits `claim_tip`, per caller only (20/min, 200/hour), and unlike
-    /// `consume_personal_note_share` a claim always has a real principal to
-    /// charge it to, since the payout needs a destination.
+    /// Rate-limits `claim_tip`, per caller only (20/min, 200/hour). A claim
+    /// always has a real principal to charge it to, since the payout needs a
+    /// destination.
     ///
     /// No shared tier. A wrong code is turned down from state alone, before any
     /// ledger call, and a claim code carries 128 random bits, so no number of

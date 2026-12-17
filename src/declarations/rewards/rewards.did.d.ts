@@ -75,11 +75,11 @@ export interface CampaignEligibility {
 	/**
 	 * /
 	 */
-	probability_multiplier_enabled: [] | [boolean];
+	probability_multiplier_enabled: boolean;
 	/**
 	 * /
 	 */
-	probability_multiplier: [] | [number];
+	probability_multiplier: number;
 	/**
 	 * /
 	 */
@@ -258,6 +258,15 @@ export type CriterionName =
 	| { EligibleForUsageAward: null };
 /**
  * /
+ * / A delegation from a public key to a session key.
+ */
+export interface Delegation {
+	pubkey: Uint8Array;
+	targets: [] | [Array<Principal>];
+	expiration: bigint;
+}
+/**
+ * /
  */
 export type EligibilityError = {
 	/**
@@ -265,9 +274,6 @@ export type EligibilityError = {
 	 */
 	NotAuthorized: null;
 };
-/**
- * /
- */
 export interface EligibilityReport {
 	/**
 	 * /
@@ -299,6 +305,14 @@ export interface HoldingsPopcontestResponse {
 	from: [] | [number];
 	entries: Array<UserSnapshot>;
 }
+/**
+ * / The Internet Identity delegation chain behind the caller's principal, as
+ * / the OISY app sends it to the OISY backend.
+ */
+export interface IIDelegationChain {
+	public_key: Uint8Array;
+	delegations: Array<SignedDelegation>;
+}
 export interface LastActivityHistogram {
 	older: number;
 	unknown: number;
@@ -309,6 +323,19 @@ export interface LastActivityHistogramBucket {
 	count: number;
 }
 export interface LastActivityHistogramRequest {
+	/**
+	 * / Stop before the first 29-byte principal that starts with this byte.
+	 */
+	to: [] | [number];
+	/**
+	 * / The time the buckets are counted back from, in nanoseconds since the
+	 * / epoch.  Defaults to the canister's current time.
+	 */
+	request_time: [] | [bigint];
+	/**
+	 * / Start at the first 29-byte principal that starts with this byte.
+	 */
+	from: [] | [number];
 	bucket_count: number;
 	bucket_duration: CandidDuration;
 }
@@ -556,6 +583,16 @@ export interface SetSprinkleTimestampArg {
 	 */
 	ledger_config: LedgerConfig;
 }
+export interface SetVipCampaignExpiryRequest {
+	expiry_date: bigint;
+	campaign_id: string;
+}
+export type SetVipCampaignExpiryResponse =
+	{ CampaignNotFound: null } | { Success: { codes_updated: number } };
+export interface SignedDelegation {
+	signature: Uint8Array;
+	delegation: Delegation;
+}
 export interface SprinkleEvent {
 	/**
 	 * / The number of users that were successfully sprinkled
@@ -661,6 +698,15 @@ export interface Transaction_Spl {
 	timestamp: bigint;
 	amount: bigint;
 }
+export interface UploadVipCodesRequest {
+	codes: Array<bigint>;
+	campaign_id: string;
+	vip_id: Principal;
+}
+export type UploadVipCodesResponse =
+	| { CampaignNotFound: null }
+	| { Success: { codes_overwritten: number; codes_created: number } }
+	| { VipNotInCampaign: null };
 export interface UsageAndHolding {
 	/**
 	 * Time of account creation or first recorded activity.
@@ -681,7 +727,7 @@ export interface UsageAwardConfig {
 	 * / Rules for probability multipliers based on satisfied criteria.
 	 * / Maps multiplier values to lists of criterion names that must be satisfied.
 	 */
-	probability_multiplier_rules: [] | [Array<[number, Array<CriterionName>]>];
+	probability_multiplier_rules: Array<[number, Array<CriterionName>]>;
 	awards: Array<UsageAwardEvent>;
 	eligibility_criteria: UsageCriteria;
 	/**
@@ -800,6 +846,13 @@ export interface UserSnapshot {
 	accounts: Array<AccountSnapshotFor>;
 	timestamp: [] | [bigint];
 }
+export interface VipCodeInfoResponse {
+	validity: VipCodeValidity;
+	expiry_date: bigint;
+	campaign_id: string;
+}
+export type VipCodeValidity =
+	{ Invalid: null } | { Used: null } | { Valid: null } | { Expired: null };
 export interface VipConfig {
 	code_validity_duration: bigint;
 	vips: Array<Principal>;
@@ -861,7 +914,8 @@ export interface _SERVICE {
 	 */
 	holdings_popcontest: ActorMethod<[HoldingsPopcontestRequest], HoldingsPopcontestResponse>;
 	/**
-	 * / A histogram of when users were last active
+	 * / A histogram of when users were last active.  With many users, call it
+	 * / once per slice of principals (`from`, `to`) and add up the results.
 	 */
 	last_activity_histogram: ActorMethod<
 		[LastActivityHistogramRequest],
@@ -874,7 +928,7 @@ export interface _SERVICE {
 	/**
 	 * / Get or create referrer info for the caller.
 	 */
-	referrer_info: ActorMethod<[], ReferrerInfo>;
+	referrer_info: ActorMethod<[[] | [IIDelegationChain]], ReferrerInfo>;
 	/**
 	 * / Get the referrer info for a user.
 	 */
@@ -882,13 +936,17 @@ export interface _SERVICE {
 	/**
 	 * / Provides a user's account IDs for airdrop.
 	 */
-	register_airdrop_recipient: ActorMethod<[UserSnapshot], undefined>;
+	register_airdrop_recipient: ActorMethod<[UserSnapshot, [] | [IIDelegationChain]], undefined>;
 	register_snapshot_for: ActorMethod<[Principal, UserSnapshot], undefined>;
 	s1e4_eligible_referrers: ActorMethod<[], Array<[Principal, Array<Principal>]>>;
 	/**
 	 * / Sets the caller's referrer.
 	 */
-	set_referrer: ActorMethod<[number], SetReferrerResponse>;
+	set_referrer: ActorMethod<[number, [] | [IIDelegationChain]], SetReferrerResponse>;
+	/**
+	 * VIP Rewards: Sets expiry date for all codes in a campaign.
+	 */
+	set_vip_campaign_expiry: ActorMethod<[SetVipCampaignExpiryRequest], SetVipCampaignExpiryResponse>;
 	stats_by: ActorMethod<[StatsKeyType], StatsResponse>;
 	stats_usage_vs_holding: ActorMethod<[], UsageVsHoldingStats>;
 	/**
@@ -900,6 +958,10 @@ export interface _SERVICE {
 	 * / to trigger an event directly when testing.
 	 */
 	trigger_usage_award_event: ActorMethod<[UsageAwardEvent], undefined>;
+	/**
+	 * VIP Rewards: Uploads a batch of VIP codes.
+	 */
+	upload_vip_codes: ActorMethod<[UploadVipCodesRequest], UploadVipCodesResponse>;
 	/**
 	 * / Aggregate usage stats.
 	 */
@@ -920,6 +982,10 @@ export interface _SERVICE {
 	 * / Stats for an individual user
 	 */
 	user_stats: ActorMethod<[Principal], UsageAwardState>;
+	/**
+	 * VIP Rewards: Gets information about a VIP code.
+	 */
+	vip_code_info: ActorMethod<[string], [] | [VipCodeInfoResponse]>;
 	/**
 	 * / Gets rewards stats
 	 */

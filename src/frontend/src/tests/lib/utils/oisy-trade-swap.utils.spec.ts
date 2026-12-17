@@ -7,6 +7,7 @@ import {
 	isOisyTradePair,
 	oisyTradeAmountObjection,
 	oisyTradeCompatibleDestinations,
+	oisyTradeObjectionMinimum,
 	oisyTradeSupportedSourceTokens,
 	resolveOisyTradeOrder,
 	resolveOisyTradeSide,
@@ -282,10 +283,11 @@ describe('oisy-trade-swap.utils', () => {
 			expect(result.gross).toBe(27_000_000n);
 		});
 
-		// Every rejection is bare: the fan-out transports offers only, so a reason would
-		// have no reader. Which reason applies is the module's own concern and is
-		// asserted over the shared fixtures in `oisy-trade/offer.spec.ts`.
-		it('refuses an amount below one lot', () => {
+		// Every rejection is bare except an amount too small, which names the amount that
+		// would do. Which reason applies is the module's own concern and is asserted over
+		// the shared fixtures in `oisy-trade/offer.spec.ts`.
+		it('refuses an amount below one lot, naming the smallest sell the bids take', () => {
+			// 0.5 ICP at 10 ckUSDC clears the 5 ckUSDC floor.
 			expect(
 				resolveOisyTradeOrder({
 					sourceToken: ICP,
@@ -293,10 +295,10 @@ describe('oisy-trade-swap.utils', () => {
 					depth,
 					pair: icpUsdc
 				})
-			).toEqual({ ok: false });
+			).toEqual({ ok: false, minSourceAmount: 50_000_000n });
 		});
 
-		it('refuses a notional below the pair floor', () => {
+		it('refuses a notional below the pair floor, naming the smallest sell the bids take', () => {
 			// 0.01 ICP at 10 ckUSDC is a 0.1 ckUSDC notional, under the 5 ckUSDC floor.
 			expect(
 				resolveOisyTradeOrder({
@@ -305,7 +307,20 @@ describe('oisy-trade-swap.utils', () => {
 					depth,
 					pair: icpUsdc
 				})
-			).toEqual({ ok: false });
+			).toEqual({ ok: false, minSourceAmount: 50_000_000n });
+		});
+
+		it('names the smallest amount when a buy misses the floor only once rounded to lots', () => {
+			// 5 ckUSDC at 1.545 buys 3.23 ICP, worth 4.99035 ckUSDC. 3.24 ICP clears the
+			// floor, and costs 5.0058 ckUSDC.
+			expect(
+				resolveOisyTradeOrder({
+					sourceToken: CKUSDC,
+					amount: 5_000_000n,
+					depth: { bids: [], asks: [{ price: 1_545_000n, quantity: 100_000_000_000n }] },
+					pair: icpUsdc
+				})
+			).toEqual({ ok: false, minSourceAmount: 5_005_800n });
 		});
 
 		it('refuses an order the book cannot absorb', () => {
@@ -443,13 +458,88 @@ describe('oisy-trade-swap.utils', () => {
 		});
 	});
 
-	// The form's empty-offer-list explanation. Book-free by construction: it runs in a
-	// `$derived.by`, which cannot await the depth query the quote now makes.
+	describe('oisyTradeObjectionMinimum', () => {
+		const asks = (price: bigint) => ({
+			bids: [],
+			asks: [{ price, quantity: 5_000_000_000n }]
+		});
+
+		it('names the floor when the floor sets the minimum', () => {
+			// One 0.01 ICP lot at 10 ckUSDC costs 0.1 ckUSDC, far under the 5 ckUSDC floor.
+			expect(
+				oisyTradeObjectionMinimum({ sourceToken: CKUSDC, depth: asks(10_000_000n), pair: icpUsdc })
+			).toEqual({ minSourceAmount: icpUsdc.min_notional, orderAmount: 5_000_000n });
+		});
+
+		it('names what one lot costs when one lot already clears the floor', () => {
+			// One 0.01 ICP lot at 1,000 ckUSDC costs 10 ckUSDC.
+			expect(
+				oisyTradeObjectionMinimum({
+					sourceToken: CKUSDC,
+					depth: asks(1_000_000_000n),
+					pair: icpUsdc
+				})
+			).toEqual({ minSourceAmount: 10_000_000n, orderAmount: 10_000_000n });
+		});
+
+		it('names one lot for a sell on a pair with no floor', () => {
+			expect(
+				oisyTradeObjectionMinimum({
+					sourceToken: ICP,
+					depth: { bids: [{ price: 10_000_000n, quantity: 5_000_000_000n }], asks: [] },
+					pair: buildPair({ base: ICP, quote: CKUSDC, minNotional: ZERO })
+				})
+			).toEqual({ minSourceAmount: icpUsdc.lot_size, orderAmount: icpUsdc.lot_size });
+		});
+
+		// Naming the floor would promise an offer no amount can get.
+		it('names nothing when the book could fill no order at all', () => {
+			expect(
+				oisyTradeObjectionMinimum({
+					sourceToken: CKUSDC,
+					depth: { bids: [], asks: [] },
+					pair: icpUsdc
+				})
+			).toBeUndefined();
+			// One lot costs 10 ckUSDC, above the 6 ckUSDC ceiling.
+			expect(
+				oisyTradeObjectionMinimum({
+					sourceToken: CKUSDC,
+					depth: asks(1_000_000_000n),
+					pair: buildPair({ base: ICP, quote: CKUSDC, maxNotional: [6_000_000n] })
+				})
+			).toBeUndefined();
+		});
+
+		it('names nothing for a token that is not a leg of the pair', () => {
+			expect(
+				oisyTradeObjectionMinimum({
+					sourceToken: CKBTC,
+					depth: { bids: [], asks: [] },
+					pair: icpUsdc
+				})
+			).toBeUndefined();
+		});
+	});
+
+	// The objections the pair settles on its own, which let the quote skip the walk.
 	describe('oisyTradeAmountObjection', () => {
-		it('names the lot when a sell is below one lot', () => {
-			expect(oisyTradeAmountObjection({ sourceToken: ICP, amount: 100_000n, pair: icpUsdc })).toBe(
-				'lot'
-			);
+		it('names the lot when a sell is below one lot on a pair with no floor', () => {
+			expect(
+				oisyTradeAmountObjection({
+					sourceToken: ICP,
+					amount: 100_000n,
+					pair: buildPair({ base: ICP, quote: CKUSDC, minNotional: ZERO })
+				})
+			).toBe('lot');
+		});
+
+		// With a floor, one lot is the whole minimum only if a lot is worth the floor, which
+		// only the bids' prices can tell, so the quote names the minimum instead.
+		it('leaves a sell below one lot to the book on a pair with a floor', () => {
+			expect(
+				oisyTradeAmountObjection({ sourceToken: ICP, amount: 100_000n, pair: icpUsdc })
+			).toBeUndefined();
 		});
 
 		it('names the floor when a buy spends less than min_notional', () => {
