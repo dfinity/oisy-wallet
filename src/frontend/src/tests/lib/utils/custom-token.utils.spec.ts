@@ -11,7 +11,7 @@ import { mockExtV2TokenCanisterId } from '$tests/mocks/ext-v2-token.mock';
 import { mockIndexCanisterId, mockLedgerCanisterId } from '$tests/mocks/ic-tokens.mock';
 import { mockIcPunksCanisterId } from '$tests/mocks/icpunks-tokens.mock';
 import { mockIcrc7CanisterId } from '$tests/mocks/icrc7-tokens.mock';
-import { jsonReplacer, jsonReviver, toNullable } from '@dfinity/utils';
+import { jsonReplacer, jsonReviver, nonNullish, toNullable } from '@dfinity/utils';
 import { Principal } from '@icp-sdk/core/principal';
 
 describe('custom-token.utils', () => {
@@ -393,6 +393,27 @@ describe('custom-token.utils', () => {
 		it('should match a list with the same tokens in other objects', () => {
 			expect(
 				isSameCustomTokenList({ a: mockCustomTokens, b: copy(mockCustomTokens) })
+			).toBeTruthy();
+		});
+
+		it('should match a list whose records set the same keys in another order', () => {
+			// Every record's keys reversed, so an `Icrc` record lists `index_id` before `ledger_id`.
+			const reverseKeys = (value: unknown): unknown =>
+				Array.isArray(value)
+					? value.map(reverseKeys)
+					: nonNullish(value) && Object.getPrototypeOf(value) === Object.prototype
+						? Object.fromEntries(
+								Object.entries(value)
+									.reverse()
+									.map(([key, field]) => [key, reverseKeys(field)])
+							)
+						: value;
+
+			expect(
+				isSameCustomTokenList({
+					a: mockCustomTokens,
+					b: reverseKeys(mockCustomTokens) as CustomToken[]
+				})
 			).toBeTruthy();
 		});
 

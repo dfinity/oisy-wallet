@@ -178,14 +178,25 @@ export const parseCustomTokenId = ({
 };
 
 // Compared by value: a list read from the cache and one the backend returned are different objects
-// even when they hold the same tokens. A list that is not known matches none.
+// even when they hold the same tokens. Keys are sorted, as the cache reader rebuilds some records
+// and their key order must not matter. A list that is not known matches none.
 export const isSameCustomTokenList = ({
 	a,
 	b
 }: {
 	a: CustomToken[] | undefined;
 	b: CustomToken[] | undefined;
-}): boolean =>
-	nonNullish(a) &&
-	nonNullish(b) &&
-	JSON.stringify(a, jsonReplacer) === JSON.stringify(b, jsonReplacer);
+}): boolean => {
+	const serialize = (tokens: CustomToken[]): string =>
+		JSON.stringify(tokens, (key: string, value: unknown): unknown => {
+			const replaced: unknown = jsonReplacer(key, value);
+
+			return nonNullish(replaced) && typeof replaced === 'object' && !Array.isArray(replaced)
+				? Object.fromEntries(
+						Object.entries(replaced).sort(([left], [right]) => left.localeCompare(right))
+					)
+				: replaced;
+		});
+
+	return nonNullish(a) && nonNullish(b) && serialize(a) === serialize(b);
+};
