@@ -152,7 +152,8 @@ const loadIcrcCustomTokens = async ({
 		(await loadNetworkCustomTokens({
 			identity,
 			certified,
-			useCache
+			useCache,
+			refresh
 		}));
 
 	return await loadCustomIcrcTokensData({

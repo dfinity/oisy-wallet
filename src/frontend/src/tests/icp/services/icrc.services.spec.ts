@@ -722,6 +722,25 @@ describe('icrc.services', () => {
 			expect(get(icrcCustomTokensStore)).toHaveLength(1);
 			expect(toastsStore.toastsShow).not.toHaveBeenCalled();
 		});
+
+		it('should pass its refresh on when it loads the list itself', async () => {
+			const loadSpy = vi
+				.spyOn(customTokensServices, 'loadNetworkCustomTokens')
+				.mockResolvedValue([]);
+
+			const refresh = supersededCustomTokensRefresh();
+
+			await processCustomTokens({ identity: mockIdentity, certified: true, refresh });
+
+			expect(loadSpy).toHaveBeenCalledExactlyOnceWith({
+				identity: mockIdentity,
+				certified: true,
+				useCache: false,
+				refresh
+			});
+
+			loadSpy.mockRestore();
+		});
 	});
 
 	describe('loadCustomTokens for a refresh', () => {
