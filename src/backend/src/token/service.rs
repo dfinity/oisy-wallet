@@ -216,25 +216,39 @@ mod tests {
         // The largest token without entries is a Solana token with the longest address and a
         // symbol of four-byte characters. Each token holds the most entries, and together they
         // hold the most bytes.
-        let entry_bytes = MAX_EXTERNAL_CONTENT_SOURCE_URL_BYTES_PER_USER / MAX_TOKEN_LIST_LENGTH;
-        let mut entries = vec![String::new(); 19];
-        entries.push("a".repeat(entry_bytes));
-        let token = CustomToken {
-            token: Token::SplMainnet(SplToken {
-                token_address: SplTokenId("1".repeat(44)),
-                symbol: Some("\u{1F600}".repeat(MAX_SYMBOL_LENGTH)),
-                decimals: Some(u8::MAX),
-            }),
-            enabled: true,
-            version: Some(u64::MAX),
-            section: Some(TokenSection::Spam),
-            allow_external_content_source: Some(true),
-            allowed_external_content_source_urls: Some(entries),
-        };
-        let tokens = vec![token; MAX_TOKEN_LIST_LENGTH];
-        assert!(
-            external_content_source_url_bytes(&tokens)
-                <= MAX_EXTERNAL_CONTENT_SOURCE_URL_BYTES_PER_USER
+        const TWO_BYTE_LENGTH_THRESHOLD: usize = 128;
+        let mut url_bytes_left = MAX_EXTERNAL_CONTENT_SOURCE_URL_BYTES_PER_USER;
+        let tokens: Vec<_> = (0..MAX_TOKEN_LIST_LENGTH)
+            .map(|index| {
+                let mut mint = [u8::MAX; 32];
+                let suffix = u32::try_from(index).expect("token index fits in u32");
+                mint[28..].copy_from_slice(&suffix.to_be_bytes());
+
+                let entries = (0..20)
+                    .map(|_| {
+                        let len = url_bytes_left.min(TWO_BYTE_LENGTH_THRESHOLD);
+                        url_bytes_left -= len;
+                        "a".repeat(len)
+                    })
+                    .collect();
+
+                CustomToken {
+                    token: Token::SplMainnet(SplToken {
+                        token_address: SplTokenId(bs58::encode(mint).into_string()),
+                        symbol: Some("\u{1F600}".repeat(MAX_SYMBOL_LENGTH)),
+                        decimals: Some(u8::MAX),
+                    }),
+                    enabled: true,
+                    version: Some(u64::MAX),
+                    section: Some(TokenSection::Spam),
+                    allow_external_content_source: Some(true),
+                    allowed_external_content_source_urls: Some(entries),
+                }
+            })
+            .collect();
+        assert_eq!(
+            external_content_source_url_bytes(&tokens),
+            MAX_EXTERNAL_CONTENT_SOURCE_URL_BYTES_PER_USER
         );
 
         let encoded = candid::encode_one(&tokens).expect("the list encodes");
