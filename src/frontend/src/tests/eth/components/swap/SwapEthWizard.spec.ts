@@ -1131,9 +1131,10 @@ describe('SwapEthWizard', () => {
 		});
 	});
 
-	describe('Rift EVM→BTC swap', () => {
+	describe('Rift swap from EVM', () => {
 		const mockEthAddress = '0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 		const btcToken = { ...BTC_MAINNET_TOKEN, enabled: true };
+		const ethToken = { ...ETHEREUM_TOKEN, enabled: true };
 
 		const riftOffer: SwapMappedResult = {
 			provider: SwapProvider.RIFT,
@@ -1178,7 +1179,7 @@ describe('SwapEthWizard', () => {
 			vi.useRealTimers();
 		});
 
-		const createRiftContext = () => {
+		const createRiftContext = ({ destinationToken }: { destinationToken: Token }) => {
 			const executionSwapAmountsStore = initSwapAmountsStore();
 			executionSwapAmountsStore.setSwaps({
 				swaps: [riftOffer],
@@ -1191,7 +1192,7 @@ describe('SwapEthWizard', () => {
 
 			ctx.set(SWAP_CONTEXT_KEY, {
 				sourceToken: readable(mockToken),
-				destinationToken: readable(btcToken),
+				destinationToken: readable(destinationToken),
 				failedSwapError,
 				amountSetToMax: writable(false),
 				lifiMaxFee: writable(undefined),
@@ -1222,10 +1223,10 @@ describe('SwapEthWizard', () => {
 			return { ctx, failedSwapError };
 		};
 
-		const confirm = async () => {
+		const confirm = async ({ destinationToken = btcToken }: { destinationToken?: Token } = {}) => {
 			const onClose = vi.fn();
 			const onBack = vi.fn();
-			const { ctx, failedSwapError } = createRiftContext();
+			const { ctx, failedSwapError } = createRiftContext({ destinationToken });
 
 			const { getByText, queryByRole } = render(SwapEthWizard, {
 				props: {
@@ -1263,6 +1264,23 @@ describe('SwapEthWizard', () => {
 					gas: 65_000n,
 					maxFeePerGas: 2_000_000n,
 					maxPriorityFeePerGas: 1_000_000n
+				})
+			);
+			expect(onClose).toHaveBeenCalledOnce();
+			expect(onBack).not.toHaveBeenCalled();
+		});
+
+		it("sends to an EVM token through Rift, paying out to the user's EVM address, without needing their BTC one", async () => {
+			vi.spyOn(addrDerived, 'btcAddressMainnet', 'get').mockReturnValue(readable(undefined));
+
+			const { onClose, onBack } = await confirm({ destinationToken: ethToken });
+
+			expect(fetchRiftEvmSwap).toHaveBeenCalledExactlyOnceWith(
+				expect.objectContaining({
+					destinationToken: ethToken,
+					userAddress: mockEthAddress,
+					recipientAddress: mockEthAddress,
+					offer: riftOffer
 				})
 			);
 			expect(onClose).toHaveBeenCalledOnce();

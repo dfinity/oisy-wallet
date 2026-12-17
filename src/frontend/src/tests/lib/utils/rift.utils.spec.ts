@@ -317,6 +317,57 @@ describe('rift.utils', () => {
 		});
 	});
 
+	describe('isRiftOrderForReview between two EVM tokens', () => {
+		const now = Date.parse(mockRiftOrder.deposit_deadline) - 86_400_000;
+		const userEvmAddress = mockRiftOrderToAddress;
+		const quote = {
+			...mockRiftQuote,
+			from: 'evm:1.0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48',
+			to: 'evm:8453.eth'
+		};
+		const order: RiftOrder = {
+			...mockRiftOrder,
+			from: quote.from,
+			to: quote.to,
+			deposit_address: '0x2222222222222222222222222222222222222222',
+			to_address: userEvmAddress,
+			refund_address: userEvmAddress
+		};
+
+		const isForReview = (overrides: Partial<RiftOrder> = {}) =>
+			isRiftOrderForReview({
+				order: { ...order, ...overrides },
+				quote,
+				toAddress: userEvmAddress,
+				refundAddress: userEvmAddress,
+				now
+			});
+
+		it('accepts the order paying out and refunding to the same EVM address, without case', () => {
+			expect(isForReview()).toBeTruthy();
+			expect(
+				isForReview({ to_address: userEvmAddress.toUpperCase().replace('0X', '0x') })
+			).toBeTruthy();
+		});
+
+		it.each([
+			{
+				label: "the user's own address to deposit to",
+				overrides: { deposit_address: userEvmAddress }
+			},
+			{
+				label: 'a Bitcoin deposit address',
+				overrides: { deposit_address: mockRiftOrderRefundAddress }
+			},
+			{
+				label: 'a payout to another address',
+				overrides: { to_address: '0x0000000000000000000000000000000000000001' }
+			}
+		])('refuses $label', ({ overrides }) => {
+			expect(isForReview(overrides)).toBeFalsy();
+		});
+	});
+
 	describe('riftSwapRefusedMessage', () => {
 		it.each([
 			{ reason: 'quoteExpired' as const, expected: en.swap.error.rift_quote_expired },
