@@ -681,8 +681,7 @@ fn asked_addresses(request: &CanisterHttpRequest) -> Vec<String> {
         .split("contract_addresses=")
         .nth(1)
         .and_then(|query| query.split('&').next())
-        .map(|addresses| addresses.split(',').map(str::to_string).collect())
-        .unwrap_or_default()
+        .map_or_default(|addresses| addresses.split(',').map(str::to_string).collect())
 }
 
 #[test]
