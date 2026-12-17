@@ -21,7 +21,7 @@ import { ProgressStepsAddToken } from '$lib/enums/progress-steps';
 import { loadNetworkCustomTokens } from '$lib/services/custom-tokens.services';
 import type { SaveTokensParams } from '$lib/services/manage-tokens.services';
 import { saveCustomTokens } from '$lib/services/save-custom-tokens.services';
-import { toastsError } from '$lib/stores/toasts.store';
+import { toastsErrorNoTrace } from '$lib/stores/toasts.store';
 import type {
 	Dip721SaveCustomToken,
 	ErcSaveCustomToken,
@@ -58,7 +58,7 @@ vi.mock('$lib/services/custom-tokens.services', () => ({
 }));
 
 vi.mock('$lib/stores/toasts.store', () => ({
-	toastsError: vi.fn()
+	toastsErrorNoTrace: vi.fn()
 }));
 
 vi.mock('$eth/services/erc20.services', () => ({
@@ -293,7 +293,7 @@ describe('save-custom-tokens.services', () => {
 			await expect(saveCustomTokens(mockParams)).resolves.toBeUndefined();
 
 			expect(setManyCustomTokens).toHaveBeenCalledOnce();
-			expect(toastsError).toHaveBeenCalledExactlyOnceWith({
+			expect(toastsErrorNoTrace).toHaveBeenCalledExactlyOnceWith({
 				msg: { text: en.init.error.load_token_list },
 				err: mockError
 			});

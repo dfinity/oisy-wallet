@@ -21,7 +21,7 @@ import { ProgressStepsAddToken } from '$lib/enums/progress-steps';
 import { loadNetworkCustomTokens } from '$lib/services/custom-tokens.services';
 import type { SaveTokensParams } from '$lib/services/manage-tokens.services';
 import { i18n } from '$lib/stores/i18n.store';
-import { toastsError } from '$lib/stores/toasts.store';
+import { toastsErrorNoTrace } from '$lib/stores/toasts.store';
 import type {
 	LoadCustomTokenParams,
 	ProcessCustomTokenParams,
@@ -139,7 +139,7 @@ const reloadAllCustomTokens = async ({ identity }: { identity: Identity }) => {
 			ignoreCacheWriteError: true
 		});
 	} catch (err: unknown) {
-		toastsError({ msg: { text: get(i18n).init.error.load_token_list }, err });
+		toastsErrorNoTrace({ msg: { text: get(i18n).init.error.load_token_list }, err });
 
 		return;
 	}
