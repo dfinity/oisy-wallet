@@ -1,6 +1,9 @@
+import type { Erc20ScaledUiAmountData } from '$eth/stores/erc20-scaled-ui-amount.store';
 import type { Erc20Token } from '$eth/types/erc20';
 import type { Erc4626Token } from '$eth/types/erc4626';
 import type { EthereumNetwork } from '$eth/types/network';
+import { toErc20ScaledUiAmount } from '$eth/utils/erc20-scaled-ui-amount.utils';
+import { isTokenErc20 } from '$eth/utils/erc20.utils';
 import { MAX_UINT_256 } from '$lib/constants/app.constants';
 import type { QrResponse, QrStatus } from '$lib/types/qr-code';
 import type { OptionToken, Token } from '$lib/types/token';
@@ -26,18 +29,44 @@ const parseEip681Integer = (number: string | undefined): bigint | undefined => {
 		: undefined;
 };
 
+// The send takes an ERC-20 with a scaled UI amount (ERC-8056) in its scaled terms, while EIP-681
+// counts raw units. Until the token's multiplier is read, there is no amount to fill in.
+const toSendUnits = ({
+	amount,
+	token,
+	scaledUiAmounts
+}: {
+	amount: bigint;
+	token: Token;
+	scaledUiAmounts: Erc20ScaledUiAmountData;
+}): bigint | undefined => {
+	if (!isTokenErc20(token)) {
+		return amount;
+	}
+
+	const multiplier = scaledUiAmounts[token.id];
+
+	if (multiplier === undefined) {
+		return;
+	}
+
+	return multiplier === null ? amount : toErc20ScaledUiAmount({ amount, multiplier });
+};
+
 export const decodeQrCode = ({
 	status,
 	code,
 	expectedToken,
 	ethereumTokens,
-	ercTokens
+	ercTokens,
+	scaledUiAmounts
 }: {
 	status: QrStatus;
 	code?: string;
 	expectedToken: OptionToken;
 	ethereumTokens: Token[];
 	ercTokens: (Erc20Token | Erc4626Token)[];
+	scaledUiAmounts: Erc20ScaledUiAmountData;
 }): QrResponse => {
 	if (status !== 'success') {
 		return { status };
@@ -145,9 +174,13 @@ export const decodeQrCode = ({
 	// whole count of that unit leaves the amount for the user to enter.
 	const smallestUnits = parseEip681Integer(functionName === 'transfer' ? uint256 : value);
 
-	const amount = nonNullish(smallestUnits)
+	const sendUnits = nonNullish(smallestUnits)
+		? toSendUnits({ amount: smallestUnits, token, scaledUiAmounts })
+		: undefined;
+
+	const amount = nonNullish(sendUnits)
 		? formatToken({
-				value: smallestUnits,
+				value: sendUnits,
 				unitName: token.decimals,
 				displayDecimals: token.decimals
 			})

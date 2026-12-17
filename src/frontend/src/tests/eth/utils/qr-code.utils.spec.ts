@@ -1,8 +1,10 @@
 import { ETHEREUM_NETWORK } from '$env/networks/networks.eth.env';
 import { SEPOLIA_TOKEN } from '$env/tokens/tokens.eth.env';
+import { ERC20_SCALED_UI_AMOUNT_MULTIPLIER_ONE } from '$eth/constants/erc20.constants';
 import { enabledErc20Tokens } from '$eth/derived/erc20.derived';
 import { enabledEthereumTokens } from '$eth/derived/tokens.derived';
 import type { Erc20Token } from '$eth/types/erc20';
+import { fromErc20ScaledUiAmount } from '$eth/utils/erc20-scaled-ui-amount.utils';
 import { decodeQrCode } from '$eth/utils/qr-code.utils';
 import { assertIsNetworkEthereum } from '$lib/utils/network.utils';
 import { parseToken } from '$lib/utils/parse.utils';
@@ -29,7 +31,8 @@ describe('decodeQrCode', () => {
 	const otherProps = {
 		expectedToken: token,
 		ethereumTokens: get(enabledEthereumTokens),
-		ercTokens: get(enabledErc20Tokens)
+		ercTokens: get(enabledErc20Tokens),
+		scaledUiAmounts: {}
 	};
 
 	const mockDecodeQrCodeUrn = vi.mocked(decodeQrCodeUrn);
@@ -154,7 +157,8 @@ describe('decodeQrCode', () => {
 		const erc20Props = {
 			expectedToken: sixDecimalsToken,
 			ethereumTokens: [],
-			ercTokens: [sixDecimalsToken]
+			ercTokens: [sixDecimalsToken],
+			scaledUiAmounts: { [sixDecimalsToken.id]: null }
 		};
 
 		const transferPayment = (params: { uint256?: string; value?: string }) => ({
@@ -219,6 +223,72 @@ describe('decodeQrCode', () => {
 			expect(parseToken({ value: `${response.amount}`, unitName: sixDecimalsToken.decimals })).toBe(
 				1_000_000n
 			);
+		});
+
+		describe('with a scaled UI amount', () => {
+			const decodeScaled = ({ uint256, multiplier }: { uint256: string; multiplier: bigint }) => {
+				mockDecodeQrCodeUrn.mockReturnValue(transferPayment({ uint256 }));
+
+				return decodeQrCode({
+					status: 'success',
+					code: urn,
+					...erc20Props,
+					scaledUiAmounts: { [sixDecimalsToken.id]: multiplier }
+				});
+			};
+
+			// The send converts the amount typed back with `fromErc20ScaledUiAmount`.
+			const sentRawAmount = ({ amount, multiplier }: { amount: string; multiplier: bigint }) =>
+				fromErc20ScaledUiAmount({
+					amount: parseToken({ value: amount, unitName: sixDecimalsToken.decimals }),
+					multiplier
+				});
+
+			it.each([
+				{ label: 'four', multiplier: 4n * ERC20_SCALED_UI_AMOUNT_MULTIPLIER_ONE, expected: '4' },
+				{
+					label: 'a quarter',
+					multiplier: ERC20_SCALED_UI_AMOUNT_MULTIPLIER_ONE / 4n,
+					expected: '0.25'
+				}
+			])(
+				'should fill in $expected for uint256=1000000 with a multiplier of $label, which sends exactly 1000000',
+				({ multiplier, expected }) => {
+					const response = decodeScaled({ uint256: '1000000', multiplier });
+
+					expect(response).toEqual({
+						status: 'success',
+						destination: mockEthAddress3,
+						symbol: sixDecimalsToken.symbol,
+						amount: expected
+					});
+
+					expect(sentRawAmount({ amount: `${response.amount}`, multiplier })).toBe(1_000_000n);
+				}
+			);
+
+			it('should never send more than uint256 where the scaled terms cannot state it', () => {
+				const multiplier = ERC20_SCALED_UI_AMOUNT_MULTIPLIER_ONE / 4n;
+
+				const response = decodeScaled({ uint256: '1000001', multiplier });
+
+				expect(response.amount).toBe('0.25');
+
+				expect(sentRawAmount({ amount: `${response.amount}`, multiplier })).toBe(1_000_000n);
+			});
+
+			it('should keep the destination but fill in no amount while the multiplier is not read', () => {
+				mockDecodeQrCodeUrn.mockReturnValue(transferPayment({ uint256: '1000000' }));
+
+				expect(
+					decodeQrCode({ status: 'success', code: urn, ...erc20Props, scaledUiAmounts: {} })
+				).toEqual({
+					status: 'success',
+					destination: mockEthAddress3,
+					symbol: sixDecimalsToken.symbol,
+					amount: undefined
+				});
+			});
 		});
 	});
 });

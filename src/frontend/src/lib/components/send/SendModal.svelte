@@ -8,6 +8,7 @@
 	import { enabledErc20Tokens } from '$eth/derived/erc20.derived';
 	import { enabledErc4626Tokens } from '$eth/derived/erc4626.derived';
 	import { enabledEthereumTokens } from '$eth/derived/tokens.derived';
+	import { erc20ScaledUiAmountStore } from '$eth/stores/erc20-scaled-ui-amount.store';
 	import { decodeQrCode as decodeQrCodeETH } from '$eth/utils/qr-code.utils';
 	import CyclesSendOrTopUp from '$icp/components/cycles-top-up/CyclesSendOrTopUp.svelte';
 	import CyclesTopUpWizard from '$icp/components/cycles-top-up/CyclesTopUpWizard.svelte';
@@ -338,7 +339,8 @@
 			? decodeQrCodeETH({
 					...params,
 					ethereumTokens: $enabledEthereumTokens,
-					ercTokens: [...$enabledErc20Tokens, ...$enabledErc4626Tokens]
+					ercTokens: [...$enabledErc20Tokens, ...$enabledErc4626Tokens],
+					scaledUiAmounts: $erc20ScaledUiAmountStore
 				})
 			: decodeQrCode(params);
 	};
