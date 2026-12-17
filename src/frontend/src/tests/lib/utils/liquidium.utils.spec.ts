@@ -9,6 +9,7 @@ import { ZERO } from '$lib/constants/app.constants';
 import type { LiquidiumMarket, LiquidiumPortfolio, LiquidiumReserve } from '$lib/types/liquidium';
 import type { Token } from '$lib/types/token';
 import {
+	encodeLiquidiumInflowSubaccount,
 	isLiquidiumInflowSubaccount,
 	liquidiumAssetTokenId,
 	liquidiumBorrowingPowerPotentialUsd,
@@ -1443,6 +1444,26 @@ describe('liquidium.utils', () => {
 					asset: 'USDT',
 					enabledTokens: [USDT_TOKEN],
 					balances: held
+				})
+			).toBeUndefined();
+		});
+	});
+
+	describe('encodeLiquidiumInflowSubaccount', () => {
+		it.each([
+			{ kind: 'a supply', purpose: 1, expected: mockLiquidiumSupplySubaccount },
+			{ kind: 'a repayment', purpose: 2, expected: mockLiquidiumRepaySubaccount }
+		])('should lay out the subaccount of $kind to the profile', ({ purpose, expected }) => {
+			expect(
+				encodeLiquidiumInflowSubaccount({ purpose, profileId: mockLiquidiumProfileId })
+			).toEqual(expected);
+		});
+
+		it('should lay out no subaccount for a principal that does not fit', () => {
+			expect(
+				encodeLiquidiumInflowSubaccount({
+					purpose: 1,
+					profileId: Principal.fromUint8Array(new Uint8Array(30))
 				})
 			).toBeUndefined();
 		});

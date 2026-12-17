@@ -24,6 +24,8 @@ Component (.svelte)
 | To share reactive state across routes              | A Svelte store in `$lib/stores/` or `$<chain>/stores/`. Or a `*.svelte.ts` rune module.                                           |
 | To compute derived state from stores               | A `derived(...)` Svelte store in `$lib/derived/` or `$<chain>/derived/`.                                                          |
 
+A canister with no generated bindings under `src/declarations/`, of which OISY calls only a few methods, may get a hand-written IDL for just those methods and fields in its wrapper, one factory for the query and certified variants (see `$lib/canisters/liquidium-lending.canister.ts`). Candid ignores the fields the IDL leaves out; read a variant that may gain cases as an `opt`, so a new case decodes as none instead of failing the call.
+
 ## Steps
 
 1. **Backend ↔ FE contract.** If the canister method doesn't exist yet,

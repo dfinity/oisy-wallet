@@ -2968,6 +2968,7 @@
 			"action_repay": "상환하기",
 			"action_withdraw": "출금",
 			"transaction_failed": "트랜잭션 실패",
+			"destination_not_confirmed": "자금이 전송되지 않았습니다. OISY가 Liquidium 계정을 확인할 수 없었습니다.",
 			"select_supply_token": "공급할 토큰 선택",
 			"select_borrow_token": "대출할 토큰 선택",
 			"select_withdraw_token": "출금할 토큰 선택",
