@@ -106,9 +106,9 @@ const hideTokenByKey = (token: SaveCustomTokenWithKey) => {
 // certified at once, keeping the certified answer (`queryAndUpdate`). The ERC and SPL processors get
 // one certified pass, without the response they keep between the passes of `LoaderTokens`, which
 // another refresh may have replaced. A list that fails to load does not fail the save, which has
-// already run; it returns `false`. A failed cache write does not count as a failed load, since the
-// list has arrived.
-const reloadAllCustomTokens = async ({ identity }: { identity: Identity }): Promise<boolean> => {
+// already run; the stores keep their rows until the next load. A failed cache write does not count as
+// a failed load, since the list has arrived.
+const reloadAllCustomTokens = async ({ identity }: { identity: Identity }) => {
 	// Built here, not when the module loads: `erc4626.services` imports this module, so an import
 	// could still be unset at that point.
 	const icCustomTokenLoaders: ((
@@ -141,7 +141,7 @@ const reloadAllCustomTokens = async ({ identity }: { identity: Identity }): Prom
 	} catch (err: unknown) {
 		toastsErrorNoTrace({ msg: { text: get(i18n).init.error.load_token_list }, err });
 
-		return false;
+		return;
 	}
 
 	await Promise.all([
@@ -150,8 +150,6 @@ const reloadAllCustomTokens = async ({ identity }: { identity: Identity }): Prom
 			processTokens({ identity, tokens, certified: true, reuseQueryResponse: false })
 		)
 	]);
-
-	return true;
 };
 
 export const saveCustomTokens = async ({
@@ -178,13 +176,6 @@ export const saveCustomTokens = async ({
 	try {
 		await save();
 	} finally {
-		const reloaded = await reloadAllCustomTokens({ identity });
-
-		// Without the new list, the stores still hold the saved tokens as they were before the save, for
-		// example with media consent the save has turned off. A failed save may still have written some
-		// of its batches, so drop them in either case until the next load.
-		if (!reloaded) {
-			tokens.forEach(hideTokenByKey);
-		}
+		await reloadAllCustomTokens({ identity });
 	}
 };
