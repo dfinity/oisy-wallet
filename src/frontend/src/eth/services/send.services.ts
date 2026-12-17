@@ -6,6 +6,7 @@ import { infuraErc20IcpProviders } from '$eth/providers/infura-erc20-icp.provide
 import { infuraErc20Providers } from '$eth/providers/infura-erc20.providers';
 import { infuraProviders } from '$eth/providers/infura.providers';
 import { approve } from '$eth/services/approve.services';
+import { toErc20TransferAmount } from '$eth/services/erc20-scaled-ui-amount.services';
 import { processTransactionSent } from '$eth/services/eth-transaction.services';
 import { prepare } from '$eth/services/prepare.services';
 import type {
@@ -329,6 +330,9 @@ const sendTransaction = async ({
 			: erc20PrepareTransaction({
 					...rest,
 					...signParams,
+					// A send takes an amount as typed, in the scaled terms of a token with a scaled UI amount;
+					// the transfer counts raw units. A caller with a raw amount prepares the transfer itself.
+					amount: await toErc20TransferAmount({ token, amount: rest.amount, from }),
 					to,
 					token,
 					populate:

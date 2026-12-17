@@ -1220,6 +1220,7 @@
 			"no_pending_bitcoin_transaction": "Une erreur s'est produite lors du chargement des transactions Bitcoin en attente. Veuillez réessayer plus tard.",
 			"unexpected_utxos_fee": "Une erreur s'est produite lors du calcul des frais de transaction.",
 			"unable_to_retrieve_amount": "n/d (impossible à récupérer)",
+			"scaled_ui_amount_unreadable": "Le montant de $symbol n’a pas pu être lu depuis son contrat.",
 			"ethereum_insufficient_funds": "",
 			"ethereum_out_of_gas": "Votre envoi a échoué, car il nécessitait plus de gaz que prévu. Vos fonds sont toujours dans votre portefeuille, mais le réseau a peut-être tout de même prélevé des frais pour la transaction échouée. Réessayez.",
 			"ethereum_out_of_gas_gas": "Gaz envoyé : $gasSent · Gaz nécessaire : $gasNeeded",

@@ -1220,6 +1220,7 @@
 			"no_pending_bitcoin_transaction": "लंबित Bitcoin लेनदेन लोड करते समय एक त्रुटि हुई। कृपया बाद में पुनः प्रयास करें।",
 			"unexpected_utxos_fee": "लेनदेन शुल्क की गणना करते समय कुछ गलत हो गया।",
 			"unable_to_retrieve_amount": "n/a (प्राप्त करने में असमर्थ)",
+			"scaled_ui_amount_unreadable": "$symbol की राशि उसके कॉन्ट्रैक्ट से नहीं पढ़ी जा सकी।",
 			"ethereum_insufficient_funds": "",
 			"ethereum_out_of_gas": "आपका भेजना विफल रहा क्योंकि इसमें अनुमान से अधिक गैस की आवश्यकता थी। आपकी राशि अभी भी आपके वॉलेट में है, लेकिन नेटवर्क ने विफल लेनदेन के लिए फिर भी शुल्क लिया हो सकता है। पुनः प्रयास करें।",
 			"ethereum_out_of_gas_gas": "भेजी गई गैस: $gasSent · आवश्यक गैस: $gasNeeded",

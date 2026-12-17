@@ -17,6 +17,11 @@ import { fetchLifiQuote } from '$lib/rest/lifi.rest';
 import { trackEvent } from '$lib/services/analytics.services';
 import { loadLifiSolQuoteCeiling } from '$lib/services/lifi-sol-transaction.services';
 import {
+	toRawTokenAmount,
+	toScaledTokenAmount,
+	toStoredScaledTokenAmount
+} from '$lib/services/scaled-ui-amount.services';
+import {
 	LifiQuoteRejectedError,
 	LifiRouteUnsupportedError,
 	SwapViaIntermediateTokenError
@@ -44,11 +49,6 @@ import { isNetworkIdSOLMainnet } from '$lib/utils/network.utils';
 import { resolveSwapTokenLookup } from '$lib/utils/swap-tokens-filter.utils';
 import { untilAborted } from '$lib/utils/timeout.utils';
 import { splTokens } from '$sol/derived/spl.derived';
-import {
-	toSplRawAmount,
-	toSplScaledAmount,
-	toStoredSplScaledAmount
-} from '$sol/services/spl-scaled-ui-amount.services';
 import { isNullish, nonNullish, notEmptyString } from '@dfinity/utils';
 import {
 	ChainId,
@@ -160,7 +160,8 @@ const toSwapOfferError = ({
 	}
 
 	// `LIFI_QUOTE_TIMEOUT_MS` aborts the fetch, and the SDK wraps that abort as it does any error; a
-	// Solana read that outlasts it, of a ceiling or a mint, rejects with the abort unwrapped.
+	// read that outlasts it, of a Solana ceiling or of a token's multiplier, rejects with the abort
+	// unwrapped.
 	const abort = err instanceof SDKError ? err.cause : err;
 
 	if (abort instanceof DOMException && abort.name === 'TimeoutError') {
@@ -350,11 +351,11 @@ const toScaledLifiOffer = async ({
 		? offer
 		: {
 				...offer,
-				receiveAmount: await toSplScaledAmount({
+				receiveAmount: await toScaledTokenAmount({
 					token: destinationToken,
 					amount: offer.receiveAmount
 				}),
-				receiveOutMinimum: await toSplScaledAmount({
+				receiveOutMinimum: await toScaledTokenAmount({
 					token: destinationToken,
 					amount: offer.receiveOutMinimum
 				})
@@ -377,11 +378,11 @@ const restateLifiOffer = ({
 
 	const { toAmount, toAmountMin } = offer.swapDetails.estimate;
 
-	const receiveAmount = toStoredSplScaledAmount({
+	const receiveAmount = toStoredScaledTokenAmount({
 		token: destinationToken,
 		amount: BigInt(toAmount)
 	});
-	const receiveOutMinimum = toStoredSplScaledAmount({
+	const receiveOutMinimum = toStoredScaledTokenAmount({
 		token: destinationToken,
 		amount: BigInt(toAmountMin)
 	});
@@ -434,7 +435,7 @@ const loadLifiSwapQuote = async ({
 	try {
 		const executable = await fetchExecutableLifiQuote({ request, sourceNetworkId, signal });
 
-		// The mint read behind a scaled destination cannot be handed the signal either, so it is
+		// The multiplier read behind a scaled destination cannot be handed the signal either, so it is
 		// bounded from here as the ceiling is: the cache shares a request still in flight, however
 		// long it takes.
 		const offer = await untilAborted({
@@ -524,16 +525,16 @@ export const fetchLifiSwapQuote = async (
 
 	const { sourceToken, destinationToken, amount } = params;
 
-	// One deadline for the source's mint read and the quote that follows it.
+	// One deadline for the source's multiplier read and the quote that follows it.
 	const signal = AbortSignal.timeout(LIFI_QUOTE_TIMEOUT_MS);
 
 	let fromAmount: bigint;
 
 	try {
 		// LI.FI is asked for the raw amount: a source with a scaled UI amount is typed in its scaled
-		// terms. Its mint read cannot be handed the signal, so it is bounded from here.
+		// terms. Its multiplier read cannot be handed the signal, so it is bounded from here.
 		fromAmount = await untilAborted({
-			operation: toSplRawAmount({ token: sourceToken, amount }),
+			operation: toRawTokenAmount({ token: sourceToken, amount }),
 			signal
 		});
 	} catch (err: unknown) {
