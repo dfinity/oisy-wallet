@@ -70,7 +70,7 @@ The fee API accepted a well-formed principal that is not a profile, so it checks
 
 - A SOL-owned Liquidium profile. OISY can now sign Ed25519 messages, but the profile stays ETH-owned.
 - Liquidium recovery flows, Simple Loans, and payouts to external addresses (all out of scope for every asset today).
-- Showing the payout fee on borrow and withdraw (Decision 5).
+- Showing the payout fee on borrow and withdraw, except for native SOL (Decision 5).
 - Completing or recovering a native SOL deposit that landed below the balance Liquidium requires (Open question 4).
 
 ---
@@ -83,7 +83,7 @@ The fee API accepted a well-formed principal that is not a profile, so it checks
 - Pool order: last, after USDT (`LIQUIDIUM_POOL_ORDER` becomes BTC, ETH, ICP, USDC, USDT, SOL).
 - A rail appears in a picker only when OISY transacts on it and its token is usable (`liquidiumEnabledRailToken` checks `liquidiumSupportedRails` as well as the enabled tokens). So the native SOL rail needs the Solana network enabled. The ckSOL rail needs ckSOL to exist and be enabled.
 - Until PR 5 the native rail was listed in `LIQUIDIUM_PENDING_RAILS`, so the pool was offered through ckSOL alone. PR 5 removes that list along with its only entry. A SOL position shows with `SOLANA_TOKEN`: it carries its pool's chain, `SOL`, whichever rail funded it. The pickers expand it into both rails, and the picker check drops the native one when the Solana network is disabled.
-- **Flag:** the whole SOL pool is behind a new `LIQUIDIUM_SOL_ENABLED` flag in `src/frontend/src/env/liquidium.ts`. It is `LOCAL || STAGING` while the PRs land, like `BTC_SEND_VIA_BACKEND_ENABLED`, and becomes `true` at launch. SOL also needs ckSOL in the build (`CKSOL_IC_DATA`): local builds have none, so they offer no SOL whatever the flag says. Specs run as a local build, so the specs that need SOL switch ckSOL on.
+- **Flag:** the whole SOL pool is behind a new `LIQUIDIUM_SOL_ENABLED` flag in `src/frontend/src/env/liquidium.ts`. It is `LOCAL || STAGING` while the PRs land, like `BTC_SEND_VIA_BACKEND_ENABLED`, and becomes `true` at launch, kept as a kill switch like `CKSOL_ENABLED`. SOL also needs ckSOL in the build (`CKSOL_IC_DATA`): local builds have none, so they offer no SOL whatever the flag says. Specs run as a local build, so the specs that need SOL switch ckSOL on.
 - With `CKSOL_ENABLED` off, the whole SOL pool is hidden too. Native SOL deposits mint ckSOL through the minter, so neither rail works without it.
 
 ### Fee quote and profile
@@ -94,6 +94,7 @@ The supply and repay modals quote the provider fee when a rail is picked (`estim
 - **Repay** always has a profile (there is debt), so nothing changes there.
 - **Supply** may have no profile yet (today it is created in the first action's Progress step). When the user picks a SOL or ckSOL rail and has no profile, the modal creates it first with `getOrCreateLiquidiumProfile` (OISY's ETH key signs, with no prompt), then quotes. Meanwhile the fee shows as loading; a failure shows the existing "fee unavailable" state. A user who opens a SOL supply and leaves keeps the profile, which is harmless. The other assets keep creating the profile at submit.
 - Since a SOL quote can take a profile creation's time, a quote for a rail picked before never overwrites the current rail's fee.
+- Native SOL's fee is Liquidium's estimate of the deposit's cost, and on staging it ran about 0.00017 SOL above what was charged. The supply and repay forms and reviews show it with "~" (`inflowFeeApproximate`), as an exchange value is.
 
 ### Supply
 
@@ -124,10 +125,11 @@ The supply and repay modals quote the provider fee when a rail is picked (`estim
 - ckSOL needs nothing new: ICP rails already receive to the user's ICRC account.
 - Signing does not change (ETH-owned profile, `signerChain: Chain.ETH`).
 - **Native SOL minimum:** the forms must not offer less than the ckSOL minter's minimum (`minimum_withdrawal_amount` + 2 × ledger fee, read with `minterInfo` and the ledger fee). Otherwise the SDK refuses at submit. The static SDK minimum (0.001 SOL) still applies to ckSOL. The withdraw form has no minimum check for any asset today; native SOL needs one.
-  - `getLiquidiumSolNativeOutflowMinimum` (`liquidium-sol.services.ts`) reads both uncertified: it only sizes a form, and the SDK reads them again at submit.
+  - `getLiquidiumSolNativeOutflow` (`liquidium-sol.services.ts`) reads both uncertified: it only sizes a form, and the SDK reads them again at submit.
   - The borrow and withdraw modals load it when the native SOL rail is picked and pass it to the form as `railMinimum`. The borrow form enforces the larger of it and the SDK's static minimum. The withdraw form enforces it alone, with a "Minimum withdrawal" row and message (`liquidium.text.minimum_withdraw`, `liquidium.text.withdraw_below_minimum`), so no other rail's withdraw form changes.
   - Both show it at full precision, since a rounded 0.002001 SOL would read below what the form enforces.
-  - Until it loads, or if the read fails, a form enforces what it did before. The SDK still refuses less at submit, before anything is signed.
+  - Review waits for it (`railMinimumState`), and stays disabled with a message (`liquidium.text.rail_minimum_unavailable`) if the read fails. The native ETH minimum, added later, uses the same path, and there nothing refuses a smaller payout at submit.
+- **Native SOL payout fee:** the pool pays a ckSOL ledger fee to move the amount to its payout subaccount and another to approve the minter, and the minter keeps its `withdrawal_fee` (0.001 SOL) from what it sends. Staging payouts matched exactly: 0.01 SOL withdrawn arrived as 0.008999 SOL. `getLiquidiumSolNativeOutflow` returns that fee next to the minimum, and the borrow and withdraw forms and reviews show it as "Network fee" with "You receive" (`LiquidiumPayoutFee.svelte`). Until it loads, or if the read fails, neither row shows.
 
 ### Active transactions
 
@@ -141,8 +143,11 @@ The supply and repay modals quote the provider fee when a rail is picked (`estim
 ### Copy and cards
 
 - The Earn and Borrow cards' asset and network icons come from `LIQUIDIUM_ADVERTISED_TOKENS`. Add SOL.
-- Several strings list Liquidium's assets and need SOL (all locales): `borrow.text.header_description`, `borrow.cards.liquidium.description`, `dapps.descriptions.liquidium.one_liner`, `dapps.descriptions.liquidium.description` (which still says Solana support is "coming soon"), `liquidium.text.description`, `liquidium.info.fact_1_*`. The exact wording is product's call.
+- Several strings list Liquidium's assets and need SOL (all locales): `borrow.text.header_description`, `borrow.cards.liquidium.description`, `dapps.descriptions.liquidium.one_liner`, `dapps.descriptions.liquidium.description` (which still says Solana support is "coming soon"), `liquidium.info.fact_1_*`. The exact wording is product's call.
+- The Liquidium page tagline (`liquidium.text.description`) needs no change: [dfinity/oisy-wallet#14865](https://github.com/dfinity/oisy-wallet/pull/14865) replaced it with one that names no chain.
+- Chains are listed in the canonical order of `docs/ai/frontend/brand-and-copy.md`: Bitcoin, Ethereum, Internet Computer, then the rest alphabetically, so Solana comes after the Internet Computer.
 - Neither the strings nor the card icons are behind `LIQUIDIUM_SOL_ENABLED`, while Liquidium itself is on in production. They therefore ship with the launch, not before, so production never advertises SOL while the pool is still hidden.
+- `npm run i18n` keeps an existing translation, so a changed string must not keep an outdated one that leaves SOL out. The strings with translations (`borrow.text.header_description`, `liquidium.info.fact_1_*`) are translated anew to name SOL. The others had none in any locale, so those locales show the English text (an empty value falls back to it) until they are translated.
 
 ---
 
@@ -163,6 +168,8 @@ Every code PR lands behind `LIQUIDIUM_SOL_ENABLED`, and within it a rail is only
 5. **Native SOL borrow and withdraw.** SOL receiver and native outflow minimum, then **switch on the native rail** (remove it from `LIQUIDIUM_PENDING_RAILS`), so it appears in the market and every picker at once.
 6. **Copy and cards.** Advertised tokens and i18n. Ships with the launch (step 7), not before, since none of it is behind the flag.
 7. **Launch.** Once both rails are verified on staging, set `LIQUIDIUM_SOL_ENABLED` to `true`.
+
+Steps 6 and 7 land as one PR ([dfinity/oisy-wallet#14734](https://github.com/dfinity/oisy-wallet/pull/14734)), so production starts advertising SOL and offering it at the same moment. That PR merges only after the staging check, including Open questions 2 and 3.
 
 Each code PR updates `docs/ai/PRODUCT.md` with what it shipped.
 
@@ -212,7 +219,7 @@ Decided on 2026-11-20.
 2. **Minimum:** "Minimum supply" shows the net minimum (`minimumSendAmount − totalFee`), so it compares with the amount the user types.
 3. **Small native SOL repays:** blocked when the transfer would be below the minimum send; the form points to ckSOL.
 4. **A row's rail:** the `liquidium_chain` external ref on supply and repay rows. No backend change, and `token` keeps its meaning. Writing `BtcNativeMainnet` / `SolNativeMainnet` as the token was rejected. The BTC fix uses the same ref.
-5. **Payout fee on borrow and withdraw:** out of v1, consistent with the other rails, which don't show theirs either.
+5. **Payout fee on borrow and withdraw:** out of v1 at first, consistent with the other rails, which don't show theirs either. Shown for native SOL after the staging test (2026-12-11): it is exact, read from the minter, and large next to small payouts (half of the 0.002001 SOL minimum). The other rails still don't show theirs.
 6. **Gating:** a dedicated `LIQUIDIUM_SOL_ENABLED` flag hides the whole SOL pool, `LOCAL || STAGING` until launch. `CKSOL_ENABLED` remains a kill switch too.
 7. **Pool order:** SOL comes last, after USDT.
 

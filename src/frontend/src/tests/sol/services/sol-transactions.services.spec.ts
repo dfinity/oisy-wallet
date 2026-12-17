@@ -1,9 +1,19 @@
+import { USDC_DECIMALS, USDC_TOKEN } from '$env/tokens/tokens-spl/tokens.usdc.env';
 import { WSOL_TOKEN } from '$env/tokens/tokens-spl/tokens.wsol.env';
 import { SOLANA_TOKEN_ID } from '$env/tokens/tokens.sol.env';
 import { ZERO } from '$lib/constants/app.constants';
 import * as solanaApi from '$sol/api/solana.api';
-import { fetchSolTransactionsForSignature } from '$sol/services/sol-transactions.services';
+import { SOLANA_MAX_MULTIPLE_ACCOUNTS } from '$sol/constants/sol.constants';
+import {
+	fetchSolTransactionsForSignature,
+	loadSolTransactionMints,
+	waitForSolTransactionMints
+} from '$sol/services/sol-transactions.services';
+import * as splScaledUiAmountServices from '$sol/services/spl-scaled-ui-amount.services';
+import * as splTokenMetadataServices from '$sol/services/spl-token-metadata.services';
 import { solTransactionsStore } from '$sol/stores/sol-transactions.store';
+import { splScaledUiAmountStore } from '$sol/stores/spl-scaled-ui-amount.store';
+import { splTokenMetadataStore } from '$sol/stores/spl-token-metadata.store';
 import type { SolanaNetworkType } from '$sol/types/network';
 import {
 	SolTransactionReadError,
@@ -13,14 +23,19 @@ import {
 import { mockAuthStore } from '$tests/mocks/auth.mock';
 import { mockIdentity } from '$tests/mocks/identity.mock';
 import { mockSolSignatureResponse } from '$tests/mocks/sol-signatures.mock';
-import { mockSolTransactionDetail } from '$tests/mocks/sol-transactions.mock';
+import {
+	createMockSolTransferToOwnAccountDetail,
+	mockSolTransactionDetail
+} from '$tests/mocks/sol-transactions.mock';
 import {
 	mockAtaAddress,
+	mockAtaAddress2,
 	mockSolAddress,
 	mockSolAddress2,
 	mockSolAddress3,
 	mockSplAddress
 } from '$tests/mocks/sol.mock';
+import { runResolvedPromises } from '$tests/utils/timers.test-utils';
 import { lamports } from '@solana/kit';
 import type { MockInstance } from 'vitest';
 
@@ -276,6 +291,39 @@ describe('sol-transactions.services', () => {
 			expect(close?.wrapped).toBe(ZERO);
 		});
 
+		// An unchecked transfer states no decimals, and one to another account of the user's own moves
+		// nothing on balance: only the token balances around it say how its amount is scaled.
+		it('should scale an unchecked transfer to another account of the user by its token balances', async () => {
+			spyFetchTransactionDetailForSignature.mockResolvedValueOnce(
+				createMockSolTransferToOwnAccountDetail({
+					mint: USDC_TOKEN.address,
+					decimals: USDC_DECIMALS,
+					amount: 1_000_000_000n
+				})
+			);
+			// Naming and scaling the record's mints asks the network, and neither changes the decimals
+			// the amount is stated in.
+			vi.spyOn(splTokenMetadataServices, 'loadSplTokenMetadata').mockResolvedValueOnce(undefined);
+			vi.spyOn(splScaledUiAmountServices, 'loadSplScaledUiAmounts').mockResolvedValueOnce(
+				undefined
+			);
+
+			const [record] = await fetchSolTransactionsForSignature(mockParams);
+
+			expect(record.summary).toStrictEqual({
+				kind: 'self',
+				spent: {
+					delta: -1_000_000_000n,
+					tokenAddress: USDC_TOKEN.address,
+					decimals: USDC_DECIMALS
+				},
+				counterparty: mockAtaAddress2
+			});
+			expect(record.instructions).toMatchObject([
+				{ kind: 'send', own: true, decimals: USDC_DECIMALS }
+			]);
+		});
+
 		it('should return nothing for a transaction the user has no part in', async () => {
 			spyFetchTransactionDetailForSignature.mockResolvedValueOnce(
 				detailWith({
@@ -387,6 +435,210 @@ describe('sol-transactions.services', () => {
 			const [record] = await fetchSolTransactionsForSignature(mockParams);
 
 			expect(record.toOwner).toBe(mockSolAddress3);
+		});
+	});
+
+	describe('loadSolTransactionMints', () => {
+		const network: SolanaNetworkType = 'mainnet';
+
+		// A read that stays under way until the test finishes it.
+		const pendingRead = () => {
+			let finish: () => void = () => undefined;
+
+			const promise = new Promise<void>((resolve) => {
+				finish = resolve;
+			});
+
+			return { promise, finish };
+		};
+
+		let spyLoadSplTokenMetadata: MockInstance<typeof splTokenMetadataServices.loadSplTokenMetadata>;
+		let spyLoadSplScaledUiAmounts: MockInstance<
+			typeof splScaledUiAmountServices.loadSplScaledUiAmounts
+		>;
+
+		beforeEach(() => {
+			// A call waits only for the mints the stores do not hold yet.
+			splTokenMetadataStore.reset();
+			splScaledUiAmountStore.reset();
+
+			spyLoadSplTokenMetadata = vi
+				.spyOn(splTokenMetadataServices, 'loadSplTokenMetadata')
+				.mockResolvedValue(undefined);
+			spyLoadSplScaledUiAmounts = vi
+				.spyOn(splScaledUiAmountServices, 'loadSplScaledUiAmounts')
+				.mockResolvedValue(undefined);
+		});
+
+		afterEach(() => {
+			spyLoadSplTokenMetadata.mockRestore();
+			spyLoadSplScaledUiAmounts.mockRestore();
+
+			splTokenMetadataStore.reset();
+			splScaledUiAmountStore.reset();
+		});
+
+		it('should read a mint two overlapping calls share once, the second waiting for it', async () => {
+			const firstRead = pendingRead();
+			const secondRead = pendingRead();
+
+			spyLoadSplTokenMetadata
+				.mockReturnValueOnce(firstRead.promise)
+				.mockReturnValueOnce(secondRead.promise);
+			spyLoadSplScaledUiAmounts
+				.mockReturnValueOnce(firstRead.promise)
+				.mockReturnValueOnce(secondRead.promise);
+
+			const first = loadSolTransactionMints({
+				tokenAddresses: [mockSplAddress, mockSolAddress2],
+				network
+			});
+
+			let secondDone = false;
+
+			const second = loadSolTransactionMints({
+				tokenAddresses: [mockSolAddress2, mockSolAddress3],
+				network
+			}).then(() => {
+				secondDone = true;
+			});
+
+			expect(spyLoadSplTokenMetadata).toHaveBeenCalledTimes(2);
+			expect(spyLoadSplTokenMetadata).toHaveBeenLastCalledWith({
+				tokenAddresses: [mockSolAddress3],
+				network
+			});
+			expect(spyLoadSplScaledUiAmounts).toHaveBeenCalledTimes(2);
+			expect(spyLoadSplScaledUiAmounts).toHaveBeenLastCalledWith({
+				tokenAddresses: [mockSolAddress3],
+				network
+			});
+
+			secondRead.finish();
+
+			await runResolvedPromises();
+
+			expect(secondDone).toBeFalsy();
+
+			firstRead.finish();
+
+			await Promise.all([first, second]);
+
+			expect(secondDone).toBeTruthy();
+		});
+
+		it('should not wait for a read of other mints for a mint the stores hold', async () => {
+			const read = pendingRead();
+
+			spyLoadSplTokenMetadata.mockReturnValueOnce(read.promise);
+			spyLoadSplScaledUiAmounts.mockReturnValueOnce(read.promise);
+
+			splTokenMetadataStore.set({
+				network,
+				metadata: { [mockSplAddress]: { name: 'Held', symbol: 'HELD' } }
+			});
+			splScaledUiAmountStore.set({
+				network,
+				reads: { [mockSplAddress]: { config: null, slot: 1n } }
+			});
+
+			const background = loadSolTransactionMints({
+				tokenAddresses: [mockSplAddress, mockSolAddress3],
+				network
+			});
+
+			let done = false;
+
+			const foreground = loadSolTransactionMints({
+				tokenAddresses: [mockSplAddress],
+				network
+			}).then(() => {
+				done = true;
+			});
+
+			await runResolvedPromises();
+
+			expect(done).toBeTruthy();
+
+			read.finish();
+
+			await Promise.all([background, foreground]);
+		});
+
+		it('should wait for the request that reads its mint, not for the rest of the batch', async () => {
+			const slow = pendingRead();
+
+			const mints = Array.from(
+				{ length: SOLANA_MAX_MULTIPLE_ACCOUNTS + 1 },
+				(_, index) => `mint-${index}`
+			);
+			const first = 'mint-0';
+			const last = `mint-${SOLANA_MAX_MULTIPLE_ACCOUNTS}`;
+
+			// The request that reads the last mint stays under way; every other one answers at once.
+			const answer = ({ tokenAddresses }: { tokenAddresses: string[] }) =>
+				tokenAddresses.includes(last) ? slow.promise : Promise.resolve();
+
+			spyLoadSplTokenMetadata.mockImplementation(answer);
+			spyLoadSplScaledUiAmounts.mockImplementation(answer);
+
+			const background = loadSolTransactionMints({ tokenAddresses: mints, network });
+
+			let done = false;
+
+			const foreground = loadSolTransactionMints({
+				tokenAddresses: [first],
+				network
+			}).then(() => {
+				done = true;
+			});
+
+			await runResolvedPromises();
+
+			expect(done).toBeTruthy();
+			expect(spyLoadSplTokenMetadata).toHaveBeenCalledTimes(2);
+
+			slow.finish();
+
+			await Promise.all([background, foreground]);
+		});
+
+		it('should wait for a read another call started, and start none', async () => {
+			const read = pendingRead();
+
+			spyLoadSplTokenMetadata.mockReturnValueOnce(read.promise);
+			spyLoadSplScaledUiAmounts.mockReturnValueOnce(read.promise);
+
+			const reading = loadSolTransactionMints({ tokenAddresses: [mockSplAddress], network });
+
+			let done = false;
+
+			const waiting = waitForSolTransactionMints({
+				tokenAddresses: [mockSplAddress, mockSolAddress3],
+				network
+			}).then(() => {
+				done = true;
+			});
+
+			await runResolvedPromises();
+
+			expect(done).toBeFalsy();
+
+			read.finish();
+
+			await Promise.all([reading, waiting]);
+
+			expect(done).toBeTruthy();
+			expect(spyLoadSplTokenMetadata).toHaveBeenCalledOnce();
+			expect(spyLoadSplScaledUiAmounts).toHaveBeenCalledOnce();
+		});
+
+		it('should read a mint again once its read is done', async () => {
+			await loadSolTransactionMints({ tokenAddresses: [mockAtaAddress], network });
+			await loadSolTransactionMints({ tokenAddresses: [mockAtaAddress], network });
+
+			expect(spyLoadSplTokenMetadata).toHaveBeenCalledTimes(2);
+			expect(spyLoadSplScaledUiAmounts).toHaveBeenCalledTimes(2);
 		});
 	});
 });

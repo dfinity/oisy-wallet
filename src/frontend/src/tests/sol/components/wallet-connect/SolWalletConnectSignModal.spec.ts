@@ -151,6 +151,38 @@ describe('SolWalletConnectSignModal', () => {
 		});
 	});
 
+	it("should hand the review the run's read of a mint the request creates", async () => {
+		vi.mocked(decode).mockResolvedValueOnce({
+			amount: 1n,
+			requiredSignatures: 1,
+			preview: {
+				solDelta: -5_000n,
+				tokenDeltas: [
+					{ account: mockAtaAddress, tokenAddress: mockSplAddress, decimals: 6, delta: 1_500_000n }
+				],
+				controlChanges: []
+			},
+			createdMints: {
+				[mockSplAddress]: {
+					multiplier: 10,
+					newMultiplier: 10,
+					newMultiplierEffectiveTimestamp: 0,
+					decimals: 6
+				}
+			},
+			parties: { sources: [], destinations: [], partial: false }
+		});
+
+		const { getByTestId } = render(SolWalletConnectSignModal, {
+			props: props(SESSION_REQUEST_SOL_SIGN_TRANSACTION)
+		});
+
+		// 1.5 raw tokens, 15 in the scaled terms.
+		await waitFor(() => {
+			expect(getByTestId('simulated-token-delta')).toHaveTextContent(/^\+15 /);
+		});
+	});
+
 	// The review allows for the fees only when the wallet pays them, so it has to be told whether it does.
 	describe('whether the wallet pays the fees, as the review is told', () => {
 		// A two-signature send whose run takes both base fees from the wallet.
@@ -563,6 +595,38 @@ describe('SolWalletConnectSignModal', () => {
 		});
 
 		expect(args).toEqual(expect.objectContaining({ signsForMultisig: false }));
+	});
+
+	// A token account someone else can close can be somebody else's by the time the message runs, and
+	// signing refuses a payment into one like an ambiguous message, so the review holds the button the
+	// same way.
+	it('should hold approval when the run pays into a token account someone else can close', async () => {
+		vi.mocked(decode).mockResolvedValueOnce({
+			amount: 1n,
+			requiredSignatures: 1,
+			paysAccountOthersCanClose: true,
+			parties: { sources: [], destinations: [], partial: false }
+		});
+
+		const { getByRole, getByText } = render(SolWalletConnectSignModal, {
+			props: props(SESSION_REQUEST_SOL_SIGN_TRANSACTION)
+		});
+
+		await waitFor(() => {
+			expect(getByText(en.wallet_connect.text.cannot_be_shown)).toBeInTheDocument();
+		});
+
+		expect(getByRole('button', { name: en.core.text.approve })).toBeDisabled();
+	});
+
+	it('should hand signing no payment into such an account when the run made none', async () => {
+		const args = await approve({
+			amount: 1n,
+			requiredSignatures: 1,
+			parties: { sources: [], destinations: [], partial: true }
+		});
+
+		expect(args).toEqual(expect.objectContaining({ paysAccountOthersCanClose: false }));
 	});
 
 	describe('the wallet handed to another program', () => {

@@ -16,13 +16,23 @@
 		amount: OptionAmount;
 		// Provider fee (base units of the supplied token).
 		inflowFee?: bigint;
+		// The provider fee is a quote that can differ from what is charged (native SOL): shown with "~".
+		inflowFeeApproximate?: boolean;
 		// Per-rail fee row (EthFeeDisplay / BtcUtxosFeeDisplay).
 		feeDisplay: Snippet;
 		onBack: () => void;
 		onConfirm: () => void;
 	}
 
-	let { market, amount, inflowFee, feeDisplay, onBack, onConfirm }: Props = $props();
+	let {
+		market,
+		amount,
+		inflowFee,
+		inflowFeeApproximate = false,
+		feeDisplay,
+		onBack,
+		onConfirm
+	}: Props = $props();
 </script>
 
 <StakeReview actionButtonLabel={$i18n.liquidium.text.action_supply} {amount} {onBack} {onConfirm}>
@@ -43,7 +53,7 @@
 			{/snippet}
 		</ModalValue>
 
-		<LiquidiumProviderFee {inflowFee} />
+		<LiquidiumProviderFee approximate={inflowFeeApproximate} {inflowFee} />
 
 		{@render feeDisplay()}
 	{/snippet}

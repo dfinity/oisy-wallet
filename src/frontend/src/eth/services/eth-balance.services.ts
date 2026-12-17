@@ -1,8 +1,13 @@
 import { infuraErc20Providers } from '$eth/providers/infura-erc20.providers';
 import { infuraProviders } from '$eth/providers/infura.providers';
+import { loadErc20ScaledUiAmount } from '$eth/services/erc20-scaled-ui-amount.services';
+import { erc20ScaledUiAmountStore } from '$eth/stores/erc20-scaled-ui-amount.store';
 import type { OptionEthAddress } from '$eth/types/address';
 import type { Erc20Token } from '$eth/types/erc20';
 import type { Erc4626Token } from '$eth/types/erc4626';
+import { toErc20ScaledUiAmount } from '$eth/utils/erc20-scaled-ui-amount.utils';
+import { isTokenErc20 } from '$eth/utils/erc20.utils';
+import { isTokenErc4626 } from '$eth/utils/erc4626.utils';
 import { isSupportedEthTokenId } from '$eth/utils/eth.utils';
 import { isSupportedEvmNativeTokenId } from '$evm/utils/native-token.utils';
 import { TRACK_COUNT_ETH_LOADING_BALANCE_ERROR } from '$lib/constants/analytics.constants';
@@ -15,7 +20,16 @@ import type { Token, TokenId } from '$lib/types/token';
 import type { ResultSuccess } from '$lib/types/utils';
 import { replacePlaceholders } from '$lib/utils/i18n.utils';
 import { isNullish, nonNullish } from '@dfinity/utils';
+import type { Nullish } from '@dfinity/zod-schemas';
 import { get } from 'svelte/store';
+
+// What `reloadEthereumBalance` can load: native EVM coins, ERC-20s and ERC-4626 vaults. It hands
+// anything else to the ERC-20 loader, where an NFT collection fails and resets its balance.
+export const isReloadableEthereumBalanceToken = (token: Token): boolean =>
+	isSupportedEthTokenId(token.id) ||
+	isSupportedEvmNativeTokenId(token.id) ||
+	isTokenErc20(token) ||
+	isTokenErc4626(token);
 
 export const reloadEthereumBalance = (token: Token): Promise<ResultSuccess> => {
 	if (isSupportedEthTokenId(token.id) || isSupportedEvmNativeTokenId(token.id)) {
@@ -84,6 +98,48 @@ export const readEthBalance = async ({
 	}
 };
 
+// The raw balance of each ERC-20 loaded, with the multiplier it is stated with. A token with a scaled
+// UI amount is shown and typed in its scaled terms, so its balance is stored in them, and every
+// reader of the balance works in them. A read for a send, a quote or the review can bring a new
+// multiplier between two loads: the balance is then stated again from the raw one.
+const erc20RawBalances = new Map<TokenId, { raw: bigint; multiplier: Nullish<bigint> }>();
+
+const stateErc20Balance = ({
+	tokenId,
+	raw,
+	multiplier
+}: {
+	tokenId: TokenId;
+	raw: bigint;
+	multiplier: Nullish<bigint>;
+}) => {
+	erc20RawBalances.set(tokenId, { raw, multiplier });
+
+	balancesStore.batchSet({
+		id: tokenId,
+		data: {
+			data: isNullish(multiplier) ? raw : toErc20ScaledUiAmount({ amount: raw, multiplier }),
+			certified: false
+		}
+	});
+};
+
+/**
+ * States every ERC-20 balance loaded again whose multiplier in `erc20ScaledUiAmountStore` is no
+ * longer the one it was stated with.
+ */
+export const restateErc20Balances = () => {
+	const multipliers = get(erc20ScaledUiAmountStore);
+
+	erc20RawBalances.forEach(({ raw, multiplier }, tokenId) => {
+		const kept = multipliers[tokenId];
+
+		if (kept !== multiplier) {
+			stateErc20Balance({ tokenId, raw, multiplier: kept });
+		}
+	});
+};
+
 const loadErc20Balance = async ({
 	token: contract,
 	address: optionAddress
@@ -105,9 +161,21 @@ const loadErc20Balance = async ({
 
 	try {
 		const { balance } = infuraErc20Providers(contract.network.id);
-		const data = await balance({ address, contract });
-		balancesStore.batchSet({ id: contract.id, data: { data, certified: false } });
+
+		const [raw] = await Promise.all([
+			balance({ address, contract }),
+			loadErc20ScaledUiAmount({ token: contract, maxAgeMillis: 0 })
+		]);
+
+		// With the multiplier the store holds now, this load's read or one that landed while the
+		// balance was read: a send converts what the user types with that one.
+		stateErc20Balance({
+			tokenId: contract.id,
+			raw,
+			multiplier: get(erc20ScaledUiAmountStore)[contract.id]
+		});
 	} catch (err: unknown) {
+		erc20RawBalances.delete(contract.id);
 		balancesStore.reset(contract.id);
 
 		trackEvent({

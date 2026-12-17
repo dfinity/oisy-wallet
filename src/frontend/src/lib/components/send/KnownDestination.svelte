@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { isNullish, nonNullish } from '@dfinity/utils';
+	import { erc20ScaledUiAmountStore } from '$eth/stores/erc20-scaled-ui-amount.store';
+	import { toDisplayedErc20Amount } from '$eth/utils/erc20-scaled-ui-amount.utils';
 	import { normalizeTimestampToSeconds } from '$icp/utils/date.utils';
 	import AvatarWithBadge from '$lib/components/contact/AvatarWithBadge.svelte';
 	import SendContactName from '$lib/components/send/SendContactName.svelte';
@@ -16,6 +18,10 @@
 		shortenWithMiddleEllipsis
 	} from '$lib/utils/format.utils';
 	import { replacePlaceholders } from '$lib/utils/i18n.utils';
+	import { splScaledUiAmountStore } from '$sol/stores/spl-scaled-ui-amount.store';
+	import { mapNetworkIdToNetwork } from '$sol/utils/network.utils';
+	import { toDisplayedSplAmount } from '$sol/utils/sol-scaled-ui-amount-display.utils';
+	import { isTokenSpl } from '$sol/utils/spl.utils';
 
 	interface Props {
 		destination: Address;
@@ -26,8 +32,29 @@
 	}
 	let { destination, amounts, timestamp, contact, onClick }: Props = $props();
 
-	// we only display the first 3 amounts, and the rest is displayed as "+N more"
-	let amountsToDisplay = $derived(amounts.slice(0, MAX_DISPLAYED_KNOWN_DESTINATION_AMOUNTS));
+	// we only display the first 3 amounts, and the rest is displayed as "+N more". An SPL amount of a
+	// mint with a scaled UI amount shows in its scaled terms. Only this copy is scaled: the known
+	// destinations keep the raw amounts the chain states.
+	let amountsToDisplay = $derived(
+		amounts.slice(0, MAX_DISPLAYED_KNOWN_DESTINATION_AMOUNTS).map(({ token, value }) => {
+			if (!isTokenSpl(token)) {
+				return { token, value };
+			}
+
+			const solanaNetwork = mapNetworkIdToNetwork(token.network.id);
+
+			return {
+				token,
+				value: toDisplayedSplAmount({
+					amount: value,
+					tokenAddress: token.address,
+					scaledUiAmounts: nonNullish(solanaNetwork)
+						? $splScaledUiAmountStore[solanaNetwork]
+						: undefined
+				})
+			};
+		})
+	);
 
 	let restAmountsNumber = $derived(amounts.length - amountsToDisplay.length);
 
@@ -58,7 +85,15 @@
 
 	{#snippet description()}
 		{#each amountsToDisplay as { token, value }, index (index)}
-			<Amount amount={value} decimals={token.decimals} symbol={token.symbol} />
+			<Amount
+				amount={toDisplayedErc20Amount({
+					amount: value,
+					token,
+					scaledUiAmounts: $erc20ScaledUiAmountStore
+				})}
+				decimals={token.decimals}
+				symbol={token.symbol}
+			/>
 			{#if index < amounts.length - 1}
 				&nbsp;&middot;&nbsp;
 			{/if}

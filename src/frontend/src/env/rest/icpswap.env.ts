@@ -6,4 +6,4 @@ export const ICPSWAP_API_URL = safeParse({
 	value: 'https://api.icpswap.com'
 });
 
-export const ICPSWAP_PROVIDER_ENABLED = true;
+export const ICPSWAP_PRICE_SOURCE_ENABLED = false;
