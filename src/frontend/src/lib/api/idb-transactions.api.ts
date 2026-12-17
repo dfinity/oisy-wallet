@@ -32,11 +32,13 @@ const idbTransactionsStore = (key: string): UseStore =>
 
 const idbBtcTransactionsStore = idbTransactionsStore(BTC_MAINNET_NETWORK_SYMBOL.toLowerCase());
 const idbEthTransactionsStore = idbTransactionsStore(ETHEREUM_NETWORK_SYMBOL.toLowerCase());
-// Versioned whenever the ICP top-up label changes: records cached before carry an older label, or
-// none and not the memo it is read from, so every IC cache starts over once. v2 brought the label,
-// v3 renamed it `transaction.label.top_up`. The old databases go at the next sign-out, with every
-// other `oisy-` database (`deleteIdbAllOisyRelated`).
-const idbIcTransactionsStore = idbTransactionsStore(`${ICP_NETWORK_SYMBOL.toLowerCase()}-v3`);
+// Versioned whenever records cached before can no longer be read as they are, so every IC cache
+// starts over once. v2 brought the ICP top-up label (records before carry none and not the memo it
+// is read from), v3 renamed it `transaction.label.top_up`, v4 keys each history by the Ledger and
+// Index canister it was loaded from instead of the token symbol, so no record saved under a symbol
+// is read again. The old databases go at the next sign-out, with every other `oisy-` database
+// (`deleteIdbAllOisyRelated`).
+const idbIcTransactionsStore = idbTransactionsStore(`${ICP_NETWORK_SYMBOL.toLowerCase()}-v4`);
 const idbSolTransactionsStore = idbTransactionsStore(SOLANA_MAINNET_NETWORK_SYMBOL.toLowerCase());
 
 const toKey = ({ principal, tokenId, networkId }: GetIdbTransactionsParams): IDBValidKey[] => [
