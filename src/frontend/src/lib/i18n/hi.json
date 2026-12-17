@@ -2968,6 +2968,7 @@
 			"action_repay": "चुकाएं",
 			"action_withdraw": "निकालें",
 			"transaction_failed": "लेन-देन विफल रहा",
+			"destination_not_confirmed": "आपके फ़ंड नहीं भेजे गए: OISY Liquidium खाते की पुष्टि नहीं कर सका।",
 			"select_supply_token": "जमा करने के लिए टोकन चुनें",
 			"select_borrow_token": "उधार लेने के लिए टोकन चुनें",
 			"select_withdraw_token": "निकालने के लिए टोकन चुनें",
