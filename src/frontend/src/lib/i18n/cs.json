@@ -1220,6 +1220,7 @@
 			"no_pending_bitcoin_transaction": "Při načítání čekajících transakcí Bitcoin došlo k chybě. Zkuste to prosím později.",
 			"unexpected_utxos_fee": "Při výpočtu poplatku za transakci došlo k chybě.",
 			"unable_to_retrieve_amount": "n/a (nelze načíst)",
+			"scaled_ui_amount_unreadable": "Částku $symbol se nepodařilo načíst z jeho smlouvy.",
 			"ethereum_insufficient_funds": "",
 			"ethereum_out_of_gas": "Vaše odeslání selhalo, protože vyžadovalo více gasu, než byl odhad. Vaše prostředky jsou stále ve vaší peněžence, ale síť mohla za neúspěšnou transakci přesto účtovat poplatek. Zkuste to znovu.",
 			"ethereum_out_of_gas_gas": "Odeslaný gas: $gasSent · Potřebný gas: $gasNeeded",

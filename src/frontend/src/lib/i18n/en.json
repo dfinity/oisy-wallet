@@ -1220,6 +1220,7 @@
 			"no_pending_bitcoin_transaction": "There was an error loading the pending Bitcoin transactions. Please try again later.",
 			"unexpected_utxos_fee": "Something went wrong while calculating transaction fee.",
 			"unable_to_retrieve_amount": "n/a (unable to retrieve)",
+			"scaled_ui_amount_unreadable": "The amount of $symbol could not be read from its contract.",
 			"ethereum_insufficient_funds": "Your balance is not sufficient to cover this transaction and its network fee. It may have changed since it was last displayed, so please check the amount and try again.",
 			"ethereum_out_of_gas": "Your send failed because it needed more gas than estimated. Your funds are still in your wallet, but the network may still have charged a fee for the failed transaction. Try again.",
 			"ethereum_out_of_gas_gas": "Gas sent: $gasSent · Gas needed: $gasNeeded",

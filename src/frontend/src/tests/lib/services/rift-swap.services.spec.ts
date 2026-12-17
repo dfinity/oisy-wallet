@@ -30,6 +30,7 @@ import {
 	riftBtcSupportedTokens,
 	riftEvmSupportedDestinations
 } from '$lib/services/rift-swap.services';
+import { isScaledUiAmountToken } from '$lib/services/scaled-ui-amount.services';
 import { enableSwapDestinationToken } from '$lib/services/swap.services';
 import { RiftApiError, RiftSwapRefusedError, type RiftSwapRefusal } from '$lib/types/errors';
 import type { RiftOrder, RiftQuote } from '$lib/types/rift';
@@ -80,6 +81,15 @@ vi.mock('$eth/utils/eth-error.utils', async (importOriginal) => ({
 	...(await importOriginal<typeof ethErrorUtils>()),
 	isDefinitiveTransactionRefusal: vi.fn()
 }));
+
+// Every token reads as one without a scaled UI amount, unless a case says otherwise.
+vi.mock('$lib/services/scaled-ui-amount.services', async (importOriginal) => {
+	const actual = await importOriginal();
+	return {
+		...(actual as Record<string, unknown>),
+		isScaledUiAmountToken: vi.fn()
+	};
+});
 
 vi.mock('$lib/services/swap.services', () => ({
 	enableSwapDestinationToken: vi.fn()
@@ -157,6 +167,17 @@ describe('rift-swap.services', () => {
 				receiveAmount: 121_475_958n,
 				swapDetails: mockRiftQuote
 			});
+		});
+
+		it('gives no offer, and asks Rift nothing, for a destination with a scaled UI amount', async () => {
+			answer();
+
+			vi.mocked(isScaledUiAmountToken).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+
+			await expect(fetchRiftBtcSwapQuote(params())).resolves.toBeUndefined();
+
+			expect(isScaledUiAmountToken).toHaveBeenNthCalledWith(2, USDC_ETHEREUM);
+			expect(postRiftQuote).not.toHaveBeenCalled();
 		});
 
 		// Rift executes at whatever price it finds once the deposit arrives.
@@ -748,6 +769,15 @@ describe('rift-swap.services', () => {
 					to: 'bitcoin.btc',
 					amount_in: '100000000'
 				});
+			});
+
+			it('gives no offer, and asks Rift nothing, for a source with a scaled UI amount', async () => {
+				vi.mocked(isScaledUiAmountToken).mockResolvedValueOnce(true);
+
+				await expect(fetchRiftEvmSwapQuote(quoteParams())).resolves.toBeUndefined();
+
+				expect(isScaledUiAmountToken).toHaveBeenCalledExactlyOnceWith(usdc);
+				expect(postRiftQuote).not.toHaveBeenCalled();
 			});
 
 			it.each([

@@ -9,6 +9,7 @@ import {
 	fetchNearIntentsTokens,
 	submitNearIntentsDeposit
 } from '$lib/rest/near-intents.rest';
+import { isScaledUiAmountToken } from '$lib/services/scaled-ui-amount.services';
 import type {
 	NearIntentsQuoteRequest,
 	NearIntentsQuoteResponse,
@@ -28,7 +29,6 @@ import {
 	resolveNearIntentsSwapAssets,
 	slippagePercentToBasisPoints
 } from '$lib/utils/swap.utils';
-import { isSplScaledUiAmountToken } from '$sol/services/spl-scaled-ui-amount.services';
 import { isNullish, nonNullish } from '@dfinity/utils';
 
 let cachedTokens: NearIntentsToken[] | undefined = undefined;
@@ -156,8 +156,8 @@ export const fetchNearIntentsSwapQuote = async ({
 	// 1Click counts in raw amounts, and nothing converts an amount of a token with a scaled UI
 	// amount for it: such a pair gets no offer.
 	if (
-		(await isSplScaledUiAmountToken(sourceToken)) ||
-		(await isSplScaledUiAmountToken(destinationToken))
+		(await isScaledUiAmountToken(sourceToken)) ||
+		(await isScaledUiAmountToken(destinationToken))
 	) {
 		return;
 	}

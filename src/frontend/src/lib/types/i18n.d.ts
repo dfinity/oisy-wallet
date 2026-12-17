@@ -950,6 +950,7 @@ interface I18nSend {
 		no_pending_bitcoin_transaction: string;
 		unexpected_utxos_fee: string;
 		unable_to_retrieve_amount: string;
+		scaled_ui_amount_unreadable: string;
 		ethereum_insufficient_funds: string;
 		ethereum_out_of_gas: string;
 		ethereum_out_of_gas_gas: string;

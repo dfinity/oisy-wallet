@@ -1220,6 +1220,7 @@
 			"no_pending_bitcoin_transaction": "Si è verificato un errore durante il caricamento delle transazioni Bitcoin in sospeso. Riprova più tardi.",
 			"unexpected_utxos_fee": "Si è verificato un errore durante il calcolo della commissione di transazione.",
 			"unable_to_retrieve_amount": "n/d (impossibile recuperare)",
+			"scaled_ui_amount_unreadable": "Non è stato possibile leggere l’importo di $symbol dal suo contratto.",
 			"ethereum_insufficient_funds": "",
 			"ethereum_out_of_gas": "Il tuo invio non è riuscito perché richiedeva più gas di quanto stimato. I tuoi fondi sono ancora nel tuo wallet, ma la rete potrebbe aver comunque addebitato una commissione per la transazione non riuscita. Riprova.",
 			"ethereum_out_of_gas_gas": "Gas inviato: $gasSent · Gas necessario: $gasNeeded",

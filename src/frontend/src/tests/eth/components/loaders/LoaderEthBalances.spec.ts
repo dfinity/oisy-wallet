@@ -1,7 +1,12 @@
 import { SUPPORTED_EVM_TOKENS } from '$env/tokens/tokens-evm/tokens.evm.env';
 import { SUPPORTED_ETHEREUM_TOKENS } from '$env/tokens/tokens.eth.env';
 import LoaderEthBalances from '$eth/components/loaders/LoaderEthBalances.svelte';
-import { loadErc20Balances, loadEthBalances } from '$eth/services/eth-balance.services';
+import {
+	loadErc20Balances,
+	loadEthBalances,
+	restateErc20Balances
+} from '$eth/services/eth-balance.services';
+import { erc20ScaledUiAmountStore } from '$eth/stores/erc20-scaled-ui-amount.store';
 import type { Erc20Token } from '$eth/types/erc20';
 import { enabledErc20Tokens } from '$lib/derived/tokens.derived';
 import { syncBalancesFromCache } from '$lib/services/listener.services';
@@ -18,7 +23,8 @@ import { tick } from 'svelte';
 
 vi.mock('$eth/services/eth-balance.services', () => ({
 	loadEthBalances: vi.fn(),
-	loadErc20Balances: vi.fn()
+	loadErc20Balances: vi.fn(),
+	restateErc20Balances: vi.fn()
 }));
 
 vi.mock('$lib/services/listener.services', () => ({
@@ -85,6 +91,24 @@ describe('LoaderEthBalances', () => {
 		await tick();
 
 		expect(syncBalancesFromCache).not.toHaveBeenCalled();
+	});
+
+	it('should state the ERC-20 balances again when a multiplier changes', async () => {
+		erc20ScaledUiAmountStore.reset();
+
+		render(LoaderEthBalances);
+
+		await tick();
+
+		vi.mocked(restateErc20Balances).mockClear();
+
+		const [token] = mockErc20DefaultTokens;
+
+		erc20ScaledUiAmountStore.set({ tokenId: token.id, multiplier: 4_000_000_000_000_000_000n });
+
+		await tick();
+
+		expect(restateErc20Balances).toHaveBeenCalledOnce();
 	});
 
 	it('should not throw if syncing balances from cache fails', async () => {
