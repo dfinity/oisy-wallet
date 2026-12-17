@@ -10,6 +10,10 @@ export const NAVIGATION_MENU_TIP_COUNT = 'navigation-menu-tip-count';
 export const TIP_INTRO_GET_STARTED_BUTTON = 'tip-intro-get-started-button';
 export const TIP_INTRO_HISTORY_BUTTON = 'tip-intro-history-button';
 export const TIP_SHARE_COPY_BUTTON = 'tip-share-copy-button';
+export const TIP_CLAIM_BUTTON = 'tip-claim-button';
+export const TIP_TOKEN_WARNING = 'tip-token-warning';
+export const TIP_ADDED_TOKEN_WARNING = 'tip-added-token-warning';
+export const TIP_DONT_ADD_TOKEN_BUTTON = 'tip-dont-add-token-button';
 export const TIP_CLAIM_RETRY_BUTTON = 'tip-claim-retry-button';
 export const TIP_RECEIVED_BUTTON = 'tip-received-button';
 export const TIP_WELCOME_MODAL = 'tip-welcome-modal';
@@ -219,6 +223,7 @@ export const VIP_STATE_BUTTON = 'vip-state-button';
 export const REFERRAL_CODE_COPY_BUTTON = 'referral-code-copy-button';
 export const REFERRAL_CODE_SHARE_BUTTON = 'referral-code-share-button';
 export const REFERRAL_CODE_LEARN_MORE = 'referral-code-learn-more';
+export const REFERRAL_CODE_TRY_AGAIN_LATER = 'referral-code-try-again-later';
 
 export const SOL_TRANSACTION_SKELETON_PREFIX = 'sol-txn';
 
@@ -252,6 +257,7 @@ export const SWAP_SELECTED_PROVIDER_DETAILS = 'swap-selected-provider-details';
 export const SWAP_FEE_ROW = 'swap-fee-row';
 export const SWAP_INSUFFICIENT_FEE_INFO = 'swap-insufficient-fee-info';
 export const SWAP_LIFI_BTC_RELAY_WARNING = 'swap-lifi-btc-relay-warning';
+export const SWAP_RIFT_ESTIMATE_WARNING = 'swap-rift-estimate-warning';
 export const SWAP_LIFI_INSUFFICIENT_FUNDS_FOR_FEE = 'swap-lifi-insufficient-funds-for-fee';
 export const SWAP_LIFI_UNVERIFIED_ROUTE = 'swap-lifi-unverified-route';
 export const SWAP_TWO_SWAPS_HINT = 'swap-two-swaps-hint';

@@ -60,7 +60,7 @@ vi.mock('$lib/rest/kongswap.rest', () => ({
 }));
 
 vi.mock('$env/rest/icpswap.env', () => ({
-	ICPSWAP_PROVIDER_ENABLED: true
+	ICPSWAP_PRICE_SOURCE_ENABLED: true
 }));
 
 vi.mock('$env/rest/kongswap.env', () => ({

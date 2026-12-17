@@ -213,13 +213,22 @@
 	token={$sendToken}
 >
 	{#if currentStep?.name === WizardStepsLiquidiumSupply.REVIEW}
-		<LiquidiumSupplyReview {amount} {feeDisplay} {inflowFee} {market} {onBack} onConfirm={supply} />
+		<LiquidiumSupplyReview
+			{amount}
+			{feeDisplay}
+			{inflowFee}
+			inflowFeeApproximate
+			{market}
+			{onBack}
+			onConfirm={supply}
+		/>
 	{:else if currentStep?.name === WizardStepsLiquidiumSupply.SUPPLYING}
 		<LiquidiumSupplyProgress {supplyProgressStep} />
 	{:else}
 		<LiquidiumSupplyForm
 			{feeDisplay}
 			{inflowFee}
+			inflowFeeApproximate
 			{inflowFeeUnavailable}
 			{market}
 			{minimumSendAmount}

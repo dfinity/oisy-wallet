@@ -1,5 +1,6 @@
 import { getTipEncryptedVetkey, getTipVetkeyPublicKey } from '$lib/api/backend.api';
 import { fromBase64Url, toBase64Url } from '$lib/utils/base64url.utils';
+import { extractIIDelegationChain } from '$lib/utils/delegation.utils';
 import { isNullish, nonNullish } from '@dfinity/utils';
 import {
 	DerivedPublicKey,
@@ -135,7 +136,8 @@ export const deriveTipKeyMaterial = ({
 		const [encryptedVetkey, verification] = await Promise.all([
 			getTipEncryptedVetkey({
 				identity,
-				transportPublicKey: transportSecretKey.publicKeyBytes()
+				transportPublicKey: transportSecretKey.publicKeyBytes(),
+				iiDelegationChain: extractIIDelegationChain(identity)
 			}),
 			verificationKey({ identity })
 		]);

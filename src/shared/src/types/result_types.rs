@@ -24,8 +24,12 @@ use crate::types::{
     contact::{Contact, ContactError, ContactImageEntry, ContactsPage},
     exchange::{SetExchangeRateOutcallNodesError, SetExchangeRatePriceToleranceError},
     experimental_feature::UpdateExperimentalFeaturesSettingsError,
+    frontend_api_keys::{FrontendApiKeys, GetFrontendApiKeysError, SetFrontendApiKeysError},
     network::{SetTestnetsSettingsError, UpdateNetworksSettingsError},
-    onramper::{SignOnramperWidgetUrlError, SignOnramperWidgetUrlResponse},
+    onramper::{
+        SetOnramperSigningKeyError, SignOnramperWidgetUrlError, SignOnramperWidgetUrlResponse,
+        SignOnramperWidgetUrlV2Error, SignOnramperWidgetUrlV2Response,
+    },
     personal_note::{PersonalNoteEntry, PersonalNoteError},
     personal_note_share::{PersonalNoteShareContent, PersonalNoteShareError},
     tip::{MyTip, PublicTip, TipClaim, TipDetails, TipError},
@@ -562,6 +566,51 @@ impl From<Result<SignOnramperWidgetUrlResponse, SignOnramperWidgetUrlError>>
             Err(err) => SignOnramperWidgetUrlResult::Err(err),
         }
     }
+}
+
+#[derive(CandidType, Deserialize, Clone, Eq, PartialEq, Debug)]
+pub enum SignOnramperWidgetUrlV2Result {
+    /// The query signed with V2, or the V1 signature while the backend holds no V2 key.
+    Ok(SignOnramperWidgetUrlV2Response),
+    Err(SignOnramperWidgetUrlV2Error),
+}
+impl From<Result<SignOnramperWidgetUrlV2Response, SignOnramperWidgetUrlV2Error>>
+    for SignOnramperWidgetUrlV2Result
+{
+    fn from(result: Result<SignOnramperWidgetUrlV2Response, SignOnramperWidgetUrlV2Error>) -> Self {
+        match result {
+            Ok(response) => SignOnramperWidgetUrlV2Result::Ok(response),
+            Err(err) => SignOnramperWidgetUrlV2Result::Err(err),
+        }
+    }
+}
+
+#[derive(CandidType, Deserialize, Clone, Eq, PartialEq, Debug)]
+pub enum SetOnramperSigningKeyResult {
+    /// The key was set, replaced or cleared.
+    Ok(()),
+    Err(SetOnramperSigningKeyError),
+}
+impl From<Result<(), SetOnramperSigningKeyError>> for SetOnramperSigningKeyResult {
+    fn from(result: Result<(), SetOnramperSigningKeyError>) -> Self {
+        match result {
+            Ok(()) => SetOnramperSigningKeyResult::Ok(()),
+            Err(err) => SetOnramperSigningKeyResult::Err(err),
+        }
+    }
+}
+
+#[derive(CandidType, Deserialize, Clone, Eq, PartialEq, Debug)]
+pub enum GetFrontendApiKeysResult {
+    Ok(FrontendApiKeys),
+    Err(GetFrontendApiKeysError),
+}
+
+#[derive(CandidType, Deserialize, Clone, Eq, PartialEq, Debug)]
+pub enum SetFrontendApiKeysResult {
+    /// The keys given in the request were stored.
+    Ok,
+    Err(SetFrontendApiKeysError),
 }
 
 #[derive(CandidType, Deserialize, Clone, Eq, PartialEq, Debug)]

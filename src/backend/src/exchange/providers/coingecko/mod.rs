@@ -36,16 +36,55 @@ impl CoinGeckoProvider {
     }
 }
 
-struct ClassifiedTokens<'a> {
-    native_coins: HashMap<&'a str, Vec<StoredTokenId>>,
-    contract_platforms: HashMap<String, Vec<String>>,
-    address_to_token_id: HashMap<(String, String), StoredTokenId>,
+/// `CoinGecko`'s platform id for Solana tokens.
+const SOLANA_PLATFORM: &str = "solana";
+
+/// The form in which a contract address is asked for, and under which its price is matched back to
+/// the tokens.
+///
+/// An EVM address names the same contract in any case, so all saved forms of one address share the
+/// lower-case key. A Solana mint is base58, where case is part of the address, so it is kept as
+/// saved. Ledger ids are principal text, which is lower case already.
+fn contract_key(platform: &str, address: &str) -> String {
+    if platform == SOLANA_PLATFORM {
+        address.to_string()
+    } else {
+        address.to_lowercase()
+    }
 }
 
+struct ClassifiedTokens<'a> {
+    native_coins: HashMap<&'a str, Vec<StoredTokenId>>,
+    /// The contract addresses to ask for on each platform, each once, as [`contract_key`] gives
+    /// them.
+    contract_platforms: HashMap<String, Vec<String>>,
+    /// The tokens that the price of a `(platform, contract_key)` belongs to.
+    address_to_token_ids: HashMap<(String, String), Vec<StoredTokenId>>,
+}
+
+/// Sorts `token_ids` into native coins and contract addresses per platform.
+///
+/// The addresses go into the lookup URLs as they are, so only checked forms are added: hex EVM
+/// addresses (see [`shared::types::custom_token::ErcTokenId::is_hex_address`]), base58 mints and
+/// principal text.
 fn classify_tokens<'a>(token_ids: &'a [StoredTokenId]) -> ClassifiedTokens<'a> {
     let mut native_coins: HashMap<&'a str, Vec<StoredTokenId>> = HashMap::new();
     let mut contract_platforms: HashMap<String, Vec<String>> = HashMap::new();
-    let mut address_to_token_id: HashMap<(String, String), StoredTokenId> = HashMap::new();
+    let mut address_to_token_ids: HashMap<(String, String), Vec<StoredTokenId>> = HashMap::new();
+
+    let mut add_contract = |platform: &str, address: &str, token_id: &StoredTokenId| {
+        let key = contract_key(platform, address);
+        let priced = address_to_token_ids
+            .entry((platform.to_string(), key.clone()))
+            .or_default();
+        if priced.is_empty() {
+            contract_platforms
+                .entry(platform.to_string())
+                .or_default()
+                .push(key);
+        }
+        priced.push(token_id.clone());
+    };
 
     for token_id in token_ids {
         let StoredTokenId(inner) = token_id;
@@ -89,40 +128,19 @@ fn classify_tokens<'a>(token_ids: &'a [StoredTokenId]) -> ClassifiedTokens<'a> {
                     continue;
                 };
 
-                let addr_str = address.as_str().to_string();
+                // Saving a token checks its address, but a token saved before that check may
+                // still name no contract.
+                if !address.is_hex_address() {
+                    continue;
+                }
 
-                contract_platforms
-                    .entry(platform.to_string())
-                    .or_default()
-                    .push(addr_str.clone());
-                address_to_token_id.insert(
-                    (platform.to_string(), addr_str.to_lowercase()),
-                    token_id.clone(),
-                );
+                add_contract(platform, address.as_str(), token_id);
             }
             TokenId::Icrc(ledger_id) => {
-                let ledger_str = ledger_id.to_text();
-
-                contract_platforms
-                    .entry("internet-computer".to_string())
-                    .or_default()
-                    .push(ledger_str.clone());
-                address_to_token_id.insert(
-                    ("internet-computer".to_string(), ledger_str.to_lowercase()),
-                    token_id.clone(),
-                );
+                add_contract("internet-computer", &ledger_id.to_text(), token_id);
             }
             TokenId::SplMainnet(address) => {
-                let addr_str = address.as_str().to_string();
-
-                contract_platforms
-                    .entry("solana".to_string())
-                    .or_default()
-                    .push(addr_str.clone());
-                address_to_token_id.insert(
-                    ("solana".to_string(), addr_str.to_lowercase()),
-                    token_id.clone(),
-                );
+                add_contract(SOLANA_PLATFORM, address.as_str(), token_id);
             }
 
             // Testnet tokens, NFTs (ERC-721/1155), and ERC-4626 vaults are
@@ -134,7 +152,7 @@ fn classify_tokens<'a>(token_ids: &'a [StoredTokenId]) -> ClassifiedTokens<'a> {
     ClassifiedTokens {
         native_coins,
         contract_platforms,
-        address_to_token_id,
+        address_to_token_ids,
     }
 }
 
@@ -166,7 +184,7 @@ impl ExchangePriceProvider for CoinGeckoProvider {
         let ClassifiedTokens {
             native_coins,
             contract_platforms,
-            address_to_token_id,
+            address_to_token_ids,
         } = classify_tokens(token_ids);
 
         // Issue all independent HTTP outcalls concurrently. On the IC each
@@ -224,11 +242,12 @@ impl ExchangePriceProvider for CoinGeckoProvider {
                     ic_cdk::println!("Failed to fetch native coin prices: {err}");
                 }
                 (FetchTag::Chunk(platform), Ok(prices)) => {
-                    for (address, exchange_data) in prices {
-                        if let Some(token_id) =
-                            address_to_token_id.get(&(platform.to_string(), address.to_lowercase()))
-                        {
-                            result.push((token_id.clone(), exchange_data));
+                    for (address, exchange_data) in &prices {
+                        let key = (platform.to_string(), contract_key(platform, address));
+                        if let Some(token_ids) = address_to_token_ids.get(&key) {
+                            for token_id in token_ids {
+                                result.push((token_id.clone(), exchange_data.clone()));
+                            }
                         }
                     }
                 }
@@ -308,13 +327,13 @@ mod tests {
         assert_eq!(classified.native_coins.get("ripple"), Some(&vec![xrp]));
         assert_eq!(classified.native_coins.len(), 6);
         assert!(classified.contract_platforms.is_empty());
-        assert!(classified.address_to_token_id.is_empty());
+        assert!(classified.address_to_token_ids.is_empty());
     }
 
     #[test]
-    fn classify_tokens_groups_contracts_by_platform_and_lowercases_lookup_keys() {
-        let ethereum = erc20("0xABCDEF", 1);
-        let base = erc20("0xBaseToken", 8453);
+    fn classify_tokens_groups_contracts_by_platform() {
+        let ethereum = erc20("0x1f9840a85d5aF5bf1D1762F925BDADdC4201F984", 1);
+        let base = erc20("0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", 8453);
         let icrc = icrc("ryjl3-tyaaa-aaaaa-aaaba-cai");
         let spl = spl("So11111111111111111111111111111111111111112");
         let unsupported_chain = erc20("0xUnsupported", 999);
@@ -333,11 +352,15 @@ mod tests {
         assert!(classified.native_coins.is_empty());
         assert_eq!(
             classified.contract_platforms.get("ethereum"),
-            Some(&vec!["0xABCDEF".to_string()])
+            Some(&vec![
+                "0x1f9840a85d5af5bf1d1762f925bdaddc4201f984".to_string()
+            ])
         );
         assert_eq!(
             classified.contract_platforms.get("base"),
-            Some(&vec!["0xBaseToken".to_string()])
+            Some(&vec![
+                "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913".to_string()
+            ])
         );
         assert_eq!(
             classified.contract_platforms.get("internet-computer"),
@@ -351,31 +374,112 @@ mod tests {
         );
         assert_eq!(classified.contract_platforms.len(), 4);
         assert_eq!(
-            classified
-                .address_to_token_id
-                .get(&("ethereum".to_string(), "0xabcdef".to_string())),
-            Some(&ethereum)
+            classified.address_to_token_ids.get(&(
+                "ethereum".to_string(),
+                "0x1f9840a85d5af5bf1d1762f925bdaddc4201f984".to_string()
+            )),
+            Some(&vec![ethereum])
         );
         assert_eq!(
-            classified
-                .address_to_token_id
-                .get(&("base".to_string(), "0xbasetoken".to_string())),
-            Some(&base)
+            classified.address_to_token_ids.get(&(
+                "base".to_string(),
+                "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913".to_string()
+            )),
+            Some(&vec![base])
         );
         assert_eq!(
-            classified.address_to_token_id.get(&(
+            classified.address_to_token_ids.get(&(
                 "internet-computer".to_string(),
                 "ryjl3-tyaaa-aaaaa-aaaba-cai".to_string()
             )),
-            Some(&icrc)
+            Some(&vec![icrc])
         );
         assert_eq!(
-            classified.address_to_token_id.get(&(
+            classified.address_to_token_ids.get(&(
                 "solana".to_string(),
-                "so11111111111111111111111111111111111111112".to_string()
+                "So11111111111111111111111111111111111111112".to_string()
             )),
-            Some(&spl)
+            Some(&vec![spl])
         );
-        assert_eq!(classified.address_to_token_id.len(), 4);
+        assert_eq!(classified.address_to_token_ids.len(), 4);
+    }
+
+    #[test]
+    fn classify_tokens_leaves_out_evm_addresses_that_are_not_hex() {
+        let not_hex = erc20(&format!("0x{}", "g".repeat(40)), 1);
+        let hex = erc20("0x1f9840a85d5af5bf1d1762f925bdaddc4201f984", 1);
+
+        let tokens = [not_hex, hex.clone()];
+        let classified = classify_tokens(&tokens);
+
+        assert_eq!(
+            classified.contract_platforms.get("ethereum"),
+            Some(&vec![
+                "0x1f9840a85d5af5bf1d1762f925bdaddc4201f984".to_string()
+            ])
+        );
+        assert_eq!(classified.address_to_token_ids.len(), 1);
+        assert_eq!(
+            classified.address_to_token_ids.get(&(
+                "ethereum".to_string(),
+                "0x1f9840a85d5af5bf1d1762f925bdaddc4201f984".to_string()
+            )),
+            Some(&vec![hex])
+        );
+    }
+
+    #[test]
+    fn classify_tokens_asks_once_for_an_evm_address_saved_in_several_cases() {
+        let checksummed = erc20("0x1f9840a85d5aF5bf1D1762F925BDADdC4201F984", 1);
+        let lower_case = erc20("0x1f9840a85d5af5bf1d1762f925bdaddc4201f984", 1);
+
+        let tokens = [checksummed.clone(), lower_case.clone()];
+        let classified = classify_tokens(&tokens);
+
+        assert_eq!(
+            classified.contract_platforms.get("ethereum"),
+            Some(&vec![
+                "0x1f9840a85d5af5bf1d1762f925bdaddc4201f984".to_string()
+            ])
+        );
+        assert_eq!(
+            classified.address_to_token_ids.get(&(
+                "ethereum".to_string(),
+                contract_key("ethereum", "0x1F9840A85D5AF5BF1D1762F925BDADDC4201F984")
+            )),
+            Some(&vec![checksummed, lower_case]),
+            "A price for the address, in whatever case it comes, belongs to both tokens."
+        );
+    }
+
+    #[test]
+    fn classify_tokens_keeps_solana_mints_that_differ_in_case_apart() {
+        let mint = spl("So11111111111111111111111111111111111111112");
+        let other_mint = spl("so11111111111111111111111111111111111111112");
+
+        let tokens = [mint.clone(), other_mint.clone()];
+        let classified = classify_tokens(&tokens);
+
+        assert_eq!(
+            classified.contract_platforms.get("solana"),
+            Some(&vec![
+                "So11111111111111111111111111111111111111112".to_string(),
+                "so11111111111111111111111111111111111111112".to_string()
+            ])
+        );
+        assert_eq!(
+            classified.address_to_token_ids.get(&(
+                "solana".to_string(),
+                contract_key("solana", "So11111111111111111111111111111111111111112")
+            )),
+            Some(&vec![mint])
+        );
+        assert_eq!(
+            classified.address_to_token_ids.get(&(
+                "solana".to_string(),
+                contract_key("solana", "so11111111111111111111111111111111111111112")
+            )),
+            Some(&vec![other_mint])
+        );
     }
 }

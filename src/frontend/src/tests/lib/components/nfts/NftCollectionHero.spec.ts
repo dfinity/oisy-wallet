@@ -145,13 +145,28 @@ describe('NftCollectionHero', () => {
 
 		assertNonNullish(parent);
 
-		const imageElement: HTMLDivElement | null = parent.querySelector('div');
+		const imageElement: HTMLDivElement | null = parent.querySelector('div[style]');
 
 		assertNonNullish(imageElement);
 
 		expect(imageElement.getAttribute('style')).toContain(
 			`background-image: url("${mockNftCollectionUi.nfts[0].imageUrl}")`
 		);
+	});
+
+	it('should contain the painting of the banner within its box', () => {
+		const { container } = render(NftCollectionHero, {
+			props: {
+				nfts: mockNftCollectionUi.nfts,
+				token: mockToken
+			}
+		});
+
+		const imageElement: HTMLDivElement | null = container.querySelector('.h-64 div[style]');
+
+		assertNonNullish(imageElement);
+
+		expect(imageElement.parentElement).toHaveClass('contain-paint');
 	});
 
 	it('should render the hidden badge in the banner', () => {

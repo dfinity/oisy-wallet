@@ -18,23 +18,30 @@ import {
 	reloadEthereumTransactions
 } from '$eth/services/eth-transactions.services';
 import {
+	getEtherscanHistoryNewestBlock,
+	isEtherscanHistoryCursorSet,
 	loadEthUserTransactions,
 	loadNextEthUserTransactions,
+	resetEtherscanHistory,
 	saveEthFinalizedTransactions,
 	setEthBackendAtCapacity,
-	setEthBackendPaginationCursor
+	setEthBackendPaginationCursor,
+	setEtherscanHistoryCursor,
+	setEtherscanHistoryNewestBlock
 } from '$eth/services/eth-user-transactions.services';
 import { erc1155CustomTokensStore } from '$eth/stores/erc1155-custom-tokens.store';
 import { erc20CustomTokensStore } from '$eth/stores/erc20-custom-tokens.store';
 import { erc4626DefaultTokensStore } from '$eth/stores/erc4626-default-tokens.store';
 import { erc721CustomTokensStore } from '$eth/stores/erc721-custom-tokens.store';
 import { ethTransactionsStore } from '$eth/stores/eth-transactions.store';
+import type { EtherscanHistoryCursor } from '$eth/types/etherscan-transaction';
 import { TRACK_COUNT_ETH_LOADING_TRANSACTIONS_ERROR } from '$lib/constants/analytics.constants';
 import { ZERO_ETH_ADDRESS } from '$lib/constants/app.constants';
 import { MAX_USER_TRANSACTIONS_PER_TOKEN } from '$lib/constants/user-transactions.constants';
 import { trackEvent } from '$lib/services/analytics.services';
 import { ethAddressStore } from '$lib/stores/address.store';
 import type { Token } from '$lib/types/token';
+import type { Transaction } from '$lib/types/transaction';
 import { replacePlaceholders } from '$lib/utils/i18n.utils';
 import { mockValidErc1155Token } from '$tests/mocks/erc1155-tokens.mock';
 import { mockValidErc4626Token } from '$tests/mocks/erc4626-tokens.mock';
@@ -57,12 +64,17 @@ vi.mock('$lib/services/analytics.services', () => ({
 
 vi.mock('$eth/services/eth-user-transactions.services', () => ({
 	getEthBackendPaginationCursor: vi.fn(),
+	getEtherscanHistoryNewestBlock: vi.fn(),
 	isEthBackendAtCapacity: vi.fn(),
+	isEtherscanHistoryCursorSet: vi.fn(),
 	loadEthUserTransactions: vi.fn(),
 	loadNextEthUserTransactions: vi.fn(),
+	resetEtherscanHistory: vi.fn(),
 	saveEthFinalizedTransactions: vi.fn(),
 	setEthBackendAtCapacity: vi.fn(),
-	setEthBackendPaginationCursor: vi.fn()
+	setEthBackendPaginationCursor: vi.fn(),
+	setEtherscanHistoryCursor: vi.fn(),
+	setEtherscanHistoryNewestBlock: vi.fn()
 }));
 
 // Only the canister round-trips are stubbed; `fetchErc20Transfers` stays real so it keeps
@@ -106,6 +118,8 @@ describe('eth-transactions.services', () => {
 
 		vi.mocked(loadErc20UserTransactions).mockResolvedValue(undefined);
 		vi.mocked(saveErc20FinalizedTransactions).mockResolvedValue({ success: true });
+		vi.mocked(isEtherscanHistoryCursorSet).mockReturnValue(false);
+		vi.mocked(getEtherscanHistoryNewestBlock).mockReturnValue(undefined);
 	});
 
 	describe('loadEthereumTransactions', () => {
@@ -488,18 +502,28 @@ describe('eth-transactions.services', () => {
 		describe('when token is native ETH', () => {
 			let etherscanProvidersSpy: MockInstance;
 
+			// Reads incrementally, above the newest block already held.
 			const mockEthTransactionsProvider = vi.fn();
+
+			// Reads the newest page of the whole history, from block 0.
+			const mockEthTransactionsPage = vi.fn();
 
 			const mockTokenId = ETHEREUM_TOKEN_ID;
 			const mockNetworkId = ETHEREUM_NETWORK_ID;
 			const mockChainId = ETHEREUM_NETWORK.chainId;
 			const mockStandard = ETHEREUM_TOKEN.standard;
 
+			const mockHistoryCursor: EtherscanHistoryCursor = {
+				endBlocks: { txlist: 90, txlistinternal: 95 },
+				pending: []
+			};
+
 			beforeEach(() => {
 				etherscanProvidersSpy = vi.spyOn(etherscanProvidersModule, 'etherscanProviders');
 
 				etherscanProvidersSpy.mockReturnValue({
-					transactions: mockEthTransactionsProvider
+					transactions: mockEthTransactionsProvider,
+					transactionsPage: mockEthTransactionsPage
 				} as unknown as EtherscanProvider);
 
 				vi.mocked(loadEthUserTransactions).mockResolvedValue(undefined);
@@ -510,6 +534,9 @@ describe('eth-transactions.services', () => {
 
 				mockEthTransactionsProvider.mockReset();
 				mockEthTransactionsProvider.mockResolvedValue([]);
+
+				mockEthTransactionsPage.mockReset();
+				mockEthTransactionsPage.mockResolvedValue({ transactions: [] });
 
 				ethTransactionsStore.nullify(mockTokenId);
 			});
@@ -530,8 +557,6 @@ describe('eth-transactions.services', () => {
 			});
 
 			it('should call loadEthUserTransactions with identity and EvmNative chainId', async () => {
-				mockEthTransactionsProvider.mockResolvedValueOnce([]);
-
 				await loadEthereumTransactions({
 					identity: mockIdentity,
 					networkId: mockNetworkId,
@@ -550,7 +575,7 @@ describe('eth-transactions.services', () => {
 				vi.mocked(loadEthUserTransactions).mockResolvedValue(undefined);
 
 				const newTransactions = createMockEthTransactions(3);
-				mockEthTransactionsProvider.mockResolvedValueOnce(newTransactions);
+				mockEthTransactionsPage.mockResolvedValueOnce({ transactions: newTransactions });
 
 				await loadEthereumTransactions({
 					identity: mockIdentity,
@@ -560,13 +585,393 @@ describe('eth-transactions.services', () => {
 					standard: mockStandard
 				});
 
-				expect(mockEthTransactionsProvider).toHaveBeenCalledWith({
+				expect(mockEthTransactionsPage).toHaveBeenCalledExactlyOnceWith({
+					address: mockEthAddress
+				});
+				expect(mockEthTransactionsProvider).not.toHaveBeenCalled();
+
+				expect(infuraMocks.mockInfuraGetBlockNumber).not.toHaveBeenCalled();
+			});
+
+			it('should keep the Etherscan cursor of a first load from block 0', async () => {
+				mockEthTransactionsPage.mockResolvedValueOnce({
+					transactions: createMockEthTransactions(3),
+					cursor: mockHistoryCursor
+				});
+
+				await loadEthereumTransactions({
+					identity: mockIdentity,
+					networkId: mockNetworkId,
+					tokenId: mockTokenId,
+					chainId: mockChainId,
+					standard: mockStandard
+				});
+
+				expect(setEtherscanHistoryCursor).toHaveBeenCalledExactlyOnceWith({
+					tokenId: mockTokenId,
+					cursor: mockHistoryCursor
+				});
+			});
+
+			// The newest rows can all be transactions that failed. The first load reads on to the first
+			// page that holds a row, so the list starts out with it.
+			it('should read on past first pages with no row that succeeded until one has rows', async () => {
+				const firstCursor: EtherscanHistoryCursor = {
+					endBlocks: { txlist: 98, txlistinternal: 98 },
+					pending: []
+				};
+
+				const rows = createMockEthTransactions(2);
+
+				mockEthTransactionsPage
+					.mockResolvedValueOnce({ transactions: [], cursor: firstCursor })
+					.mockResolvedValueOnce({ transactions: rows, cursor: mockHistoryCursor });
+
+				await loadEthereumTransactions({
+					identity: mockIdentity,
+					networkId: mockNetworkId,
+					tokenId: mockTokenId,
+					chainId: mockChainId,
+					standard: mockStandard
+				});
+
+				expect(mockEthTransactionsPage).toHaveBeenCalledTimes(2);
+				expect(mockEthTransactionsPage).toHaveBeenNthCalledWith(2, {
 					address: mockEthAddress,
-					startBlock: 0,
+					cursor: firstCursor
+				});
+
+				expect(get(ethTransactionsStore)?.[mockTokenId]?.map(({ data: { hash } }) => hash)).toEqual(
+					rows.map(({ hash }) => hash)
+				);
+
+				expect(setEtherscanHistoryCursor).toHaveBeenCalledExactlyOnceWith({
+					tokenId: mockTokenId,
+					cursor: mockHistoryCursor
+				});
+			});
+
+			it('should leave the list empty and the cursor unset when nothing in the history succeeded', async () => {
+				mockEthTransactionsPage.mockResolvedValueOnce({
+					transactions: [],
+					cursor: mockHistoryCursor
+				});
+
+				await loadEthereumTransactions({
+					identity: mockIdentity,
+					networkId: mockNetworkId,
+					tokenId: mockTokenId,
+					chainId: mockChainId,
+					standard: mockStandard
+				});
+
+				expect(mockEthTransactionsPage).toHaveBeenCalledTimes(2);
+
+				expect(get(ethTransactionsStore)?.[mockTokenId]).toEqual([]);
+
+				expect(setEtherscanHistoryCursor).toHaveBeenCalledExactlyOnceWith({
+					tokenId: mockTokenId,
+					cursor: undefined
+				});
+			});
+
+			// Where the history stood when it was read: the first page's, not the one with rows.
+			it('should keep the newest block of the first page it read from block 0', async () => {
+				mockEthTransactionsPage
+					.mockResolvedValueOnce({ transactions: [], cursor: mockHistoryCursor, newestBlock: 120 })
+					.mockResolvedValueOnce({
+						transactions: createMockEthTransactions(2),
+						cursor: mockHistoryCursor,
+						newestBlock: 98
+					});
+
+				await loadEthereumTransactions({
+					identity: mockIdentity,
+					networkId: mockNetworkId,
+					tokenId: mockTokenId,
+					chainId: mockChainId,
+					standard: mockStandard
+				});
+
+				expect(setEtherscanHistoryNewestBlock).toHaveBeenCalledExactlyOnceWith({
+					tokenId: mockTokenId,
+					newestBlock: 120
+				});
+			});
+
+			it('should keep block 0 as the newest when the history held no row', async () => {
+				await loadEthereumTransactions({
+					identity: mockIdentity,
+					networkId: mockNetworkId,
+					tokenId: mockTokenId,
+					chainId: mockChainId,
+					standard: mockStandard
+				});
+
+				expect(setEtherscanHistoryNewestBlock).toHaveBeenCalledExactlyOnceWith({
+					tokenId: mockTokenId,
+					newestBlock: 0
+				});
+			});
+
+			// Reading the newest page again, the load would keep only the rows above its cut.
+			it('should start a list with no row above the newest block its history was read to', async () => {
+				vi.mocked(isEtherscanHistoryCursorSet).mockReturnValue(true);
+				vi.mocked(getEtherscanHistoryNewestBlock).mockReturnValue(120);
+
+				ethTransactionsStore.set({ tokenId: mockTokenId, transactions: [] });
+
+				await loadEthereumTransactions({
+					identity: mockIdentity,
+					networkId: mockNetworkId,
+					tokenId: mockTokenId,
+					chainId: mockChainId,
+					standard: mockStandard
+				});
+
+				expect(mockEthTransactionsPage).not.toHaveBeenCalled();
+				expect(mockEthTransactionsProvider).toHaveBeenCalledExactlyOnceWith({
+					address: mockEthAddress,
+					startBlock: 121,
 					sort: 'desc'
 				});
 
-				expect(infuraMocks.mockInfuraGetBlockNumber).not.toHaveBeenCalled();
+				expect(setEtherscanHistoryNewestBlock).not.toHaveBeenCalled();
+				expect(setEtherscanHistoryCursor).not.toHaveBeenCalled();
+			});
+
+			// Older pages then start below the rows the backend and the store hold.
+			it('should set no Etherscan cursor when it builds the list on the backend copy', async () => {
+				vi.mocked(loadEthUserTransactions).mockResolvedValue({
+					transactions: createMockEthTransactions(2),
+					newestBlockIndex: 100n,
+					oldestBlockIndex: 50n,
+					nextStart: undefined,
+					totalStored: 2n
+				});
+
+				infuraMocks.mockInfuraGetBlockNumber.mockResolvedValueOnce(150);
+
+				await loadEthereumTransactions({
+					identity: mockIdentity,
+					networkId: mockNetworkId,
+					tokenId: mockTokenId,
+					chainId: mockChainId,
+					standard: mockStandard
+				});
+
+				expect(mockEthTransactionsPage).not.toHaveBeenCalled();
+
+				expect(setEtherscanHistoryCursor).not.toHaveBeenCalled();
+				expect(setEtherscanHistoryNewestBlock).not.toHaveBeenCalled();
+			});
+
+			it('should leave the Etherscan cursor alone once the history has been read', async () => {
+				vi.mocked(isEtherscanHistoryCursorSet).mockReturnValue(true);
+
+				ethTransactionsStore.set({
+					tokenId: mockTokenId,
+					transactions: createMockEthTransactions(3).map((data) => ({ data, certified: false }))
+				});
+
+				await loadEthereumTransactions({
+					identity: mockIdentity,
+					networkId: mockNetworkId,
+					tokenId: mockTokenId,
+					chainId: mockChainId,
+					standard: mockStandard
+				});
+
+				expect(setEtherscanHistoryCursor).not.toHaveBeenCalled();
+			});
+
+			// Rows the cache wrote can reach further back than the newest page, so older pages start
+			// below them.
+			it('should set no Etherscan cursor over rows the cache wrote while the first page was read', async () => {
+				mockEthTransactionsPage.mockImplementationOnce(() => {
+					ethTransactionsStore.set({
+						tokenId: mockTokenId,
+						transactions: createMockEthTransactions(2).map((data) => ({ data, certified: false }))
+					});
+
+					return Promise.resolve({
+						transactions: createMockEthTransactions(3),
+						cursor: mockHistoryCursor
+					});
+				});
+
+				await loadEthereumTransactions({
+					identity: mockIdentity,
+					networkId: mockNetworkId,
+					tokenId: mockTokenId,
+					chainId: mockChainId,
+					standard: mockStandard
+				});
+
+				expect(setEtherscanHistoryCursor).not.toHaveBeenCalled();
+			});
+
+			// The page reaches down to its cut only, and older pages start below the rows on screen.
+			it('should add the rows between the newest page and rows the cache wrote while it was read', async () => {
+				const row = ({
+					hash,
+					blockNumber
+				}: {
+					hash: string;
+					blockNumber: number;
+				}): Transaction => ({
+					...createMockEthTransactions(1)[0],
+					hash,
+					blockNumber
+				});
+
+				mockEthTransactionsPage.mockImplementationOnce(() => {
+					ethTransactionsStore.set({
+						tokenId: mockTokenId,
+						transactions: [{ data: row({ hash: '0xcached', blockNumber: 10 }), certified: false }]
+					});
+
+					return Promise.resolve({
+						transactions: [row({ hash: '0x100', blockNumber: 100 })],
+						cursor: mockHistoryCursor,
+						newestBlock: 100
+					});
+				});
+
+				mockEthTransactionsProvider.mockResolvedValueOnce([
+					row({ hash: '0x100', blockNumber: 100 }),
+					row({ hash: '0x99', blockNumber: 99 })
+				]);
+
+				await loadEthereumTransactions({
+					identity: mockIdentity,
+					networkId: mockNetworkId,
+					tokenId: mockTokenId,
+					chainId: mockChainId,
+					standard: mockStandard
+				});
+
+				expect(mockEthTransactionsProvider).toHaveBeenCalledExactlyOnceWith({
+					address: mockEthAddress,
+					startBlock: 11,
+					sort: 'desc'
+				});
+
+				expect(get(ethTransactionsStore)?.[mockTokenId]?.map(({ data: { hash } }) => hash)).toEqual(
+					['0x100', '0x99', '0xcached']
+				);
+			});
+
+			// The read reached the end, so older pages have nothing left to ask, whatever the cache wrote.
+			it('should keep the end of the history over rows the cache wrote while the first page was read', async () => {
+				mockEthTransactionsPage.mockImplementationOnce(() => {
+					ethTransactionsStore.set({
+						tokenId: mockTokenId,
+						transactions: createMockEthTransactions(2).map((data) => ({ data, certified: false }))
+					});
+
+					return Promise.resolve({ transactions: createMockEthTransactions(3) });
+				});
+
+				await loadEthereumTransactions({
+					identity: mockIdentity,
+					networkId: mockNetworkId,
+					tokenId: mockTokenId,
+					chainId: mockChainId,
+					standard: mockStandard
+				});
+
+				expect(setEtherscanHistoryCursor).toHaveBeenCalledExactlyOnceWith({
+					tokenId: mockTokenId,
+					cursor: undefined
+				});
+			});
+
+			// Once the cache wrote the list, older pages can run while the first load reads the history.
+			it('should leave the Etherscan cursor to older pages that set it while the first page was read', async () => {
+				ethTransactionsStore.set({ tokenId: mockTokenId, transactions: [] });
+
+				mockEthTransactionsPage.mockImplementationOnce(() => {
+					vi.mocked(isEtherscanHistoryCursorSet).mockReturnValue(true);
+
+					return Promise.resolve({
+						transactions: createMockEthTransactions(3),
+						cursor: mockHistoryCursor
+					});
+				});
+
+				await loadEthereumTransactions({
+					identity: mockIdentity,
+					networkId: mockNetworkId,
+					tokenId: mockTokenId,
+					chainId: mockChainId,
+					standard: mockStandard
+				});
+
+				expect(setEtherscanHistoryCursor).not.toHaveBeenCalled();
+			});
+
+			// The cache writes the list before the first load, empty when it was empty the last time.
+			it('should read on past pages with no row over a list the cache wrote empty', async () => {
+				ethTransactionsStore.set({ tokenId: mockTokenId, transactions: [] });
+
+				const firstCursor: EtherscanHistoryCursor = {
+					endBlocks: { txlist: 98, txlistinternal: 98 },
+					pending: []
+				};
+
+				const rows = createMockEthTransactions(2);
+
+				mockEthTransactionsPage
+					.mockResolvedValueOnce({ transactions: [], cursor: firstCursor })
+					.mockResolvedValueOnce({ transactions: rows, cursor: mockHistoryCursor });
+
+				await loadEthereumTransactions({
+					identity: mockIdentity,
+					networkId: mockNetworkId,
+					tokenId: mockTokenId,
+					chainId: mockChainId,
+					standard: mockStandard
+				});
+
+				expect(mockEthTransactionsPage).toHaveBeenCalledTimes(2);
+
+				expect(get(ethTransactionsStore)?.[mockTokenId]?.map(({ data: { hash } }) => hash)).toEqual(
+					rows.map(({ hash }) => hash)
+				);
+
+				expect(setEtherscanHistoryCursor).toHaveBeenCalledExactlyOnceWith({
+					tokenId: mockTokenId,
+					cursor: mockHistoryCursor
+				});
+			});
+
+			// Older pages can read the history from its newest page first, over a list the cache wrote
+			// empty. They carry on from where they got: the first load neither takes them back to the
+			// newest page nor reads through the history again.
+			it('should read one page and leave the Etherscan cursor to older pages that read the history first', async () => {
+				vi.mocked(isEtherscanHistoryCursorSet).mockReturnValue(true);
+
+				ethTransactionsStore.set({ tokenId: mockTokenId, transactions: [] });
+
+				mockEthTransactionsPage.mockResolvedValueOnce({
+					transactions: [],
+					cursor: mockHistoryCursor
+				});
+
+				await loadEthereumTransactions({
+					identity: mockIdentity,
+					networkId: mockNetworkId,
+					tokenId: mockTokenId,
+					chainId: mockChainId,
+					standard: mockStandard
+				});
+
+				expect(mockEthTransactionsPage).toHaveBeenCalledExactlyOnceWith({
+					address: mockEthAddress
+				});
+
+				expect(setEtherscanHistoryCursor).not.toHaveBeenCalled();
 			});
 
 			it('should fetch incrementally from Etherscan using newestBlockIndex + 1', async () => {
@@ -697,7 +1102,7 @@ describe('eth-transactions.services', () => {
 				vi.mocked(loadEthUserTransactions).mockResolvedValue(undefined);
 
 				const newTransactions = createMockEthTransactions(3);
-				mockEthTransactionsProvider.mockResolvedValueOnce(newTransactions);
+				mockEthTransactionsPage.mockResolvedValueOnce({ transactions: newTransactions });
 
 				const result = await loadEthereumTransactions({
 					identity: mockIdentity,
@@ -869,7 +1274,7 @@ describe('eth-transactions.services', () => {
 					...tx,
 					blockNumber: 100 + i
 				}));
-				mockEthTransactionsProvider.mockResolvedValueOnce(newTransactions);
+				mockEthTransactionsPage.mockResolvedValueOnce({ transactions: newTransactions });
 
 				await loadEthereumTransactions({
 					identity: mockIdentity,
@@ -920,7 +1325,7 @@ describe('eth-transactions.services', () => {
 					...tx,
 					blockNumber: undefined
 				}));
-				mockEthTransactionsProvider.mockResolvedValueOnce(newTransactions);
+				mockEthTransactionsPage.mockResolvedValueOnce({ transactions: newTransactions });
 
 				await loadEthereumTransactions({
 					identity: mockIdentity,
@@ -940,7 +1345,7 @@ describe('eth-transactions.services', () => {
 					...tx,
 					blockNumber: 200 + i
 				}));
-				mockEthTransactionsProvider.mockResolvedValueOnce(newTransactions);
+				mockEthTransactionsPage.mockResolvedValueOnce({ transactions: newTransactions });
 
 				vi.mocked(saveEthFinalizedTransactions).mockRejectedValue(new Error('Backend save failed'));
 
@@ -969,7 +1374,7 @@ describe('eth-transactions.services', () => {
 				vi.mocked(loadEthUserTransactions).mockResolvedValue(undefined);
 
 				const mockError = new Error('Etherscan error');
-				mockEthTransactionsProvider.mockRejectedValue(mockError);
+				mockEthTransactionsPage.mockRejectedValue(mockError);
 
 				const result = await loadEthereumTransactions({
 					identity: mockIdentity,
@@ -985,6 +1390,9 @@ describe('eth-transactions.services', () => {
 				assertNonNullish(transactionStore);
 
 				expect(transactionStore[mockTokenId]).toEqual(null);
+
+				// The list is gone, so the next load reads the history again from the newest page.
+				expect(resetEtherscanHistory).toHaveBeenCalledExactlyOnceWith(mockTokenId);
 
 				expect(trackEvent).toHaveBeenCalledWith({
 					name: TRACK_COUNT_ETH_LOADING_TRANSACTIONS_ERROR,
@@ -1025,7 +1433,7 @@ describe('eth-transactions.services', () => {
 					...tx,
 					blockNumber: [50, 300, 150][i]
 				}));
-				mockEthTransactionsProvider.mockResolvedValueOnce(newTransactions);
+				mockEthTransactionsPage.mockResolvedValueOnce({ transactions: newTransactions });
 
 				await loadEthereumTransactions({
 					identity: mockIdentity,
@@ -1184,7 +1592,7 @@ describe('eth-transactions.services', () => {
 			vi.mocked(loadNextErc20UserTransactions).mockResolvedValue({ hasMore: false });
 		});
 
-		it('should not page a token that has nothing on screen yet', async () => {
+		it('should not page a token before its first load has written its list', async () => {
 			const result = await loadNextEthTransactionsByOldest({
 				token: ETHEREUM_TOKEN,
 				identity: mockIdentity,
@@ -1193,6 +1601,63 @@ describe('eth-transactions.services', () => {
 
 			expect(result).toEqual({ success: false });
 			expect(loadNextEthUserTransactions).not.toHaveBeenCalled();
+		});
+
+		// The cache can show rows before the address is known, and the loaders' answer without one would
+		// retire the token from the Activity list until the page is left.
+		it.each([
+			{ kind: 'native', token: ETHEREUM_TOKEN },
+			{ kind: 'ERC20', token: USDC_TOKEN }
+		])(
+			'should neither page nor end a $kind history while the address is unknown',
+			async ({ token }) => {
+				ethAddressStore.reset();
+
+				storeTransactions({ token, blockNumbers: [300, 100] });
+
+				const result = await loadNextEthTransactionsByOldest({
+					token,
+					identity: mockIdentity,
+					signalEnd
+				});
+
+				expect(result).toEqual({ success: false });
+				expect(signalEnd).not.toHaveBeenCalled();
+				expect(loadNextEthUserTransactions).not.toHaveBeenCalled();
+				expect(loadNextErc20UserTransactions).not.toHaveBeenCalled();
+			}
+		);
+
+		// The newest rows can all be transactions that failed, and the native loader reaches the older
+		// ones from where Etherscan's lists stopped.
+		it('should page a native token whose first load wrote an empty list', async () => {
+			storeTransactions({ token: ETHEREUM_TOKEN, blockNumbers: [] });
+
+			await loadNextEthTransactionsByOldest({
+				token: ETHEREUM_TOKEN,
+				identity: mockIdentity,
+				signalEnd
+			});
+
+			expect(loadNextEthUserTransactions).toHaveBeenCalledExactlyOnceWith(
+				expect.objectContaining({
+					tokenId: ETHEREUM_TOKEN.id,
+					oldestLoadedBlockNumber: undefined
+				})
+			);
+		});
+
+		it('should not page an ERC20 token whose list is empty', async () => {
+			storeTransactions({ token: USDC_TOKEN, blockNumbers: [] });
+
+			const result = await loadNextEthTransactionsByOldest({
+				token: USDC_TOKEN,
+				identity: mockIdentity,
+				signalEnd
+			});
+
+			expect(result).toEqual({ success: false });
+			expect(loadNextErc20UserTransactions).not.toHaveBeenCalled();
 		});
 
 		it('should stop at the floor when the oldest loaded transaction is already below it', async () => {
@@ -1260,9 +1725,27 @@ describe('eth-transactions.services', () => {
 			expect(signalEnd).toHaveBeenCalledOnce();
 		});
 
-		// The ETH loaders page by block and have no floor of their own, so a page that did not reach
-		// further back is the only signal that the history is over. Trusting `hasMore` alone loops.
-		it('should signal the end when a page did not reach further back', async () => {
+		// The ERC-20 loader pages by block from the oldest row on screen and has no floor of its own, so
+		// a page that did not reach further back is the only signal that the history is over. Trusting
+		// `hasMore` alone loops.
+		it('should signal the end when an ERC20 page did not reach further back', async () => {
+			storeTransactions({ token: USDC_TOKEN, blockNumbers: [300, 100] });
+
+			vi.mocked(loadNextErc20UserTransactions).mockResolvedValue({ hasMore: true });
+
+			const result = await loadNextEthTransactionsByOldest({
+				token: USDC_TOKEN,
+				identity: mockIdentity,
+				signalEnd
+			});
+
+			expect(result).toEqual({ success: false });
+			expect(signalEnd).toHaveBeenCalledOnce();
+		});
+
+		// The native loader's cursor moves on with every page, also one that brought no row: its rows
+		// can all have failed, or still wait for the other list to reach them.
+		it('should go on after a native page that did not reach further back', async () => {
 			storeTransactions({ token: ETHEREUM_TOKEN, blockNumbers: [300, 100] });
 
 			vi.mocked(loadNextEthUserTransactions).mockResolvedValue({ hasMore: true });
@@ -1273,8 +1756,8 @@ describe('eth-transactions.services', () => {
 				signalEnd
 			});
 
-			expect(result).toEqual({ success: false });
-			expect(signalEnd).toHaveBeenCalledOnce();
+			expect(result).toEqual({ success: true });
+			expect(signalEnd).not.toHaveBeenCalled();
 		});
 
 		it('should report success when a page reached further back', async () => {

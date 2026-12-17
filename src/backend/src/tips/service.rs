@@ -10,14 +10,19 @@ use std::{cmp::Reverse, ops::Bound};
 
 use candid::Principal;
 use ic_cdk::api::{canister_self, msg_caller, time};
-use shared::types::tip::{
-    CreateTipRequest, MyTip, PublicTip, TipClaim, TipClaimFailureReason, TipClaimRequest,
-    TipDetails, TipError, MAX_STORED_TIPS_PER_USER, MAX_TIPS_RETURNED,
-    TIP_RETENTION_AFTER_TERMINAL_NS,
+use shared::types::{
+    signer::RateLimitError,
+    tip::{
+        CreateTipRequest, MyTip, PublicTip, TipClaim, TipClaimFailureReason, TipClaimRequest,
+        TipDetails, TipError, MAX_STORED_TIPS_PER_USER, MAX_TIPS_RETURNED,
+        TIP_RETENTION_AFTER_TERMINAL_NS,
+    },
 };
 
 use super::{
-    icrc2::{self, Account, AllowanceArgs, TransferFromArgs, TransferFromCallError},
+    icrc2::{
+        self, Account, AllowanceArgs, LedgerCallSlot, TransferFromArgs, TransferFromCallError,
+    },
     model::{
         claim_code_matches, new_tip_exceeds_cap, spender_subaccount, stored_block_index,
         validate_amount, validate_amount_width, validate_claim_code_hash, validate_expiry,
@@ -31,6 +36,7 @@ use crate::{
         maps::{TipMap, TipsBySenderMap},
         storable::{Candid, StoredPrincipal, TipId, TipSenderKey},
     },
+    utils::rate_limiter::FAILED_TIP_PAYOUT_RATE_LIMITER,
 };
 
 /// The value stored in the by-sender index: the instant a tip stopped, or will
@@ -208,13 +214,24 @@ pub async fn create_tip(request: CreateTipRequest) -> Result<(), TipError> {
     }
 
     let ledger = request.ledger_canister_id;
-    let fee = icrc2::fee(ledger)
+
+    // Held until both reads below have answered, which also take their wait from
+    // it.
+    let slot = LedgerCallSlot::acquire(sender, ledger, now).map_err(TipError::RateLimited)?;
+
+    let fee = icrc2::fee(&slot)
         .await
         .map_err(|msg| TipError::TransferFailed { msg })?;
     validate_amount(&request.amount, &fee)?;
 
+    // The ledger may have been paused while the fee read was waiting, and a
+    // paused ledger is not called: the create is turned away as if it had come
+    // later.
+    slot.check_not_paused(sender, time())
+        .map_err(TipError::RateLimited)?;
+
     let allowance = icrc2::allowance(
-        ledger,
+        &slot,
         AllowanceArgs {
             account: Account {
                 owner: sender,
@@ -291,6 +308,7 @@ pub async fn create_tip(request: CreateTipRequest) -> Result<(), TipError> {
                 terminal_at_ns: None,
                 last_claim_failure: None,
                 payout_created_at_ns: None,
+                failed_payouts: None,
             },
         );
         Ok(())
@@ -346,7 +364,8 @@ pub fn get_tip_details(request: TipClaimRequest) -> Result<TipDetails, TipError>
 ///
 /// The record flips to `Claiming` **before** the ledger call, so a second caller
 /// arriving mid-flight sees `ClaimInProgress` rather than starting a second
-/// payout. A definite failure reverts it to `Reserved`; a deadline with no
+/// payout. A definite failure reverts it to `Reserved`, or, for a retry of a
+/// payout with no answer, to that earlier claim; a deadline with no
 /// answer leaves it `Claiming` until [`TIP_CLAIM_IN_FLIGHT_TIMEOUT_NS`] has
 /// passed. A retry is safe either way, even after a payout whose answer never
 /// arrived: the payout carries the tip's own `created_at_time`, so a retry by
@@ -362,15 +381,24 @@ pub fn get_tip_details(request: TipClaimRequest) -> Result<TipDetails, TipError>
 ///
 /// **Once, but not by this state machine alone.** The `Claiming` guard lapses
 /// after [`TIP_CLAIM_IN_FLIGHT_TIMEOUT_NS`], because a claim whose reply never
-/// comes back must not strand the tip forever. A first `transfer_from` that is
-/// still genuinely in flight past that point — a congested subnet, not only the
-/// upgrade case — can therefore overlap a second attempt. Deduplication covers
-/// that overlap, but only while the ledger still recognises the stamp
-/// ([`TIP_PAYOUT_DEDUP_WINDOW_NS`]); past that the tip starts a new transaction
-/// identity and the question is open again. What stops both from paying either
-/// way is the allowance covering exactly one payout, which the frontend sizes and
-/// `create_tip` only checks a lower bound on. So "exactly once" remains a
-/// property of the allowance, and this code's job is not to weaken it.
+/// comes back must not strand the tip forever. It lapses to the same claimer
+/// only ([`TipRecord::is_claimable_by`]): that retry is the same transaction to
+/// the ledger, while another claimer's payout would be a new one, held back by
+/// the allowance alone. A first `transfer_from` that is still genuinely in
+/// flight past that point — a congested subnet, not only the upgrade case — can
+/// therefore overlap only its own claimer's retry. Deduplication covers that
+/// overlap, but only while the ledger still recognises the stamp
+/// ([`TIP_PAYOUT_DEDUP_WINDOW_NS`]); past that a retry would be a new
+/// transaction, so a claim left without an answer is not retried at all
+/// ([`TipRecord::is_claimable`]) and the tip ends at its deadline instead.
+///
+/// **A payout that does not pay out is charged to the sender.** Putting the tip
+/// back after a refusal means its code can call the ledger again from any
+/// principal, so the claimer's own limit bounds nothing here. Each such payout
+/// counts against the tip's sender in [`FAILED_TIP_PAYOUT_RATE_LIMITER`], and
+/// once a sender has used that up, claims of their tips stop before a ledger
+/// place is taken. Every payout is charged before its ledger call and given back
+/// if it pays, so payouts in flight together cannot pass the limit.
 ///
 /// # Errors
 /// Errors are enumerated by [`TipError`].
@@ -382,7 +410,7 @@ pub async fn claim_tip(request: TipClaimRequest) -> Result<TipClaim, TipError> {
     let key = TipId(tip_id.clone());
 
     // Reserve the claim, then release the state borrow before awaiting.
-    let (record, payout_created_at_ns) = mutate_state(|s| {
+    let (record, payout_created_at_ns, slot, unanswered) = mutate_state(|s| {
         let Some(Candid(record)) = s.tips.get(&key) else {
             return Err(TipError::NotFound);
         };
@@ -391,22 +419,53 @@ pub async fn claim_tip(request: TipClaimRequest) -> Result<TipClaim, TipError> {
         }
         // Checked before the code so a wrong code and an unclaimable tip are
         // indistinguishable to a prober — both are `NotFound`.
-        if !record.is_claimable(now) {
+        if !record.is_claimable_by(claimer, now) {
             return Err(TipError::NotFound);
         }
         if !claim_code_matches(&record.claim_code_hash, claim_code) {
             return Err(TipError::NotFound);
         }
 
+        // After the code, so only a holder of the code learns of the sender's
+        // budget, and before a place is taken. The claimer is the one told, so
+        // the error names them rather than the sender.
+        FAILED_TIP_PAYOUT_RATE_LIMITER
+            .with(|limiter| limiter.check_only(record.sender, now))
+            .map_err(|limit| {
+                TipError::RateLimited(RateLimitError {
+                    caller: claimer,
+                    ..limit
+                })
+            })?;
+
+        // Taken once the tip's ledger is known, and before the claim is
+        // reserved, so a claim turned away here leaves the tip exactly as it
+        // was, also when its ledger is paused: that is not a failed payout and
+        // charges nobody. Kept until the payout has answered.
+        let slot = LedgerCallSlot::acquire(claimer, record.ledger_canister_id, now)
+            .map_err(TipError::RateLimited)?;
+
+        // A lapsed claim's payout has no known outcome. If this retry of it
+        // fails, the tip goes back to that claim rather than to every account.
+        let unanswered = match &record.state {
+            TipState::Claiming { .. } => Some(record.state.clone()),
+            _ => None,
+        };
+
+        // Charged now and given back if the payout pays, so payouts in flight at
+        // the same time count against the sender's budget too. In the same
+        // borrow as the check above, so no other claim comes between them.
+        FAILED_TIP_PAYOUT_RATE_LIMITER.with(|limiter| limiter.record(record.sender, now));
+
         // Pinned here rather than at the call below, and committed with the
         // reservation: a stamp the retry cannot read back is no stamp at all.
         let (claiming, payout_created_at_ns) = record.start_claim(claimer, now);
         store_tip(s, &key, claiming.clone());
-        Ok((claiming, payout_created_at_ns))
+        Ok((claiming, payout_created_at_ns, slot, unanswered))
     })?;
 
     let transfer = icrc2::transfer_from(
-        record.ledger_canister_id,
+        &slot,
         TransferFromArgs {
             // The subaccount of *this canister* the allowance was granted to.
             // Omitting it would address the bare-principal allowance, which for
@@ -434,6 +493,12 @@ pub async fn claim_tip(request: TipClaimRequest) -> Result<TipClaim, TipError> {
         },
     )
     .await;
+
+    // A payout that paid gives its charge back. One that did not, refused or
+    // unanswered alike, keeps it.
+    if transfer.is_ok() {
+        FAILED_TIP_PAYOUT_RATE_LIMITER.with(|limiter| limiter.forget(record.sender, now));
+    }
 
     match transfer {
         Ok(block_index) => {
@@ -482,11 +547,11 @@ pub async fn claim_tip(request: TipClaimRequest) -> Result<TipClaim, TipError> {
         // it was. `cancel_tip` admits `Reserved` only, and releasing the claim
         // here would hand it a tip whose payout may still be running and may
         // still pay — the case the guard there exists to refuse. The tip is not
-        // stranded either: `is_claimable` opens it to a fresh claim once
-        // `TIP_CLAIM_IN_FLIGHT_TIMEOUT_NS` has passed, as it does for a claim
-        // whose reply never came back at all.
+        // stranded either: once `TIP_CLAIM_IN_FLIGHT_TIMEOUT_NS` has passed,
+        // `is_claimable_by` opens it to this claimer's retry, as it does for a
+        // claim whose reply never came back at all.
         Err(TransferFromCallError::Unresolved(msg)) => Err(TipError::TransferFailed { msg }),
-        Err(err) => Err(refuse_claim(&key, claimer, now, err)),
+        Err(err) => Err(refuse_claim(&key, claimer, now, err, unanswered)),
     }
 }
 
@@ -540,7 +605,8 @@ impl From<TransferFromCallError> for Refusal {
 }
 
 /// The failure half of [`claim_tip`]: returns the tip to the pool as its
-/// [`Refusal`] says, and hands back what the claimer is told.
+/// [`Refusal`] says, or to the lapsed claim it took over (`unanswered`), and
+/// hands back what the claimer is told.
 ///
 /// `Unresolved` never reaches it: `claim_tip` answers that one without touching
 /// the slot.
@@ -549,13 +615,21 @@ fn refuse_claim(
     claimer: Principal,
     started_at_ns: u64,
     err: TransferFromCallError,
+    unanswered: Option<TipState>,
 ) -> TipError {
     let Refusal {
         reason,
         retire_payout_stamp,
         error,
     } = err.into();
-    release_claim(key, claimer, started_at_ns, reason, retire_payout_stamp);
+    release_claim(
+        key,
+        claimer,
+        started_at_ns,
+        reason,
+        retire_payout_stamp,
+        unanswered,
+    );
     error
 }
 
@@ -587,19 +661,31 @@ fn claim_is_ours(record: &TipRecord, claimer: Principal, started_at_ns: u64) -> 
 ///
 /// `retire_payout_stamp` is passed through to
 /// [`TipRecord::released_after_failure`], which says when it is right to set it.
+///
+/// `unanswered` is the lapsed `Claiming` state this claim took over, if any.
+/// That earlier payout has no known outcome and this one failed without telling,
+/// so the tip goes back to it rather than to `Reserved`: only its claimer, whose
+/// retry the ledger can match, may claim the tip again. Such a failure does not
+/// count toward ending the tip (see [`TipRecord::returned_to_unanswered_claim`]).
 fn release_claim(
     key: &TipId,
     claimer: Principal,
     started_at_ns: u64,
     reason: TipClaimFailureReason,
     retire_payout_stamp: bool,
+    unanswered: Option<TipState>,
 ) {
     mutate_state(|s| {
         let Some(Candid(current)) = s.tips.get(key) else {
             return;
         };
         if claim_is_ours(&current, claimer, started_at_ns) {
-            let released = current.released_after_failure(reason, time(), retire_payout_stamp);
+            let released = match unanswered {
+                Some(state) => {
+                    current.returned_to_unanswered_claim(state, reason, time(), retire_payout_stamp)
+                }
+                None => current.released_after_failure(reason, time(), retire_payout_stamp),
+            };
             store_tip(s, key, released);
         }
     });
@@ -804,6 +890,7 @@ mod tests {
             terminal_at_ns: None,
             last_claim_failure: None,
             payout_created_at_ns: None,
+            failed_payouts: None,
         }
     }
 

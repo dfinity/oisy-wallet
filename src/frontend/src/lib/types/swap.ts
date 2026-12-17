@@ -13,6 +13,7 @@ import type { ProgressStepsSwap } from '$lib/enums/progress-steps';
 import type { Address, OptionAddress } from '$lib/types/address';
 import type { NearIntentsQuoteResponse } from '$lib/types/near-intents';
 import type { OisyTradeQuote, OisyTradeSwapDetails } from '$lib/types/oisy-trade-swap';
+import type { RiftQuote } from '$lib/types/rift';
 import type { Amount, OptionAmount } from '$lib/types/send';
 import type { Token } from '$lib/types/token';
 import type { RequiredTransactionFeeData } from '$lib/types/transaction';
@@ -58,7 +59,8 @@ export enum SwapProvider {
 	ONE_SEC = 'oneSec',
 	CHAIN_FUSION = 'chainFusion',
 	OISY_TRADE = 'oisyTrade',
-	LIFI = 'lifi'
+	LIFI = 'lifi',
+	RIFT = 'rift'
 }
 
 export enum VeloraSwapTypes {
@@ -126,6 +128,12 @@ export type SwapSlippageStatus = 'valid' | 'warning' | 'invalid';
  *
  * `intermediateToken` is the token OISY lists that a provider routes the pair through in a shape
  * OISY cannot verify: the user can make the swap as two separate swaps through it.
+ *
+ * `icp-swap-pool-paused`: ICPSwap's pool for the pair takes no swaps: it is paused, or in
+ * withdraw-only mode.
+ *
+ * `oisy-trade-minimum`: OISY Trade would offer from `minAmount` up, a minimum set by the book's
+ * current price and the pair's lot size rather than by the pair alone.
  */
 export type SwapQuoteError =
 	| {
@@ -136,6 +144,13 @@ export type SwapQuoteError =
 			type: 'two-swaps';
 			intermediateToken: Token;
 			provider: SwapProvider;
+	  }
+	| {
+			type: 'icp-swap-pool-paused';
+	  }
+	| {
+			type: 'oisy-trade-minimum';
+			minAmount: bigint;
 	  };
 
 export type SwapMappedResult =
@@ -218,6 +233,16 @@ export type SwapMappedResult =
 			// `outputVSizes` are those of LI.FI's deposit, memo and fee, without the change. What the
 			// form budgets, the review shows and execution pays.
 			btcSelection?: { utxosFee: UtxosFee; outputVSizes: number[] };
+			type?: string;
+	  }
+	| {
+			provider: SwapProvider.RIFT;
+			// Rift's estimate, `estimated_amount_out`. No `receiveOutMinimum`: Rift executes at
+			// whatever price it finds once the deposit arrives, so the slippage control must not
+			// affect this offer.
+			receiveAmount: bigint;
+			// The whole quote, which execution orders from.
+			swapDetails: RiftQuote;
 			type?: string;
 	  };
 
@@ -564,6 +589,37 @@ export interface SwapLifiSolParams {
 	// The LI.FI ceiling the user reviewed, in lamports: the transaction's network fee plus the rent of
 	// the accounts it creates. Execution never signs one whose ceiling is above it.
 	reviewedCeiling: bigint;
+}
+
+export interface SwapRiftEvmParams extends RequiredTransactionFeeData {
+	identity: Identity;
+	progress: (step: ProgressStep) => void;
+	sourceToken: ErcFungibleToken;
+	destinationToken: Token;
+	swapAmount: Amount;
+	sourceNetwork: EthereumNetwork;
+	// The user's EVM address: the deposit's sender, and the order's refund address.
+	userAddress: EthAddress;
+	// The user's Bitcoin address, where Rift pays out.
+	recipientAddress: BtcAddress;
+	offer: Extract<SwapMappedResult, { provider: SwapProvider.RIFT }>;
+}
+
+export interface SwapRiftBtcParams {
+	identity: Identity;
+	progress: (step: ProgressStep) => void;
+	sourceToken: Token;
+	destinationToken: Token;
+	swapAmount: Amount;
+	// The user's Bitcoin address: the source of the inputs, where the change goes, and the order's
+	// refund address.
+	userAddress: BtcAddress;
+	// The user's address on the destination chain, where Rift pays out.
+	recipientAddress: EthAddress;
+	network: BitcoinNetwork;
+	offer: Extract<SwapMappedResult, { provider: SwapProvider.RIFT }>;
+	// The selection and the fee the user reviewed, for the one plain transfer to the deposit address.
+	utxosFee: UtxosFee;
 }
 
 export interface SwapLifiBtcParams {

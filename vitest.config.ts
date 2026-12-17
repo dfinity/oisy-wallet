@@ -103,10 +103,10 @@ export default defineConfig((): UserConfig => ({
 			// TODO: increase the thresholds slowly up to an acceptable 90% at least
 			thresholds: {
 				autoUpdate: true,
-				statements: 88.8,
-				branches: 84.1,
-				functions: 87.1,
-				lines: 89.4
+				statements: 89.4,
+				branches: 84.8,
+				functions: 87.8,
+				lines: 90.0
 			}
 		}
 	}

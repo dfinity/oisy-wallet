@@ -3,7 +3,8 @@ import * as btcUtxosApi from '$btc/services/btc-utxos.service';
 import {
 	UTXOS_FEE_CONTEXT_KEY,
 	initUtxosFeeStore,
-	type UtxosFeeContext
+	type UtxosFeeContext,
+	type UtxosFeeStore
 } from '$btc/stores/utxos-fee.store';
 import { BtcBroadcastUnconfirmedError, type UtxosFee } from '$btc/types/btc-send';
 import { convertNumberToSatoshis } from '$btc/utils/btc-send.utils';
@@ -25,7 +26,7 @@ import type { AddPendingTransactionOutcome } from '$lib/types/api';
 import type { Token } from '$lib/types/token';
 import { mapToSignerBitcoinNetwork } from '$lib/utils/network.utils';
 import { mockAuthStore } from '$tests/mocks/auth.mock';
-import { mockBtcAddress, mockBtcP2SHAddress, mockUtxosFee } from '$tests/mocks/btc.mock';
+import { mockBtcAddress, mockBtcP2SHAddress, mockUtxo, mockUtxosFee } from '$tests/mocks/btc.mock';
 import { mockEthAddress } from '$tests/mocks/eth.mock';
 import en from '$tests/mocks/i18n.mock';
 import { mockIdentity } from '$tests/mocks/identity.mock';
@@ -39,12 +40,13 @@ describe('AiAssistantReviewSendBtcToken', () => {
 	const pendingBtcTransactionResponse: AddPendingTransactionOutcome = { response: true };
 	const mockContext = ({
 		token = BTC_MAINNET_TOKEN,
-		utxosFee
+		utxosFee,
+		utxosFeeStore = initUtxosFeeStore()
 	}: {
 		token?: Token;
 		utxosFee?: UtxosFee;
+		utxosFeeStore?: UtxosFeeStore;
 	}) => {
-		const utxosFeeStore = initUtxosFeeStore();
 		utxosFeeStore.setUtxosFee({ utxosFee });
 
 		return new Map<symbol, SendContext | UtxosFeeContext>([
@@ -180,6 +182,46 @@ describe('AiAssistantReviewSendBtcToken', () => {
 				]
 			});
 		});
+	});
+
+	// As for a send in the wallet: the loader prices again once an input of its selection leaves the
+	// list.
+	it('should check and send the fee the user confirmed, even if it is priced again during the check', async () => {
+		const sendBtcSpy = vi.spyOn(btcSendServices, 'sendBtc').mockResolvedValue(transactionId);
+		mockAuthStore();
+		mockBtcAddressStore();
+		mockBalance();
+		mockPrepareBtcSendApi();
+
+		const utxosFeeStore = initUtxosFeeStore();
+		const pricedAgain: UtxosFee = {
+			...mockUtxosFee,
+			feeSatoshis: mockUtxosFee.feeSatoshis * 2n,
+			utxos: [{ ...mockUtxo, outpoint: { ...mockUtxo.outpoint, vout: mockUtxo.outpoint.vout + 1 } }]
+		};
+		const validateBtcSendSpy = vi
+			.spyOn(btcSendServices, 'validateBtcSend')
+			.mockImplementation(() => {
+				utxosFeeStore.setUtxosFee({ utxosFee: pricedAgain });
+
+				return Promise.resolve();
+			});
+
+		const { getByTestId } = render(AiAssistantReviewSendBtcToken, {
+			props,
+			context: mockContext({ utxosFee: mockUtxosFee, utxosFeeStore })
+		});
+
+		await fireEvent.click(getByTestId(AI_ASSISTANT_SEND_TOKENS_BUTTON));
+
+		await waitFor(() => expect(sendBtcSpy).toHaveBeenCalledOnce());
+
+		expect(validateBtcSendSpy).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({ utxosFee: mockUtxosFee })
+		);
+		expect(sendBtcSpy).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({ utxosFee: mockUtxosFee })
+		);
 	});
 
 	it('should not call sendBtc if authIdentity is not defined', async () => {

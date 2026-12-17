@@ -12,6 +12,7 @@ import type {
 	CustomToken,
 	DeletePersonalNoteRequest,
 	ExchangeRate,
+	FrontendApiKeys,
 	GetActiveUserTransactionsResponse,
 	GetAllowedCyclesResponse,
 	MyTip,
@@ -19,8 +20,8 @@ import type {
 	PersonalNoteShareContent,
 	PublicTip,
 	SetTipSecretRequest,
-	SignOnramperWidgetUrlRequest,
-	SignOnramperWidgetUrlResponse,
+	SignOnramperWidgetUrlV2Request,
+	SignOnramperWidgetUrlV2Response,
 	TipClaim,
 	TipClaimRequest,
 	TipDetails,
@@ -39,8 +40,9 @@ import {
 	mapBtcGetPendingTransactionsError,
 	mapBtcGetSpendableUtxosError,
 	mapGetAllowedCyclesError,
+	mapGetFrontendApiKeysError,
 	mapPersonalNotesVetkeyError,
-	mapSignOnramperWidgetUrlError
+	mapSignOnramperWidgetUrlV2Error
 } from '$lib/canisters/backend.errors';
 import {
 	networkSettingsForNames,
@@ -63,6 +65,8 @@ import type {
 	BtcGetSpendableUtxosParams,
 	CreateActiveUserTransactionParams,
 	CreateUserProfileResponse,
+	GetEncryptedVetkeyParams,
+	GetFrontendApiKeysParams,
 	GetPendingTransactionsOutcome,
 	GetUserProfileResponse,
 	GetUserTransactionsParams,
@@ -72,7 +76,7 @@ import type {
 	SaveUserNetworksSettings,
 	SaveUserTransactionsParams,
 	SetUserShowTestnetsParams,
-	SignOnramperWidgetUrlParams,
+	SignOnramperWidgetUrlV2Params,
 	UpdateActiveUserTransactionParams,
 	UpdateUserExperimentalFeatureSettings,
 	UpdateUserTransactionFilterSettings
@@ -248,6 +252,20 @@ export class BackendCanister extends Canister<BackendService> {
 		return exchange_rate_enabled();
 	};
 
+	getFrontendApiKeys = async ({
+		iiDelegationChain
+	}: GetFrontendApiKeysParams): Promise<FrontendApiKeys> => {
+		const { get_frontend_api_keys } = this.caller({ certified: true });
+
+		const response = await get_frontend_api_keys({ ii_delegation_chain: iiDelegationChain });
+
+		if ('Ok' in response) {
+			return response.Ok;
+		}
+
+		throw mapGetFrontendApiKeysError(response.Err);
+	};
+
 	btcAddPendingTransaction = async ({
 		txId,
 		iiDelegationChain,
@@ -316,7 +334,8 @@ export class BackendCanister extends Canister<BackendService> {
 			return { response: transactions };
 		}
 
-		// In case of rate limit reached, we ignore the error and let the user continue (for now).
+		// In case of rate limit reached, we return no transactions with `rateLimitInfo` set. The send
+		// flows take that as no answer (`loadBtcPendingSentTransactions`); the balance polling goes on.
 		// TODO: improve placeholder with significant data, for now we do not use them
 		if ('RateLimited' in response.Err) {
 			return {
@@ -402,32 +421,27 @@ export class BackendCanister extends Canister<BackendService> {
 		throw mapGetAllowedCyclesError(response.Err);
 	};
 
-	signOnramperWidgetUrl = async ({
-		wallets,
-		networkWallets,
-		walletAddressTags
-	}: SignOnramperWidgetUrlParams): Promise<SignOnramperWidgetUrlResponse> => {
-		const { sign_onramper_widget_url } = this.caller({ certified: true });
+	signOnramperWidgetUrlV2 = async ({
+		params,
+		networkWallets
+	}: SignOnramperWidgetUrlV2Params): Promise<SignOnramperWidgetUrlV2Response> => {
+		const { sign_onramper_widget_url_v2 } = this.caller({ certified: true });
 
-		const request: SignOnramperWidgetUrlRequest = {
-			wallets: wallets.map(({ cryptoId, wallet }) => ({ key: cryptoId, value: wallet })),
+		const request: SignOnramperWidgetUrlV2Request = {
+			params: Object.entries(params).map(([key, value]) => ({ key, value })),
 			network_wallets: networkWallets.map(({ networkId, wallet }) => ({
 				key: networkId,
 				value: wallet
-			})),
-			wallet_address_tags: (walletAddressTags ?? []).map(({ cryptoId, tag }) => ({
-				key: cryptoId,
-				value: tag
 			}))
 		};
 
-		const response = await sign_onramper_widget_url(request);
+		const response = await sign_onramper_widget_url_v2(request);
 
 		if ('Ok' in response) {
 			return response.Ok;
 		}
 
-		throw mapSignOnramperWidgetUrlError(response.Err);
+		throw mapSignOnramperWidgetUrlV2Error(response.Err);
 	};
 
 	allowSigning = async ({
@@ -840,11 +854,15 @@ export class BackendCanister extends Canister<BackendService> {
 		throw response.Err;
 	};
 
-	getPersonalNotesEncryptedVetkey = async (
-		transportPublicKey: Uint8Array
-	): Promise<Uint8Array | number[]> => {
+	getPersonalNotesEncryptedVetkey = async ({
+		transportPublicKey,
+		iiDelegationChain
+	}: GetEncryptedVetkeyParams): Promise<Uint8Array | number[]> => {
 		const { get_personal_notes_encrypted_vetkey } = this.caller({ certified: true });
-		const response = await get_personal_notes_encrypted_vetkey(transportPublicKey);
+		const response = await get_personal_notes_encrypted_vetkey(
+			transportPublicKey,
+			iiDelegationChain
+		);
 
 		if ('Ok' in response) {
 			return response.Ok;
@@ -952,11 +970,12 @@ export class BackendCanister extends Canister<BackendService> {
 		throw response.Err;
 	};
 
-	getTipEncryptedVetkey = async (
-		transportPublicKey: Uint8Array
-	): Promise<Uint8Array | number[]> => {
+	getTipEncryptedVetkey = async ({
+		transportPublicKey,
+		iiDelegationChain
+	}: GetEncryptedVetkeyParams): Promise<Uint8Array | number[]> => {
 		const { get_tip_encrypted_vetkey } = this.caller({ certified: true });
-		const response = await get_tip_encrypted_vetkey(transportPublicKey);
+		const response = await get_tip_encrypted_vetkey(transportPublicKey, iiDelegationChain);
 
 		if ('Ok' in response) {
 			return response.Ok;

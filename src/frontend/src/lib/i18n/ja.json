@@ -2,7 +2,7 @@
 	"borrow": {
 		"text": {
 			"header_title": "借りるへようこそ！",
-			"header_description": "売却せずに流動性を得られます。BTCやICPなどを担保にステーブルコインを借り入れましょう。",
+			"header_description": "売却せずに流動性を得られます。BTC、ICP、SOLなどを担保にステーブルコインを借り入れましょう。",
 			"borrowing_options": "借入オプション",
 			"borrowing_potential": "借入可能額",
 			"borrowing_power_hint": "資産を担保として提供した場合に、最良の金利でどれくらい借り入れできるかの見積もりです。",
@@ -11,14 +11,13 @@
 			"active_loans": "アクティブな借入",
 			"no_active_loans": "アクティブな借入はありません",
 			"amount_borrowed": "",
-			"apr": "APR",
-			"borrow_apr_from": "借入APR"
+			"borrow_apy_from": ""
 		},
 		"cards": {
 			"liquidium": {
-				"title": "",
-				"description": "",
-				"action": ""
+				"title": "Liquidium",
+				"description": "供給した担保をもとに、USDC、USDT、BTC、SOLを借り入れましょう。",
+				"action": "借りる"
 			}
 		},
 		"provider_unavailable": {
@@ -556,9 +555,9 @@
 				"description": ""
 			},
 			"liquidium": {
-				"name": "",
-				"one_liner": "",
-				"description": ""
+				"name": "Liquidium",
+				"one_liner": "USDTに対して、ネイティブのBitcoinとSolanaを借り入れ・貸し出しできます。",
+				"description": "Liquidiumは分散型のクロスチェーンレンディングプロトコルです。Bitcoin、Ethereum、Internet Computer、Solanaに加え、Ethereum上のUSDCとUSDTに対応しています。従来のDeFiプロトコルとは異なり、Liquidiumでは、あるチェーン上の担保を使って別のチェーンで借り入れができ、中央集権的なブリッジやラップドトークンは不要です。Chain Fusionがクロスチェーン処理を裏側で安全に行います。"
 			},
 			"icpindex": {
 				"name": "",
@@ -1221,6 +1220,7 @@
 			"no_pending_bitcoin_transaction": "保留中のBitcoinトランザクションの読み込み中にエラーが発生しました。後ほど再度お試しください。",
 			"unexpected_utxos_fee": "トランザクション手数料の計算中にエラーが発生しました。",
 			"unable_to_retrieve_amount": "n/a（取得できません）",
+			"scaled_ui_amount_unreadable": "$symbol の金額をコントラクトから読み取れませんでした。",
 			"ethereum_insufficient_funds": "",
 			"ethereum_out_of_gas": "見積もりより多くのガスが必要だったため、送信に失敗しました。資金はウォレットに残っていますが、失敗したトランザクションに対してネットワーク手数料が請求された可能性があります。もう一度お試しください。",
 			"ethereum_out_of_gas_gas": "送信したガス: $gasSent · 必要なガス: $gasNeeded",
@@ -1488,6 +1488,9 @@
 			"max_slippage_error": "スリッページ許容度は0%にできません。また$maxSlippage%を超えることもできません。",
 			"swap_button": "今すぐスワップ",
 			"swap_is_not_offered": "このスワップは現在提供されていません。",
+			"icp_swap_pool_paused_info": "ICPSwap がこのペアのプールを一時停止しています。後ほど再試行してください。",
+			"oisy_trade_minimum_info": "OISY Trade では最低$amount $symbolが必要です。",
+			"oisy_trade_rounding_minimum_info": "現在の価格と端数処理により、OISY Trade では最低$amount $symbolが必要です。",
 			"swap_amount_too_low": "",
 			"swap_amount_too_low_minimum": "",
 			"executing_transaction": "トランザクションを実行中...",
@@ -1512,6 +1515,7 @@
 			"best_rate": "最良レート",
 			"expected_minimum": "予想される最低受取額",
 			"you_receive": "受取額",
+			"you_receive_estimate": "",
 			"select_swap_provider": "スワッププロバイダーを選択",
 			"open_icp_swap": "ICP Swapウェブサイトを開く",
 			"open_instructions_link": "指示リンクを開く",
@@ -1547,6 +1551,8 @@
 			"near_intents_estimated_time": "",
 			"lifi_route_via": "",
 			"lifi_route_via_estimated_time": "",
+			"rift_route_via": "",
+			"rift_estimate_warning": "",
 			"near_intents_tos": "",
 			"onesec_transfer_fee": "",
 			"onesec_protocol_fee": "",
@@ -1579,6 +1585,12 @@
 			"cannot_save_provider_agreement": "",
 			"swap_refunded": "",
 			"swap_replaced_or_dropped": "",
+			"rift_quote_expired": "",
+			"rift_order_refused": "",
+			"rift_order_unverified": "",
+			"rift_order_in_flight": "",
+			"rift_deposit_expired": "",
+			"rift_order_frozen": "",
 			"swap_expired": "",
 			"near_intents_quote_unverified": "",
 			"near_intents_quote_expired": "",
@@ -1992,6 +2004,7 @@
 			"events": "イベント",
 			"message": "メッセージ",
 			"expiration": "有効期限",
+			"expiration_never": "",
 			"token": "トークン",
 			"network": "ネットワーク",
 			"networks": "ネットワーク",
@@ -2642,7 +2655,8 @@
 				"information": "友達がSprinklesを受け取るたびに、ボーナススプリンクルを獲得できます！",
 				"not_referred_yet": "まだ誰も紹介していません。",
 				"referred_amount": "すでに$amount人を紹介しました。",
-				"learn_more": "詳細を見る"
+				"learn_more": "詳細を見る",
+				"try_again_later": ""
 			},
 			"error": {
 				"loading_referrer_info": "紹介情報の読み込み中にエラーが発生しました。",
@@ -2815,7 +2829,9 @@
 		"text": {
 			"next_slide": "次のスライド",
 			"prev_slide": "前のスライド",
-			"indicator": "スライド$indexにジャンプ"
+			"indicator": "スライド$indexにジャンプ",
+			"liquidium_top_rate_title": "",
+			"liquidium_top_rate_cta": ""
 		}
 	},
 	"agreements": {
@@ -2889,6 +2905,8 @@
 			"tab_title": "稼ぎ中",
 			"tab_title_short": "収益",
 			"earning_opportunities": "稼ぐ機会",
+			"top_rates": "",
+			"top_rate_tag": "",
 			"header_title": "稼ぐへようこそ！",
 			"header_description": "トークンを稼ぐ機会に割り当てて、デジタル資産ポートフォリオを増やしましょう。",
 			"go_to_earn": "稼ぐへ移動"
@@ -2900,9 +2918,9 @@
 				"action": "Autopilotへ移動"
 			},
 			"liquidium": {
-				"title": "",
-				"description": "",
-				"action": ""
+				"title": "Liquidium",
+				"description": "資産を貸し出して利回りを得るか、それを担保に借り入れできます。",
+				"action": "貸し出し・借入"
 			}
 		},
 		"card_fields": {
@@ -2927,13 +2945,14 @@
 	},
 	"liquidium": {
 		"text": {
-			"description": "Bitcoinを供給。ステーブルコインを借入。ネイティブのまま。",
+			"description": "ステーブルコインで収益を獲得。チェーンをまたいでネイティブに借入。",
 			"health_factor": "ヘルスファクター",
-			"health_no_debt": "",
-			"health_healthy": "",
-			"health_at_risk": "",
-			"health_critical": "",
+			"health_no_debt": "負債なし",
+			"health_healthy": "健全",
+			"health_at_risk": "リスクあり",
+			"health_critical": "危険",
 			"net_value": "純資産価値",
+			"top_earn_rates": "最高利回り",
 			"markets": "マーケット",
 			"total_supplied": "合計供給額",
 			"no_assets_supplied": "供給された資産はありません",
@@ -2950,10 +2969,11 @@
 			"action_repay": "返済する",
 			"action_withdraw": "引き出す",
 			"transaction_failed": "トランザクションが失敗しました",
-			"select_supply_token": "",
-			"select_borrow_token": "",
-			"select_withdraw_token": "",
-			"select_repay_token": "",
+			"destination_not_confirmed": "資金は送信されませんでした。OISYがLiquidiumアカウントを確認できませんでした。",
+			"select_supply_token": "供給するトークンを選択",
+			"select_borrow_token": "借り入れるトークンを選択",
+			"select_withdraw_token": "引き出すトークンを選択",
+			"select_repay_token": "返済するトークンを選択",
 			"supply_review": "供給内容を確認",
 			"supply_review_subtitle": "供給する",
 			"supplying": "供給中",
@@ -2979,14 +2999,16 @@
 			"minimum_borrow": "最低借入額",
 			"provider": "プロバイダー",
 			"funds_delivered_to": "資金の送付先",
+			"payout_fee": "ネットワーク手数料",
+			"you_receive": "受取額",
 			"your_oisy_address": "あなたの$oisy_shortアドレス",
 			"borrow_risk_info": "借入するとヘルスファクターが下がります。下がりすぎると担保が清算される可能性があります。",
 			"borrow_activation_fee_info": "Liquidiumは借入額に$fee%のアクティベーション手数料を上乗せします。",
 			"borrow_at_risk_warning": "この借入によりヘルスファクターが大きく下がります。",
 			"borrow_exceeds_power": "金額が借入可能額を超えています。",
 			"borrow_below_minimum": "金額が最低借入額を下回っています。",
-			"minimum_withdraw": "",
-			"withdraw_below_minimum": "",
+			"minimum_withdraw": "最低引き出し額",
+			"withdraw_below_minimum": "金額が最低引き出し額を下回っています。",
 			"borrow_prices_unavailable": "価格は一時的に利用できません。読み込まれるまで借入は無効になっています。",
 			"borrow_high_risk_warning": "この借入によりポジションが清算に近づきます。",
 			"borrow_risk_confirm": "この借入によって清算リスクが高まることを理解しています。",
@@ -2998,11 +3020,12 @@
 			"starting_to_withdraw": "引き出しを送信しています…",
 			"withdraw_started": "引き出しが処理されています。",
 			"supplied_label": "供給済み",
-			"withdrawable": "",
+			"withdrawable": "引き出し可能額",
 			"reserved_by_debt": "未決済の負債により確保済み",
 			"withdraw_exceeds_free_collateral": "負債が残っている間は、自由担保額を超えて引き出すことはできません。",
 			"withdraw_exceeds_supplied": "金額が供給残高を超えています。",
 			"withdraw_prices_unavailable": "価格は一時的に利用できません。読み込まれるまで引き出しは無効になっています。",
+			"rail_minimum_unavailable": "このネットワークの最低金額を読み込めませんでした。しばらくしてからもう一度お試しください。",
 			"withdraw_risk_info": "担保を引き出すとヘルスファクターが下がります。下がりすぎると残りの担保が清算される可能性があります。",
 			"withdraw_at_risk_warning": "この引き出しによりヘルスファクターが大きく下がります。",
 			"withdraw_high_risk_warning": "この引き出しによりポジションが清算に近づきます。",
@@ -3017,7 +3040,7 @@
 			"interest_accrued": "発生した利息",
 			"debt_after_repay": "返済後の負債",
 			"repay_exceeds_debt": "金額が未払いの負債を超えています。",
-			"repay_below_native_minimum": "",
+			"repay_below_native_minimum": "SOLでの返済は、Liquidiumが反映する最小額の$amount以上である必要があります。それより少なく返済するには、ckSOLを使用してください。",
 			"repay_prices_unavailable": "価格は一時的に利用できません。読み込まれるまで返済は無効になっています。",
 			"repay_debt_unavailable": "未払いの負債は一時的に利用できません。読み込まれるまで返済は無効になっています。",
 			"repay_pending_covers_debt": "このポジションの返済はまだ処理中です。完了後に追加で返済できます。"
@@ -3025,8 +3048,8 @@
 		"info": {
 			"title": "Liquidiumとは",
 			"description": "Liquidiumは分散型かつノンカストディアルなレンディングプロトコルで、複数のブロックチェーンネットワークをまたいで供給または借入ができます。Internet Computer上に構築されており、中央集権的なブリッジやラップドトークンなしでクロスチェーンレンディングを実現します。",
-			"fact_1_title": "BTCで収益を得る",
-			"fact_1_description": "Bitcoinを貸し出して、担保過剰型ローンから利回りを得られます。",
+			"fact_1_title": "BTCとSOLで収益を得る",
+			"fact_1_description": "BitcoinやSolanaを貸し出して、担保過剰型ローンから利回りを得られます。",
 			"fact_2_title": "ノンカストディアル",
 			"fact_2_description": "預け入れはオンチェーンのスマートコントラクトによって保護されており、中央集権的な管理はありません。",
 			"fact_3_title": "ネイティブ、クロスチェーン",
@@ -3076,6 +3099,7 @@
 			"active_earning": "アクティブ収益",
 			"active_earning_per_year": "$amount/年",
 			"active_earning_per_year_short": "$amount/年",
+			"potential_earning_per_year_short": "",
 			"unproductive_assets": "利用可能",
 			"invested_assets": "割り当て済み",
 			"visit_provider": "ウェブサイトを訪問",
@@ -3349,6 +3373,8 @@
 			"open_or_create": "",
 			"open_or_create_hint": "",
 			"claimer_disclosure": "",
+			"token_not_listed": "このトークンはOISYに登録されていません。誰でも任意の名前とシンボルでトークンを作成できるため、送信者を信頼できる場合にのみ受け取ってください。",
+			"token_copies_listed": "このトークンは$tokenではありません。同じ名前またはシンボルを使用していますが、別のトークンです。送信者を信頼できる場合にのみ受け取ってください。",
 			"claimed_title": "",
 			"claimed_description": "",
 			"claiming_title": "",
@@ -3356,6 +3382,9 @@
 			"claim_retry": "",
 			"received_title": "",
 			"received_description": "",
+			"added_token_not_listed": "このトークンはOISYに登録されていません。ウォレットに移動するとリストに追加されるため、送信者を信頼できる場合にのみ移動してください。",
+			"added_token_copies": "このトークンは$tokenではありません。同じ名前またはシンボルを使用していますが、別のトークンです。ウォレットに移動すると、別のトークンとしてリストに追加されます。",
+			"dont_add_token": "追加しない",
 			"network": "",
 			"status_completed": "",
 			"take_me_to_wallet": "",
