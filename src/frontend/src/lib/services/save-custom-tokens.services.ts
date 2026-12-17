@@ -161,16 +161,12 @@ export const saveCustomTokens = async ({
 }: SaveTokensParams<SaveCustomTokenWithKey>) => {
 	progress?.(ProgressStepsAddToken.SAVE);
 
-	let saved = false;
-
 	const save = async () => {
 		await setManyCustomTokens({
 			identity,
 			tokens: tokens.map(toCustomToken),
 			nullishIdentityErrorMessage: get(i18n).auth.error.no_internet_identity
 		});
-
-		saved = true;
 
 		progress?.(ProgressStepsAddToken.UPDATE_UI);
 
@@ -185,8 +181,9 @@ export const saveCustomTokens = async ({
 		const reloaded = await reloadAllCustomTokens({ identity });
 
 		// Without the new list, the stores still hold the saved tokens as they were before the save, for
-		// example with media consent the save has turned off. Drop them until the next load.
-		if (saved && !reloaded) {
+		// example with media consent the save has turned off. A failed save may still have written some
+		// of its batches, so drop them in either case until the next load.
+		if (!reloaded) {
 			tokens.forEach(hideTokenByKey);
 		}
 	}
