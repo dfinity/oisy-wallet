@@ -138,7 +138,9 @@ describe('worker.icrc-wallet.services', () => {
 			it('should sync one time from cache', () => {
 				expect(syncWalletFromCache).toHaveBeenCalledExactlyOnceWith({
 					tokenId: mockToken.id,
-					networkId: mockToken.network.id
+					networkId: mockToken.network.id,
+					ledgerCanisterId,
+					indexCanisterId
 				});
 			});
 

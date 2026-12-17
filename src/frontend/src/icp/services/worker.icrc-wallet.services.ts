@@ -74,7 +74,7 @@ export class IcrcWalletWorker extends AppWorker implements WalletWorker {
 		id: tokenId,
 		network: { env, id: networkId }
 	}: IcToken): Promise<IcrcWalletWorker> {
-		await syncWalletFromCache({ tokenId, networkId });
+		await syncWalletFromCache({ tokenId, networkId, ledgerCanisterId, indexCanisterId });
 
 		const worker = await AppWorker.getInstance({ pooled: true, poolKey: ledgerCanisterId });
 		return new IcrcWalletWorker(worker, tokenId, ledgerCanisterId, indexCanisterId, env);

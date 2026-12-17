@@ -79,7 +79,7 @@ export class IcpWalletWorker extends AppWorker implements WalletWorker {
 		// In the case of ICP-token without index canister ID, we cannot sync the wallet properly.
 		assertNonNullish(indexCanisterId, 'Index Canister ID is required for ICP Wallet Worker');
 
-		await syncWalletFromCache({ tokenId, networkId });
+		await syncWalletFromCache({ tokenId, networkId, ledgerCanisterId, indexCanisterId });
 
 		const worker = await AppWorker.getInstance({ pooled: true, poolKey: ledgerCanisterId });
 		return new IcpWalletWorker(worker, tokenId, ledgerCanisterId, indexCanisterId);
