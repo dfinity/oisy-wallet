@@ -1,7 +1,7 @@
 import type { CustomToken } from '$declarations/backend/backend.did';
 import { ICP_NETWORK } from '$env/networks/networks.icp.env';
 import { EXT_BUILTIN_TOKENS } from '$env/tokens/tokens-ext/tokens.ext.env';
-import { loadCustomTokens, loadExtTokens } from '$icp/services/ext.services';
+import { loadCustomTokens, loadExtTokens, processCustomTokens } from '$icp/services/ext.services';
 import { extCustomTokensStore } from '$icp/stores/ext-custom-tokens.store';
 import { extDefaultTokensStore } from '$icp/stores/ext-default-tokens.store';
 import { listCustomTokens } from '$lib/api/backend.api';
@@ -13,6 +13,10 @@ import { mockAuthStore } from '$tests/mocks/auth.mock';
 import { mockCustomTokensExt } from '$tests/mocks/custom-tokens.mock';
 import en from '$tests/mocks/i18n.mock';
 import { mockIdentity } from '$tests/mocks/identity.mock';
+import {
+	acceptedCustomTokensRefresh,
+	supersededCustomTokensRefresh
+} from '$tests/utils/custom-tokens-refresh.test-utils';
 import { toNullable } from '@dfinity/utils';
 import type { Principal } from '@icp-sdk/core/principal';
 import * as idbKeyval from 'idb-keyval';
@@ -237,6 +241,116 @@ describe('ext.services', () => {
 				mockIdentity.getPrincipal().toText(),
 				expect.any(Object)
 			);
+		});
+	});
+
+	describe('processCustomTokens', () => {
+		beforeEach(() => {
+			extCustomTokensStore.resetAll();
+
+			vi.clearAllMocks();
+
+			vi.spyOn(toastsStore, 'toastsError');
+		});
+
+		it('should publish the tokens of the newest refresh', async () => {
+			await processCustomTokens({
+				identity: mockIdentity,
+				certified: false,
+				tokens: [],
+				refresh: acceptedCustomTokensRefresh()
+			});
+
+			expect(get(extCustomTokensStore)).toEqual([]);
+		});
+
+		it('should leave the store to a later refresh', async () => {
+			await processCustomTokens({
+				identity: mockIdentity,
+				certified: false,
+				tokens: [],
+				refresh: supersededCustomTokensRefresh()
+			});
+
+			expect(get(extCustomTokensStore)).toBeNull();
+		});
+
+		it('should reset the store and show the error when the newest refresh fails', async () => {
+			vi.mocked(listCustomTokens).mockRejectedValueOnce(new Error('fail'));
+
+			extCustomTokensStore.setAll([]);
+
+			await processCustomTokens({
+				identity: mockIdentity,
+				certified: true,
+				refresh: acceptedCustomTokensRefresh()
+			});
+
+			expect(get(extCustomTokensStore)).toBeNull();
+			expect(toastsError).toHaveBeenCalledOnce();
+		});
+
+		it('should leave the store and the error to a later refresh when it fails', async () => {
+			vi.mocked(listCustomTokens).mockRejectedValueOnce(new Error('fail'));
+
+			extCustomTokensStore.setAll([]);
+
+			await processCustomTokens({
+				identity: mockIdentity,
+				certified: true,
+				refresh: supersededCustomTokensRefresh()
+			});
+
+			expect(get(extCustomTokensStore)).toEqual([]);
+			expect(toastsError).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('loadCustomTokens for a refresh', () => {
+		beforeEach(() => {
+			extCustomTokensStore.resetAll();
+
+			vi.clearAllMocks();
+
+			vi.spyOn(toastsStore, 'toastsError');
+		});
+
+		it('should publish the given tokens for the newest refresh', async () => {
+			await loadCustomTokens({
+				identity: mockIdentity,
+				tokens: [],
+				refresh: acceptedCustomTokensRefresh()
+			});
+
+			expect(get(extCustomTokensStore)).toEqual([]);
+		});
+
+		it('should leave the store to a later refresh', async () => {
+			await loadCustomTokens({
+				identity: mockIdentity,
+				tokens: [],
+				refresh: supersededCustomTokensRefresh()
+			});
+
+			await new Promise((resolve) => setTimeout(resolve, 0));
+
+			expect(get(extCustomTokensStore)).toBeNull();
+		});
+
+		it('should leave the store and the error to a later refresh when the load fails', async () => {
+			vi.mocked(listCustomTokens).mockRejectedValue(new Error('fail'));
+
+			extCustomTokensStore.setAll([]);
+
+			await loadCustomTokens({
+				identity: mockIdentity,
+				refresh: supersededCustomTokensRefresh()
+			});
+
+			await new Promise((resolve) => setTimeout(resolve, 0));
+
+			expect(get(extCustomTokensStore)).toEqual([]);
+			expect(toastsError).not.toHaveBeenCalled();
 		});
 	});
 });

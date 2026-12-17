@@ -1,7 +1,11 @@
 use candid::Principal;
 use ic_cdk::api::{in_replicated_execution, is_controller, msg_caller};
 
-use crate::{state::read_config, types::StoredPrincipal, user_profile::service::has_user_profile};
+use crate::{
+    state::{read_config, with_frontend_api_keys},
+    types::StoredPrincipal,
+    user_profile::service::has_user_profile,
+};
 
 pub(crate) fn caller_is_not_anonymous() -> Result<(), String> {
     if msg_caller() == Principal::anonymous() {
@@ -62,5 +66,20 @@ pub(crate) fn caller_is_allowed() -> Result<(), String> {
         Ok(())
     } else {
         Err("Caller is not allowed.".to_string())
+    }
+}
+
+/// Guard for replacing the frontend API keys: the caller is on the rotators list or a controller.
+///
+/// The anonymous principal is refused first, so that it can never pass, even if the list held it.
+pub(crate) fn caller_is_frontend_api_key_rotator() -> Result<(), String> {
+    caller_is_not_anonymous()?;
+
+    let caller = msg_caller();
+    if is_controller(&caller) || with_frontend_api_keys(|stored| stored.rotators.contains(&caller))
+    {
+        Ok(())
+    } else {
+        Err("Caller may not rotate the frontend API keys.".to_string())
     }
 }

@@ -22,7 +22,10 @@ import type { LiquidiumClient, SupplyFlow, SupplyTarget } from '@liquidium/clien
 import { mockDeep } from 'vitest-mock-extended';
 
 vi.mock('$lib/api/liquidium.api', () => ({ liquidiumClient: vi.fn() }));
-vi.mock('$lib/services/liquidium.services', () => ({ getOrCreateLiquidiumProfile: vi.fn() }));
+vi.mock('$lib/services/liquidium.services', () => ({
+	getOrCreateLiquidiumProfile: vi.fn(),
+	loadLiquidiumSupplyFlow: vi.fn()
+}));
 vi.mock('$lib/services/active-user-transactions.services', () => ({
 	createActiveUserTransaction: vi.fn(),
 	deleteUnbroadcastActiveUserTransaction: vi.fn()
@@ -78,6 +81,14 @@ describe('liquidium-supply.services', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		vi.mocked(liquidiumServices.getOrCreateLiquidiumProfile).mockResolvedValue(profileId);
+		// The certified reads before the flow are `loadLiquidiumSupplyFlow`'s own spec; here it hands
+		// over the client's flow for the profile.
+		vi.mocked(liquidiumServices.loadLiquidiumSupplyFlow).mockImplementation(
+			async ({ poolId, chain, action }) => ({
+				profileId,
+				flow: await supply({ profileId, poolId, chain, action })
+			})
+		);
 		vi.mocked(liquidiumApi.liquidiumClient).mockReturnValue({
 			lending: { supply }
 		} as unknown as ReturnType<typeof liquidiumApi.liquidiumClient>);
@@ -90,6 +101,14 @@ describe('liquidium-supply.services', () => {
 
 		await run();
 
+		expect(liquidiumServices.loadLiquidiumSupplyFlow).toHaveBeenCalledExactlyOnceWith({
+			identity: mockIdentity,
+			ethAddress,
+			poolId,
+			chain: 'BTC',
+			asset: 'BTC',
+			action: 'deposit'
+		});
 		expect(supply).toHaveBeenCalledExactlyOnceWith({
 			profileId,
 			poolId,

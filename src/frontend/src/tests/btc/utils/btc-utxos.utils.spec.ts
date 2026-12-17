@@ -19,6 +19,8 @@ import {
 	extractUtxoOutpoints,
 	filterAvailableUtxos,
 	filterLockedUtxos,
+	isUtxosPageRefusedError,
+	pickLargestUtxos,
 	resetUtxosDataStores,
 	type UtxoSelectionResult
 } from '$btc/utils/btc-utxos.utils';
@@ -721,6 +723,49 @@ describe('btc-utxos.utils', () => {
 		});
 	});
 
+	describe('pickLargestUtxos', () => {
+		it('should return every UTXO in its order when there are no more than the limit', () => {
+			const utxos = [
+				createMockUtxo({ value: 1_000, vout: 0 }),
+				createMockUtxo({ value: 5_000, vout: 1 }),
+				createMockUtxo({ value: 3_000, vout: 2 })
+			];
+
+			expect(pickLargestUtxos({ utxos, limit: 3 })).toEqual(utxos);
+			expect(pickLargestUtxos({ utxos, limit: 10 })).toEqual(utxos);
+		});
+
+		it('should keep the largest UTXOs, largest first, when there are more than the limit', () => {
+			const utxos = [
+				createMockUtxo({ value: 294, vout: 0 }),
+				createMockUtxo({ value: 5_000, vout: 1 }),
+				createMockUtxo({ value: 294, vout: 2 }),
+				createMockUtxo({ value: 70_000, vout: 3 }),
+				createMockUtxo({ value: 1_000, vout: 4 })
+			];
+
+			const result = pickLargestUtxos({ utxos, limit: 3 });
+
+			expect(result.map(({ value }) => value)).toEqual([70_000n, 5_000n, 1_000n]);
+			expect(result.map(({ outpoint: { vout } }) => vout)).toEqual([3, 1, 4]);
+		});
+
+		it('should not reorder the list it is given', () => {
+			const utxos = [
+				createMockUtxo({ value: 294, vout: 0 }),
+				createMockUtxo({ value: 5_000, vout: 1 })
+			];
+
+			pickLargestUtxos({ utxos, limit: 1 });
+
+			expect(utxos.map(({ outpoint: { vout } }) => vout)).toEqual([0, 1]);
+		});
+
+		it('should return nothing for no UTXOs', () => {
+			expect(pickLargestUtxos({ utxos: [], limit: 3 })).toEqual([]);
+		});
+	});
+
 	describe('calculateMaxSpendableAmount', () => {
 		const feeRateMiliSatoshisPerVByte = 1_000n;
 
@@ -1218,6 +1263,38 @@ describe('btc-utxos.utils', () => {
 					feeRateMiliSatoshisPerVByte: rate
 				})
 			).toBe(BigInt(BTC_SEND_MAX_INPUTS) * 10_000n + 50n * 1_000n - fee(all.length));
+		});
+	});
+
+	describe('isUtxosPageRefusedError', () => {
+		// The reject of `bitcoin_get_utxos_query`, as the agent's error message carries it.
+		const rejected = (variant: string): Error =>
+			new Error(
+				`The replica returned a rejection error:\n  Reject code: 5\n  Reject text: get_utxos_query failed: ${variant}\n`
+			);
+
+		it('should be true for a page token whose snapshot the canister no longer keeps', () => {
+			expect(
+				isUtxosPageRefusedError(rejected('UnknownTipBlockHash { tip_block_hash: [1, 2] }'))
+			).toBeTruthy();
+		});
+
+		it('should be true for a page token the canister cannot read', () => {
+			expect(
+				isUtxosPageRefusedError(rejected('MalformedPage { err: "Could not parse page" }'))
+			).toBeTruthy();
+		});
+
+		it('should be false for any other failure', () => {
+			expect(
+				isUtxosPageRefusedError(rejected('MinConfirmationsTooLarge { given: 7, max: 6 }'))
+			).toBeFalsy();
+			expect(isUtxosPageRefusedError(new Error('Failed to fetch'))).toBeFalsy();
+		});
+
+		it('should be false for a value that is not an error', () => {
+			expect(isUtxosPageRefusedError('UnknownTipBlockHash')).toBeFalsy();
+			expect(isUtxosPageRefusedError(undefined)).toBeFalsy();
 		});
 	});
 

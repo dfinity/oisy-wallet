@@ -50,7 +50,7 @@ vi.mock('$lib/api/backend.api', () => ({
 	getExchangeRates: vi.fn()
 }));
 vi.mock('$env/rest/icpswap.env', () => ({
-	ICPSWAP_PROVIDER_ENABLED: true
+	ICPSWAP_PRICE_SOURCE_ENABLED: true
 }));
 vi.mock('$env/rest/kongswap.env', () => ({
 	KONGSWAP_PROVIDER_ENABLED: true
@@ -677,6 +677,49 @@ describe('exchange.services', () => {
 			});
 			expect(icpSwapRest.fetchBatchIcpSwapPrices).toHaveBeenCalledWith([MOCK_CANISTER_ID_1]);
 			expect(result).toEqual(icpSwapFallback);
+		});
+	});
+
+	describe('with ICPSWAP_PRICE_SOURCE_ENABLED off', () => {
+		beforeEach(() => {
+			vi.resetModules();
+			vi.clearAllMocks();
+
+			vi.doMock('$env/rest/icpswap.env', () => ({
+				ICPSWAP_PRICE_SOURCE_ENABLED: false
+			}));
+		});
+
+		afterEach(() => {
+			vi.doUnmock('$env/rest/icpswap.env');
+		});
+
+		it('should skip ICPSwap and fill the missing ids from KongSwap', async () => {
+			const kongSwapFallback: CoingeckoSimpleTokenPriceResponse = {
+				[MOCK_CANISTER_ID_1.toLowerCase()]: mockPrice1
+			};
+
+			const exchangeUtils = await import('$lib/utils/exchange.utils');
+			const icpSwapRest = await import('$lib/rest/icpswap.rest');
+			const kongSwapRest = await import('$lib/rest/kongswap.rest');
+
+			vi.mocked(exchangeUtils.findMissingLedgerCanisterIds).mockReturnValueOnce([
+				MOCK_CANISTER_ID_1
+			]);
+			vi.mocked(kongSwapRest.fetchBatchKongSwapPrices).mockResolvedValue(['mockRawToken' as never]);
+			vi.mocked(exchangeUtils.formatKongSwapToCoingeckoPrices).mockReturnValue(kongSwapFallback);
+
+			const services = await import('$lib/services/exchange.services');
+
+			const result = await services.fillIcrcPricesFromFallbackProviders({
+				ledgerCanisterIds: [MOCK_CANISTER_ID_1]
+			});
+
+			expect(icpSwapRest.fetchBatchIcpSwapPrices).not.toHaveBeenCalled();
+			expect(kongSwapRest.fetchBatchKongSwapPrices).toHaveBeenCalledExactlyOnceWith([
+				MOCK_CANISTER_ID_1
+			]);
+			expect(result).toEqual(kongSwapFallback);
 		});
 	});
 });

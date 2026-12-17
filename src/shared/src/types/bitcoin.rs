@@ -98,7 +98,7 @@ pub enum BtcAddPendingTransactionError {
     /// One or more provided UTXOs not in current UTXO list for the address
     InvalidUtxos,
     /// One of the UTXOs, or the txid with other UTXOs or at another address, is already reserved
-    /// by the caller, or a broadcast of this transaction is in flight.
+    /// by the caller.
     UtxosAlreadyReserved,
     /// Server-side / unexpected
     InternalError { msg: String },

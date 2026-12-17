@@ -1,6 +1,7 @@
 import { calculateBtcFee, payBtc } from '$btc/services/btc-open-crypto-pay.services';
 import type { UtxosFee } from '$btc/types/btc-send';
 import { isBitcoinToken } from '$btc/utils/token.utils';
+import { isErc20ScaledUiAmountToken } from '$eth/services/erc20-scaled-ui-amount.services';
 import { calculateEthFee, payEth } from '$eth/services/eth-open-crypto-pay.services';
 import type { EthFeeResult } from '$eth/types/pay';
 import { isTokenErc20 } from '$eth/utils/erc20.utils';
@@ -67,6 +68,13 @@ const calculateTokenFee = async (
 	}
 
 	if (isDefaultEthereumToken(token) || isTokenErc20(token)) {
+		// Open CryptoPay names an asset by its symbol and gives its amount as a plain decimal, so for a
+		// token with a scaled UI amount it is not defined whether that amount is raw or scaled: such a
+		// token gets no fee, and is not offered.
+		if (isTokenErc20(token) && (await isErc20ScaledUiAmountToken(token))) {
+			return;
+		}
+
 		return await calculateEthFee(token);
 	}
 

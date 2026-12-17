@@ -65,10 +65,18 @@ export const formatIcpSwapToCoingeckoPrices = (
 			return acc;
 		}
 
+		const volume24h = Number(token.volumeUSD24H);
+
+		// A pool that stopped trading keeps its TVL and its last price, so only a trade in the last
+		// 24h shows that the price is still current.
+		if (isNaN(volume24h) || volume24h <= 0) {
+			return acc;
+		}
+
 		acc[token.tokenLedgerId.toLowerCase()] = {
 			usd: price,
 			usd_market_cap: 0,
-			usd_24h_vol: Number(token.volumeUSD24H),
+			usd_24h_vol: volume24h,
 			usd_24h_change: Number(token.priceChange24H)
 		};
 

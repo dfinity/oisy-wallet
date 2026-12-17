@@ -13,14 +13,15 @@ import {
 	PLAUSIBLE_EVENT_SUBCONTEXT_NFT
 } from '$lib/enums/plausible';
 import { trackEvent } from '$lib/services/analytics.services';
+import { isCustomTokensRefreshSuperseded } from '$lib/services/custom-tokens-refresh.services';
 import { mapBackendTokens } from '$lib/services/load-tokens.services';
 import { i18n } from '$lib/stores/i18n.store';
 import { toastsError } from '$lib/stores/toasts.store';
-import type { LoadCustomTokenParams } from '$lib/types/custom-token';
+import type { LoadCustomTokenParams, ProcessCustomTokenParams } from '$lib/types/custom-token';
 import type { NullishIdentity } from '$lib/types/identity';
 import type { NetworkId } from '$lib/types/network';
 import { mapTokenSection } from '$lib/utils/custom-token-section.utils';
-import { parseCustomTokenId } from '$lib/utils/custom-token.utils';
+import { isSameCustomTokenList, parseCustomTokenId } from '$lib/utils/custom-token.utils';
 import {
 	assertNonNullish,
 	fromNullable,
@@ -188,25 +189,49 @@ const onUpdateError = ({ error: err }: { error: unknown }) => {
 
 // ERC721 metadata is fetched from Alchemy and doesn't depend on the IC certified flag.
 // On the certified round we reuse the query round's response to skip redundant HTTP calls.
-let lastCustomTokensResponse: Erc721CustomToken[] | undefined;
+// Only for the list it was built from: the query round's list can be the cached one.
+let lastCustomTokensResponse:
+	{ tokens: ProcessCustomTokenParams['tokens']; response: Erc721CustomToken[] } | undefined;
 
 export const processCustomTokens = async ({
 	certified,
+	reuseQueryResponse = true,
 	...rest
-}: LoadCustomTokenParams): Promise<void> => {
+}: ProcessCustomTokenParams): Promise<void> => {
 	try {
-		if (certified && nonNullish(lastCustomTokensResponse)) {
-			loadCustomTokenData({ response: lastCustomTokensResponse, certified });
+		if (
+			reuseQueryResponse &&
+			certified &&
+			nonNullish(lastCustomTokensResponse) &&
+			isSameCustomTokenList({ a: lastCustomTokensResponse.tokens, b: rest.tokens })
+		) {
+			if (!isCustomTokensRefreshSuperseded(rest.refresh)) {
+				loadCustomTokenData({ response: lastCustomTokensResponse.response, certified });
+			}
 
 			return;
 		}
 
 		const response = await loadCustomTokensWithMetadata({ ...rest, certified });
-		lastCustomTokensResponse = response;
+
+		// A superseded run leaves the kept response, like the store, to the newest refresh.
+		if (isCustomTokensRefreshSuperseded(rest.refresh)) {
+			return;
+		}
+
+		if (reuseQueryResponse) {
+			lastCustomTokensResponse = { tokens: rest.tokens, response };
+		}
 
 		loadCustomTokenData({ response, certified });
 	} catch (err: unknown) {
-		lastCustomTokensResponse = undefined;
+		if (isCustomTokensRefreshSuperseded(rest.refresh)) {
+			return;
+		}
+
+		if (reuseQueryResponse) {
+			lastCustomTokensResponse = undefined;
+		}
 
 		if (certified) {
 			onUpdateError({ error: err });

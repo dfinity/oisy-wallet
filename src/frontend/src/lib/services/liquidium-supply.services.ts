@@ -8,7 +8,10 @@ import {
 	deleteUnbroadcastActiveUserTransaction
 } from '$lib/services/active-user-transactions.services';
 import { trackEvent } from '$lib/services/analytics.services';
-import { getOrCreateLiquidiumProfile } from '$lib/services/liquidium.services';
+import {
+	getOrCreateLiquidiumProfile,
+	loadLiquidiumSupplyFlow
+} from '$lib/services/liquidium.services';
 import { LiquidiumSolTransferRefusedError } from '$lib/types/errors';
 import {
 	LIQUIDIUM_EXTERNAL_REF_KEYS,
@@ -120,12 +123,12 @@ export const executeLiquidiumSupply = async ({
 }): Promise<void> => {
 	progress?.(ProgressStepsLiquidiumSupply.INITIALIZATION);
 
-	const profileId = await getOrCreateLiquidiumProfile({ identity, ethAddress });
-
-	const flow = await liquidiumClient({ identity }).lending.supply({
-		profileId,
+	const { profileId, flow } = await loadLiquidiumSupplyFlow({
+		identity,
+		ethAddress,
 		poolId,
 		chain,
+		asset,
 		action: SupplyAction.deposit
 	});
 

@@ -66,4 +66,7 @@ pub enum PersonalNoteError {
     /// An unexpected internal error (e.g. a vetKeys access/derivation failure).
     /// The message never contains note cleartext (the canister cannot read it).
     InternalError { msg: String },
+    /// The caller's Internet Identity delegation chain is missing or did not
+    /// pass the check that comes before a vetKD derivation.
+    InvalidDelegationChain { msg: String },
 }
