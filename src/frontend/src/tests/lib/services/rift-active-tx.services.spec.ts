@@ -1,4 +1,5 @@
 import type { ActiveUserTransaction } from '$declarations/backend/backend.did';
+import { BASE_ETH_TOKEN } from '$env/tokens/tokens-evm/tokens-base/tokens.eth.env';
 import { ETHEREUM_TOKEN } from '$env/tokens/tokens.eth.env';
 import type * as ethBalanceServices from '$eth/services/eth-balance.services';
 import { reloadEthereumBalance } from '$eth/services/eth-balance.services';
@@ -15,7 +16,10 @@ import {
 import { RiftApiError } from '$lib/types/errors';
 import { RIFT_EXTERNAL_REF_KEYS, type RiftOrder } from '$lib/types/rift';
 import { toRiftExternalRefsMap } from '$lib/utils/rift-active-tx.utils';
-import { mockRiftActiveUserTransaction } from '$tests/mocks/active-user-transactions.mock';
+import {
+	mockRiftActiveUserTransaction,
+	mockRiftData
+} from '$tests/mocks/active-user-transactions.mock';
 import { mockValidErc20Token } from '$tests/mocks/erc20-tokens.mock';
 import { mockEthAddress } from '$tests/mocks/eth.mock';
 import en from '$tests/mocks/i18n.mock';
@@ -355,6 +359,27 @@ describe('rift-active-tx.services', () => {
 			reloadRiftEvmBalances({ tx: mockRiftActiveUserTransaction, tokens: [ETHEREUM_TOKEN] });
 
 			expect(reloadEthereumBalance).toHaveBeenCalledExactlyOnceWith(ETHEREUM_TOKEN);
+		});
+
+		it('reloads both EVM tokens of a row between two networks, and both native tokens', () => {
+			reloadRiftEvmBalances({
+				tx: {
+					...mockRiftActiveUserTransaction,
+					data: {
+						Rift: {
+							...mockRiftData,
+							source_token: { Erc20: [usdc.address, 1n] },
+							dest_token: { EvmNative: BASE_ETH_TOKEN.network.chainId }
+						}
+					}
+				},
+				tokens: [ETHEREUM_TOKEN, usdc, BASE_ETH_TOKEN]
+			});
+
+			expect(reloadEthereumBalance).toHaveBeenCalledTimes(3);
+			expect(reloadEthereumBalance).toHaveBeenCalledWith(usdc);
+			expect(reloadEthereumBalance).toHaveBeenCalledWith(ETHEREUM_TOKEN);
+			expect(reloadEthereumBalance).toHaveBeenCalledWith(BASE_ETH_TOKEN);
 		});
 	});
 });

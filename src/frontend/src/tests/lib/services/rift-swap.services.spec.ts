@@ -1,6 +1,7 @@
 import { sendBtc } from '$btc/services/btc-send.services';
 import { BtcBroadcastUnconfirmedError } from '$btc/types/btc-send';
 import { ETHEREUM_NETWORK } from '$env/networks/networks.eth.env';
+import { BASE_ETH_TOKEN } from '$env/tokens/tokens-evm/tokens-base/tokens.eth.env';
 import { BNB_MAINNET_TOKEN } from '$env/tokens/tokens-evm/tokens-bsc/tokens.bnb.env';
 import { BTC_MAINNET_TOKEN, BTC_TESTNET_TOKEN } from '$env/tokens/tokens.btc.env';
 import { ETHEREUM_TOKEN } from '$env/tokens/tokens.eth.env';
@@ -718,9 +719,10 @@ describe('rift-swap.services', () => {
 					findProviderSourceTokens: () => undefined
 				});
 
-			it('reaches native BTC from a token Rift is asked about', () => {
+			it('reaches native BTC and every EVM token from a token Rift is asked about', () => {
 				expect(destinations(usdc)).toEqual({
-					btc: new Set([resolveSwapTokenLookup({ token: BTC_MAINNET_TOKEN })?.identifier])
+					btc: new Set([resolveSwapTokenLookup({ token: BTC_MAINNET_TOKEN })?.identifier]),
+					evm: 'any'
 				});
 			});
 
@@ -781,10 +783,57 @@ describe('rift-swap.services', () => {
 			});
 
 			it.each([
-				{ label: 'to another EVM token', overrides: { destinationToken: usdc } },
+				{
+					label: 'on the same network',
+					destinationToken: ETHEREUM_TOKEN,
+					to: 'evm:1.eth'
+				},
+				{
+					label: 'on another network',
+					destinationToken: BASE_ETH_TOKEN,
+					to: 'evm:8453.eth'
+				}
+			])(
+				'asks for the token to an EVM token $label and offers its estimate',
+				async ({ destinationToken, to }) => {
+					const quote: RiftQuote = { ...evmQuote, to, estimated_amount_out: '40000000000000000' };
+					vi.mocked(postRiftQuote).mockResolvedValue(quote);
+
+					await expect(
+						fetchRiftEvmSwapQuote(
+							quoteParams({
+								destinationToken: destinationToken as Erc20Token,
+								recipientAddress: userEvmAddress
+							})
+						)
+					).resolves.toStrictEqual({
+						provider: SwapProvider.RIFT,
+						receiveAmount: 40_000_000_000_000_000n,
+						swapDetails: quote
+					});
+
+					expect(postRiftQuote).toHaveBeenCalledExactlyOnceWith({
+						...mockRiftQuoteRequest,
+						from: evmQuote.from,
+						to,
+						amount_in: '100000000'
+					});
+				}
+			);
+
+			it.each([
+				{ label: 'to the token itself', overrides: { destinationToken: usdc } },
+				{
+					label: 'to a token on BSC',
+					overrides: { destinationToken: BNB_MAINNET_TOKEN as Erc20Token }
+				},
 				{
 					label: 'from a token on BSC',
 					overrides: { sourceToken: BNB_MAINNET_TOKEN as Erc20Token }
+				},
+				{
+					label: 'from BTC',
+					overrides: { sourceToken: BTC_MAINNET_TOKEN as Erc20Token }
 				}
 			])('does not ask Rift $label', async ({ overrides }) => {
 				await expect(fetchRiftEvmSwapQuote(quoteParams(overrides))).resolves.toBeUndefined();
@@ -881,7 +930,63 @@ describe('rift-swap.services', () => {
 					orderId: evmOrder.id,
 					urgent: true
 				});
-				expect(enableSwapDestinationToken).not.toHaveBeenCalled();
+			});
+
+			// Native BTC is always enabled, so for it the call changes nothing.
+			it('enables the destination token once the deposit is out', async () => {
+				await fetchRiftEvmSwap(params());
+
+				expect(enableSwapDestinationToken).toHaveBeenCalledExactlyOnceWith({
+					destinationToken: BTC_MAINNET_TOKEN,
+					identity: mockIdentity
+				});
+				expect(vi.mocked(sendEvm).mock.invocationCallOrder[0]).toBeLessThan(
+					vi.mocked(enableSwapDestinationToken).mock.invocationCallOrder[0]
+				);
+			});
+
+			it("pays out an EVM token to the user's EVM address, refunds to it too, and enables the token", async () => {
+				const evmToEvmQuote: RiftQuote = {
+					...evmQuote,
+					to: 'evm:8453.eth',
+					estimated_amount_out: '40000000000000000'
+				};
+				const evmToEvmOrder: RiftOrder = {
+					...evmOrder,
+					to: evmToEvmQuote.to,
+					to_address: userEvmAddress
+				};
+				vi.mocked(postRiftOrder).mockResolvedValue(evmToEvmOrder);
+				vi.mocked(getRiftOrder).mockResolvedValue(evmToEvmOrder);
+
+				await fetchRiftEvmSwap(
+					params({
+						destinationToken: BASE_ETH_TOKEN,
+						recipientAddress: userEvmAddress,
+						offer: {
+							provider: SwapProvider.RIFT,
+							receiveAmount: 40_000_000_000_000_000n,
+							swapDetails: evmToEvmQuote
+						}
+					})
+				);
+
+				expect(postRiftOrder).toHaveBeenCalledExactlyOnceWith({
+					quote_id: evmToEvmQuote.id,
+					to_address: userEvmAddress,
+					refund_address: userEvmAddress
+				});
+				expect(sendEvm).toHaveBeenCalledExactlyOnceWith(
+					expect.objectContaining({
+						from: userEvmAddress,
+						to: depositAddress,
+						amount: 100_000_000n
+					})
+				);
+				expect(enableSwapDestinationToken).toHaveBeenCalledExactlyOnceWith({
+					destinationToken: BASE_ETH_TOKEN,
+					identity: mockIdentity
+				});
 			});
 
 			it('stops on an order that refunds elsewhere, before anything is signed', async () => {
@@ -895,6 +1000,7 @@ describe('rift-swap.services', () => {
 				});
 
 				expect(sendEvm).not.toHaveBeenCalled();
+				expect(enableSwapDestinationToken).not.toHaveBeenCalled();
 			});
 
 			it('deletes the row when the node refused the deposit outright', async () => {
@@ -908,6 +1014,7 @@ describe('rift-swap.services', () => {
 					identity: mockIdentity,
 					id: rowId()
 				});
+				expect(enableSwapDestinationToken).not.toHaveBeenCalled();
 			});
 
 			// Signing again would read the next nonce and could pay twice.
@@ -917,6 +1024,7 @@ describe('rift-swap.services', () => {
 				await expect(fetchRiftEvmSwap(params())).resolves.toBeUndefined();
 
 				expect(deleteUnbroadcastActiveUserTransaction).not.toHaveBeenCalled();
+				expect(enableSwapDestinationToken).toHaveBeenCalledOnce();
 			});
 
 			// Refused in the hook, after the row was created: the row goes, the refusal propagates, and the

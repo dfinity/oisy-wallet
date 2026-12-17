@@ -221,11 +221,11 @@ const evmChainIdOfTokenId = (tokenId: TokenId): bigint | undefined => {
 };
 
 /**
- * Reloads the EVM balances a terminal Rift row may have moved: its EVM token, and that network's
- * native token. A delivery lands on the destination chain and a refund on the source chain, so this
- * runs whatever the outcome; the Bitcoin side is the wallet worker's. A token no longer enabled is
- * skipped. No wallet worker refreshes EVM balances, and the swap modal closed at broadcast, so nothing
- * else does when the order settles.
+ * Reloads the EVM balances a terminal Rift row may have moved: its EVM tokens, one or both, and their
+ * networks' native tokens. A delivery lands on the destination chain and a refund on the source
+ * chain, so this runs whatever the outcome; the Bitcoin side is the wallet worker's. A token no longer
+ * enabled is skipped. No wallet worker refreshes EVM balances, and the swap modal closed at broadcast,
+ * so nothing else does when the order settles.
  *
  * Best effort and not awaited: a balance that fails to reload is what the periodic poll resolves.
  */

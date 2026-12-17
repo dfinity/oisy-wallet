@@ -52,6 +52,7 @@ import {
 	isRiftOrderAwaitingDeposit,
 	isRiftOrderForReview,
 	isRiftQuoteForRequest,
+	isSameRiftAssetId,
 	toRiftAssetId
 } from '$lib/utils/rift.utils';
 import { resolveSwapTokenLookup } from '$lib/utils/swap-tokens-filter.utils';
@@ -126,8 +127,8 @@ export const riftBtcSupportedDestinations: GetSupportedDestinationsFn = ({ sourc
 	isRiftBtcSource(sourceToken) ? { evm: 'any' } : undefined;
 
 /**
- * A Rift offer between two assets Rift is asked about, one of them native BTC and the other on an
- * EVM network, or `undefined` when there is none.
+ * A Rift offer between two different assets Rift is asked about, native BTC or a token on an EVM
+ * network on either side, or `undefined` when there is none.
  *
  * Rift is re-quoted at most every `RIFT_QUOTE_REFRESH_INTERVAL_MS` for unchanged inputs, while any
  * change of inputs asks at once; every outcome is cached, no offer included. The rate itself is kept
@@ -148,13 +149,7 @@ const fetchRiftSwapQuote = async ({
 	const from = toRiftAssetId(sourceToken);
 	const to = toRiftAssetId(destinationToken);
 
-	// Exactly one side is BTC: v1 asks Rift for no EVM ↔ EVM pair.
-	if (
-		isNullish(from) ||
-		isNullish(to) ||
-		(from === RIFT_BTC_ASSET_ID) === (to === RIFT_BTC_ASSET_ID) ||
-		amount <= ZERO
-	) {
+	if (isNullish(from) || isNullish(to) || isSameRiftAssetId({ a: from, b: to }) || amount <= ZERO) {
 		return;
 	}
 
@@ -197,25 +192,28 @@ export const fetchRiftBtcSwapQuote = (
 ): Promise<SwapMappedResult | undefined> =>
 	isRiftBtcSource(params.sourceToken) ? fetchRiftSwapQuote(params) : Promise.resolve(undefined);
 
-// A Rift offer for a swap from a token on an EVM network Rift is asked about to native BTC.
+// A Rift offer for a swap from a token on an EVM network Rift is asked about to native BTC, or to
+// another token on such a network, the same one or another.
 export const fetchRiftEvmSwapQuote = (
 	params: EvmQuoteParams
 ): Promise<SwapMappedResult | undefined> =>
-	isRiftBtcSource(params.destinationToken)
-		? fetchRiftSwapQuote(params)
-		: Promise.resolve(undefined);
+	isRiftBtcSource(params.sourceToken) ? Promise.resolve(undefined) : fetchRiftSwapQuote(params);
 
 /**
- * The `getSupportedDestinations` of the EVM registry's Rift entry: native BTC, from a token Rift is
- * asked about. A token on another network, or on a testnet, reaches nothing through Rift.
+ * The `getSupportedDestinations` of the EVM registry's Rift entry, from a token Rift is asked about:
+ * native BTC, and every EVM token, which Rift quotes toward with no list of its own. A token on a
+ * network Rift is not asked about, on either side, gets no offer.
  */
 export const riftEvmSupportedDestinations: GetSupportedDestinationsFn = ({ sourceToken }) => {
 	const assetId = toRiftAssetId(sourceToken);
+
+	if (isNullish(assetId) || assetId === RIFT_BTC_ASSET_ID) {
+		return;
+	}
+
 	const btc = resolveSwapTokenLookup({ token: BTC_MAINNET_TOKEN })?.identifier;
 
-	return nonNullish(assetId) && assetId !== RIFT_BTC_ASSET_ID && nonNullish(btc)
-		? { btc: new Set([btc]) }
-		: undefined;
+	return { ...(nonNullish(btc) && { btc: new Set([btc]) }), evm: 'any' };
 };
 
 /**
@@ -456,16 +454,17 @@ export const fetchRiftBtcSwap = async ({
 };
 
 /**
- * Executes a Rift swap from a token on an EVM network to native BTC: orders the reviewed quote,
- * checks the order against the review, and pays its deposit address exactly the quoted amount, in one
- * plain transfer of the native coin or one ERC-20 `transfer`, at the fee the user reviewed.
+ * Executes a Rift swap from a token on an EVM network to native BTC or to another EVM token: orders
+ * the reviewed quote, checks the order against the review, and pays its deposit address exactly the
+ * quoted amount, in one plain transfer of the native coin or one ERC-20 `transfer`, at the fee the
+ * user reviewed.
  *
  * The row is created once the deposit is signed and before it is broadcast, with the deposit's hash,
  * nonce and chain, so that no deposit ever goes out untracked, and the order is read once more right
  * then. A row whose deposit is not broadcast after that is deleted: nothing was sent. After a broadcast
  * the node refused outright it is deleted too. Any other broadcast failure may have relayed the
  * deposit, so the swap goes on as sent, and the poller settles it, as reverted or replaced if it never
- * reaches Rift. Native BTC is always enabled, so there is no destination token to enable.
+ * reaches Rift. Either way the destination token is enabled, as after a deposit from BTC.
  *
  * Whatever the outcome, the reviewed quote is dropped: a quote is ordered once, and a new swap, even
  * one with the same inputs, starts from a fresh quote, and so a new order.
@@ -569,4 +568,7 @@ export const fetchRiftEvmSwap = async ({
 
 	progress(ProgressStepsSwap.SWAP);
 	progress(ProgressStepsSwap.UPDATE_UI);
+
+	// An EVM payout must not land in a token the user cannot see. Native BTC is always enabled.
+	await enableSwapDestinationToken({ destinationToken, identity });
 };

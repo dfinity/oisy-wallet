@@ -98,7 +98,7 @@ describe('evm-swap.providers', () => {
 		});
 
 		// The destinations themselves are `riftEvmSupportedDestinations`'s, tested with its service.
-		it('should offer native BTC from a token Rift is asked about', () => {
+		it('should offer native BTC and every EVM token from a token Rift is asked about', () => {
 			const rift = evmSwapProviders.find(({ key }) => key === SwapProvider.RIFT);
 
 			assertNonNullish(rift);
@@ -109,7 +109,7 @@ describe('evm-swap.providers', () => {
 					supportedSourceTokens: undefined,
 					findProviderSourceTokens: () => undefined
 				})
-			).toEqual({ btc: expect.any(Set) });
+			).toEqual({ btc: expect.any(Set), evm: 'any' });
 		});
 
 		describe('with the flag off', () => {
