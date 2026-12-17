@@ -91,6 +91,10 @@ pub(crate) const TIP_SECRETS_ENCRYPTED_MAPS_MEMORY_ID: MemoryId = MemoryId::new(
 // Per-user "seen up to" mark over the active user transactions, keyed by principal.
 pub(crate) const ACTIVE_USER_TRANSACTIONS_SEEN_MEMORY_ID: MemoryId = MemoryId::new(27);
 
+// The private key that signs OnRamper widget URLs with Signature V2. Kept out of the `ApiKeys`
+// cell, whose getter returns every field to controllers.
+pub(crate) const ONRAMPER_SIGNING_KEY_MEMORY_ID: MemoryId = MemoryId::new(28);
+
 // Saved transaction history, which replaces the lists at 11: one row per transaction, what is
 // kept about each (user, token) history, the histories by last save, and the number of rows over
 // all of them. See `transactions::model::UserTransactionStore`.
@@ -98,6 +102,10 @@ pub(crate) const USER_TRANSACTION_ROWS_MEMORY_ID: MemoryId = MemoryId::new(29);
 pub(crate) const USER_TRANSACTION_HISTORIES_MEMORY_ID: MemoryId = MemoryId::new(30);
 pub(crate) const USER_TRANSACTION_SAVES_MEMORY_ID: MemoryId = MemoryId::new(31);
 pub(crate) const USER_TRANSACTION_TOTAL_MEMORY_ID: MemoryId = MemoryId::new(32);
+
+// The API keys the frontend uses and the principals who may rotate them. Apart from `ApiKeys` (9),
+// which only controllers read and `set_api_keys` overwrites whole.
+pub(crate) const FRONTEND_API_KEYS_MEMORY_ID: MemoryId = MemoryId::new(33);
 
 thread_local! {
     pub(crate) static MEMORY_MANAGER: RefCell<MemoryManager<DefaultMemoryImpl>> = RefCell::new(

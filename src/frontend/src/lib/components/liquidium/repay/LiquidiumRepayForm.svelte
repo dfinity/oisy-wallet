@@ -37,6 +37,8 @@
 		totalFee?: bigint;
 		// Provider fee (base units); shown as a row and reserved from Max.
 		inflowFee?: bigint;
+		// The provider fee is a quote that can differ from what is charged (native SOL): shown with "~".
+		inflowFeeApproximate?: boolean;
 		// The provider-fee estimate failed (e.g. stale oracle price). Account-based repay has no
 		// SDK-sanctioned fee fallback, so it surfaces a retry message and stays disabled (like Supply).
 		inflowFeeUnavailable?: boolean;
@@ -60,6 +62,7 @@
 		pendingRepay = ZERO,
 		totalFee,
 		inflowFee,
+		inflowFeeApproximate = false,
 		inflowFeeUnavailable = false,
 		onCustomErrorValidate,
 		feeDisplay,
@@ -129,7 +132,7 @@
 	{#snippet content()}
 		<LiquidiumRepayDebtRows {amount} {pendingRepay} {reserve} />
 
-		<LiquidiumProviderFee {inflowFee} />
+		<LiquidiumProviderFee approximate={inflowFeeApproximate} {inflowFee} />
 
 		{@render feeDisplay()}
 

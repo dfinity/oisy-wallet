@@ -11,9 +11,14 @@ import type {
 	MinTransactionsCriterion,
 	MinTransactionsInNetworkCriterion
 } from '$lib/types/reward';
-import { fromNullable } from '@dfinity/utils';
 
 export const INITIAL_REWARD_RESULT = 'initialRewardResult';
+
+// The rewards canister rejects the calls it rate limits with a message that starts with this.
+const REWARDS_RATE_LIMITED_MARKER = 'Rate limited';
+
+export const isRewardsRateLimitedError = (err: unknown): boolean =>
+	err instanceof Error && err.message.includes(REWARDS_RATE_LIMITED_MARKER);
 
 export const isOngoingCampaign = ({ startDate, endDate }: { startDate: Date; endDate: Date }) => {
 	const currentDate = new Date(Date.now());
@@ -53,8 +58,8 @@ export const mapEligibilityReport = (eligibilityReport: EligibilityReport): Camp
 			available: eligibility.available,
 			eligible: eligibility.eligible,
 			criteria,
-			probabilityMultiplierEnabled: fromNullable(eligibility.probability_multiplier_enabled),
-			probabilityMultiplier: fromNullable(eligibility.probability_multiplier)
+			probabilityMultiplierEnabled: eligibility.probability_multiplier_enabled,
+			probabilityMultiplier: eligibility.probability_multiplier
 		};
 	});
 

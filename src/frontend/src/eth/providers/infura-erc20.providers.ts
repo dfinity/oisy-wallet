@@ -1,6 +1,11 @@
 import { SUPPORTED_EVM_NETWORKS } from '$env/networks/networks-evm/networks.evm.env';
 import { SUPPORTED_ETHEREUM_NETWORKS } from '$env/networks/networks.eth.env';
-import { ERC20_ABI, ERC20_PERMIT_ABI } from '$eth/constants/erc20.constants';
+import { Erc165Identifier } from '$eth/constants/erc.constants';
+import {
+	ERC20_ABI,
+	ERC20_PERMIT_ABI,
+	ERC20_SCALED_UI_AMOUNT_ABI
+} from '$eth/constants/erc20.constants';
 import { ethersProvider } from '$eth/providers/ethers.providers';
 import type { EthAddress } from '$eth/types/address';
 import type { Erc20Provider } from '$eth/types/contracts-providers';
@@ -14,6 +19,7 @@ import { assertNonNullish } from '@dfinity/utils';
 import { Contract, type ContractTransaction } from 'ethers/contract';
 import { TypedDataEncoder } from 'ethers/hash';
 import type { JsonRpcProvider } from 'ethers/providers';
+import { isError } from 'ethers/utils';
 import { get } from 'svelte/store';
 
 export class InfuraErc20Provider implements Erc20Provider {
@@ -61,6 +67,43 @@ export class InfuraErc20Provider implements Erc20Provider {
 	}): Promise<bigint> => {
 		const erc20Contract = new Contract(contractAddress, ERC20_ABI, this.provider);
 		return erc20Contract.balanceOf(address);
+	};
+
+	// ERC-8056 has a wallet find a token with a scaled UI amount through ERC-165. The token is asked
+	// for that interface and for the one no contract supports, so that a contract claiming every
+	// interface does not count. A refused call, or an answer that is not a boolean, is a contract
+	// without ERC-165 and so without a scaled UI amount. Any other failure rejects: a token must
+	// never count as unscaled for an answer that did not arrive.
+	supportsScaledUiAmount = async ({
+		address
+	}: Pick<Erc20ContractAddress, 'address'>): Promise<boolean> => {
+		const contract = new Contract(address, ERC20_SCALED_UI_AMOUNT_ABI, this.provider);
+
+		const supports = async (interfaceId: Erc165Identifier): Promise<boolean> => {
+			try {
+				return (await contract.supportsInterface(interfaceId)) === true;
+			} catch (err: unknown) {
+				if (isError(err, 'CALL_EXCEPTION') || isError(err, 'BAD_DATA')) {
+					return false;
+				}
+
+				throw err;
+			}
+		};
+
+		const [scaled, invalid] = await Promise.all([
+			supports(Erc165Identifier.ERC8056_SCALED_UI_AMOUNT),
+			supports(Erc165Identifier.INVALID)
+		]);
+
+		return scaled && !invalid;
+	};
+
+	// The multiplier in effect now, with 18 decimals: ERC-8056's `uiMultiplier` already returns a
+	// scheduled one from its time on.
+	uiMultiplier = ({ address }: Pick<Erc20ContractAddress, 'address'>): Promise<bigint> => {
+		const contract = new Contract(address, ERC20_SCALED_UI_AMOUNT_ABI, this.provider);
+		return contract.uiMultiplier();
 	};
 
 	getFeeData = async ({

@@ -2,15 +2,6 @@
 
 use std::{collections::BTreeMap, sync::OnceLock};
 
-use bitcoin::{
-    absolute::LockTime,
-    consensus, ecdsa,
-    hashes::Hash,
-    secp256k1::{Message, Secp256k1, SecretKey},
-    sighash::{EcdsaSighashType, SighashCache},
-    transaction::Version,
-    Amount, CompressedPublicKey, ScriptBuf, Sequence, Transaction, TxIn, TxOut, Witness,
-};
 use canbench_rs::{bench, bench_fn, bench_scope, BenchResult};
 use candid::{Nat, Principal};
 use ic_cdk_bitcoin_canister::{OutPoint, Txid, Utxo};
@@ -52,7 +43,7 @@ use shared::{
 use crate::{
     active_user_transactions::model as active_user_transactions_model,
     api::admin::http_request,
-    bitcoin::{pending_tx_model::BtcUserPendingTransactionsModel, tx_validator},
+    bitcoin::pending_tx_model::{BtcUserPendingTransactionsModel, TipUtxos},
     personal_notes::{
         service as personal_notes_service,
         share::{model::PersonalNoteShareRecord, service::prune_expired_shares},
@@ -272,7 +263,9 @@ fn bench_set_custom_token() -> BenchResult {
                 &mut s.custom_token,
                 std::slice::from_ref(&token),
                 |t: &CustomToken| CustomTokenId::from(&t.token),
-            );
+                token::validate_allowed_external_content_source_url_total,
+            )
+            .unwrap_or_else(|err| ic_cdk::trap(err));
         });
     })
 }
@@ -286,9 +279,14 @@ fn bench_set_many_custom_tokens_with_count(count: u8) -> BenchResult {
 
     bench_fn(|| {
         mutate_state(|s| {
-            token::add_to_user_token(sp, &mut s.custom_token, &tokens, |t: &CustomToken| {
-                CustomTokenId::from(&t.token)
-            });
+            token::add_to_user_token(
+                sp,
+                &mut s.custom_token,
+                &tokens,
+                |t: &CustomToken| CustomTokenId::from(&t.token),
+                token::validate_allowed_external_content_source_url_total,
+            )
+            .unwrap_or_else(|err| ic_cdk::trap(err));
         });
     })
 }
@@ -303,6 +301,36 @@ fn bench_set_many_custom_tokens_200() -> BenchResult {
     bench_set_many_custom_tokens_with_count(200)
 }
 
+/// Writes a list whose entries hold the most bytes the bound allows: tokens with one entry of
+/// 2,048 bytes each, together exactly `MAX_EXTERNAL_CONTENT_SOURCE_URL_BYTES_PER_USER`.
+#[bench(raw)]
+fn bench_set_many_custom_tokens_at_url_bound() -> BenchResult {
+    let sp = bench_stored_principal();
+
+    let entry = "a".repeat(2_048);
+    let count = u64::try_from(token::MAX_EXTERNAL_CONTENT_SOURCE_URL_BYTES_PER_USER / entry.len())
+        .unwrap_or_default();
+    let tokens: Vec<CustomToken> = (0..count)
+        .map(|i| CustomToken {
+            allowed_external_content_source_urls: Some(vec![entry.clone()]),
+            ..make_custom_token(1, i)
+        })
+        .collect();
+
+    bench_fn(|| {
+        mutate_state(|s| {
+            token::add_to_user_token(
+                sp,
+                &mut s.custom_token,
+                &tokens,
+                |t: &CustomToken| CustomTokenId::from(&t.token),
+                token::validate_allowed_external_content_source_url_total,
+            )
+            .unwrap_or_else(|err| ic_cdk::trap(err));
+        });
+    })
+}
+
 fn bench_list_custom_tokens_with_count(count: u8) -> BenchResult {
     let sp = bench_stored_principal();
 
@@ -315,13 +343,17 @@ fn bench_list_custom_tokens_with_count(count: u8) -> BenchResult {
                 &mut s.custom_token,
                 std::slice::from_ref(&token),
                 |t: &CustomToken| CustomTokenId::from(&t.token),
-            );
+                token::validate_allowed_external_content_source_url_total,
+            )
+            .unwrap_or_else(|err| ic_cdk::trap(err));
         });
     }
 
     bench_fn(|| {
         std::hint::black_box(read_state(|s| {
-            s.custom_token.get(&sp).unwrap_or_default().0
+            let mut tokens = s.custom_token.get(&sp).unwrap_or_default().0;
+            token::strip_entries_above_bound(&mut tokens);
+            tokens
         }));
     })
 }
@@ -346,7 +378,9 @@ fn bench_remove_custom_token() -> BenchResult {
             &mut s.custom_token,
             std::slice::from_ref(&token),
             |t: &CustomToken| CustomTokenId::from(&t.token),
-        );
+            token::validate_allowed_external_content_source_url_total,
+        )
+        .unwrap_or_else(|err| ic_cdk::trap(err));
     });
 
     bench_fn(|| {
@@ -578,8 +612,7 @@ fn bench_get_contacts_with_count(count: u64) -> BenchResult {
         std::hint::black_box(read_state(|s| {
             s.contact
                 .get(&sp)
-                .map(|c| c.contacts.values().cloned().collect::<Vec<_>>())
-                .unwrap_or_default()
+                .map_or_default(|c| c.contacts.values().cloned().collect::<Vec<_>>())
         }));
     })
 }
@@ -691,6 +724,7 @@ fn bench_btc_add_pending_transaction_with_count(existing_count: u8) -> BenchResu
                     principal,
                     &address,
                     &current_utxos,
+                    &TipUtxos::Unread,
                     now_ns,
                     now_ns,
                 );
@@ -751,7 +785,14 @@ fn bench_btc_get_pending_transactions_with_count(count: u8) -> BenchResult {
     bench_fn(|| {
         let stored = mutate_state(|state| {
             with_btc_pending_model(state, |model| {
-                model.prune_pending_transactions(principal, &address, &utxos, now_ns, now_ns);
+                model.prune_pending_transactions(
+                    principal,
+                    &address,
+                    &utxos,
+                    &TipUtxos::Unread,
+                    now_ns,
+                    now_ns,
+                );
                 model.get_pending_transactions(&principal, &address)
             })
         });
@@ -776,86 +817,6 @@ fn bench_btc_get_pending_transactions_5() -> BenchResult {
 #[bench(raw)]
 fn bench_btc_get_pending_transactions_200() -> BenchResult {
     bench_btc_get_pending_transactions_with_count(200)
-}
-
-/// A transaction in CFS's layout spending `input_count` of one key's P2WPKH UTXOs to one output,
-/// with that key and the UTXOs. Signing happens here, outside the measured closure.
-fn signed_btc_transaction(input_count: u8) -> (Vec<u8>, CompressedPublicKey, Vec<Utxo>) {
-    let secp = Secp256k1::signing_only();
-    let secret_key = SecretKey::from_slice(&[0x11; 32]).expect("valid secret key");
-    let public_key = CompressedPublicKey(secret_key.public_key(&secp));
-    let script_pubkey = ScriptBuf::new_p2wpkh(&public_key.wpubkey_hash());
-
-    let utxos: Vec<Utxo> = (0..input_count).map(|i| make_utxo(i, 0, 10_000)).collect();
-    let mut tx = Transaction {
-        version: Version::TWO,
-        lock_time: LockTime::ZERO,
-        input: utxos
-            .iter()
-            .map(|utxo| TxIn {
-                previous_output: bitcoin::OutPoint {
-                    txid: bitcoin::Txid::from_byte_array(utxo.outpoint.txid.into()),
-                    vout: utxo.outpoint.vout,
-                },
-                script_sig: ScriptBuf::new(),
-                sequence: Sequence::MAX,
-                witness: Witness::new(),
-            })
-            .collect(),
-        output: vec![TxOut {
-            value: Amount::from_sat(u64::from(input_count) * 9_000),
-            script_pubkey: script_pubkey.clone(),
-        }],
-    };
-
-    let unsigned = tx.clone();
-    let mut sighash_cache = SighashCache::new(&unsigned);
-    for (index, utxo) in utxos.iter().enumerate() {
-        let sighash = sighash_cache
-            .p2wpkh_signature_hash(
-                index,
-                &script_pubkey,
-                Amount::from_sat(utxo.value),
-                EcdsaSighashType::All,
-            )
-            .expect("valid input index");
-        let signature = ecdsa::Signature {
-            signature: secp.sign_ecdsa(&Message::from(sighash), &secret_key),
-            sighash_type: EcdsaSighashType::All,
-        };
-        tx.input[index].witness = Witness::p2wpkh(&signature, &public_key.0);
-    }
-
-    (consensus::serialize(&tx), public_key, utxos)
-}
-
-/// The validation `btc_broadcast_transaction` runs before it pays for a broadcast. The `verify`
-/// scope grows with the inputs: one BIP143 sighash and one signature verification each.
-fn bench_btc_validate_signed_transaction_with_inputs(input_count: u8) -> BenchResult {
-    let (bytes, public_key, utxos) = signed_btc_transaction(input_count);
-
-    bench_fn(|| {
-        let tx = {
-            let _scope = bench_scope("decode");
-            tx_validator::decode_transaction(&bytes).expect("valid transaction")
-        };
-        {
-            let _scope = bench_scope("policy");
-            tx_validator::check_transaction_policy(&tx).expect("standard transaction");
-        }
-        let _scope = bench_scope("verify");
-        tx_validator::verify_transaction_spend(&tx, &public_key, &utxos).expect("valid spend");
-    })
-}
-
-#[bench(raw)]
-fn bench_btc_validate_signed_transaction_1_input() -> BenchResult {
-    bench_btc_validate_signed_transaction_with_inputs(1)
-}
-
-#[bench(raw)]
-fn bench_btc_validate_signed_transaction_100_inputs() -> BenchResult {
-    bench_btc_validate_signed_transaction_with_inputs(100)
 }
 
 // ---------------------------------------------------------------------------
@@ -1204,6 +1165,7 @@ fn store_reserved_tip(n: u64, amount: Nat, expires_at_ns: u64) {
         terminal_at_ns: None,
         last_claim_failure: None,
         payout_created_at_ns: None,
+        failed_payouts: None,
     };
 
     mutate_state(|s| {

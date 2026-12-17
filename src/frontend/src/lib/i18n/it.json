@@ -2,7 +2,7 @@
 	"borrow": {
 		"text": {
 			"header_title": "Benvenuto nei Prestiti!",
-			"header_description": "Accedi a liquidità senza vendere. Prendi in prestito stablecoin contro i tuoi BTC, ICP e altro.",
+			"header_description": "Accedi a liquidità senza vendere. Prendi in prestito stablecoin contro i tuoi BTC, ICP, SOL e altro.",
 			"borrowing_options": "Opzioni di prestito",
 			"borrowing_potential": "Potenziale di prestito",
 			"borrowing_power_hint": "Una stima di quanto potresti prendere in prestito se fornissi i tuoi asset come garanzia, al miglior tasso disponibile.",
@@ -11,14 +11,13 @@
 			"active_loans": "Prestiti attivi",
 			"no_active_loans": "nessun prestito attivo",
 			"amount_borrowed": "",
-			"apr": "APR",
-			"borrow_apr_from": "APR prestito da"
+			"borrow_apy_from": ""
 		},
 		"cards": {
 			"liquidium": {
-				"title": "",
-				"description": "",
-				"action": ""
+				"title": "Liquidium",
+				"description": "Prendi in prestito USDC, USDT, BTC o SOL contro la garanzia che hai fornito.",
+				"action": "Prendi in prestito"
 			}
 		},
 		"provider_unavailable": {
@@ -556,9 +555,9 @@
 				"description": ""
 			},
 			"liquidium": {
-				"name": "",
-				"one_liner": "",
-				"description": ""
+				"name": "Liquidium",
+				"one_liner": "Prendi e dai in prestito Bitcoin e Solana nativi contro USDT.",
+				"description": "Liquidium è un protocollo di prestito cross-chain decentralizzato. Supporta Bitcoin, Ethereum, Internet Computer e Solana, oltre a USDC e USDT su Ethereum. A differenza dei protocolli DeFi tradizionali, Liquidium ti permette di usare una garanzia su una chain per prendere in prestito su un'altra, senza bridge centralizzati o token wrapped. Chain Fusion gestisce le operazioni cross-chain in modo sicuro dietro le quinte."
 			},
 			"icpindex": {
 				"name": "",
@@ -1221,6 +1220,7 @@
 			"no_pending_bitcoin_transaction": "Si è verificato un errore durante il caricamento delle transazioni Bitcoin in sospeso. Riprova più tardi.",
 			"unexpected_utxos_fee": "Si è verificato un errore durante il calcolo della commissione di transazione.",
 			"unable_to_retrieve_amount": "n/d (impossibile recuperare)",
+			"scaled_ui_amount_unreadable": "Non è stato possibile leggere l’importo di $symbol dal suo contratto.",
 			"ethereum_insufficient_funds": "",
 			"ethereum_out_of_gas": "Il tuo invio non è riuscito perché richiedeva più gas di quanto stimato. I tuoi fondi sono ancora nel tuo wallet, ma la rete potrebbe aver comunque addebitato una commissione per la transazione non riuscita. Riprova.",
 			"ethereum_out_of_gas_gas": "Gas inviato: $gasSent · Gas necessario: $gasNeeded",
@@ -1488,6 +1488,9 @@
 			"max_slippage_error": "La tolleranza allo slippage non può essere 0% o superare il $maxSlippage%",
 			"swap_button": "Scambia ora",
 			"swap_is_not_offered": "Questo scambio non è attualmente offerto.",
+			"icp_swap_pool_paused_info": "ICPSwap ha sospeso il pool per questa coppia. Riprova più tardi.",
+			"oisy_trade_minimum_info": "OISY Trade richiede un minimo di $amount $symbol.",
+			"oisy_trade_rounding_minimum_info": "Con i prezzi attuali e l'arrotondamento, OISY Trade richiede un minimo di $amount $symbol.",
 			"swap_amount_too_low": "",
 			"swap_amount_too_low_minimum": "",
 			"executing_transaction": "Esecuzione transazione...",
@@ -1512,6 +1515,7 @@
 			"best_rate": "Miglior tasso",
 			"expected_minimum": "Minimo previsto",
 			"you_receive": "Tu ricevi",
+			"you_receive_estimate": "",
 			"select_swap_provider": "Seleziona fornitore di scambio",
 			"open_icp_swap": "Apri il sito web ICP Swap",
 			"open_instructions_link": "Apri il link con le istruzioni",
@@ -1547,6 +1551,8 @@
 			"near_intents_estimated_time": "",
 			"lifi_route_via": "",
 			"lifi_route_via_estimated_time": "",
+			"rift_route_via": "",
+			"rift_estimate_warning": "",
 			"near_intents_tos": "",
 			"onesec_transfer_fee": "",
 			"onesec_protocol_fee": "",
@@ -1579,6 +1585,12 @@
 			"cannot_save_provider_agreement": "",
 			"swap_refunded": "",
 			"swap_replaced_or_dropped": "",
+			"rift_quote_expired": "",
+			"rift_order_refused": "",
+			"rift_order_unverified": "",
+			"rift_order_in_flight": "",
+			"rift_deposit_expired": "",
+			"rift_order_frozen": "",
 			"swap_expired": "",
 			"near_intents_quote_unverified": "",
 			"near_intents_quote_expired": "",
@@ -1992,6 +2004,7 @@
 			"events": "Eventi",
 			"message": "Messaggio",
 			"expiration": "Scadenza",
+			"expiration_never": "",
 			"token": "Token",
 			"network": "Rete",
 			"networks": "Reti",
@@ -2642,7 +2655,8 @@
 				"information": "Invita amici e ottieni bonus sprinkles!",
 				"not_referred_yet": "Non hai ancora invitato nessuno",
 				"referred_amount": "Hai già invitato $amount persone",
-				"learn_more": "Scopri di più"
+				"learn_more": "Scopri di più",
+				"try_again_later": ""
 			},
 			"error": {
 				"loading_referrer_info": "Errore durante il caricamento delle informazioni di referral.",
@@ -2815,7 +2829,9 @@
 		"text": {
 			"next_slide": "Slide successiva",
 			"prev_slide": "Slide precedente",
-			"indicator": "Vai alla slide $index"
+			"indicator": "Vai alla slide $index",
+			"liquidium_top_rate_title": "",
+			"liquidium_top_rate_cta": ""
 		}
 	},
 	"agreements": {
@@ -2889,6 +2905,8 @@
 			"tab_title": "Guadagnando",
 			"tab_title_short": "Guadagna",
 			"earning_opportunities": "Opportunità di guadagno",
+			"top_rates": "",
+			"top_rate_tag": "",
 			"header_title": "Benvenuto in Guadagnare!",
 			"header_description": "Fai crescere il tuo portafoglio di asset digitali allocando i tuoi token in opportunità di guadagno.",
 			"go_to_earn": "Vai a Guadagnare"
@@ -2900,9 +2918,9 @@
 				"action": "Vai all'Autopilot"
 			},
 			"liquidium": {
-				"title": "",
-				"description": "",
-				"action": ""
+				"title": "Liquidium",
+				"description": "Presta i tuoi asset per ottenere rendimento, o prendi in prestito usandoli come garanzia.",
+				"action": "Presta e prendi in prestito"
 			}
 		},
 		"card_fields": {
@@ -2927,13 +2945,14 @@
 	},
 	"liquidium": {
 		"text": {
-			"description": "Fornisci Bitcoin. Prendi in prestito stablecoin. Resta nativo.",
+			"description": "Guadagna con le tue stablecoin. Prendi in prestito in modo nativo su più chain.",
 			"health_factor": "Fattore di salute",
-			"health_no_debt": "",
-			"health_healthy": "",
-			"health_at_risk": "",
-			"health_critical": "",
+			"health_no_debt": "Nessun debito",
+			"health_healthy": "Sano",
+			"health_at_risk": "A rischio",
+			"health_critical": "Critico",
 			"net_value": "Valore netto",
+			"top_earn_rates": "Migliori rendimenti",
 			"markets": "Mercati",
 			"total_supplied": "Totale fornito",
 			"no_assets_supplied": "nessun asset fornito",
@@ -2950,10 +2969,11 @@
 			"action_repay": "Rimborsa",
 			"action_withdraw": "Preleva",
 			"transaction_failed": "Transazione non riuscita",
-			"select_supply_token": "",
-			"select_borrow_token": "",
-			"select_withdraw_token": "",
-			"select_repay_token": "",
+			"destination_not_confirmed": "I tuoi fondi non sono stati inviati: OISY non ha potuto confermare l'account Liquidium.",
+			"select_supply_token": "Seleziona il token da fornire",
+			"select_borrow_token": "Seleziona il token da prendere in prestito",
+			"select_withdraw_token": "Seleziona il token da prelevare",
+			"select_repay_token": "Seleziona il token da rimborsare",
 			"supply_review": "Rivedi fornitura",
 			"supply_review_subtitle": "Fornisci",
 			"supplying": "Fornitura in corso",
@@ -2979,14 +2999,16 @@
 			"minimum_borrow": "Prestito minimo",
 			"provider": "Fornitore",
 			"funds_delivered_to": "Fondi inviati a",
+			"payout_fee": "Commissione di rete",
+			"you_receive": "Ricevi",
 			"your_oisy_address": "Il tuo indirizzo $oisy_short",
 			"borrow_risk_info": "Prendere in prestito riduce il tuo fattore di salute. Se scende troppo, la tua garanzia può essere liquidata.",
 			"borrow_activation_fee_info": "Liquidium applica una commissione di attivazione del $fee% in aggiunta all'importo preso in prestito.",
 			"borrow_at_risk_warning": "Questo prestito riduce notevolmente il tuo fattore di salute.",
 			"borrow_exceeds_power": "L'importo supera la tua capacità di prestito.",
 			"borrow_below_minimum": "L'importo è inferiore al prestito minimo.",
-			"minimum_withdraw": "",
-			"withdraw_below_minimum": "",
+			"minimum_withdraw": "Prelievo minimo",
+			"withdraw_below_minimum": "L'importo è inferiore al prelievo minimo.",
 			"borrow_prices_unavailable": "I prezzi non sono temporaneamente disponibili. Il prestito è disabilitato finché non vengono caricati.",
 			"borrow_high_risk_warning": "Questo prestito avvicina la tua posizione alla liquidazione.",
 			"borrow_risk_confirm": "Comprendo che questo prestito aumenta il mio rischio di liquidazione.",
@@ -2998,11 +3020,12 @@
 			"starting_to_withdraw": "Invio del tuo prelievo…",
 			"withdraw_started": "Il tuo prelievo è in fase di elaborazione.",
 			"supplied_label": "Fornito",
-			"withdrawable": "",
+			"withdrawable": "Prelevabile",
 			"reserved_by_debt": "Riservato per debito aperto",
 			"withdraw_exceeds_free_collateral": "Non puoi prelevare più della tua garanzia libera finché è aperto un debito.",
 			"withdraw_exceeds_supplied": "L'importo supera il tuo saldo fornito.",
 			"withdraw_prices_unavailable": "I prezzi non sono temporaneamente disponibili. Il prelievo è disabilitato finché non vengono caricati.",
+			"rail_minimum_unavailable": "Impossibile caricare l'importo minimo per questa rete. Riprova più tardi.",
 			"withdraw_risk_info": "Prelevare la garanzia riduce il tuo fattore di salute. Se scende troppo, la garanzia rimanente può essere liquidata.",
 			"withdraw_at_risk_warning": "Questo prelievo riduce notevolmente il tuo fattore di salute.",
 			"withdraw_high_risk_warning": "Questo prelievo avvicina la tua posizione alla liquidazione.",
@@ -3017,7 +3040,7 @@
 			"interest_accrued": "Interessi maturati",
 			"debt_after_repay": "Debito dopo il rimborso",
 			"repay_exceeds_debt": "L'importo supera il tuo debito residuo.",
-			"repay_below_native_minimum": "",
+			"repay_below_native_minimum": "Un rimborso in SOL deve essere di almeno $amount, l'importo minimo che Liquidium accredita. Per rimborsare meno, usa ckSOL.",
 			"repay_prices_unavailable": "I prezzi non sono temporaneamente disponibili. Il rimborso è disabilitato finché non vengono caricati.",
 			"repay_debt_unavailable": "Il tuo debito residuo non è temporaneamente disponibile. Il rimborso è disabilitato finché non viene caricato.",
 			"repay_pending_covers_debt": "Un rimborso per questa posizione è ancora in elaborazione. Potrai rimborsare di più una volta completato."
@@ -3025,8 +3048,8 @@
 		"info": {
 			"title": "Cos'è Liquidium",
 			"description": "Liquidium è un protocollo di prestito decentralizzato e non-custodial in cui puoi fornire o prendere in prestito su più reti blockchain. Costruito su Internet Computer, consente prestiti cross-chain senza bridge centralizzati o token wrapped.",
-			"fact_1_title": "Guadagna sul tuo BTC",
-			"fact_1_description": "Presta il tuo Bitcoin per ottenere rendimento da prestiti sovracollateralizzati.",
+			"fact_1_title": "Guadagna sul tuo BTC e SOL",
+			"fact_1_description": "Presta il tuo Bitcoin o Solana per ottenere rendimento da prestiti sovracollateralizzati.",
 			"fact_2_title": "Non-Custodial",
 			"fact_2_description": "I depositi sono protetti da smart contract onchain, senza controllo centralizzato.",
 			"fact_3_title": "Nativo, Cross-Chain",
@@ -3076,6 +3099,7 @@
 			"active_earning": "Guadagno attivo",
 			"active_earning_per_year": "$amount/anno",
 			"active_earning_per_year_short": "$amount/anno",
+			"potential_earning_per_year_short": "",
 			"unproductive_assets": "Disponibile",
 			"invested_assets": "Allocato",
 			"visit_provider": "Visita il sito web",
@@ -3349,6 +3373,8 @@
 			"open_or_create": "",
 			"open_or_create_hint": "",
 			"claimer_disclosure": "",
+			"token_not_listed": "OISY non elenca questo token. Chiunque può creare un token con qualsiasi nome e simbolo, quindi riscattalo solo se ti fidi del mittente.",
+			"token_copies_listed": "Questo token non è $token. Usa lo stesso nome o simbolo, ma è un token diverso. Riscattalo solo se ti fidi del mittente.",
 			"claimed_title": "",
 			"claimed_description": "",
 			"claiming_title": "",
@@ -3356,6 +3382,9 @@
 			"claim_retry": "",
 			"received_title": "",
 			"received_description": "",
+			"added_token_not_listed": "OISY non elenca questo token. Andando al wallet verrà aggiunto al tuo elenco, quindi fallo solo se ti fidi del mittente.",
+			"added_token_copies": "Questo token non è $token. Usa lo stesso nome o simbolo, ma è un token diverso. Andando al wallet verrà aggiunto al tuo elenco come token separato.",
+			"dont_add_token": "Non aggiungerlo",
 			"network": "",
 			"status_completed": "",
 			"take_me_to_wallet": "",

@@ -32,7 +32,7 @@ export const mapExtNft = async ({
 	token: ExtToken;
 	identity: Identity;
 } & QueryParams): Promise<Nft> => {
-	const { canisterId } = token;
+	const { canisterId, allowExternalContentSource } = token;
 
 	const identifier = extIndexToIdentifier({ collectionId: Principal.fromText(canisterId), index });
 
@@ -53,8 +53,8 @@ export const mapExtNft = async ({
 	const thumbnailUrl = fetchedThumbnailUrl ?? `${defaultImageUrl}&type=thumbnail`;
 
 	const mediaStatus = {
-		image: await getMediaStatusOrCache(imageUrl),
-		thumbnail: await getMediaStatusOrCache(thumbnailUrl)
+		image: await getMediaStatusOrCache({ mediaUrl: imageUrl, allowExternalContentSource }),
+		thumbnail: await getMediaStatusOrCache({ mediaUrl: thumbnailUrl, allowExternalContentSource })
 	};
 
 	return {
@@ -105,7 +105,7 @@ export const mapIcPunksNft = async ({
 	token: IcPunksToken;
 	identity: Identity;
 } & QueryParams): Promise<Nft> => {
-	const { canisterId } = token;
+	const { canisterId, allowExternalContentSource } = token;
 
 	const {
 		url: rawUrl,
@@ -122,7 +122,7 @@ export const mapIcPunksNft = async ({
 	const imageUrl = `https://${canisterId}.raw.icp0.io${rawUrl}`;
 
 	const mediaStatus = {
-		image: await getMediaStatusOrCache(imageUrl),
+		image: await getMediaStatusOrCache({ mediaUrl: imageUrl, allowExternalContentSource }),
 		thumbnail: MediaStatusEnum.INVALID_DATA
 	};
 
@@ -192,7 +192,7 @@ export const mapIcrc7Nft = async ({
 	token: Icrc7Token;
 	identity: Identity;
 } & QueryParams): Promise<Nft> => {
-	const { canisterId } = token;
+	const { canisterId, allowExternalContentSource } = token;
 
 	const metadata =
 		(await getIcrc7Metadata({
@@ -208,10 +208,10 @@ export const mapIcrc7Nft = async ({
 
 	const mediaStatus = {
 		image: nonNullish(imageUrl)
-			? await getMediaStatusOrCache(imageUrl)
+			? await getMediaStatusOrCache({ mediaUrl: imageUrl, allowExternalContentSource })
 			: MediaStatusEnum.INVALID_DATA,
 		thumbnail: nonNullish(thumbnailUrl)
-			? await getMediaStatusOrCache(thumbnailUrl)
+			? await getMediaStatusOrCache({ mediaUrl: thumbnailUrl, allowExternalContentSource })
 			: MediaStatusEnum.INVALID_DATA
 	};
 

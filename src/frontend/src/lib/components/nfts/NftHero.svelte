@@ -70,7 +70,7 @@
 			<IconClose />
 		</button>
 
-		<div class="absolute h-full w-full">
+		<div class="absolute h-full w-full contain-paint">
 			<NftDisplayGuard
 				location={{
 					source: PLAUSIBLE_EVENT_SOURCES.NFT_PAGE,
