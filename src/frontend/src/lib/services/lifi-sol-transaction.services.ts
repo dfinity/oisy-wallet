@@ -257,6 +257,7 @@ const readLifiSolTransaction = async ({
 		binding,
 		transactionMessage,
 		wrappedSolAccount,
+		destinationTokenAccounts: Object.values(accounts.destinationTokenAccounts).filter(nonNullish),
 		rentExemptMinimum,
 		networkFee,
 		ceiling,
@@ -310,6 +311,7 @@ export const assertLifiSolTransaction = async ({
 		binding,
 		transactionMessage,
 		wrappedSolAccount,
+		destinationTokenAccounts,
 		rentExemptMinimum,
 		networkFee,
 		ceiling,
@@ -332,7 +334,14 @@ export const assertLifiSolTransaction = async ({
 		consistentSnapshot: true
 	});
 
-	assertLifiSolSimulation({ result, binding, wrappedSolAccount, ceiling, routePlanLength });
+	assertLifiSolSimulation({
+		result,
+		binding,
+		wrappedSolAccount,
+		destinationTokenAccounts,
+		ceiling,
+		routePlanLength
+	});
 
 	return { simulationSlot: result?.slot };
 };

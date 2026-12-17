@@ -15,8 +15,10 @@ import {
 import * as onramperRest from '$lib/rest/onramper.rest';
 import * as analyticsServices from '$lib/services/analytics.services';
 import { resetOnramperIds } from '$lib/services/onramper.services';
+import { themeStore } from '$lib/stores/theme.store';
 import { token } from '$lib/stores/token.store';
 import type { OnramperSupportedCrypto, OnramperTransactionType } from '$lib/types/onramper';
+import { Theme } from '$lib/types/theme';
 import { parseTokenId } from '$lib/validation/token.validation';
 import type { SplToken } from '$sol/types/spl';
 import { mockAuthStore } from '$tests/mocks/auth.mock';
@@ -32,9 +34,9 @@ describe('BuyModalContent', () => {
 
 	beforeEach(() => {
 		mockAuthStore();
-		vi.spyOn(backendApi, 'signOnramperWidgetUrl').mockResolvedValue({
-			signature: mockSignature,
-			signed_query: ''
+		// The V1 fallback keeps every parameter readable in the iframe's URL.
+		vi.spyOn(backendApi, 'signOnramperWidgetUrlV2').mockResolvedValue({
+			V1: { signature: mockSignature, signed_query: '' }
 		});
 	});
 
@@ -51,9 +53,50 @@ describe('BuyModalContent', () => {
 		await expect(findByTestId(BUY_MODAL_ONRAMPER_IFRAME)).resolves.toBeInTheDocument();
 	});
 
+	it.each([
+		{ theme: Theme.DARK, themeName: 'dark' },
+		{ theme: Theme.LIGHT, themeName: 'light' }
+	])(
+		'opens the widget with the query signed with V2 and the $themeName theme',
+		async ({ theme, themeName }) => {
+			vi.spyOn(onramperEnv, 'ONRAMPER_ENABLED', 'get').mockImplementation(() => true);
+			vi.spyOn(backendApi, 'signOnramperWidgetUrlV2').mockResolvedValue({
+				V2: { query: 'apiKey=pk_test_x&sigV2=v2%3Aabc' }
+			});
+			themeStore.select(theme);
+
+			const { findByTestId } = render(BuyModalContent);
+
+			await expect(findByTestId(BUY_MODAL_ONRAMPER_IFRAME)).resolves.toHaveAttribute(
+				'src',
+				`${onramperEnv.ONRAMPER_BASE_URL}?apiKey=pk_test_x&sigV2=v2%3Aabc&themeName=${themeName}`
+			);
+		}
+	);
+
+	it('keeps the theme the widget opened with when the theme changes', async () => {
+		vi.spyOn(onramperEnv, 'ONRAMPER_ENABLED', 'get').mockImplementation(() => true);
+		const signSpy = vi.spyOn(backendApi, 'signOnramperWidgetUrlV2').mockResolvedValue({
+			V2: { query: 'apiKey=pk_test_x&sigV2=v2%3Aabc' }
+		});
+		themeStore.select(Theme.LIGHT);
+
+		const { findByTestId } = render(BuyModalContent);
+		const iframe = await findByTestId(BUY_MODAL_ONRAMPER_IFRAME);
+
+		themeStore.select(Theme.DARK);
+		await tick();
+
+		expect(iframe).toHaveAttribute(
+			'src',
+			`${onramperEnv.ONRAMPER_BASE_URL}?apiKey=pk_test_x&sigV2=v2%3Aabc&themeName=light`
+		);
+		expect(signSpy).toHaveBeenCalledOnce();
+	});
+
 	it('uses the centered overlay loader while the Onramper URL is pending', () => {
 		vi.spyOn(onramperEnv, 'ONRAMPER_ENABLED', 'get').mockImplementation(() => true);
-		vi.spyOn(backendApi, 'signOnramperWidgetUrl').mockReturnValue(new Promise(() => {}));
+		vi.spyOn(backendApi, 'signOnramperWidgetUrlV2').mockReturnValue(new Promise(() => {}));
 
 		const { getByTestId, queryByTestId } = render(BuyModalContent);
 
@@ -74,7 +117,7 @@ describe('BuyModalContent', () => {
 
 	it('renders the signing-failed unavailable notice when signing fails', async () => {
 		vi.spyOn(onramperEnv, 'ONRAMPER_ENABLED', 'get').mockImplementation(() => true);
-		vi.spyOn(backendApi, 'signOnramperWidgetUrl').mockRejectedValue(
+		vi.spyOn(backendApi, 'signOnramperWidgetUrlV2').mockRejectedValue(
 			new OnramperSecretNotConfiguredError(
 				'OnRamper signing secret is not configured on the backend canister.'
 			)
@@ -108,7 +151,7 @@ describe('BuyModalContent', () => {
 	it('tracks onramper_open error with type and severity when signing fails', async () => {
 		vi.spyOn(onramperEnv, 'ONRAMPER_ENABLED', 'get').mockImplementation(() => true);
 		const trackSpy = vi.spyOn(analyticsServices, 'trackOnramperOpen');
-		vi.spyOn(backendApi, 'signOnramperWidgetUrl').mockRejectedValue(
+		vi.spyOn(backendApi, 'signOnramperWidgetUrlV2').mockRejectedValue(
 			new OnramperSecretNotConfiguredError('boom')
 		);
 
@@ -279,7 +322,7 @@ describe('BuyModalContent', () => {
 				expect(params.get('sell_defaultCrypto')).toBe('aave_ethereum');
 
 				// The ids arrive in the same run: no second signing call.
-				expect(backendApi.signOnramperWidgetUrl).toHaveBeenCalledOnce();
+				expect(backendApi.signOnramperWidgetUrlV2).toHaveBeenCalledOnce();
 			});
 
 			it('does not sign the URL again when the token store re-emits the same token', async () => {
@@ -295,7 +338,7 @@ describe('BuyModalContent', () => {
 
 				await tick();
 
-				expect(backendApi.signOnramperWidgetUrl).toHaveBeenCalledOnce();
+				expect(backendApi.signOnramperWidgetUrlV2).toHaveBeenCalledOnce();
 			});
 
 			it('keeps a token that OnRamper only buys out of Sell', async () => {

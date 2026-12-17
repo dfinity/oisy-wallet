@@ -37,7 +37,11 @@
 	import type { OptionSolAddress } from '$sol/types/address';
 	import type { SolanaNetwork } from '$sol/types/network';
 	import type { SolInstructionSummary } from '$sol/types/sol-instruction-summary';
-	import type { SolSimulationPreview, SolUnreadProgram } from '$sol/types/sol-simulation';
+	import type {
+		SolSimulationPreview,
+		SolSimulationResult,
+		SolUnreadProgram
+	} from '$sol/types/sol-simulation';
 	import type { SolTransferParties } from '$sol/types/sol-transaction';
 	import type { SolTransactionSummary } from '$sol/types/sol-transaction-summary';
 	import {
@@ -95,6 +99,7 @@
 	let prioritizationFeeEstimate = $state<bigint | undefined>();
 	let requiredSignatures = $state<number | undefined>();
 	let preview = $state<SolSimulationPreview | undefined>();
+	let createdMints = $state<SolSimulationResult['createdMints']>();
 	let instructions = $state<SolInstructionSummary[] | undefined>();
 
 	let simulatedInstructions = $state<boolean | undefined>();
@@ -118,6 +123,9 @@
 	// signing for a multisig. `sign()` refuses it as it does an ambiguous message, so the review says
 	// so the same way.
 	let signsForMultisig = $state<boolean | undefined>();
+	// A payment the run makes into a token account of the user's that someone else can close.
+	// `sign()` refuses it as it does an ambiguous message, so the review says so the same way.
+	let paysAccountOthersCanClose = $state<boolean | undefined>();
 	// Whether the message names an account other than the wallet to pay its fee. A send goes out with
 	// the wallet as the fee payer instead, which the review never ran, so `sign()` refuses to send such
 	// a message and the review says so. Signing it without sending keeps the payer it names.
@@ -188,6 +196,7 @@
 				prioritizationFeeEstimate,
 				requiredSignatures,
 				preview,
+				createdMints,
 				instructions,
 				simulatedInstructions,
 				messageSummary,
@@ -197,6 +206,7 @@
 				opensAccountBeyondRent,
 				keepsBatchWhole,
 				signsForMultisig,
+				paysAccountOthersCanClose,
 				feePaidByOthers
 			} = await decodeService({
 				base64EncodedTransactionMessage: data,
@@ -297,6 +307,7 @@
 			opensAccountBeyondRent: opensAccountBeyondRent ?? false,
 			keepsBatchWhole: keepsBatchWhole ?? false,
 			signsForMultisig: signsForMultisig ?? false,
+			paysAccountOthersCanClose: paysAccountOthersCanClose ?? false,
 			reassignsWallet
 		});
 
@@ -327,6 +338,7 @@
 					(opensAccountBeyondRent ?? false) ||
 					(keepsBatchWhole ?? false) ||
 					(signsForMultisig ?? false) ||
+					(paysAccountOthersCanClose ?? false) ||
 					reassignsWallet}
 				{application}
 				{approvalWithoutSimulation}
@@ -336,11 +348,13 @@
 					(opensAccountBeyondRent ?? false) ||
 					(keepsBatchWhole ?? false) ||
 					(signsForMultisig ?? false) ||
+					(paysAccountOthersCanClose ?? false) ||
 					reassignsWallet ||
 					closesPayOthers ||
 					approvalWithoutSimulation ||
 					unreviewedNotDescribed}
 				{closesPayOthers}
+				{createdMints}
 				{data}
 				{decoded}
 				destination={destination ?? ''}

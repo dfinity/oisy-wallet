@@ -2,7 +2,7 @@
 	"borrow": {
 		"text": {
 			"header_title": "Добро пожаловать в раздел Займы!",
-			"header_description": "Получай ликвидность, не продавая активы. Занимай стейблкоины под залог своих BTC, ICP и других активов.",
+			"header_description": "Получай ликвидность, не продавая активы. Занимай стейблкоины под залог своих BTC, ICP, SOL и других активов.",
 			"borrowing_options": "Варианты займа",
 			"borrowing_potential": "Потенциал займа",
 			"borrowing_power_hint": "Приблизительная оценка того, сколько ты сможешь занять, если предоставишь свои активы в качестве залога, по лучшей доступной ставке.",
@@ -11,14 +11,13 @@
 			"active_loans": "Активные займы",
 			"no_active_loans": "нет активных займов",
 			"amount_borrowed": "",
-			"apr": "APR",
-			"borrow_apr_from": "APR займа от"
+			"borrow_apy_from": ""
 		},
 		"cards": {
 			"liquidium": {
-				"title": "",
-				"description": "",
-				"action": ""
+				"title": "Liquidium",
+				"description": "Занимай USDC, USDT, BTC или SOL под предоставленный залог.",
+				"action": "Брать в долг"
 			}
 		},
 		"provider_unavailable": {
@@ -556,9 +555,9 @@
 				"description": ""
 			},
 			"liquidium": {
-				"name": "",
-				"one_liner": "",
-				"description": ""
+				"name": "Liquidium",
+				"one_liner": "Занимай и одалживай нативные Bitcoin и Solana под USDT.",
+				"description": "Liquidium представляет собой децентрализованный протокол кредитования между сетями. Он поддерживает Bitcoin, Ethereum, Internet Computer и Solana, а также USDC и USDT в Ethereum. В отличие от традиционных DeFi-протоколов, Liquidium позволяет тебе использовать залог в одной сети, чтобы занимать в другой, без централизованных мостов или обёрнутых токенов. Chain Fusion безопасно выполняет операции между сетями в фоновом режиме."
 			},
 			"icpindex": {
 				"name": "",
@@ -1221,6 +1220,7 @@
 			"no_pending_bitcoin_transaction": "При загрузке ожидающих транзакций Bitcoin произошла ошибка. Пожалуйста, повторите попытку позже.",
 			"unexpected_utxos_fee": "При расчёте комиссии за транзакцию произошла ошибка.",
 			"unable_to_retrieve_amount": "н/д (не удаётся получить)",
+			"scaled_ui_amount_unreadable": "Не удалось прочитать сумму $symbol из его контракта.",
 			"ethereum_insufficient_funds": "",
 			"ethereum_out_of_gas": "Отправка не удалась, потому что ей потребовалось больше газа, чем было оценено. Ваши средства остаются в вашем кошельке, но сеть всё равно могла взять комиссию за неудавшуюся транзакцию. Попробуйте снова.",
 			"ethereum_out_of_gas_gas": "Отправлено газа: $gasSent · Требуется газа: $gasNeeded",
@@ -1488,6 +1488,9 @@
 			"max_slippage_error": "Допустимое проскальзывание не может быть 0% или превышать $maxSlippage%",
 			"swap_button": "Обменять сейчас",
 			"swap_is_not_offered": "Этот обмен в настоящее время не предлагается.",
+			"icp_swap_pool_paused_info": "ICPSwap приостановил пул для этой пары. Попробуйте позже.",
+			"oisy_trade_minimum_info": "Для OISY Trade нужно не менее $amount $symbol.",
+			"oisy_trade_rounding_minimum_info": "С учётом текущих цен и округления для OISY Trade нужно не менее $amount $symbol.",
 			"swap_amount_too_low": "",
 			"swap_amount_too_low_minimum": "",
 			"executing_transaction": "Выполнение транзакции...",
@@ -1512,6 +1515,7 @@
 			"best_rate": "Лучший курс",
 			"expected_minimum": "Ожидаемый минимум",
 			"you_receive": "Вы получаете",
+			"you_receive_estimate": "",
 			"select_swap_provider": "Выбрать поставщика обмена",
 			"open_icp_swap": "Открыть веб-сайт ICPSwap",
 			"open_instructions_link": "Открыть ссылку с инструкциями",
@@ -1547,6 +1551,8 @@
 			"near_intents_estimated_time": "",
 			"lifi_route_via": "",
 			"lifi_route_via_estimated_time": "",
+			"rift_route_via": "",
+			"rift_estimate_warning": "",
 			"near_intents_tos": "",
 			"onesec_transfer_fee": "",
 			"onesec_protocol_fee": "",
@@ -1579,6 +1585,12 @@
 			"cannot_save_provider_agreement": "",
 			"swap_refunded": "",
 			"swap_replaced_or_dropped": "",
+			"rift_quote_expired": "",
+			"rift_order_refused": "",
+			"rift_order_unverified": "",
+			"rift_order_in_flight": "",
+			"rift_deposit_expired": "",
+			"rift_order_frozen": "",
 			"swap_expired": "",
 			"near_intents_quote_unverified": "",
 			"near_intents_quote_expired": "",
@@ -2643,7 +2655,8 @@
 				"information": "Приглашайте друзей и получайте бонусные Sprinkles!",
 				"not_referred_yet": "Вы еще никого не приглаcbли",
 				"referred_amount": "Вы уже пригласили $amount человек",
-				"learn_more": "Узнать больше"
+				"learn_more": "Узнать больше",
+				"try_again_later": ""
 			},
 			"error": {
 				"loading_referrer_info": "Ошибка при загрузке информации о реферере",
@@ -2816,7 +2829,9 @@
 		"text": {
 			"next_slide": "Следующий слайд",
 			"prev_slide": "Предыдущий слайд",
-			"indicator": "Перейти к слайду $index"
+			"indicator": "Перейти к слайду $index",
+			"liquidium_top_rate_title": "",
+			"liquidium_top_rate_cta": ""
 		}
 	},
 	"agreements": {
@@ -2890,6 +2905,8 @@
 			"tab_title": "Зарабатываю",
 			"tab_title_short": "Зарабатываю",
 			"earning_opportunities": "Возможности заработка",
+			"top_rates": "",
+			"top_rate_tag": "",
 			"header_title": "Добро пожаловать в раздел Заработок!",
 			"header_description": "Развивайте свой портфель цифровых активов, распределяя токены по возможностям заработка.",
 			"go_to_earn": "Перейти к Заработку"
@@ -2901,9 +2918,9 @@
 				"action": "Перейти к Autopilot"
 			},
 			"liquidium": {
-				"title": "",
-				"description": "",
-				"action": ""
+				"title": "Liquidium",
+				"description": "Одалживай свои активы, чтобы получать доход, или занимай под их залог.",
+				"action": "Одолжить и занять"
 			}
 		},
 		"card_fields": {
@@ -2928,13 +2945,14 @@
 	},
 	"liquidium": {
 		"text": {
-			"description": "Предоставь Bitcoin. Займи стейблкоины. Оставайся нативным.",
+			"description": "Зарабатывай на своих стейблкоинах. Занимай нативно в разных сетях.",
 			"health_factor": "Коэффициент здоровья",
-			"health_no_debt": "",
-			"health_healthy": "",
-			"health_at_risk": "",
-			"health_critical": "",
+			"health_no_debt": "Нет долга",
+			"health_healthy": "В норме",
+			"health_at_risk": "Под угрозой",
+			"health_critical": "Критический",
 			"net_value": "Чистая стоимость",
+			"top_earn_rates": "Лучшая доходность",
 			"markets": "Рынки",
 			"total_supplied": "Всего предоставлено",
 			"no_assets_supplied": "нет предоставленных активов",
@@ -2951,10 +2969,11 @@
 			"action_repay": "Погасить",
 			"action_withdraw": "Вывести",
 			"transaction_failed": "Транзакция не удалась",
-			"select_supply_token": "",
-			"select_borrow_token": "",
-			"select_withdraw_token": "",
-			"select_repay_token": "",
+			"destination_not_confirmed": "Твои средства не отправлены: OISY не удалось подтвердить аккаунт Liquidium.",
+			"select_supply_token": "Выбери токен для предоставления",
+			"select_borrow_token": "Выбери токен для займа",
+			"select_withdraw_token": "Выбери токен для вывода",
+			"select_repay_token": "Выбери токен для погашения",
 			"supply_review": "Проверить предоставление",
 			"supply_review_subtitle": "Ты предоставляешь",
 			"supplying": "Предоставление в процессе",
@@ -2980,14 +2999,16 @@
 			"minimum_borrow": "Минимальный займ",
 			"provider": "Поставщик",
 			"funds_delivered_to": "Средства будут отправлены на",
+			"payout_fee": "Комиссия сети",
+			"you_receive": "Ты получишь",
 			"your_oisy_address": "Твой адрес $oisy_short",
 			"borrow_risk_info": "Заём снижает твой коэффициент здоровья. Если он упадёт слишком низко, твой залог может быть ликвидирован.",
 			"borrow_activation_fee_info": "Liquidium добавляет к сумме займа комиссию за активацию в размере $fee%.",
 			"borrow_at_risk_warning": "Этот заём заметно снижает твой коэффициент здоровья.",
 			"borrow_exceeds_power": "Сумма превышает твой кредитный лимит.",
 			"borrow_below_minimum": "Сумма ниже минимального займа.",
-			"minimum_withdraw": "",
-			"withdraw_below_minimum": "",
+			"minimum_withdraw": "Минимальный вывод",
+			"withdraw_below_minimum": "Сумма ниже минимального вывода.",
 			"borrow_prices_unavailable": "Цены временно недоступны. Займы отключены, пока они не загрузятся.",
 			"borrow_high_risk_warning": "Этот заём приближает твою позицию к ликвидации.",
 			"borrow_risk_confirm": "Я понимаю, что этот заём увеличивает мой риск ликвидации.",
@@ -2999,11 +3020,12 @@
 			"starting_to_withdraw": "Отправка твоего вывода…",
 			"withdraw_started": "Твой вывод сейчас обрабатывается.",
 			"supplied_label": "Предоставлено",
-			"withdrawable": "",
+			"withdrawable": "Доступно для вывода",
 			"reserved_by_debt": "Зарезервировано из-за открытого долга",
 			"withdraw_exceeds_free_collateral": "Ты не можешь вывести больше своего свободного залога, пока открыт долг.",
 			"withdraw_exceeds_supplied": "Сумма превышает твой предоставленный баланс.",
 			"withdraw_prices_unavailable": "Цены временно недоступны. Вывод отключён, пока они не загрузятся.",
+			"rail_minimum_unavailable": "Не удалось загрузить минимальную сумму для этой сети. Повторите попытку позже.",
 			"withdraw_risk_info": "Вывод залога снижает твой коэффициент здоровья. Если он упадёт слишком низко, оставшийся залог может быть ликвидирован.",
 			"withdraw_at_risk_warning": "Этот вывод заметно снижает твой коэффициент здоровья.",
 			"withdraw_high_risk_warning": "Этот вывод приближает твою позицию к ликвидации.",
@@ -3018,7 +3040,7 @@
 			"interest_accrued": "Начисленные проценты",
 			"debt_after_repay": "Долг после погашения",
 			"repay_exceeds_debt": "Сумма превышает твой непогашенный долг.",
-			"repay_below_native_minimum": "",
+			"repay_below_native_minimum": "Погашение в SOL должно быть не меньше $amount, это минимальная сумма, которую зачисляет Liquidium. Чтобы погасить меньше, используй ckSOL.",
 			"repay_prices_unavailable": "Цены временно недоступны. Погашение отключено, пока они не загрузятся.",
 			"repay_debt_unavailable": "Твой непогашенный долг временно недоступен. Погашение отключено, пока он не загрузится.",
 			"repay_pending_covers_debt": "Погашение по этой позиции ещё обрабатывается. Ты сможешь погасить больше, когда оно завершится."
@@ -3026,8 +3048,8 @@
 		"info": {
 			"title": "Что такое Liquidium",
 			"description": "Liquidium — это децентрализованный некастодиальный кредитный протокол, в котором ты можешь предоставлять активы или занимать средства в разных блокчейн-сетях. Построен на Internet Computer и позволяет кредитование между сетями без централизованных мостов или обёрнутых токенов.",
-			"fact_1_title": "Зарабатывай на своих BTC",
-			"fact_1_description": "Одалживай свой Bitcoin, чтобы получать доход от переобеспеченных займов.",
+			"fact_1_title": "Зарабатывай на своих BTC и SOL",
+			"fact_1_description": "Одалживай свой Bitcoin или Solana, чтобы получать доход от переобеспеченных займов.",
 			"fact_2_title": "Некастодиальный",
 			"fact_2_description": "Депозиты защищены ончейн смарт-контрактами, без централизованного контроля.",
 			"fact_3_title": "Нативный, кросс-чейн",
@@ -3077,6 +3099,7 @@
 			"active_earning": "Активный заработок",
 			"active_earning_per_year": "$amount/год",
 			"active_earning_per_year_short": "$amount/год",
+			"potential_earning_per_year_short": "",
 			"unproductive_assets": "Доступно",
 			"invested_assets": "Распределено",
 			"visit_provider": "Посетить сайт",

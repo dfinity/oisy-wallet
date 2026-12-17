@@ -2,7 +2,7 @@
 	"borrow": {
 		"text": {
 			"header_title": "उधार में आपका स्वागत है!",
-			"header_description": "बिना बेचे लिक्विडिटी पाएं। अपने BTC, ICP और अन्य एसेट्स के बदले स्टेबलकॉइन उधार लें।",
+			"header_description": "बिना बेचे लिक्विडिटी पाएं। अपने BTC, ICP, SOL और अन्य एसेट्स के बदले स्टेबलकॉइन उधार लें।",
 			"borrowing_options": "उधार के विकल्प",
 			"borrowing_potential": "उधार क्षमता",
 			"borrowing_power_hint": "यह अनुमान है कि यदि आप अपने एसेट्स को कोलैटरल के रूप में देते हैं, तो सबसे अच्छी उपलब्ध दर पर आप कितना उधार ले सकते हैं।",
@@ -11,14 +11,13 @@
 			"active_loans": "सक्रिय उधार",
 			"no_active_loans": "कोई सक्रिय उधार नहीं",
 			"amount_borrowed": "",
-			"apr": "APR",
-			"borrow_apr_from": "उधार APR से"
+			"borrow_apy_from": ""
 		},
 		"cards": {
 			"liquidium": {
-				"title": "",
-				"description": "",
-				"action": ""
+				"title": "Liquidium",
+				"description": "अपने जमा किए गए कोलैटरल के बदले USDC, USDT, BTC या SOL उधार लें।",
+				"action": "उधार लें"
 			}
 		},
 		"provider_unavailable": {
@@ -556,9 +555,9 @@
 				"description": ""
 			},
 			"liquidium": {
-				"name": "",
-				"one_liner": "",
-				"description": ""
+				"name": "Liquidium",
+				"one_liner": "USDT के बदले नेटिव Bitcoin और Solana उधार लें और उधार दें।",
+				"description": "Liquidium एक विकेंद्रीकृत क्रॉस-चेन लेंडिंग प्रोटोकॉल है। यह Bitcoin, Ethereum, Internet Computer और Solana को सपोर्ट करता है, साथ ही Ethereum पर USDC और USDT को भी। पारंपरिक DeFi प्रोटोकॉल के विपरीत, Liquidium आपको एक चेन पर कोलैटरल का उपयोग करके दूसरी चेन पर उधार लेने देता है, बिना केंद्रीकृत ब्रिज या रैप्ड टोकन के। Chain Fusion पर्दे के पीछे क्रॉस-चेन ऑपरेशन को सुरक्षित रूप से संभालता है।"
 			},
 			"icpindex": {
 				"name": "",
@@ -1221,6 +1220,7 @@
 			"no_pending_bitcoin_transaction": "लंबित Bitcoin लेनदेन लोड करते समय एक त्रुटि हुई। कृपया बाद में पुनः प्रयास करें।",
 			"unexpected_utxos_fee": "लेनदेन शुल्क की गणना करते समय कुछ गलत हो गया।",
 			"unable_to_retrieve_amount": "n/a (प्राप्त करने में असमर्थ)",
+			"scaled_ui_amount_unreadable": "$symbol की राशि उसके कॉन्ट्रैक्ट से नहीं पढ़ी जा सकी।",
 			"ethereum_insufficient_funds": "",
 			"ethereum_out_of_gas": "आपका भेजना विफल रहा क्योंकि इसमें अनुमान से अधिक गैस की आवश्यकता थी। आपकी राशि अभी भी आपके वॉलेट में है, लेकिन नेटवर्क ने विफल लेनदेन के लिए फिर भी शुल्क लिया हो सकता है। पुनः प्रयास करें।",
 			"ethereum_out_of_gas_gas": "भेजी गई गैस: $gasSent · आवश्यक गैस: $gasNeeded",
@@ -1488,6 +1488,9 @@
 			"max_slippage_error": "स्लिपेज टॉलरेंस 0% नहीं हो सकती या $maxSlippage% से अधिक नहीं हो सकती",
 			"swap_button": "अभी स्वैप करें",
 			"swap_is_not_offered": "यह स्वैप वर्तमान में पेश नहीं किया गया है।",
+			"icp_swap_pool_paused_info": "ICPSwap ने इस जोड़ी का पूल रोक दिया है। कृपया बाद में पुनः प्रयास करें।",
+			"oisy_trade_minimum_info": "OISY Trade के लिए न्यूनतम $amount $symbol आवश्यक है।",
+			"oisy_trade_rounding_minimum_info": "मौजूदा कीमतों और राउंडिंग के कारण OISY Trade के लिए न्यूनतम $amount $symbol आवश्यक है।",
 			"swap_amount_too_low": "",
 			"swap_amount_too_low_minimum": "",
 			"executing_transaction": "लेनदेन निष्पादित हो रहा है...",
@@ -1512,6 +1515,7 @@
 			"best_rate": "सर्वोत्तम दर",
 			"expected_minimum": "अपेक्षित न्यूनतम",
 			"you_receive": "आप प्राप्त करते हैं",
+			"you_receive_estimate": "",
 			"select_swap_provider": "स्वैप प्रदाता चुनें",
 			"open_icp_swap": "ICP स्वैप वेबसाइट खोलें",
 			"open_instructions_link": "निर्देश लिंक खोलें",
@@ -1547,6 +1551,8 @@
 			"near_intents_estimated_time": "",
 			"lifi_route_via": "",
 			"lifi_route_via_estimated_time": "",
+			"rift_route_via": "",
+			"rift_estimate_warning": "",
 			"near_intents_tos": "",
 			"onesec_transfer_fee": "",
 			"onesec_protocol_fee": "",
@@ -1579,6 +1585,12 @@
 			"cannot_save_provider_agreement": "",
 			"swap_refunded": "",
 			"swap_replaced_or_dropped": "",
+			"rift_quote_expired": "",
+			"rift_order_refused": "",
+			"rift_order_unverified": "",
+			"rift_order_in_flight": "",
+			"rift_deposit_expired": "",
+			"rift_order_frozen": "",
 			"swap_expired": "",
 			"near_intents_quote_unverified": "",
 			"near_intents_quote_expired": "",
@@ -2643,7 +2655,8 @@
 				"information": "दोस्तों को रेफर करें और बोनस स्प्रिंकल्स प्राप्त करें!",
 				"not_referred_yet": "आपने अभी तक किसी को रेफर नहीं किया है",
 				"referred_amount": "आपने पहले ही $amount लोगों को रेफर किया है",
-				"learn_more": "अधिक जानें"
+				"learn_more": "अधिक जानें",
+				"try_again_later": ""
 			},
 			"error": {
 				"loading_referrer_info": "रेफरल जानकारी लोड करते समय त्रुटि",
@@ -2816,7 +2829,9 @@
 		"text": {
 			"next_slide": "अगली स्लाइड",
 			"prev_slide": "पिछली स्लाइड",
-			"indicator": "स्लाइड $index पर कूदें"
+			"indicator": "स्लाइड $index पर कूदें",
+			"liquidium_top_rate_title": "",
+			"liquidium_top_rate_cta": ""
 		}
 	},
 	"agreements": {
@@ -2890,6 +2905,8 @@
 			"tab_title": "कमाई हो रही है",
 			"tab_title_short": "कमाई हो रही है",
 			"earning_opportunities": "कमाई के अवसर",
+			"top_rates": "",
+			"top_rate_tag": "",
 			"header_title": "कमाएं में आपका स्वागत है!",
 			"header_description": "अपने टोकन को कमाई के अवसरों में लगाकर अपना डिजिटल एसेट पोर्टफोलियो बढ़ाएं।",
 			"go_to_earn": "कमाएं पर जाएं"
@@ -2901,9 +2918,9 @@
 				"action": "Autopilot पर जाएं"
 			},
 			"liquidium": {
-				"title": "",
-				"description": "",
-				"action": ""
+				"title": "Liquidium",
+				"description": "अपने एसेट्स उधार देकर यील्ड कमाएं, या उनके बदले उधार लें।",
+				"action": "उधार दें और उधार लें"
 			}
 		},
 		"card_fields": {
@@ -2928,13 +2945,14 @@
 	},
 	"liquidium": {
 		"text": {
-			"description": "Bitcoin जमा करें। स्टेबलकॉइन उधार लें। नेटिव बने रहें।",
+			"description": "अपने स्टेबलकॉइन पर कमाएँ। कई चेनों पर नेटिव रूप से उधार लें।",
 			"health_factor": "स्वास्थ्य कारक",
-			"health_no_debt": "",
-			"health_healthy": "",
-			"health_at_risk": "",
-			"health_critical": "",
+			"health_no_debt": "कोई कर्ज नहीं",
+			"health_healthy": "स्वस्थ",
+			"health_at_risk": "जोखिम में",
+			"health_critical": "गंभीर",
 			"net_value": "नेट वैल्यू",
+			"top_earn_rates": "सर्वोत्तम कमाई दरें",
 			"markets": "मार्केट्स",
 			"total_supplied": "कुल जमा",
 			"no_assets_supplied": "कोई एसेट जमा नहीं किया गया",
@@ -2951,10 +2969,11 @@
 			"action_repay": "चुकाएं",
 			"action_withdraw": "निकालें",
 			"transaction_failed": "लेन-देन विफल रहा",
-			"select_supply_token": "",
-			"select_borrow_token": "",
-			"select_withdraw_token": "",
-			"select_repay_token": "",
+			"destination_not_confirmed": "आपके फ़ंड नहीं भेजे गए: OISY Liquidium खाते की पुष्टि नहीं कर सका।",
+			"select_supply_token": "जमा करने के लिए टोकन चुनें",
+			"select_borrow_token": "उधार लेने के लिए टोकन चुनें",
+			"select_withdraw_token": "निकालने के लिए टोकन चुनें",
+			"select_repay_token": "चुकाने के लिए टोकन चुनें",
 			"supply_review": "जमा की समीक्षा करें",
 			"supply_review_subtitle": "आप जमा कर रहे हैं",
 			"supplying": "जमा हो रहा है",
@@ -2980,14 +2999,16 @@
 			"minimum_borrow": "न्यूनतम उधार",
 			"provider": "प्रोवाइडर",
 			"funds_delivered_to": "फंड यहां भेजे जाएंगे",
+			"payout_fee": "नेटवर्क शुल्क",
+			"you_receive": "आपको मिलेगा",
 			"your_oisy_address": "आपका $oisy_short पता",
 			"borrow_risk_info": "उधार लेने से आपका स्वास्थ्य कारक कम हो जाता है। यदि यह बहुत कम हो जाए, तो आपका कोलैटरल लिक्विडेट किया जा सकता है।",
 			"borrow_activation_fee_info": "Liquidium उधार ली गई राशि के ऊपर $fee% का एक्टिवेशन शुल्क जोड़ता है।",
 			"borrow_at_risk_warning": "यह उधार आपके स्वास्थ्य कारक को काफी कम कर देता है।",
 			"borrow_exceeds_power": "राशि आपकी उधार क्षमता से अधिक है।",
 			"borrow_below_minimum": "राशि न्यूनतम उधार से कम है।",
-			"minimum_withdraw": "",
-			"withdraw_below_minimum": "",
+			"minimum_withdraw": "न्यूनतम निकासी",
+			"withdraw_below_minimum": "राशि न्यूनतम निकासी से कम है।",
 			"borrow_prices_unavailable": "कीमतें अस्थायी रूप से अनुपलब्ध हैं। लोड होने तक उधार लेना अक्षम है।",
 			"borrow_high_risk_warning": "यह उधार आपकी पोजीशन को लिक्विडेशन के करीब ले जाता है।",
 			"borrow_risk_confirm": "मैं समझता/समझती हूं कि यह उधार मेरे लिक्विडेशन जोखिम को बढ़ाता है।",
@@ -2999,11 +3020,12 @@
 			"starting_to_withdraw": "आपकी निकासी सबमिट की जा रही है…",
 			"withdraw_started": "आपकी निकासी अब प्रोसेस हो रही है।",
 			"supplied_label": "जमा किया गया",
-			"withdrawable": "",
+			"withdrawable": "निकालने योग्य",
 			"reserved_by_debt": "खुले कर्ज के कारण आरक्षित",
 			"withdraw_exceeds_free_collateral": "जब तक कर्ज खुला है, आप अपने मुक्त कोलैटरल से अधिक नहीं निकाल सकते।",
 			"withdraw_exceeds_supplied": "राशि आपके जमा किए गए बैलेंस से अधिक है।",
 			"withdraw_prices_unavailable": "कीमतें अस्थायी रूप से अनुपलब्ध हैं। लोड होने तक निकासी अक्षम है।",
+			"rail_minimum_unavailable": "इस नेटवर्क के लिए न्यूनतम राशि लोड नहीं हो सकी। कृपया बाद में पुनः प्रयास करें।",
 			"withdraw_risk_info": "कोलैटरल निकालने से आपका स्वास्थ्य कारक कम हो जाता है। यदि यह बहुत कम हो जाए, तो आपका शेष कोलैटरल लिक्विडेट किया जा सकता है।",
 			"withdraw_at_risk_warning": "यह निकासी आपके स्वास्थ्य कारक को काफी कम कर देती है।",
 			"withdraw_high_risk_warning": "यह निकासी आपकी पोजीशन को लिक्विडेशन के करीब ले जाती है।",
@@ -3018,7 +3040,7 @@
 			"interest_accrued": "अर्जित ब्याज",
 			"debt_after_repay": "चुकौती के बाद कर्ज",
 			"repay_exceeds_debt": "राशि आपके बकाया कर्ज से अधिक है।",
-			"repay_below_native_minimum": "",
+			"repay_below_native_minimum": "SOL में चुकौती कम से कम $amount होनी चाहिए, जो Liquidium द्वारा क्रेडिट की जाने वाली न्यूनतम राशि है। कम चुकाने के लिए ckSOL का उपयोग करें।",
 			"repay_prices_unavailable": "कीमतें अस्थायी रूप से अनुपलब्ध हैं। लोड होने तक चुकौती अक्षम है।",
 			"repay_debt_unavailable": "आपका बकाया कर्ज अस्थायी रूप से अनुपलब्ध है। लोड होने तक चुकौती अक्षम है।",
 			"repay_pending_covers_debt": "इस पोजीशन की एक चुकौती अभी प्रोसेस हो रही है। इसके पूरा होने के बाद आप और चुका सकते हैं।"
@@ -3026,8 +3048,8 @@
 		"info": {
 			"title": "Liquidium क्या है",
 			"description": "Liquidium एक विकेंद्रीकृत, नॉन-कस्टोडियल लेंडिंग प्रोटोकॉल है, जहां आप कई ब्लॉकचेन नेटवर्क में एसेट्स जमा कर सकते हैं या उधार ले सकते हैं। यह Internet Computer पर बना है और बिना केंद्रीकृत ब्रिज या रैप्ड टोकन के क्रॉस-चेन लेंडिंग को संभव बनाता है।",
-			"fact_1_title": "अपने BTC पर कमाएं",
-			"fact_1_description": "अपना Bitcoin उधार दें और ओवर-कोलैटरलाइज़्ड लोन से यील्ड कमाएं।",
+			"fact_1_title": "अपने BTC और SOL पर कमाएं",
+			"fact_1_description": "अपना Bitcoin या Solana उधार दें और ओवर-कोलैटरलाइज़्ड लोन से यील्ड कमाएं।",
 			"fact_2_title": "नॉन-कस्टोडियल",
 			"fact_2_description": "जमा राशि ऑनचेन स्मार्ट कॉन्ट्रैक्ट्स द्वारा सुरक्षित है, बिना किसी केंद्रीकृत नियंत्रण के।",
 			"fact_3_title": "नेटिव, क्रॉस-चेन",
@@ -3077,6 +3099,7 @@
 			"active_earning": "सक्रिय कमाई",
 			"active_earning_per_year": "$amount/वर्ष",
 			"active_earning_per_year_short": "$amount/वर्ष",
+			"potential_earning_per_year_short": "",
 			"unproductive_assets": "उपलब्ध",
 			"invested_assets": "आवंटित",
 			"visit_provider": "वेबसाइट देखें",

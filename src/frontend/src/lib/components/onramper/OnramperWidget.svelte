@@ -28,7 +28,9 @@
 	import { trackOnramperOpen } from '$lib/services/analytics.services';
 	import { loadOnramperIds } from '$lib/services/onramper.services';
 	import { i18n } from '$lib/stores/i18n.store';
+	import { themeStore } from '$lib/stores/theme.store';
 	import { token } from '$lib/stores/token.store';
+	import { Theme } from '$lib/types/theme';
 	import { consoleError } from '$lib/utils/console.utils';
 	import { getTokenIdentifier } from '$lib/utils/identifier.utils';
 	import {
@@ -90,8 +92,8 @@
 				: PLAUSIBLE_EVENT_ONRAMPER_ERROR_TYPES.SIGNING_FAILED;
 
 	// Resolve the signed widget URL through the backend canister whenever the inputs change. Build
-	// the link asynchronously (the canister returns the HMAC over the sensitive parameters) and
-	// guard against late resolutions overwriting newer state via a cancellation token.
+	// the link asynchronously (the canister signs the parameters) and guard against late
+	// resolutions overwriting newer state via a cancellation token.
 	$effect(() => {
 		const currentIdentity = $authIdentity;
 		if (isNullish(currentIdentity)) {
@@ -109,6 +111,8 @@
 		const openTokens = openTokenIds.some(nonNullish)
 			? untrack(() => [$token, vaultAssetToken].filter(nonNullish))
 			: [];
+		// Read once: following a theme change would sign a new link and reload the open widget.
+		const themeName = untrack(() => $themeStore) === Theme.DARK ? 'dark' : 'light';
 
 		let cancelled = false;
 		src = undefined;
@@ -116,9 +120,8 @@
 
 		buildOnramperLink({
 			identity: currentIdentity,
-			wallets: [],
 			networkWallets,
-			// Started before the signing call, so that the lists load while the backend signs.
+			// The token ids are signed, so the signing call waits for these lists, for a while.
 			onramperIds: needsOnramperIdLookup([...allEnabledTokens, ...openTokens])
 				? loadOnramperIds()
 				: undefined,
@@ -154,7 +157,7 @@
 					// defaults whenever its menu is opened, so the user would lose the token preselected
 					// here.
 					enableCountrySelector: false,
-					themeName: 'dark' // we always pass dark, as some card elements aren't styled correctly (white text on white background) in light theme / onramper bug?
+					themeName
 				};
 			}
 		})

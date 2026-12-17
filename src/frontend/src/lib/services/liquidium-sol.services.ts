@@ -12,6 +12,7 @@ import {
 	LiquidiumSolTransferRefusedError
 } from '$lib/types/errors';
 import type { NullishIdentity } from '$lib/types/identity';
+import type { LiquidiumSolNativeOutflow } from '$lib/types/liquidium';
 import type { LiquidiumSolBlockhash } from '$lib/types/liquidium-active-tx';
 import { isBlockhashValid } from '$sol/api/solana.api';
 import { sendSol } from '$sol/services/sol-send.services';
@@ -21,20 +22,29 @@ import { isSolSendRefusal } from '$sol/utils/sol-error.utils';
 import { AnonymousIdentity } from '@icp-sdk/core/agent';
 
 /**
- * The least lamports a native SOL borrow or withdraw can pay out: the ckSOL minter's minimum
- * withdrawal plus the ckSOL ledger fees on the way, which is what Liquidium refuses below.
+ * What a native SOL borrow or withdraw costs on its way out, in lamports. The pool moves the amount
+ * to a payout subaccount and approves the ckSOL minter, paying a ckSOL ledger fee each time, and the
+ * minter keeps its withdrawal fee from what it sends.
+ *
+ * - `minimum`: the minter's minimum withdrawal plus those ledger fees, the least Liquidium accepts.
+ * - `fee`: the minter's withdrawal fee plus those ledger fees, all taken out of what arrives.
  *
  * Read uncertified, since it only sizes a form: Liquidium reads the same values again at submit.
  */
-export const getLiquidiumSolNativeOutflowMinimum = async (): Promise<bigint> => {
+export const getLiquidiumSolNativeOutflow = async (): Promise<LiquidiumSolNativeOutflow> => {
 	const identity = new AnonymousIdentity();
 
-	const [{ minimum_withdrawal_amount }, ledgerFee] = await Promise.all([
+	const [{ minimum_withdrawal_amount, withdrawal_fee }, ledgerFee] = await Promise.all([
 		minterInfo({ identity, minterCanisterId: IC_CKSOL_MINTER_CANISTER_ID, certified: false }),
 		transactionFee({ identity, ledgerCanisterId: IC_CKSOL_LEDGER_CANISTER_ID, certified: false })
 	]);
 
-	return minimum_withdrawal_amount + ledgerFee * LIQUIDIUM_SOL_NATIVE_OUTFLOW_LEDGER_FEES;
+	const ledgerFees = ledgerFee * LIQUIDIUM_SOL_NATIVE_OUTFLOW_LEDGER_FEES;
+
+	return {
+		minimum: minimum_withdrawal_amount + ledgerFees,
+		fee: withdrawal_fee + ledgerFees
+	};
 };
 
 /**

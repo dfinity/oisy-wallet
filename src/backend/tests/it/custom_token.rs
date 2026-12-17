@@ -14,8 +14,8 @@ use crate::{
     exchange::enable_exchange_rate_refresh,
     utils::{
         assertion::{assert_custom_tokens_eq, assert_tokens_data_eq},
-        mock::CALLER,
-        pocketic::{controller, setup, PicCanisterTrait},
+        mock::{CALLER, USER_1},
+        pocketic::{controller, setup, PicCanisterTrait, REFUSED_BY_INSPECTION},
     },
 };
 
@@ -291,6 +291,69 @@ fn test_set_custom_token_accepts_allowed_external_content_source_urls_at_limit()
     let result = pic_setup.update::<()>(caller, "set_custom_token", token);
 
     assert_eq!(result, Ok(()));
+}
+
+/// 42 characters, as decoding requires, but not hex.
+fn evm_address_that_is_not_hex() -> ErcTokenId {
+    ErcTokenId(format!("0x{}", "g".repeat(40)))
+}
+
+#[test]
+fn test_set_custom_token_rejects_an_evm_address_that_is_not_hex() {
+    let pic_setup = setup();
+
+    let caller = Principal::from_text(CALLER).unwrap();
+    pic_setup.ensure_user_profile(caller);
+
+    let token = CustomToken {
+        token: Token::Erc20(ErcToken {
+            token_address: evm_address_that_is_not_hex(),
+            chain_id: *ERC20_CHAIN_ID,
+        }),
+        ..ERC20_TOKEN.clone()
+    };
+
+    let result = pic_setup.update::<()>(caller, "set_custom_token", token);
+
+    assert!(result.is_err());
+    assert!(result
+        .unwrap_err()
+        .contains("token_address should be 0x followed by 40 hex digits"));
+    assert_eq!(
+        pic_setup.update::<Vec<CustomToken>>(caller, "list_custom_tokens", ()),
+        Ok(Vec::new())
+    );
+}
+
+#[test]
+fn test_set_many_custom_tokens_rejects_an_evm_address_that_is_not_hex() {
+    let pic_setup = setup();
+
+    let caller = Principal::from_text(CALLER).unwrap();
+    pic_setup.ensure_user_profile(caller);
+
+    let tokens = vec![
+        USER_TOKEN.clone(),
+        CustomToken {
+            token: Token::Erc721(ErcToken {
+                token_address: evm_address_that_is_not_hex(),
+                chain_id: *ERC721_CHAIN_ID,
+            }),
+            ..ERC721_TOKEN.clone()
+        },
+    ];
+
+    let result = pic_setup.update::<()>(caller, "set_many_custom_tokens", tokens);
+
+    assert!(result.is_err());
+    assert!(result
+        .unwrap_err()
+        .contains("token_address should be 0x followed by 40 hex digits"));
+    assert_eq!(
+        pic_setup.update::<Vec<CustomToken>>(caller, "list_custom_tokens", ()),
+        Ok(Vec::new()),
+        "Nothing of the list should be saved."
+    );
 }
 
 fn test_add_custom_token(user_token: &CustomToken) {
@@ -676,10 +739,7 @@ fn test_anonymous_cannot_add_custom_token() {
     );
 
     assert!(result.is_err());
-    assert_eq!(
-        result.unwrap_err(),
-        "Update call error. RejectionCode: CanisterReject, Error: Update call error. RejectionCode: CanisterReject, Error: Anonymous caller not authorized.".to_string()
-    );
+    assert!(result.unwrap_err().contains(REFUSED_BY_INSPECTION));
 }
 
 #[test]
@@ -693,10 +753,7 @@ fn test_anonymous_cannot_list_custom_tokens() {
     );
 
     assert!(result.is_err());
-    assert_eq!(
-        &result.unwrap_err(),
-        "Update call error. RejectionCode: CanisterReject, Error: Update call error. RejectionCode: CanisterReject, Error: Anonymous caller not authorized."
-    );
+    assert!(result.unwrap_err().contains(REFUSED_BY_INSPECTION));
 }
 
 #[test]
@@ -941,4 +998,194 @@ fn test_housekeeping_evicts_a_full_token_activity() {
         pic_setup.pic.tick();
     }
     assert_eq!(token_activity_count(), 0);
+}
+
+/// An ICRC token on a ledger of its own that holds `urls`.
+fn icrc_token_with_urls(ledger: u8, urls: Vec<String>) -> CustomToken {
+    CustomToken {
+        token: Token::Icrc(IcrcToken {
+            ledger_id: Principal::from_slice(&[ledger, 1]),
+            index_id: None,
+        }),
+        allowed_external_content_source_urls: Some(urls),
+        ..USER_TOKEN.clone()
+    }
+}
+
+/// `count` entries of 2,048 bytes, the longest an entry may be.
+fn longest_urls(count: usize) -> Vec<String> {
+    vec!["a".repeat(2_048); count]
+}
+
+const URL_TOTAL_REFUSAL: &str =
+    "allowed_external_content_source_urls of all custom tokens should not exceed 65536 bytes";
+
+#[test]
+fn test_custom_tokens_hold_external_content_source_urls_up_to_a_bound_for_the_whole_list() {
+    let pic_setup = setup();
+    let caller = Principal::from_text(CALLER).unwrap();
+    pic_setup.ensure_user_profile(caller);
+
+    // 20 and 12 entries of 2,048 bytes: 65,536 bytes together, exactly the bound.
+    let at_bound = vec![
+        icrc_token_with_urls(1, longest_urls(20)),
+        icrc_token_with_urls(2, longest_urls(12)),
+    ];
+    assert_eq!(
+        pic_setup.update::<()>(caller, "set_many_custom_tokens", &at_bound),
+        Ok(())
+    );
+
+    // One more byte in another token: the stored and the new entries count together.
+    let result = pic_setup.update::<()>(
+        caller,
+        "set_custom_token",
+        icrc_token_with_urls(3, vec!["a".to_string()]),
+    );
+    assert!(result.unwrap_err().contains(URL_TOTAL_REFUSAL));
+
+    let listed = pic_setup
+        .update::<Vec<CustomToken>>(caller, "list_custom_tokens", ())
+        .expect("Failed to list custom tokens");
+    let expected: Vec<_> = at_bound
+        .iter()
+        .map(TokenVersion::with_initial_version)
+        .collect();
+    assert_custom_tokens_eq(&listed, &expected);
+}
+
+#[test]
+fn test_set_many_custom_tokens_stores_nothing_above_the_external_content_source_url_bound() {
+    let pic_setup = setup();
+    let caller = Principal::from_text(CALLER).unwrap();
+    pic_setup.ensure_user_profile(caller);
+
+    // Each token within its own limits, 81,920 bytes together.
+    let above_bound = vec![
+        icrc_token_with_urls(1, longest_urls(20)),
+        icrc_token_with_urls(2, longest_urls(20)),
+    ];
+    let result = pic_setup.update::<()>(caller, "set_many_custom_tokens", &above_bound);
+    assert!(result.unwrap_err().contains(URL_TOTAL_REFUSAL));
+
+    let listed = pic_setup
+        .update::<Vec<CustomToken>>(caller, "list_custom_tokens", ())
+        .expect("Failed to list custom tokens");
+    assert_eq!(listed, Vec::<CustomToken>::new());
+}
+
+#[test]
+fn test_custom_token_writes_are_limited_per_caller() {
+    let pic_setup = setup();
+    let caller = Principal::from_text(CALLER).unwrap();
+    let another_caller = Principal::from_text(USER_1).unwrap();
+    pic_setup.ensure_user_profile(caller);
+    pic_setup.ensure_user_profile(another_caller);
+
+    assert_eq!(
+        pic_setup.update::<()>(
+            caller,
+            "set_many_custom_tokens",
+            vec![ANOTHER_USER_TOKEN.clone()],
+        ),
+        Ok(())
+    );
+    // Removing a token that is not in the list changes nothing, but it is a write.
+    for _ in 0..29 {
+        assert_eq!(
+            pic_setup.update::<()>(caller, "remove_custom_token", USER_TOKEN.clone()),
+            Ok(())
+        );
+    }
+
+    // The three writes share one budget.
+    let refusal = "Rate limit reached: at most 30 calls per 60 seconds";
+    let set = pic_setup.update::<()>(caller, "set_custom_token", USER_TOKEN.clone());
+    assert!(set.unwrap_err().contains(refusal));
+    let set_many =
+        pic_setup.update::<()>(caller, "set_many_custom_tokens", vec![USER_TOKEN.clone()]);
+    assert!(set_many.unwrap_err().contains(refusal));
+    let remove = pic_setup.update::<()>(caller, "remove_custom_token", ANOTHER_USER_TOKEN.clone());
+    assert!(remove.unwrap_err().contains(refusal));
+
+    // Reading the list and other callers' writes are counted apart.
+    assert!(pic_setup
+        .update::<Vec<CustomToken>>(caller, "list_custom_tokens", ())
+        .is_ok());
+    assert_eq!(
+        pic_setup.update::<()>(another_caller, "set_custom_token", USER_TOKEN.clone()),
+        Ok(())
+    );
+
+    pic_setup.pic.advance_time(Duration::from_secs(60));
+    assert_eq!(
+        pic_setup.update::<()>(caller, "set_custom_token", USER_TOKEN.clone()),
+        Ok(())
+    );
+}
+
+#[test]
+fn test_refused_custom_token_writes_count_against_the_limit() {
+    let pic_setup = setup();
+    let caller = Principal::from_text(CALLER).unwrap();
+    pic_setup.ensure_user_profile(caller);
+
+    assert_eq!(
+        pic_setup.update::<()>(caller, "set_custom_token", USER_TOKEN.clone()),
+        Ok(())
+    );
+
+    // The token is stored with a version now, so the same call without one is turned down.
+    for _ in 0..29 {
+        let refused = pic_setup.update::<()>(caller, "set_custom_token", USER_TOKEN.clone());
+        assert!(refused
+            .unwrap_err()
+            .contains("Version mismatch, token update not allowed"));
+    }
+
+    let limited = pic_setup.update::<()>(caller, "set_custom_token", ANOTHER_USER_TOKEN.clone());
+    assert!(limited
+        .unwrap_err()
+        .contains("Rate limit reached: at most 30 calls per 60 seconds"));
+}
+
+#[test]
+fn test_list_custom_tokens_is_limited_per_caller() {
+    let pic_setup = setup();
+    let caller = Principal::from_text(CALLER).unwrap();
+    pic_setup.ensure_user_profile(caller);
+
+    for _ in 0..120 {
+        assert!(pic_setup
+            .update::<Vec<CustomToken>>(caller, "list_custom_tokens", ())
+            .is_ok());
+    }
+
+    let refused = pic_setup.update::<Vec<CustomToken>>(caller, "list_custom_tokens", ());
+    assert!(refused
+        .unwrap_err()
+        .contains("Rate limit reached: at most 120 calls per 60 seconds"));
+
+    // Another caller still has its own read budget.
+    let another_caller = Principal::from_text(USER_1).unwrap();
+    pic_setup.ensure_user_profile(another_caller);
+    assert_eq!(
+        pic_setup.update::<Vec<CustomToken>>(another_caller, "list_custom_tokens", ()),
+        Ok(Vec::new())
+    );
+
+    // Writes are counted apart.
+    assert_eq!(
+        pic_setup.update::<()>(caller, "set_custom_token", USER_TOKEN.clone()),
+        Ok(())
+    );
+
+    pic_setup.pic.advance_time(Duration::from_secs(60));
+    assert_eq!(
+        pic_setup.update::<Vec<CustomToken>>(caller, "list_custom_tokens", ()),
+        Ok(vec![CustomToken {
+            version: Some(1),
+            ..USER_TOKEN.clone()
+        }])
+    );
 }
