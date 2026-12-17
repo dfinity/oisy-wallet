@@ -2970,6 +2970,7 @@
 			"action_withdraw": "Withdraw",
 			"transaction_failed": "Transaction failed",
 			"destination_not_confirmed": "Your funds were not sent: OISY could not confirm the Liquidium account.",
+			"profile_with_other_wallets": "This Liquidium account is also linked to wallets other than your OISY wallet, and they could withdraw what you send. For your security, nothing was sent. Check its wallets on Liquidium.",
 			"select_supply_token": "Select token to supply",
 			"select_borrow_token": "Select token to borrow",
 			"select_withdraw_token": "Select token to withdraw",

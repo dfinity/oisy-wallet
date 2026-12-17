@@ -2970,6 +2970,7 @@
 			"action_withdraw": "提取",
 			"transaction_failed": "交易失败",
 			"destination_not_confirmed": "您的资金未发送：OISY 无法确认 Liquidium 账户。",
+			"profile_with_other_wallets": "",
 			"select_supply_token": "选择要提供的代币",
 			"select_borrow_token": "选择要借入的代币",
 			"select_withdraw_token": "选择要提取的代币",

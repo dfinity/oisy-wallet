@@ -2970,6 +2970,7 @@
 			"action_withdraw": "Rút tiền",
 			"transaction_failed": "Giao dịch thất bại",
 			"destination_not_confirmed": "Tiền của bạn chưa được gửi: OISY không thể xác nhận tài khoản Liquidium.",
+			"profile_with_other_wallets": "",
 			"select_supply_token": "Chọn token để cung cấp",
 			"select_borrow_token": "Chọn token để vay",
 			"select_withdraw_token": "Chọn token để rút",

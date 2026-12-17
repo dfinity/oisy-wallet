@@ -2510,6 +2510,7 @@ interface I18nLiquidium {
 		action_withdraw: string;
 		transaction_failed: string;
 		destination_not_confirmed: string;
+		profile_with_other_wallets: string;
 		select_supply_token: string;
 		select_borrow_token: string;
 		select_withdraw_token: string;

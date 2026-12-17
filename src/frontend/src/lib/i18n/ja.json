@@ -2970,6 +2970,7 @@
 			"action_withdraw": "引き出す",
 			"transaction_failed": "トランザクションが失敗しました",
 			"destination_not_confirmed": "資金は送信されませんでした。OISYがLiquidiumアカウントを確認できませんでした。",
+			"profile_with_other_wallets": "",
 			"select_supply_token": "供給するトークンを選択",
 			"select_borrow_token": "借り入れるトークンを選択",
 			"select_withdraw_token": "引き出すトークンを選択",

@@ -3,14 +3,18 @@ import {
 	getLiquidiumEthDepositAddress,
 	getLiquidiumWalletProfile,
 	liquidiumClient,
-	listLiquidiumPools
+	listLiquidiumPools,
+	listLiquidiumProfileWallets
 } from '$lib/api/liquidium.api';
 import type { LiquidiumLendingPool } from '$lib/canisters/liquidium-lending.canister';
 import { LIQUIDIUM_INFLOW_SUBACCOUNT_PURPOSES } from '$lib/constants/liquidium.constants';
 import { liquidiumWalletAdapter } from '$lib/services/liquidium-wallet-adapter.services';
 import { i18n } from '$lib/stores/i18n.store';
 import { liquidiumStore } from '$lib/stores/liquidium.store';
-import { LiquidiumDestinationNotConfirmedError } from '$lib/types/errors';
+import {
+	LiquidiumDestinationNotConfirmedError,
+	LiquidiumProfileWithOtherWalletsError
+} from '$lib/types/errors';
 import type { NullishIdentity } from '$lib/types/identity';
 import { consoleError } from '$lib/utils/console.utils';
 import {
@@ -73,6 +77,31 @@ const isListedLiquidiumPool = ({
 		({ principal, asset: [poolAsset] }) =>
 			principal.toText() === poolId && nonNullish(poolAsset) && asset in poolAsset
 	);
+
+// A profile OISY creates has the user's Ethereum address as its only wallet, and OISY never links
+// another one to it. Any other wallet was linked outside OISY, and Liquidium lets every wallet of a
+// profile withdraw what the profile holds.
+const isOwnLiquidiumProfile = async ({
+	identity,
+	profileId,
+	ethAddress
+}: {
+	identity: Identity;
+	profileId: Principal;
+	ethAddress: EthAddress;
+}): Promise<boolean> => {
+	const wallets = await listLiquidiumProfileWallets({ identity, profileId });
+
+	return (
+		wallets.length > 0 &&
+		wallets.every(
+			({ chain: [chain], address }) =>
+				nonNullish(chain) &&
+				Chain.ETH in chain.Wallet &&
+				address.toLowerCase() === ethAddress.toLowerCase()
+		)
+	);
+};
 
 const destinationNotConfirmed = (reason: string): LiquidiumDestinationNotConfirmedError => {
 	consoleError(reason);
@@ -140,7 +169,9 @@ const assertLiquidiumEthDepositAddress = async ({
  *
  * The Liquidium client works out where the funds go from query answers, each given by a single node,
  * and nothing after the review checks that destination again. So OISY first reads what decides it
- * with certified calls, answered by the subnet as a whole: the profile and the pool. On Ethereum,
+ * with certified calls, answered by the subnet as a whole: the profile and the pool. The profile must
+ * have the user's Ethereum address as its only wallet, since every wallet of it can withdraw what it
+ * holds. On Ethereum,
  * where the destination is an address the deposit canister gives, it then reads that address
  * certified too and refuses one that differs.
  */
@@ -166,6 +197,18 @@ export const loadLiquidiumSupplyFlow = async ({
 
 	if (!isListedLiquidiumPool({ pools, poolId, asset })) {
 		throw destinationNotConfirmed(`Liquidium lists no ${asset} pool ${poolId}`);
+	}
+
+	if (
+		!(await isOwnLiquidiumProfile({
+			identity,
+			profileId: Principal.fromText(profileId),
+			ethAddress
+		}))
+	) {
+		throw new LiquidiumProfileWithOtherWalletsError(
+			get(i18n).liquidium.text.profile_with_other_wallets
+		);
 	}
 
 	const flow = await liquidiumClient({ identity }).lending.supply({
@@ -248,7 +291,8 @@ export const loadLiquidium = async ({
  * listed pools are first looked up with a query, so a deposit to any other account is told apart
  * without waiting for the certified reads. `undefined` when the owner is not the Liquidium pool of
  * that ck token's asset (a pool holds the ck token of its own asset, as ckUSDT for USDT), the address
- * has no profile, or the subaccount credits another.
+ * has no profile, the subaccount credits another, or the profile has other wallets too, which OISY's
+ * own supply would not pay into either.
  */
 export const loadLiquidiumInflowPool = async ({
 	identity,
@@ -285,5 +329,9 @@ export const loadLiquidiumInflowPool = async ({
 		return;
 	}
 
-	return isLiquidiumInflowSubaccount({ subaccount, profileId }) ? pool : undefined;
+	if (!isLiquidiumInflowSubaccount({ subaccount, profileId })) {
+		return;
+	}
+
+	return (await isOwnLiquidiumProfile({ identity, profileId, ethAddress })) ? pool : undefined;
 };

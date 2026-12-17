@@ -2970,6 +2970,7 @@
 			"action_withdraw": "Preleva",
 			"transaction_failed": "Transazione non riuscita",
 			"destination_not_confirmed": "I tuoi fondi non sono stati inviati: OISY non ha potuto confermare l'account Liquidium.",
+			"profile_with_other_wallets": "",
 			"select_supply_token": "Seleziona il token da fornire",
 			"select_borrow_token": "Seleziona il token da prendere in prestito",
 			"select_withdraw_token": "Seleziona il token da prelevare",

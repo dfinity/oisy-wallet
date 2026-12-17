@@ -2970,6 +2970,7 @@
 			"action_withdraw": "Retirer",
 			"transaction_failed": "La transaction a échoué",
 			"destination_not_confirmed": "Vos fonds n'ont pas été envoyés : OISY n'a pas pu confirmer le compte Liquidium.",
+			"profile_with_other_wallets": "",
 			"select_supply_token": "Sélectionnez le token à fournir",
 			"select_borrow_token": "Sélectionnez le token à emprunter",
 			"select_withdraw_token": "Sélectionnez le token à retirer",

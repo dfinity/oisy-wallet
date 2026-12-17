@@ -2970,6 +2970,7 @@
 			"action_withdraw": "",
 			"transaction_failed": "",
 			"destination_not_confirmed": "",
+			"profile_with_other_wallets": "",
 			"select_supply_token": "",
 			"select_borrow_token": "",
 			"select_withdraw_token": "",
