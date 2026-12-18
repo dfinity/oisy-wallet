@@ -209,12 +209,12 @@
 				messageSummary,
 				parties,
 				unreadPrograms,
+				durableNonce,
 				rentExemptMinimum,
 				opensAccountBeyondRent,
 				keepsBatchWhole,
 				signsForMultisig,
 				paysAccountOthersCanClose,
-				durableNonce,
 				feePaidByOthers
 			} = await decodeService({
 				base64EncodedTransactionMessage: data,
