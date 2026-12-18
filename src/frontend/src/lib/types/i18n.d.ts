@@ -1725,6 +1725,8 @@ interface I18nWallet_connect {
 		invalid_typed_data: string;
 		unreviewable_typed_data: string;
 		unreviewable_typed_data_witness: string;
+		liquidium_message: string;
+		liquidium_message_acknowledge: string;
 		unsigned_typed_data_keys: string;
 		tab_summary: string;
 		tab_raw_data: string;
@@ -1850,6 +1852,7 @@ interface I18nWallet_connect {
 		unreviewed_not_described_by_simulation: string;
 		unread_programs_unconfirmed: string;
 		unexplained_request_unconfirmed: string;
+		liquidium_message_unconfirmed: string;
 		sol_transaction_as_message: string;
 		request_not_defined: string;
 		unexpected_processing_request: string;
@@ -2510,6 +2513,7 @@ interface I18nLiquidium {
 		action_withdraw: string;
 		transaction_failed: string;
 		destination_not_confirmed: string;
+		profile_with_other_wallets: string;
 		select_supply_token: string;
 		select_borrow_token: string;
 		select_withdraw_token: string;

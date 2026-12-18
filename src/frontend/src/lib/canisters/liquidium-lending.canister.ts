@@ -14,13 +14,22 @@ export interface LiquidiumLendingPool {
 	asset: [] | [LiquidiumLendingAsset];
 }
 
+type LiquidiumLendingWalletChain = { BTC: null } | { ETH: null } | { ICP: null } | { SOL: null };
+
+export interface LiquidiumLendingWallet {
+	// Not an option on the canister: a chain this type does not list yet decodes as none.
+	chain: [] | [{ Wallet: LiquidiumLendingWalletChain }];
+	address: string;
+}
+
 export interface LiquidiumLendingService {
+	get_profile_wallets: ActorMethod<[Principal], LiquidiumLendingWallet[]>;
 	get_wallet_profile: ActorMethod<[string], [] | [Principal]>;
 	list_pools: ActorMethod<[], LiquidiumLendingPool[]>;
 }
 
-// Only the two reads OISY makes itself, and of a pool only its principal and asset: Candid leaves out
-// the other fields when decoding. The canister marks both methods as queries; called as update calls
+// Only the reads OISY makes itself, and of a pool only its principal and asset: Candid leaves out
+// the other fields when decoding. The canister marks these methods as queries; called as update calls
 // they are answered by the subnet as a whole, which the canister allows for any caller but the
 // anonymous one.
 export const liquidiumLendingIdlFactory =
@@ -37,7 +46,20 @@ export const liquidiumLendingIdlFactory =
 
 		const Pool = IDL.Record({ principal: IDL.Principal, asset: IDL.Opt(Asset) });
 
+		const WalletChain = IDL.Variant({
+			BTC: IDL.Null,
+			ETH: IDL.Null,
+			ICP: IDL.Null,
+			SOL: IDL.Null
+		});
+
+		const Wallet = IDL.Record({
+			chain: IDL.Opt(IDL.Variant({ Wallet: WalletChain })),
+			address: IDL.Text
+		});
+
 		return IDL.Service({
+			get_profile_wallets: IDL.Func([IDL.Principal], [IDL.Vec(Wallet)], annotations),
 			get_wallet_profile: IDL.Func([IDL.Text], [IDL.Opt(IDL.Principal)], annotations),
 			list_pools: IDL.Func([], [IDL.Vec(Pool)], annotations)
 		});
@@ -71,6 +93,20 @@ export class LiquidiumLendingCanister extends Canister<LiquidiumLendingService> 
 		const { get_wallet_profile } = this.caller({ certified });
 
 		return fromNullable(await get_wallet_profile(account));
+	};
+
+	/**
+	 * The wallets linked to a profile.
+	 *
+	 * Certified by default: a supply or repayment goes only to a profile whose one wallet is the user's.
+	 */
+	getProfileWallets = ({
+		profileId,
+		certified = true
+	}: { profileId: Principal } & QueryParams): Promise<LiquidiumLendingWallet[]> => {
+		const { get_profile_wallets } = this.caller({ certified });
+
+		return get_profile_wallets(profileId);
 	};
 
 	/**
