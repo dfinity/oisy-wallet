@@ -87,6 +87,17 @@ describe('SwapTokensList', () => {
 		expect(getByTestId(MODAL_TOKENS_LIST)).toBeInTheDocument();
 	});
 
+	// Wrapped in a plain block, the list grows to full height on a phone: it stops scrolling and Back
+	// ends up below the last token.
+	it('should leave the layout of the list to the modal', () => {
+		const { getByTestId } = render(SwapTokensList, {
+			props,
+			context: mockContext()
+		});
+
+		expect(getByTestId(MODAL_TOKENS_LIST).parentElement).toHaveClass('contents');
+	});
+
 	it('renders tokens list on the destination side without a source', () => {
 		const { getByTestId } = render(SwapTokensList, {
 			props: destinationProps,
