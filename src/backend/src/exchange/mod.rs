@@ -331,8 +331,10 @@ fn take_in_turn(
     let mut in_turn = BTreeSet::new();
     take_from_round(round, &mut in_turn, budget);
     if in_turn.len() < budget {
+        let previous_round_tail = in_turn.clone();
         *round = custom.difference(&in_turn).cloned().collect();
         take_from_round(round, &mut in_turn, budget);
+        round.extend(previous_round_tail);
     }
 
     taken.extend(in_turn);
@@ -1268,6 +1270,25 @@ mod tests {
             [100, 110, 180, 190].map(token).to_vec(),
             "the round ends with the last two, then a new round of every token due starts"
         );
+    }
+
+    #[test]
+    fn take_in_turn_gives_every_token_the_same_share_over_several_rounds() {
+        // 600 tokens stay due; six refreshes of 500 take each of them five times.
+        let custom = refresh_candidates(custom_tokens(600), false);
+        let mut round = BTreeSet::new();
+        let mut taken_count: std::collections::BTreeMap<StoredTokenId, u32> =
+            std::collections::BTreeMap::new();
+
+        for _ in 0..6 {
+            for token_id in take_in_turn(custom.clone(), &mut round, 500) {
+                *taken_count.entry(token_id).or_default() += 1;
+            }
+        }
+
+        let counts: BTreeSet<u32> = taken_count.values().copied().collect();
+        assert_eq!(taken_count.len(), 600);
+        assert_eq!(counts, BTreeSet::from([5]));
     }
 
     #[test]
