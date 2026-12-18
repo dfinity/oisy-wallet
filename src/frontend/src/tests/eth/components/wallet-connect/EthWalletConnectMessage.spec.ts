@@ -365,7 +365,7 @@ describe('EthWalletConnectMessage', () => {
 						...request.params,
 						request: {
 							method: 'personal_sign',
-							params: ['0xdeadbeef', '0xf2e508d5b8f44f08bd81c7d19e9f1f5277e31f95']
+							params: ['0x48656c6c6f', '0xf2e508d5b8f44f08bd81c7d19e9f1f5277e31f95']
 						}
 					}
 				} as WalletKitTypes.SessionRequest
@@ -819,6 +819,90 @@ describe('EthWalletConnectMessage', () => {
 		});
 
 		expect(queryByTestId('wallet-connect-unsigned-typed-data-info')).not.toBeInTheDocument();
+	});
+
+	it('should not render the message format warning by default', () => {
+		const { queryByTestId } = render(EthWalletConnectMessage, {
+			props: {
+				request
+			}
+		});
+
+		expect(queryByTestId('wallet-connect-invalid-sign-message-warning')).not.toBeInTheDocument();
+	});
+
+	it('should render the message format warning when invalidSignMessage is true', () => {
+		const { getByTestId, getByText } = render(EthWalletConnectMessage, {
+			props: {
+				request,
+				invalidSignMessage: true
+			}
+		});
+
+		expect(getByTestId('wallet-connect-invalid-sign-message-warning')).toBeInTheDocument();
+		expect(getByText(en.wallet_connect.text.invalid_sign_message)).toBeInTheDocument();
+	});
+
+	it('should state a raw message on the summary, where Approve is', () => {
+		const newRequest: WalletKitTypes.SessionRequest = {
+			...request,
+			params: {
+				...request.params,
+				request: {
+					method: SESSION_REQUEST_PERSONAL_SIGN,
+					params: [
+						hexlify(toUtf8Bytes('Sign in to Example\nNonce: 42')),
+						'0xf2e508d5b8f44f08bd81c7d19e9f1f5277e31f95'
+					]
+				}
+			}
+		} as WalletKitTypes.SessionRequest;
+
+		const { getByText, getByTestId } = render(EthWalletConnectMessage, {
+			props: {
+				request: newRequest
+			}
+		});
+
+		expect(getByText(en.wallet_connect.text.method)).toBeInTheDocument();
+		expect(getByText(en.wallet_connect.text.message)).toBeInTheDocument();
+		expect(getByTestId('wallet-connect-message').textContent).toBe('Sign in to Example\nNonce: 42');
+	});
+
+	it('should state no message on the summary of typed data, which the rows describe', () => {
+		const { queryByText, queryByTestId } = render(EthWalletConnectMessage, {
+			props: {
+				request
+			}
+		});
+
+		expect(queryByText(en.wallet_connect.text.message)).not.toBeInTheDocument();
+		expect(queryByTestId('wallet-connect-message')).not.toBeInTheDocument();
+	});
+
+	it('should state an empty message for a raw-message request that carries nothing but addresses', () => {
+		const newRequest: WalletKitTypes.SessionRequest = {
+			...request,
+			params: {
+				...request.params,
+				request: {
+					method: SESSION_REQUEST_PERSONAL_SIGN,
+					params: [
+						'0x96329840d29ab4ac4A324cA0B01F64EAE7aA7a6a',
+						'0xf2e508d5b8f44f08bd81c7d19e9f1f5277e31f95'
+					]
+				}
+			}
+		} as WalletKitTypes.SessionRequest;
+
+		const { getByTestId } = render(EthWalletConnectMessage, {
+			props: {
+				request: newRequest,
+				invalidSignMessage: true
+			}
+		});
+
+		expect(getByTestId('wallet-connect-message').textContent).toBe('');
 	});
 
 	it('should render a typed-data payload sent through personal_sign as a raw message', async () => {

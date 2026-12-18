@@ -1491,6 +1491,35 @@ export const hasInvalidTypedData = ({
 	}
 };
 
+// `0x` followed by an even number of hex digits, the one form the review and the signer decode alike.
+const SIGN_MESSAGE_HEX = /^0x(?:[0-9a-fA-F]{2})*$/;
+
+/**
+ * Whether a raw-message request (`personal_sign`, `eth_sign`) carries its message in a form OISY
+ * does not sign: anything but `0x` followed by an even number of hex digits.
+ *
+ * The signer hex-decodes whatever string it is handed, with or without the prefix, while the
+ * review decodes a `0x` payload only and shows any other string as it is. Held to the one form
+ * both read the same way, the text the review shows is the text that is signed.
+ *
+ * Returns `false` for typed-data methods, which carry no raw message.
+ */
+export const hasInvalidSignMessage = ({
+	method,
+	params
+}: {
+	method: string;
+	params: string[];
+}): boolean => {
+	if (isEthSignTypedDataMethod(method)) {
+		return false;
+	}
+
+	const message: string | undefined = getSignParamsMessageHex(params);
+
+	return typeof message !== 'string' || !SIGN_MESSAGE_HEX.test(message);
+};
+
 export const convertHexToUtf8 = (value: string): string => {
 	if (isHexString(value)) {
 		try {
