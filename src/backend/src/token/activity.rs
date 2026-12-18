@@ -19,9 +19,9 @@ pub(crate) const TOKEN_ACTIVITY_RETENTION_SEC: u64 = 30 * 60;
 
 /// Most tokens `token_activity` holds at once.
 ///
-/// Every refresh prices each token held here, 50 to a `CoinGecko` lookup on each platform, so this
-/// keeps a refresh within about 40 lookups besides the native tokens, and keeps eviction within
-/// as many entries.
+/// The tokens held here take turns in the price refresh, which asks for at most 500 custom tokens
+/// at a time (`exchange::MAX_CUSTOM_TOKENS_PER_REFRESH`), so this keeps each token's wait to a
+/// few refreshes and eviction within as many entries.
 pub(crate) const MAX_TOKEN_ACTIVITY_ENTRIES: u64 = 2_000;
 
 /// Records `token_id` as active at `timestamp`, and returns whether it did.
