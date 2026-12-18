@@ -139,13 +139,13 @@ describe('decodeQrCode', () => {
 		});
 
 		it.each(['1.5', '0.5e0', '1e78'])(
-			'should keep the destination but fill in no amount for the value %s',
+			'should keep the destination and clear the amount for the value %s',
 			(value) => {
-				expect(decodeValue(value)).toEqual({
+				expect(decodeValue(value)).toStrictEqual({
 					status: 'success',
 					destination,
 					symbol: token.symbol,
-					amount: undefined
+					amount: null
 				});
 			}
 		);
@@ -195,7 +195,7 @@ describe('decodeQrCode', () => {
 		it('should not take the amount of a transfer from value', () => {
 			mockDecodeQrCodeUrn.mockReturnValue(transferPayment({ value: '1000000' }));
 
-			expect(decodeQrCode({ status: 'success', code: urn, ...erc20Props })).toEqual({
+			expect(decodeQrCode({ status: 'success', code: urn, ...erc20Props })).toStrictEqual({
 				status: 'success',
 				destination: mockEthAddress3,
 				symbol: sixDecimalsToken.symbol,
@@ -277,16 +277,16 @@ describe('decodeQrCode', () => {
 				expect(sentRawAmount({ amount: `${response.amount}`, multiplier })).toBe(1_000_000n);
 			});
 
-			it('should keep the destination but fill in no amount while the multiplier is not read', () => {
+			it('should keep the destination and clear the amount while the multiplier is not read', () => {
 				mockDecodeQrCodeUrn.mockReturnValue(transferPayment({ uint256: '1000000' }));
 
 				expect(
 					decodeQrCode({ status: 'success', code: urn, ...erc20Props, scaledUiAmounts: {} })
-				).toEqual({
+				).toStrictEqual({
 					status: 'success',
 					destination: mockEthAddress3,
 					symbol: sixDecimalsToken.symbol,
-					amount: undefined
+					amount: null
 				});
 			});
 		});

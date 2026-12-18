@@ -7,7 +7,8 @@ export type QrStatus = 'success' | 'cancelled' | 'token_incompatible';
 export type QrResponse = {
 	status: QrStatus;
 	destination?: string;
-	amount?: Amount;
+	// `null`: the code states an amount the form cannot take, so the amount typed before is cleared.
+	amount?: Amount | null;
 } & Partial<Pick<TokenMetadata, 'symbol'>>;
 
 export const URN_NUMERIC_PARAMS = ['amount'] as const;

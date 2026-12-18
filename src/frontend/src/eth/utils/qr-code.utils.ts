@@ -172,19 +172,30 @@ export const decodeQrCode = ({
 	// Both `value` (ETH) and `uint256` (ERC-20) count the token's smallest unit. The amount keeps
 	// every digit, so the send asks for exactly what the code states; a code whose number is not a
 	// whole count of that unit leaves the amount for the user to enter.
-	const smallestUnits = parseEip681Integer(functionName === 'transfer' ? uint256 : value);
+	const statedAmount = functionName === 'transfer' ? uint256 : value;
+
+	const smallestUnits = parseEip681Integer(statedAmount);
 
 	const sendUnits = nonNullish(smallestUnits)
 		? toSendUnits({ amount: smallestUnits, token, scaledUiAmounts })
 		: undefined;
 
-	const amount = nonNullish(sendUnits)
-		? formatToken({
-				value: sendUnits,
-				unitName: token.decimals,
-				displayDecimals: token.decimals
-			})
-		: undefined;
+	if (isNullish(sendUnits)) {
+		// `null` clears an amount typed before the scan, so that it never stays next to the destination
+		// of a code that asks for another amount. A code with no amount keeps it.
+		return {
+			status: 'success',
+			destination,
+			symbol: token.symbol,
+			amount: isNullish(statedAmount) ? undefined : null
+		};
+	}
+
+	const amount = formatToken({
+		value: sendUnits,
+		unitName: token.decimals,
+		displayDecimals: token.decimals
+	});
 
 	return { status: 'success', destination, symbol: token.symbol, amount };
 };
