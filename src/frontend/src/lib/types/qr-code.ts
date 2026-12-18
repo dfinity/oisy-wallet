@@ -19,8 +19,9 @@ export const URN_STRING_PARAMS = ['address', 'to'] as const;
 // than a JavaScript number holds exactly: they stay strings until converted with the token's decimals.
 export const URN_EIP681_NUMBER_PARAMS = ['value', 'uint256'] as const;
 
-// EIP-681 writes numbers in decimal, optionally with an exponent, e.g. `value=2.014e18`.
-const EIP681_NUMBER_REGEX = /^(\d+|\d*\.\d+)([eE]\d+)?$/;
+// EIP-681 writes numbers in decimal, optionally with a leading `+` and an exponent, e.g.
+// `value=2.014e18`.
+const EIP681_NUMBER_REGEX = /^\+?(\d+|\d*\.\d+)([eE]\d+)?$/;
 
 const DecodedUrnBaseSchema = z.object({
 	prefix: z.string(),

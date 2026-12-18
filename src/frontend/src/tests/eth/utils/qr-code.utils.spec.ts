@@ -128,6 +128,7 @@ describe('decodeQrCode', () => {
 			{ value: '123456789123456789', expected: '0.123456789123456789' },
 			{ value: '1', expected: '0.000000000000000001' },
 			{ value: '2.014e18', expected: '2.014' },
+			{ value: '+1234500000000000', expected: '0.0012345' },
 			{ value: '0', expected: '0' }
 		])('should convert the value $value wei exactly to $expected ETH', ({ value, expected }) => {
 			expect(decodeValue(value)).toEqual({

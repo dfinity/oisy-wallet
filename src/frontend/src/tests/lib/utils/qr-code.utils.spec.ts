@@ -240,6 +240,12 @@ describe('decodeUrn', () => {
 
 				expect(result?.value).toBe('2.014e18');
 			});
+
+			it('should keep a value written with a leading plus sign', () => {
+				const result = decodeQrCodeUrn({ urn: `ethereum:${validAddress}@1?value=%2B1000000` });
+
+				expect(result?.value).toBe('+1000000');
+			});
 		});
 
 		describe('edge cases', () => {
