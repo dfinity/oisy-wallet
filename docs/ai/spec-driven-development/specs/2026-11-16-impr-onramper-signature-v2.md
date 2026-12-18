@@ -111,9 +111,9 @@ This replaces "the lists load while the backend signs" from the imported-tokens 
   included. Controllers set, replace or clear it, and can read the public key back to send it to
   OnRamper and to check which key an environment holds.
 - The key survives backend upgrades, like the V1 secret.
-- On `ic` the key goes in through governance, as the V1 secret does. The key is part of that
-  proposal, so whoever can read the proposal can read the key. The V1 secret is exposed the same
-  way today. On `beta`, a personal controller sets it with the script, as on staging.
+- On `ic` the key goes in through governance, as the V1 secret does, with an Orbit request. The
+  request shows only a checksum of the argument, not the key. On `beta`, a personal controller sets
+  it with the script, as on staging.
 - A pair is created with `openssl genpkey -algorithm ED25519`, as OnRamper documents. The public key
   goes to OnRamper in PEM.
 
