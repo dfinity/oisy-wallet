@@ -21,6 +21,7 @@ import {
 	solAppAccountCost,
 	solAtaFee,
 	solClosesPayOthers,
+	solPaysWalletFromOthers,
 	solTransactionTokenAddresses,
 	solWalletLamportsStated
 } from '$sol/utils/sol-transaction-summary.utils';
@@ -719,6 +720,165 @@ describe('sol-transaction-summary.utils', () => {
 
 		it('should know nothing of a close whose destination nobody read', () => {
 			expect(stated([{ kind: 'closeTokenAccount', returned: 2_039_280n }])).toBeUndefined();
+		});
+	});
+
+	describe('solPaysWalletFromOthers', () => {
+		const WALLET = mockSolAddress;
+		const RESERVE = 2_039_280n;
+
+		const pays = ({
+			instructions,
+			reserveOf = () => RESERVE
+		}: {
+			instructions: SolInstructionSummary[];
+			reserveOf?: (account: SolAddress) => bigint | undefined;
+		}) => solPaysWalletFromOthers({ instructions, userAddress: WALLET, reserveOf });
+
+		const close = (returned?: bigint): SolInstructionSummary => ({
+			kind: 'closeTokenAccount',
+			account: mockAtaAddress,
+			...(nonNullish(returned) && { returned }),
+			ownAccount: false,
+			counterparty: WALLET,
+			own: true
+		});
+
+		// Everything above the rent can leave the account before the transaction runs.
+		it('should flag a close of somebody else’s account paying the wallet more than its rent', () => {
+			expect(pays({ instructions: [close(RESERVE + 1n)] })).toBeTruthy();
+		});
+
+		// The rent stays for as long as the account is open: an application handing back an escrow's
+		// rent as it closes it.
+		it('should leave alone a close paying the wallet no more than its rent', () => {
+			expect(pays({ instructions: [close(RESERVE)] })).toBeFalsy();
+		});
+
+		it('should hold a close to the rent of the account that closes', () => {
+			const reserveOf = (account: SolAddress) =>
+				account === mockAtaAddress ? 2_074_080n : RESERVE;
+
+			expect(pays({ instructions: [close(2_074_080n)], reserveOf })).toBeFalsy();
+			expect(pays({ instructions: [close(2_074_081n)], reserveOf })).toBeTruthy();
+		});
+
+		it('should flag a close whose payout nobody read', () => {
+			expect(pays({ instructions: [close()] })).toBeTruthy();
+		});
+
+		it('should flag a close of an account whose rent nobody read', () => {
+			expect(pays({ instructions: [close(RESERVE)], reserveOf: () => undefined })).toBeTruthy();
+		});
+
+		it('should leave alone a close of the user’s own account', () => {
+			const { ownAccount: _, ...own } = close(RESERVE + 1_000_000n);
+
+			expect(pays({ instructions: [own] })).toBeFalsy();
+		});
+
+		it('should leave alone a close of somebody else’s account paying somebody else', () => {
+			expect(
+				pays({
+					instructions: [
+						{ ...close(RESERVE + 1_000_000n), counterparty: mockSolAddress2, own: false }
+					]
+				})
+			).toBeFalsy();
+		});
+
+		it('should flag an unwrap paying the wallet out of somebody else’s account', () => {
+			expect(
+				pays({
+					instructions: [
+						{
+							kind: 'receive',
+							amount: 5_000n,
+							tokenAddress: WSOL_TOKEN.address,
+							counterparty: mockSolAddress3,
+							own: false,
+							unwrapsToWallet: true
+						}
+					]
+				})
+			).toBeTruthy();
+		});
+
+		it('should leave alone an unwrap paying the wallet out of the user’s own account', () => {
+			expect(
+				pays({
+					instructions: [
+						{
+							kind: 'send',
+							amount: 5_000n,
+							tokenAddress: WSOL_TOKEN.address,
+							counterparty: WALLET,
+							own: true,
+							unwrapsToWallet: true
+						}
+					]
+				})
+			).toBeFalsy();
+		});
+
+		it('should flag excess lamports paid to the wallet out of somebody else’s account', () => {
+			expect(
+				pays({
+					instructions: [
+						{ kind: 'receive', withdrawsExcess: true, counterparty: mockSolAddress3, own: false }
+					]
+				})
+			).toBeTruthy();
+		});
+
+		it('should leave alone excess lamports paid to the wallet out of the user’s own account', () => {
+			expect(
+				pays({
+					instructions: [
+						{ kind: 'receive', withdrawsExcess: true, counterparty: mockAtaAddress, own: true }
+					]
+				})
+			).toBeFalsy();
+		});
+
+		it('should read the lines an instruction holds', () => {
+			expect(
+				pays({ instructions: [{ kind: 'route', children: [close(RESERVE + 1n)] }] })
+			).toBeTruthy();
+		});
+
+		// The mapper itself, on a wrapped SOL account somebody else holds, closed into the wallet.
+		describe('with the lines the mapper reads', () => {
+			const theirs = mockAtaAddress2;
+
+			const closing = (wrapped: bigint) =>
+				mapSolInstructionSummaries({
+					instructions: [
+						{
+							program: 'spl-token',
+							programId: 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA',
+							parsed: {
+								type: 'closeAccount',
+								info: { account: theirs, destination: WALLET, owner: mockSolAddress2 }
+							}
+						}
+					],
+					ownedAddresses: [WALLET],
+					userAddress: WALLET,
+					accountHolders: { [theirs]: mockSolAddress2 },
+					accountMintsBefore: { [theirs]: WSOL_TOKEN.address },
+					accountLamports: { [theirs]: RESERVE + wrapped },
+					accountTokenAmounts: { [theirs]: wrapped },
+					rentExemptMinimum: RESERVE
+				});
+
+			it('should flag a funded wrapped SOL account somebody else holds closing into the wallet', () => {
+				expect(pays({ instructions: closing(1_000_000_000n) })).toBeTruthy();
+			});
+
+			it('should leave alone an empty one handing back its rent', () => {
+				expect(pays({ instructions: closing(ZERO) })).toBeFalsy();
+			});
 		});
 	});
 
