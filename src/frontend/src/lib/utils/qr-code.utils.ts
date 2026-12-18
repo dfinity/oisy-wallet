@@ -1,5 +1,6 @@
 import {
 	DecodedUrnSchema,
+	URN_EIP681_NUMBER_PARAMS,
 	URN_NUMERIC_PARAMS,
 	URN_STRING_PARAMS,
 	type DecodedUrn,
@@ -41,7 +42,7 @@ export const decodeQrCodeUrn = ({ urn }: { urn: string }): DecodedUrn | undefine
 			return { [key]: parseFloat(value) };
 		}
 
-		if ((URN_STRING_PARAMS as readonly string[]).includes(key)) {
+		if (([...URN_STRING_PARAMS, ...URN_EIP681_NUMBER_PARAMS] as readonly string[]).includes(key)) {
 			return { [key]: value };
 		}
 

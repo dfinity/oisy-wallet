@@ -661,7 +661,7 @@ describe('open-crypto-pay.service', () => {
 			vi.mocked(decodeQrCodeUrn).mockReturnValue({
 				prefix: 'ethereum',
 				destination: '0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
-				value: 1000000000000,
+				value: '1000000000000',
 				ethereumChainId: '1'
 			});
 
@@ -698,7 +698,7 @@ describe('open-crypto-pay.service', () => {
 			vi.mocked(decodeQrCodeUrn).mockReturnValue({
 				prefix: 'ethereum',
 				destination: '0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
-				value: 1000000000000,
+				value: '1000000000000',
 				ethereumChainId: '1'
 			});
 
@@ -730,7 +730,7 @@ describe('open-crypto-pay.service', () => {
 			vi.mocked(decodeQrCodeUrn).mockReturnValue({
 				prefix: 'ethereum',
 				destination: '0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
-				value: 1000000000000,
+				value: '1000000000000',
 				ethereumChainId: '1'
 			});
 
@@ -764,7 +764,7 @@ describe('open-crypto-pay.service', () => {
 			vi.mocked(decodeQrCodeUrn).mockReturnValue({
 				prefix: 'ethereum',
 				destination: '0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
-				value: 1000000000000,
+				value: '1000000000000',
 				ethereumChainId: '1'
 			});
 
@@ -800,7 +800,7 @@ describe('open-crypto-pay.service', () => {
 			vi.mocked(decodeQrCodeUrn).mockReturnValue({
 				prefix: 'ethereum',
 				destination: '0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
-				value: 1000000000000,
+				value: '1000000000000',
 				ethereumChainId: '1'
 			});
 
@@ -854,7 +854,7 @@ describe('open-crypto-pay.service', () => {
 			vi.mocked(decodeQrCodeUrn).mockReturnValue({
 				prefix: 'ethereum',
 				destination: '0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
-				value: 1000000000000,
+				value: '1000000000000',
 				ethereumChainId: '1'
 			});
 

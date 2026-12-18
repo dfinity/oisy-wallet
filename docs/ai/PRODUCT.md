@@ -469,6 +469,10 @@ A send of ICP or an ICRC token gives its transfer a creation time, which the led
 
 The AI assistant picks the token to send from every enabled network, whichever network the navigation has selected. Its send review names that token's network, and for a token on Ethereum or an EVM network the transaction is built and signed for that network, with the fee paid in its native token. Send stays disabled if the network a send is prepared for is not the token's own.
 
+### Payment codes scanned on Ethereum
+
+On Ethereum, the QR scanner of the address step also reads payment codes in the EIP-681 form, for ETH (`ethereum:<address>?value=…`) and for an ERC-20 token (`ethereum:<token contract>/transfer?address=…&uint256=…`). A code for another token than the one being sent is turned down with a message. The amount in such a code counts the token's smallest unit (wei for ETH, a millionth of a USDC for USDC), so OISY divides it by the token's decimals and fills in exactly that amount, every digit kept: `uint256=1000000` in a USDC code fills in 1 USDC. A number written with an exponent (`value=2.014e18`) or a leading `+` counts the same way. When the number is not a whole count of the smallest unit, the address is still filled in and the amount is left for the user to enter, an amount typed before the scan cleared: a payment code never fills in an amount it does not state. For an ERC-20 with a scaled UI amount (see [EVM tokens with a scaled amount](#evm-tokens-with-a-scaled-amount)), the amount is filled in in the token's scaled terms, so the send moves the raw amount the code states, or less where the scaled terms cannot state it exactly, except that an amount equal to the whole balance shown sends the whole raw balance, as a typed one does; until the token's multiplier is read, the amount is left for the user to enter in the same way.
+
 ---
 
 ## Pay with a scanned code
