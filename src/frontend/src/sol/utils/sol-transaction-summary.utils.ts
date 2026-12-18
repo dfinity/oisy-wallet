@@ -483,8 +483,7 @@ export const solWalletLamportsStated = ({
  * Between the review and the transaction running, the account's holder can take all of that out
  * except the rent a token account keeps while it is open. The same message then pays the wallet
  * less, while what it sends out stays as stated, and nothing the review shows would differ: the run
- * read the account as it stood. Beside a send of the same amount, such a payout reads as the wallet
- * not changing at all.
+ * read the account as it stood.
  *
  * A close that returns no more than its account's rent is left alone: an application closing an
  * escrow it held and handing its rent to the user is how many cancellations end, and that rent stays
