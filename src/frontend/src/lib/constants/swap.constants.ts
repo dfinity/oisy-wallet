@@ -271,8 +271,7 @@ export const swapProvidersDetails: Partial<Record<SwapProvider, SwapProvidersCon
 	[SwapProvider.RIFT]: {
 		website: 'https://rift.trade',
 		name: 'Rift',
-		// TODO: replace with Rift's official logo
-		logo: '/images/dapps/rift-logo.svg'
+		logo: '/images/dapps/rift-logo.webp'
 	}
 };
 
