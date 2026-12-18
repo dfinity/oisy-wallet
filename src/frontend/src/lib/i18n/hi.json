@@ -15,9 +15,9 @@
 		},
 		"cards": {
 			"liquidium": {
-				"title": "",
-				"description": "",
-				"action": ""
+				"title": "Liquidium",
+				"description": "अपने जमा किए गए कोलैटरल के बदले USDC, USDT, BTC या SOL उधार लें।",
+				"action": "उधार लें"
 			}
 		},
 		"provider_unavailable": {
@@ -555,9 +555,9 @@
 				"description": ""
 			},
 			"liquidium": {
-				"name": "",
-				"one_liner": "",
-				"description": ""
+				"name": "Liquidium",
+				"one_liner": "USDT के बदले नेटिव Bitcoin और Solana उधार लें और उधार दें।",
+				"description": "Liquidium एक विकेंद्रीकृत क्रॉस-चेन लेंडिंग प्रोटोकॉल है। यह Bitcoin, Ethereum, Internet Computer और Solana को सपोर्ट करता है, साथ ही Ethereum पर USDC और USDT को भी। पारंपरिक DeFi प्रोटोकॉल के विपरीत, Liquidium आपको एक चेन पर कोलैटरल का उपयोग करके दूसरी चेन पर उधार लेने देता है, बिना केंद्रीकृत ब्रिज या रैप्ड टोकन के। Chain Fusion पर्दे के पीछे क्रॉस-चेन ऑपरेशन को सुरक्षित रूप से संभालता है।"
 			},
 			"icpindex": {
 				"name": "",
@@ -1220,6 +1220,7 @@
 			"no_pending_bitcoin_transaction": "लंबित Bitcoin लेनदेन लोड करते समय एक त्रुटि हुई। कृपया बाद में पुनः प्रयास करें।",
 			"unexpected_utxos_fee": "लेनदेन शुल्क की गणना करते समय कुछ गलत हो गया।",
 			"unable_to_retrieve_amount": "n/a (प्राप्त करने में असमर्थ)",
+			"scaled_ui_amount_unreadable": "$symbol की राशि उसके कॉन्ट्रैक्ट से नहीं पढ़ी जा सकी।",
 			"ethereum_insufficient_funds": "",
 			"ethereum_out_of_gas": "आपका भेजना विफल रहा क्योंकि इसमें अनुमान से अधिक गैस की आवश्यकता थी। आपकी राशि अभी भी आपके वॉलेट में है, लेकिन नेटवर्क ने विफल लेनदेन के लिए फिर भी शुल्क लिया हो सकता है। पुनः प्रयास करें।",
 			"ethereum_out_of_gas_gas": "भेजी गई गैस: $gasSent · आवश्यक गैस: $gasNeeded",
@@ -1514,6 +1515,7 @@
 			"best_rate": "सर्वोत्तम दर",
 			"expected_minimum": "अपेक्षित न्यूनतम",
 			"you_receive": "आप प्राप्त करते हैं",
+			"you_receive_estimate": "",
 			"select_swap_provider": "स्वैप प्रदाता चुनें",
 			"open_icp_swap": "ICP स्वैप वेबसाइट खोलें",
 			"open_instructions_link": "निर्देश लिंक खोलें",
@@ -1549,6 +1551,8 @@
 			"near_intents_estimated_time": "",
 			"lifi_route_via": "",
 			"lifi_route_via_estimated_time": "",
+			"rift_route_via": "",
+			"rift_estimate_warning": "",
 			"near_intents_tos": "",
 			"onesec_transfer_fee": "",
 			"onesec_protocol_fee": "",
@@ -1581,6 +1585,12 @@
 			"cannot_save_provider_agreement": "",
 			"swap_refunded": "",
 			"swap_replaced_or_dropped": "",
+			"rift_quote_expired": "",
+			"rift_order_refused": "",
+			"rift_order_unverified": "",
+			"rift_order_in_flight": "",
+			"rift_deposit_expired": "",
+			"rift_order_frozen": "",
 			"swap_expired": "",
 			"near_intents_quote_unverified": "",
 			"near_intents_quote_expired": "",
@@ -2645,7 +2655,8 @@
 				"information": "दोस्तों को रेफर करें और बोनस स्प्रिंकल्स प्राप्त करें!",
 				"not_referred_yet": "आपने अभी तक किसी को रेफर नहीं किया है",
 				"referred_amount": "आपने पहले ही $amount लोगों को रेफर किया है",
-				"learn_more": "अधिक जानें"
+				"learn_more": "अधिक जानें",
+				"try_again_later": ""
 			},
 			"error": {
 				"loading_referrer_info": "रेफरल जानकारी लोड करते समय त्रुटि",
@@ -2907,9 +2918,9 @@
 				"action": "Autopilot पर जाएं"
 			},
 			"liquidium": {
-				"title": "",
-				"description": "",
-				"action": ""
+				"title": "Liquidium",
+				"description": "अपने एसेट्स उधार देकर यील्ड कमाएं, या उनके बदले उधार लें।",
+				"action": "उधार दें और उधार लें"
 			}
 		},
 		"card_fields": {
@@ -2958,6 +2969,7 @@
 			"action_repay": "चुकाएं",
 			"action_withdraw": "निकालें",
 			"transaction_failed": "लेन-देन विफल रहा",
+			"destination_not_confirmed": "आपके फ़ंड नहीं भेजे गए: OISY Liquidium खाते की पुष्टि नहीं कर सका।",
 			"select_supply_token": "जमा करने के लिए टोकन चुनें",
 			"select_borrow_token": "उधार लेने के लिए टोकन चुनें",
 			"select_withdraw_token": "निकालने के लिए टोकन चुनें",

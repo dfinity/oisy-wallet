@@ -28,7 +28,7 @@ use shared::types::{
 
 use crate::utils::{
     mock::{CALLER, SIGNER_CANISTER_ID, USER_1},
-    pocketic::{controller, setup, PicBackend, PicCanisterTrait},
+    pocketic::{controller, setup, PicBackend, PicCanisterTrait, REFUSED_BY_INSPECTION},
 };
 
 /// The caller's own ICP account identifier — what the backend derives and therefore the only ICP
@@ -373,9 +373,9 @@ fn sign_onramper_widget_url_v2_rejects_anonymous_caller() {
 
     assert!(
         result
-            .expect_err("anonymous caller should be rejected by the guard")
-            .contains("Anonymous caller not authorized"),
-        "error message should mention anonymous-caller rejection"
+            .expect_err("anonymous caller should be rejected")
+            .contains(REFUSED_BY_INSPECTION),
+        "message inspection should refuse the anonymous caller"
     );
 }
 

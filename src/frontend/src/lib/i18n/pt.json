@@ -15,9 +15,9 @@
 		},
 		"cards": {
 			"liquidium": {
-				"title": "",
-				"description": "",
-				"action": ""
+				"title": "Liquidium",
+				"description": "Pede emprestado USDC, USDT, BTC ou SOL contra a garantia que forneceste.",
+				"action": "Pedir emprestado"
 			}
 		},
 		"provider_unavailable": {
@@ -555,9 +555,9 @@
 				"description": ""
 			},
 			"liquidium": {
-				"name": "",
-				"one_liner": "",
-				"description": ""
+				"name": "Liquidium",
+				"one_liner": "Pede emprestado e empresta Bitcoin e Solana nativos contra USDT.",
+				"description": "A Liquidium é um protocolo de empréstimo cross-chain descentralizado. Suporta Bitcoin, Ethereum, o Internet Computer e Solana, bem como USDC e USDT no Ethereum. Ao contrário dos protocolos DeFi tradicionais, a Liquidium permite-te usar uma garantia numa chain para pedir emprestado noutra, sem pontes centralizadas ou tokens wrapped. A Chain Fusion trata das operações cross-chain de forma segura nos bastidores."
 			},
 			"icpindex": {
 				"name": "",
@@ -1220,6 +1220,7 @@
 			"no_pending_bitcoin_transaction": "Ocorreu um erro ao carregar as transações Bitcoin pendentes. Por favor, tente novamente mais tarde.",
 			"unexpected_utxos_fee": "Algo deu errado ao calcular a taxa de transação.",
 			"unable_to_retrieve_amount": "n/d (não foi possível recuperar)",
+			"scaled_ui_amount_unreadable": "Não foi possível ler o valor de $symbol a partir do seu contrato.",
 			"ethereum_insufficient_funds": "",
 			"ethereum_out_of_gas": "Seu envio falhou porque precisava de mais gás do que o estimado. Seus fundos continuam na sua carteira, mas a rede pode ter cobrado uma taxa pela transação que falhou. Tente novamente.",
 			"ethereum_out_of_gas_gas": "Gás enviado: $gasSent · Gás necessário: $gasNeeded",
@@ -1514,6 +1515,7 @@
 			"best_rate": "Melhor Taxa",
 			"expected_minimum": "Mínimo esperado",
 			"you_receive": "Você recebe",
+			"you_receive_estimate": "",
 			"select_swap_provider": "Selecionar provedor de troca",
 			"open_icp_swap": "Abrir site do ICP Swap",
 			"open_instructions_link": "Abrir o link com as instruções",
@@ -1549,6 +1551,8 @@
 			"near_intents_estimated_time": "",
 			"lifi_route_via": "",
 			"lifi_route_via_estimated_time": "",
+			"rift_route_via": "",
+			"rift_estimate_warning": "",
 			"near_intents_tos": "",
 			"onesec_transfer_fee": "",
 			"onesec_protocol_fee": "",
@@ -1581,6 +1585,12 @@
 			"cannot_save_provider_agreement": "",
 			"swap_refunded": "",
 			"swap_replaced_or_dropped": "",
+			"rift_quote_expired": "",
+			"rift_order_refused": "",
+			"rift_order_unverified": "",
+			"rift_order_in_flight": "",
+			"rift_deposit_expired": "",
+			"rift_order_frozen": "",
 			"swap_expired": "",
 			"near_intents_quote_unverified": "",
 			"near_intents_quote_expired": "",
@@ -2645,7 +2655,8 @@
 				"information": "Ganhe sprinkles bónus, toda vez que os seus amigos receberem um bónus também!",
 				"not_referred_yet": "Você ainda não indicou ninguém",
 				"referred_amount": "Você já indicou $amount pessoas",
-				"learn_more": "Saiba mais"
+				"learn_more": "Saiba mais",
+				"try_again_later": ""
 			},
 			"error": {
 				"loading_referrer_info": "Erro ao carregar informações de referência",
@@ -2907,9 +2918,9 @@
 				"action": "Ir para o Autopilot"
 			},
 			"liquidium": {
-				"title": "",
-				"description": "",
-				"action": ""
+				"title": "Liquidium",
+				"description": "Empresta os teus ativos para obter rendimento, ou pede emprestado usando-os como garantia.",
+				"action": "Emprestar e pedir emprestado"
 			}
 		},
 		"card_fields": {
@@ -2958,6 +2969,7 @@
 			"action_repay": "Reembolsar",
 			"action_withdraw": "Retirar",
 			"transaction_failed": "A transação falhou",
+			"destination_not_confirmed": "Os teus fundos não foram enviados: a OISY não conseguiu confirmar a conta Liquidium.",
 			"select_supply_token": "Seleciona o token a fornecer",
 			"select_borrow_token": "Seleciona o token a pedir emprestado",
 			"select_withdraw_token": "Seleciona o token a levantar",

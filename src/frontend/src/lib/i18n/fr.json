@@ -15,9 +15,9 @@
 		},
 		"cards": {
 			"liquidium": {
-				"title": "",
-				"description": "",
-				"action": ""
+				"title": "Liquidium",
+				"description": "Empruntez des USDC, USDT, BTC ou SOL contre votre garantie fournie.",
+				"action": "Emprunter"
 			}
 		},
 		"provider_unavailable": {
@@ -555,9 +555,9 @@
 				"description": ""
 			},
 			"liquidium": {
-				"name": "",
-				"one_liner": "",
-				"description": ""
+				"name": "Liquidium",
+				"one_liner": "Empruntez et prêtez du Bitcoin et du Solana natifs contre des USDT.",
+				"description": "Liquidium est un protocole de prêt cross-chain décentralisé. Il prend en charge Bitcoin, Ethereum, Internet Computer et Solana, ainsi que l'USDC et l'USDT sur Ethereum. Contrairement aux protocoles DeFi traditionnels, Liquidium vous permet d'utiliser une garantie sur une chaîne pour emprunter sur une autre, sans ponts centralisés ni tokens enveloppés. Chain Fusion gère les opérations cross-chain en toute sécurité en arrière-plan."
 			},
 			"icpindex": {
 				"name": "",
@@ -1220,6 +1220,7 @@
 			"no_pending_bitcoin_transaction": "Une erreur s'est produite lors du chargement des transactions Bitcoin en attente. Veuillez réessayer plus tard.",
 			"unexpected_utxos_fee": "Une erreur s'est produite lors du calcul des frais de transaction.",
 			"unable_to_retrieve_amount": "n/d (impossible à récupérer)",
+			"scaled_ui_amount_unreadable": "Le montant de $symbol n’a pas pu être lu depuis son contrat.",
 			"ethereum_insufficient_funds": "",
 			"ethereum_out_of_gas": "Votre envoi a échoué, car il nécessitait plus de gaz que prévu. Vos fonds sont toujours dans votre portefeuille, mais le réseau a peut-être tout de même prélevé des frais pour la transaction échouée. Réessayez.",
 			"ethereum_out_of_gas_gas": "Gaz envoyé : $gasSent · Gaz nécessaire : $gasNeeded",
@@ -1514,6 +1515,7 @@
 			"best_rate": "Meilleur taux",
 			"expected_minimum": "Minimum attendu",
 			"you_receive": "Vous recevez",
+			"you_receive_estimate": "",
 			"select_swap_provider": "Sélectionner le fournisseur d'échange",
 			"open_icp_swap": "Ouvrir le site ICP Swap",
 			"open_instructions_link": "Ouvrir le lien d'instructions",
@@ -1549,6 +1551,8 @@
 			"near_intents_estimated_time": "",
 			"lifi_route_via": "",
 			"lifi_route_via_estimated_time": "",
+			"rift_route_via": "",
+			"rift_estimate_warning": "",
 			"near_intents_tos": "",
 			"onesec_transfer_fee": "",
 			"onesec_protocol_fee": "",
@@ -1581,6 +1585,12 @@
 			"cannot_save_provider_agreement": "",
 			"swap_refunded": "",
 			"swap_replaced_or_dropped": "",
+			"rift_quote_expired": "",
+			"rift_order_refused": "",
+			"rift_order_unverified": "",
+			"rift_order_in_flight": "",
+			"rift_deposit_expired": "",
+			"rift_order_frozen": "",
 			"swap_expired": "",
 			"near_intents_quote_unverified": "",
 			"near_intents_quote_expired": "",
@@ -2645,7 +2655,8 @@
 				"information": "Parrainez des amis et obtenez des sprinkles bonus !",
 				"not_referred_yet": "Vous n'avez encore parrainé personne",
 				"referred_amount": "Vous avez déjà parrainé $amount personnes",
-				"learn_more": "En savoir plus"
+				"learn_more": "En savoir plus",
+				"try_again_later": ""
 			},
 			"error": {
 				"loading_referrer_info": "Erreur lors du chargement des infos du parrain",
@@ -2907,9 +2918,9 @@
 				"action": "Aller à l'Autopilot"
 			},
 			"liquidium": {
-				"title": "",
-				"description": "",
-				"action": ""
+				"title": "Liquidium",
+				"description": "Prêtez vos actifs pour obtenir un rendement, ou empruntez en les utilisant comme garantie.",
+				"action": "Prêter et emprunter"
 			}
 		},
 		"card_fields": {
@@ -2958,6 +2969,7 @@
 			"action_repay": "Rembourser",
 			"action_withdraw": "Retirer",
 			"transaction_failed": "La transaction a échoué",
+			"destination_not_confirmed": "Vos fonds n'ont pas été envoyés : OISY n'a pas pu confirmer le compte Liquidium.",
 			"select_supply_token": "Sélectionnez le token à fournir",
 			"select_borrow_token": "Sélectionnez le token à emprunter",
 			"select_withdraw_token": "Sélectionnez le token à retirer",

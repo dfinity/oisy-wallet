@@ -15,9 +15,9 @@
 		},
 		"cards": {
 			"liquidium": {
-				"title": "",
-				"description": "",
-				"action": ""
+				"title": "Liquidium",
+				"description": "Vay USDC, USDT, BTC hoặc SOL dựa trên tài sản thế chấp bạn đã cung cấp.",
+				"action": "Vay"
 			}
 		},
 		"provider_unavailable": {
@@ -555,9 +555,9 @@
 				"description": ""
 			},
 			"liquidium": {
-				"name": "",
-				"one_liner": "",
-				"description": ""
+				"name": "Liquidium",
+				"one_liner": "Vay và cho vay Bitcoin và Solana gốc dựa trên USDT.",
+				"description": "Liquidium là một giao thức cho vay xuyên chuỗi phi tập trung. Giao thức hỗ trợ Bitcoin, Ethereum, Internet Computer và Solana, cũng như USDC và USDT trên Ethereum. Không giống các giao thức DeFi truyền thống, Liquidium cho phép bạn dùng tài sản thế chấp trên một chuỗi để vay trên chuỗi khác, mà không cần cầu nối tập trung hay token bọc (wrapped). Chain Fusion xử lý an toàn các hoạt động xuyên chuỗi ở phía sau."
 			},
 			"icpindex": {
 				"name": "",
@@ -1220,6 +1220,7 @@
 			"no_pending_bitcoin_transaction": "Đã xảy ra lỗi khi tải các giao dịch Bitcoin đang chờ xử lý. Vui lòng thử lại sau.",
 			"unexpected_utxos_fee": "Đã xảy ra lỗi khi tính phí giao dịch.",
 			"unable_to_retrieve_amount": "n/a (không thể lấy được)",
+			"scaled_ui_amount_unreadable": "Không đọc được số tiền của $symbol từ hợp đồng của nó.",
 			"ethereum_insufficient_funds": "",
 			"ethereum_out_of_gas": "Việc gửi của bạn thất bại vì cần nhiều gas hơn ước tính. Tiền của bạn vẫn còn trong ví, nhưng mạng có thể vẫn đã thu phí cho giao dịch thất bại. Hãy thử lại.",
 			"ethereum_out_of_gas_gas": "Gas đã gửi: $gasSent · Gas cần thiết: $gasNeeded",
@@ -1514,6 +1515,7 @@
 			"best_rate": "Tỷ giá tốt nhất",
 			"expected_minimum": "Tối thiểu dự kiến",
 			"you_receive": "Bạn nhận được",
+			"you_receive_estimate": "",
 			"select_swap_provider": "Chọn nhà cung cấp hoán đổi",
 			"open_icp_swap": "Mở trang web ICP Swap",
 			"open_instructions_link": "Mở liên kết hướng dẫn",
@@ -1549,6 +1551,8 @@
 			"near_intents_estimated_time": "",
 			"lifi_route_via": "",
 			"lifi_route_via_estimated_time": "",
+			"rift_route_via": "",
+			"rift_estimate_warning": "",
 			"near_intents_tos": "",
 			"onesec_transfer_fee": "",
 			"onesec_protocol_fee": "",
@@ -1581,6 +1585,12 @@
 			"cannot_save_provider_agreement": "",
 			"swap_refunded": "",
 			"swap_replaced_or_dropped": "",
+			"rift_quote_expired": "",
+			"rift_order_refused": "",
+			"rift_order_unverified": "",
+			"rift_order_in_flight": "",
+			"rift_deposit_expired": "",
+			"rift_order_frozen": "",
 			"swap_expired": "",
 			"near_intents_quote_unverified": "",
 			"near_intents_quote_expired": "",
@@ -2645,7 +2655,8 @@
 				"information": "Nhận sprinkles thưởng, mỗi khi bạn bè của bạn nhận được một cái!",
 				"not_referred_yet": "Bạn chưa giới thiệu bất kỳ ai",
 				"referred_amount": "Bạn đã giới thiệu $amount người",
-				"learn_more": "Tìm hiểu thêm"
+				"learn_more": "Tìm hiểu thêm",
+				"try_again_later": ""
 			},
 			"error": {
 				"loading_referrer_info": "Lỗi khi tải thông tin người giới thiệu",
@@ -2907,9 +2918,9 @@
 				"action": "Đi đến Autopilot"
 			},
 			"liquidium": {
-				"title": "",
-				"description": "",
-				"action": ""
+				"title": "Liquidium",
+				"description": "Cho vay tài sản của bạn để kiếm lợi suất, hoặc vay dựa trên chúng.",
+				"action": "Cho vay & Vay"
 			}
 		},
 		"card_fields": {
@@ -2958,6 +2969,7 @@
 			"action_repay": "Hoàn trả",
 			"action_withdraw": "Rút tiền",
 			"transaction_failed": "Giao dịch thất bại",
+			"destination_not_confirmed": "Tiền của bạn chưa được gửi: OISY không thể xác nhận tài khoản Liquidium.",
 			"select_supply_token": "Chọn token để cung cấp",
 			"select_borrow_token": "Chọn token để vay",
 			"select_withdraw_token": "Chọn token để rút",

@@ -15,9 +15,9 @@
 		},
 		"cards": {
 			"liquidium": {
-				"title": "",
-				"description": "",
-				"action": ""
+				"title": "Liquidium",
+				"description": "Prendi in prestito USDC, USDT, BTC o SOL contro la garanzia che hai fornito.",
+				"action": "Prendi in prestito"
 			}
 		},
 		"provider_unavailable": {
@@ -555,9 +555,9 @@
 				"description": ""
 			},
 			"liquidium": {
-				"name": "",
-				"one_liner": "",
-				"description": ""
+				"name": "Liquidium",
+				"one_liner": "Prendi e dai in prestito Bitcoin e Solana nativi contro USDT.",
+				"description": "Liquidium è un protocollo di prestito cross-chain decentralizzato. Supporta Bitcoin, Ethereum, Internet Computer e Solana, oltre a USDC e USDT su Ethereum. A differenza dei protocolli DeFi tradizionali, Liquidium ti permette di usare una garanzia su una chain per prendere in prestito su un'altra, senza bridge centralizzati o token wrapped. Chain Fusion gestisce le operazioni cross-chain in modo sicuro dietro le quinte."
 			},
 			"icpindex": {
 				"name": "",
@@ -1220,6 +1220,7 @@
 			"no_pending_bitcoin_transaction": "Si è verificato un errore durante il caricamento delle transazioni Bitcoin in sospeso. Riprova più tardi.",
 			"unexpected_utxos_fee": "Si è verificato un errore durante il calcolo della commissione di transazione.",
 			"unable_to_retrieve_amount": "n/d (impossibile recuperare)",
+			"scaled_ui_amount_unreadable": "Non è stato possibile leggere l’importo di $symbol dal suo contratto.",
 			"ethereum_insufficient_funds": "",
 			"ethereum_out_of_gas": "Il tuo invio non è riuscito perché richiedeva più gas di quanto stimato. I tuoi fondi sono ancora nel tuo wallet, ma la rete potrebbe aver comunque addebitato una commissione per la transazione non riuscita. Riprova.",
 			"ethereum_out_of_gas_gas": "Gas inviato: $gasSent · Gas necessario: $gasNeeded",
@@ -1514,6 +1515,7 @@
 			"best_rate": "Miglior tasso",
 			"expected_minimum": "Minimo previsto",
 			"you_receive": "Tu ricevi",
+			"you_receive_estimate": "",
 			"select_swap_provider": "Seleziona fornitore di scambio",
 			"open_icp_swap": "Apri il sito web ICP Swap",
 			"open_instructions_link": "Apri il link con le istruzioni",
@@ -1549,6 +1551,8 @@
 			"near_intents_estimated_time": "",
 			"lifi_route_via": "",
 			"lifi_route_via_estimated_time": "",
+			"rift_route_via": "",
+			"rift_estimate_warning": "",
 			"near_intents_tos": "",
 			"onesec_transfer_fee": "",
 			"onesec_protocol_fee": "",
@@ -1581,6 +1585,12 @@
 			"cannot_save_provider_agreement": "",
 			"swap_refunded": "",
 			"swap_replaced_or_dropped": "",
+			"rift_quote_expired": "",
+			"rift_order_refused": "",
+			"rift_order_unverified": "",
+			"rift_order_in_flight": "",
+			"rift_deposit_expired": "",
+			"rift_order_frozen": "",
 			"swap_expired": "",
 			"near_intents_quote_unverified": "",
 			"near_intents_quote_expired": "",
@@ -2645,7 +2655,8 @@
 				"information": "Invita amici e ottieni bonus sprinkles!",
 				"not_referred_yet": "Non hai ancora invitato nessuno",
 				"referred_amount": "Hai già invitato $amount persone",
-				"learn_more": "Scopri di più"
+				"learn_more": "Scopri di più",
+				"try_again_later": ""
 			},
 			"error": {
 				"loading_referrer_info": "Errore durante il caricamento delle informazioni di referral.",
@@ -2907,9 +2918,9 @@
 				"action": "Vai all'Autopilot"
 			},
 			"liquidium": {
-				"title": "",
-				"description": "",
-				"action": ""
+				"title": "Liquidium",
+				"description": "Presta i tuoi asset per ottenere rendimento, o prendi in prestito usandoli come garanzia.",
+				"action": "Presta e prendi in prestito"
 			}
 		},
 		"card_fields": {
@@ -2958,6 +2969,7 @@
 			"action_repay": "Rimborsa",
 			"action_withdraw": "Preleva",
 			"transaction_failed": "Transazione non riuscita",
+			"destination_not_confirmed": "I tuoi fondi non sono stati inviati: OISY non ha potuto confermare l'account Liquidium.",
 			"select_supply_token": "Seleziona il token da fornire",
 			"select_borrow_token": "Seleziona il token da prendere in prestito",
 			"select_withdraw_token": "Seleziona il token da prelevare",

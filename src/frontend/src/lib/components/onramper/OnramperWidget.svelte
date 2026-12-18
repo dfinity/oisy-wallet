@@ -28,7 +28,9 @@
 	import { trackOnramperOpen } from '$lib/services/analytics.services';
 	import { loadOnramperIds } from '$lib/services/onramper.services';
 	import { i18n } from '$lib/stores/i18n.store';
+	import { themeStore } from '$lib/stores/theme.store';
 	import { token } from '$lib/stores/token.store';
+	import { Theme } from '$lib/types/theme';
 	import { consoleError } from '$lib/utils/console.utils';
 	import { getTokenIdentifier } from '$lib/utils/identifier.utils';
 	import {
@@ -109,6 +111,8 @@
 		const openTokens = openTokenIds.some(nonNullish)
 			? untrack(() => [$token, vaultAssetToken].filter(nonNullish))
 			: [];
+		// Read once: following a theme change would sign a new link and reload the open widget.
+		const themeName = untrack(() => $themeStore) === Theme.DARK ? 'dark' : 'light';
 
 		let cancelled = false;
 		src = undefined;
@@ -153,7 +157,7 @@
 					// defaults whenever its menu is opened, so the user would lose the token preselected
 					// here.
 					enableCountrySelector: false,
-					themeName: 'dark' // we always pass dark, as some card elements aren't styled correctly (white text on white background) in light theme / onramper bug?
+					themeName
 				};
 			}
 		})

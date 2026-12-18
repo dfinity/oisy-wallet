@@ -8,6 +8,21 @@ use candid::{CandidType, Deserialize};
 
 use crate::types::signer::RateLimitError;
 
+/// The most entries the `network_wallets` of a [`SignOnramperWidgetUrlV2Request`] holds. The
+/// frontend sends at most one entry per network, four in all.
+pub const MAX_ONRAMPER_SIGNED_ENTRIES: usize = 100;
+/// The longest key of an [`OnramperSignedEntry`], in bytes: a network id, or the name of a widget
+/// parameter.
+pub const MAX_ONRAMPER_ENTRY_KEY_BYTES: usize = 32;
+/// The longest value of an [`OnramperSignedEntry`] in `network_wallets`, in bytes. The longest
+/// address of a supported network, an ICP account identifier, takes 64.
+pub const MAX_ONRAMPER_ENTRY_VALUE_BYTES: usize = 128;
+/// The most entries [`SignOnramperWidgetUrlV2Request::params`] holds: one per parameter the backend
+/// signs with V2.
+pub const MAX_ONRAMPER_WIDGET_PARAMS: usize = 11;
+/// The longest value of a widget parameter, in bytes: a list of about 500 `OnRamper` ids.
+pub const MAX_ONRAMPER_WIDGET_PARAM_VALUE_BYTES: usize = 8 * 1024;
+
 /// A `(key, value)` entry: in `SignOnramperWidgetUrlV2Request::params`, a widget parameter's name
 /// and its value as it goes into the URL before encoding, e.g. `(onlyCryptos, btc,eth)`; in
 /// `network_wallets`, a network id and an address, e.g. `(ethereum, <address>)`. The canister
@@ -20,6 +35,7 @@ pub struct OnramperSignedEntry {
 
 /// Request body for `sign_onramper_widget_url_v2`.
 #[derive(CandidType, Deserialize, Clone, Eq, PartialEq, Debug, Default)]
+#[serde(remote = "Self")]
 pub struct SignOnramperWidgetUrlV2Request {
     /// The parameters to sign as `(name, value)` entries, `apiKey` included: every parameter of
     /// the URL except `networkWallets` and display-only ones such as `themeName`.

@@ -1,15 +1,18 @@
 import { BTC_TXID_REGEX } from '$btc/constants/btc.constants';
 import type { ActiveUserTransaction } from '$declarations/backend/backend.did';
-import { ETHEREUM_NETWORK_ID } from '$env/networks/networks.eth.env';
+import { ETHEREUM_NETWORK, ETHEREUM_NETWORK_ID } from '$env/networks/networks.eth.env';
 import { infuraProviders } from '$eth/providers/infura.providers';
+import type { OptionEthAddress } from '$eth/types/address';
 import { liquidiumClient } from '$lib/api/liquidium.api';
 import { LIQUIDIUM_REPAY_TXID_GRACE_OBSERVATIONS } from '$lib/constants/liquidium.constants';
 import {
 	applyActiveUserTransactionPollUpdate,
 	deleteActiveUserTransaction,
 	isBtcTransactionNeverLanded,
+	isTransactionNeverLanded,
 	reloadActiveUserTransaction
 } from '$lib/services/active-user-transactions.services';
+import { readEvmSourceTxOutcome } from '$lib/services/evm-source-tx.services';
 import { i18n } from '$lib/stores/i18n.store';
 import {
 	LIQUIDIUM_EXTERNAL_REF_KEYS,
@@ -128,15 +131,24 @@ const resolveLiquidiumActivity = async ({
 	return undefined;
 };
 
-// A repay is matched by the txid of the transfer we broadcast. One that reverted on Ethereum moved
-// nothing, so Liquidium never lists it, and only the receipt can end the row. An ICRC transfer
-// either lands or throws at broadcast, and a BTC transaction cannot revert.
-const isRevertedEthRepay = async ({
+// A repay is matched by the txid of the transfer we broadcast. An Ethereum transfer that reverted,
+// or that will never be mined, moved nothing, so Liquidium never lists it, and only the chain can
+// end the row: the receipt, the transfer's nonce taken by another transaction, or the network not
+// knowing the transfer at all, as when its broadcast never left. A row written before the repay
+// recorded the nonce is read by its receipt alone. An ICRC transfer either lands or throws at
+// broadcast, and a BTC transaction cannot revert.
+const isFailedEthRepay = async ({
 	tx,
-	txid
+	refs,
+	txid,
+	userAddress,
+	confirmedNonceByChainId
 }: {
 	tx: ActiveUserTransaction;
+	refs: Partial<Record<LiquidiumExternalRefKey, string>>;
 	txid?: string;
+	userAddress: OptionEthAddress;
+	confirmedNonceByChainId: Map<string, Promise<number>>;
 }): Promise<boolean> => {
 	if (
 		!('Liquidium' in tx.data) ||
@@ -147,9 +159,34 @@ const isRevertedEthRepay = async ({
 		return false;
 	}
 
-	const receipt = await infuraProviders(ETHEREUM_NETWORK_ID).getTransactionReceipt(txid);
+	const txNonce = Number(refs[LIQUIDIUM_EXTERNAL_REF_KEYS.ETH_NONCE]);
 
-	return receipt?.status === 0;
+	if (Number.isInteger(txNonce) && nonNullish(userAddress)) {
+		const outcome = await readEvmSourceTxOutcome({
+			rowId: tx.id,
+			hash: txid,
+			txNonce,
+			network: ETHEREUM_NETWORK,
+			userAddress,
+			confirmedNonceByChainId
+		});
+
+		if (outcome !== 'pending') {
+			return outcome === 'reverted' || outcome === 'replaced';
+		}
+	} else {
+		const receipt = await infuraProviders(ETHEREUM_NETWORK_ID).getTransactionReceipt(txid);
+
+		if (nonNullish(receipt)) {
+			return receipt.status === 0;
+		}
+	}
+
+	return await isTransactionNeverLanded({
+		id: tx.id,
+		updatedAtNs: tx.updated_at_ns,
+		isKnown: async () => nonNullish(await infuraProviders(ETHEREUM_NETWORK_ID).getTransaction(txid))
+	});
 };
 
 // The rail is read off the chain ref, since `token` is the ckBTC ledger on both rails of the BTC pool.
@@ -236,11 +273,15 @@ const isFailedSolTransfer = async ({
 const pollLiquidiumActiveUserTransaction = async ({
 	tx,
 	identity,
-	client
+	client,
+	userAddress,
+	confirmedNonceByChainId
 }: {
 	tx: ActiveUserTransaction;
 	identity: Identity;
 	client: LiquidiumClient;
+	userAddress: OptionEthAddress;
+	confirmedNonceByChainId: Map<string, Promise<number>>;
 }): Promise<void> => {
 	try {
 		const refs = toLiquidiumExternalRefsMap(tx.external_refs);
@@ -268,7 +309,7 @@ const pollLiquidiumActiveUserTransaction = async ({
 			? liquidiumActivityToStatus(activity.status)
 			: neverLanded ||
 				  (await isFailedSolTransfer({ tx, refs, txid })) ||
-				  (await isRevertedEthRepay({ tx, txid }))
+				  (await isFailedEthRepay({ tx, refs, txid, userAddress, confirmedNonceByChainId }))
 				? { Failed: null }
 				: undefined;
 
@@ -304,10 +345,14 @@ const pollLiquidiumActiveUserTransaction = async ({
 
 export const pollLiquidiumActiveUserTransactions = async ({
 	identity,
-	transactions
+	transactions,
+	userAddress,
+	confirmedNonceByChainId = new Map<string, Promise<number>>()
 }: {
 	identity: Identity;
 	transactions: ActiveUserTransaction[];
+	userAddress: OptionEthAddress;
+	confirmedNonceByChainId?: Map<string, Promise<number>>;
 }): Promise<void> => {
 	if (transactions.length === 0) {
 		return;
@@ -316,6 +361,14 @@ export const pollLiquidiumActiveUserTransactions = async ({
 	const client = liquidiumClient({ identity });
 
 	await Promise.all(
-		transactions.map((tx) => pollLiquidiumActiveUserTransaction({ tx, identity, client }))
+		transactions.map((tx) =>
+			pollLiquidiumActiveUserTransaction({
+				tx,
+				identity,
+				client,
+				userAddress,
+				confirmedNonceByChainId
+			})
+		)
 	);
 };

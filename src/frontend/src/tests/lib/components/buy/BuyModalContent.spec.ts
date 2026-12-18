@@ -15,8 +15,10 @@ import {
 import * as onramperRest from '$lib/rest/onramper.rest';
 import * as analyticsServices from '$lib/services/analytics.services';
 import { resetOnramperIds } from '$lib/services/onramper.services';
+import { themeStore } from '$lib/stores/theme.store';
 import { token } from '$lib/stores/token.store';
 import type { OnramperSupportedCrypto, OnramperTransactionType } from '$lib/types/onramper';
+import { Theme } from '$lib/types/theme';
 import { parseTokenId } from '$lib/validation/token.validation';
 import type { SplToken } from '$sol/types/spl';
 import { mockAuthStore } from '$tests/mocks/auth.mock';
@@ -49,18 +51,45 @@ describe('BuyModalContent', () => {
 		await expect(findByTestId(BUY_MODAL_ONRAMPER_IFRAME)).resolves.toBeInTheDocument();
 	});
 
-	it('opens the widget with the query signed with V2 and the theme', async () => {
+	it.each([
+		{ theme: Theme.DARK, themeName: 'dark' },
+		{ theme: Theme.LIGHT, themeName: 'light' }
+	])(
+		'opens the widget with the query signed with V2 and the $themeName theme',
+		async ({ theme, themeName }) => {
+			vi.spyOn(onramperEnv, 'ONRAMPER_ENABLED', 'get').mockImplementation(() => true);
+			vi.spyOn(backendApi, 'signOnramperWidgetUrlV2').mockResolvedValue({
+				V2: { query: 'apiKey=pk_test_x&sigV2=v2%3Aabc' }
+			});
+			themeStore.select(theme);
+
+			const { findByTestId } = render(BuyModalContent);
+
+			await expect(findByTestId(BUY_MODAL_ONRAMPER_IFRAME)).resolves.toHaveAttribute(
+				'src',
+				`${onramperEnv.ONRAMPER_BASE_URL}?apiKey=pk_test_x&sigV2=v2%3Aabc&themeName=${themeName}`
+			);
+		}
+	);
+
+	it('keeps the theme the widget opened with when the theme changes', async () => {
 		vi.spyOn(onramperEnv, 'ONRAMPER_ENABLED', 'get').mockImplementation(() => true);
-		vi.spyOn(backendApi, 'signOnramperWidgetUrlV2').mockResolvedValue({
+		const signSpy = vi.spyOn(backendApi, 'signOnramperWidgetUrlV2').mockResolvedValue({
 			V2: { query: 'apiKey=pk_test_x&sigV2=v2%3Aabc' }
 		});
+		themeStore.select(Theme.LIGHT);
 
 		const { findByTestId } = render(BuyModalContent);
+		const iframe = await findByTestId(BUY_MODAL_ONRAMPER_IFRAME);
 
-		await expect(findByTestId(BUY_MODAL_ONRAMPER_IFRAME)).resolves.toHaveAttribute(
+		themeStore.select(Theme.DARK);
+		await tick();
+
+		expect(iframe).toHaveAttribute(
 			'src',
-			`${onramperEnv.ONRAMPER_BASE_URL}?apiKey=pk_test_x&sigV2=v2%3Aabc&themeName=dark`
+			`${onramperEnv.ONRAMPER_BASE_URL}?apiKey=pk_test_x&sigV2=v2%3Aabc&themeName=light`
 		);
+		expect(signSpy).toHaveBeenCalledOnce();
 	});
 
 	it('uses the centered overlay loader while the Onramper URL is pending', () => {

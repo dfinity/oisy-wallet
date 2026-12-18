@@ -15,9 +15,9 @@
 		},
 		"cards": {
 			"liquidium": {
-				"title": "",
-				"description": "",
-				"action": ""
+				"title": "Liquidium",
+				"description": "供給した担保をもとに、USDC、USDT、BTC、SOLを借り入れましょう。",
+				"action": "借りる"
 			}
 		},
 		"provider_unavailable": {
@@ -555,9 +555,9 @@
 				"description": ""
 			},
 			"liquidium": {
-				"name": "",
-				"one_liner": "",
-				"description": ""
+				"name": "Liquidium",
+				"one_liner": "USDTに対して、ネイティブのBitcoinとSolanaを借り入れ・貸し出しできます。",
+				"description": "Liquidiumは分散型のクロスチェーンレンディングプロトコルです。Bitcoin、Ethereum、Internet Computer、Solanaに加え、Ethereum上のUSDCとUSDTに対応しています。従来のDeFiプロトコルとは異なり、Liquidiumでは、あるチェーン上の担保を使って別のチェーンで借り入れができ、中央集権的なブリッジやラップドトークンは不要です。Chain Fusionがクロスチェーン処理を裏側で安全に行います。"
 			},
 			"icpindex": {
 				"name": "",
@@ -1220,6 +1220,7 @@
 			"no_pending_bitcoin_transaction": "保留中のBitcoinトランザクションの読み込み中にエラーが発生しました。後ほど再度お試しください。",
 			"unexpected_utxos_fee": "トランザクション手数料の計算中にエラーが発生しました。",
 			"unable_to_retrieve_amount": "n/a（取得できません）",
+			"scaled_ui_amount_unreadable": "$symbol の金額をコントラクトから読み取れませんでした。",
 			"ethereum_insufficient_funds": "",
 			"ethereum_out_of_gas": "見積もりより多くのガスが必要だったため、送信に失敗しました。資金はウォレットに残っていますが、失敗したトランザクションに対してネットワーク手数料が請求された可能性があります。もう一度お試しください。",
 			"ethereum_out_of_gas_gas": "送信したガス: $gasSent · 必要なガス: $gasNeeded",
@@ -1514,6 +1515,7 @@
 			"best_rate": "最良レート",
 			"expected_minimum": "予想される最低受取額",
 			"you_receive": "受取額",
+			"you_receive_estimate": "",
 			"select_swap_provider": "スワッププロバイダーを選択",
 			"open_icp_swap": "ICP Swapウェブサイトを開く",
 			"open_instructions_link": "指示リンクを開く",
@@ -1549,6 +1551,8 @@
 			"near_intents_estimated_time": "",
 			"lifi_route_via": "",
 			"lifi_route_via_estimated_time": "",
+			"rift_route_via": "",
+			"rift_estimate_warning": "",
 			"near_intents_tos": "",
 			"onesec_transfer_fee": "",
 			"onesec_protocol_fee": "",
@@ -1581,6 +1585,12 @@
 			"cannot_save_provider_agreement": "",
 			"swap_refunded": "",
 			"swap_replaced_or_dropped": "",
+			"rift_quote_expired": "",
+			"rift_order_refused": "",
+			"rift_order_unverified": "",
+			"rift_order_in_flight": "",
+			"rift_deposit_expired": "",
+			"rift_order_frozen": "",
 			"swap_expired": "",
 			"near_intents_quote_unverified": "",
 			"near_intents_quote_expired": "",
@@ -2645,7 +2655,8 @@
 				"information": "友達がSprinklesを受け取るたびに、ボーナススプリンクルを獲得できます！",
 				"not_referred_yet": "まだ誰も紹介していません。",
 				"referred_amount": "すでに$amount人を紹介しました。",
-				"learn_more": "詳細を見る"
+				"learn_more": "詳細を見る",
+				"try_again_later": ""
 			},
 			"error": {
 				"loading_referrer_info": "紹介情報の読み込み中にエラーが発生しました。",
@@ -2907,9 +2918,9 @@
 				"action": "Autopilotへ移動"
 			},
 			"liquidium": {
-				"title": "",
-				"description": "",
-				"action": ""
+				"title": "Liquidium",
+				"description": "資産を貸し出して利回りを得るか、それを担保に借り入れできます。",
+				"action": "貸し出し・借入"
 			}
 		},
 		"card_fields": {
@@ -2958,6 +2969,7 @@
 			"action_repay": "返済する",
 			"action_withdraw": "引き出す",
 			"transaction_failed": "トランザクションが失敗しました",
+			"destination_not_confirmed": "資金は送信されませんでした。OISYがLiquidiumアカウントを確認できませんでした。",
 			"select_supply_token": "供給するトークンを選択",
 			"select_borrow_token": "借り入れるトークンを選択",
 			"select_withdraw_token": "引き出すトークンを選択",

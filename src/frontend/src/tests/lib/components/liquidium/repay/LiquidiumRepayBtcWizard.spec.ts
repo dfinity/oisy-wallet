@@ -12,7 +12,6 @@ import {
 } from '$btc/types/btc-send';
 import { BTC_MAINNET_TOKEN } from '$env/tokens/tokens.btc.env';
 import * as bitcoinApi from '$icp/api/bitcoin.api';
-import * as liquidiumApi from '$lib/api/liquidium.api';
 import { BtcBroadcastTransactionCanisterError } from '$lib/canisters/errors';
 import LiquidiumRepayBtcWizard from '$lib/components/liquidium/repay/LiquidiumRepayBtcWizard.svelte';
 import { ZERO } from '$lib/constants/app.constants';
@@ -32,8 +31,10 @@ import { mockEthAddress } from '$tests/mocks/eth.mock';
 import en from '$tests/mocks/i18n.mock';
 import { mockContextMap } from '$tests/utils/context.test-utils';
 import { mockSendContextEntry } from '$tests/utils/send.context.test-utils';
+import type { SupplyFlow } from '@liquidium/client';
 import { fireEvent, render, waitFor } from '@testing-library/svelte';
 import { readable } from 'svelte/store';
+import { mock } from 'vitest-mock-extended';
 
 describe('LiquidiumRepayBtcWizard', () => {
 	const reserve: LiquidiumReserve = {
@@ -286,17 +287,14 @@ describe('LiquidiumRepayBtcWizard', () => {
 				// The real service, so the test covers what reaches the network.
 				vi.spyOn(liquidiumRepayServices, 'executeLiquidiumRepay').mockRestore();
 
-				vi.spyOn(liquidiumServices, 'getOrCreateLiquidiumProfile').mockResolvedValue('profile-1');
-				vi.spyOn(liquidiumApi, 'liquidiumClient').mockReturnValue({
-					lending: {
-						supply: vi
-							.fn()
-							.mockResolvedValue({ target: { address: 'repay-target' }, submit: vi.fn() })
-					}
-				} as unknown as ReturnType<typeof liquidiumApi.liquidiumClient>);
-				vi.spyOn(activeUserTransactionsServices, 'createActiveUserTransaction').mockRejectedValue(
-					new Error('TooManyActiveTransactions')
-				);
+				vi.spyOn(liquidiumServices, 'loadLiquidiumSupplyFlow').mockResolvedValue({
+					profileId: 'profile-1',
+					flow: mock<SupplyFlow>({ target: { address: 'repay-target' } })
+				});
+				const recordingError = new Error('TooManyActiveTransactions');
+				const createSpy = vi
+					.spyOn(activeUserTransactionsServices, 'createActiveUserTransaction')
+					.mockRejectedValue(recordingError);
 				vi.spyOn(activeUserTransactionsServices, 'deleteActiveUserTransaction').mockResolvedValue(
 					undefined
 				);
@@ -314,10 +312,12 @@ describe('LiquidiumRepayBtcWizard', () => {
 					expect(onBack).toHaveBeenCalledOnce();
 				});
 
+				expect(createSpy).toHaveBeenCalledOnce();
 				expect(sendBtcSpy).not.toHaveBeenCalled();
-				expect(toastsErrorSpy).toHaveBeenCalledWith(
-					expect.objectContaining({ msg: { text: en.liquidium.text.transaction_failed } })
-				);
+				expect(toastsErrorSpy).toHaveBeenCalledExactlyOnceWith({
+					msg: { text: en.liquidium.text.transaction_failed },
+					err: recordingError
+				});
 			});
 		});
 	});

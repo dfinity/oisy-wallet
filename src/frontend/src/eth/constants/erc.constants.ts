@@ -4,7 +4,11 @@ export enum Erc165Identifier {
 	ERC165 = '0x01ffc9a7',
 	ERC721 = '0x80ac58cd',
 	ERC1155 = '0xd9b67a26',
-	ERC1155_METADATA_URI = '0x0e89341c'
+	ERC1155_METADATA_URI = '0x0e89341c',
+	// ERC-8056 `IScaledUIAmount`: https://eips.ethereum.org/EIPS/eip-8056
+	ERC8056_SCALED_UI_AMOUNT = '0xa60bf13d',
+	// No contract may answer `true` for it: one that does answers `true` for any interface.
+	INVALID = '0xffffffff'
 }
 
 // The setApprovalForAll contract function prefix is 0xa22cb465. ERC-721 and ERC-1155 both define it,
