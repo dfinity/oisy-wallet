@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { tokensWithRecoveredIndexCanister } from '$icp/derived/ic-transactions-status.derived';
-	import { loadLedgerNamedIndexes } from '$icp/services/index-canister.services';
+	import { loadLedgerNamedIndexes } from '$icp/services/icrc-ledger-index.services';
 	import { icTransactionsWarningStore } from '$icp/stores/ic-transactions-warning.store';
 	import { initWalletWorker } from '$icp/utils/wallet.utils';
 	import WalletWorkers from '$lib/components/core/WalletWorkers.svelte';
