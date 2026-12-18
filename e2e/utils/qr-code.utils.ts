@@ -1,5 +1,4 @@
-// TODO: uncomment and replace Jimp with native functions, unless the library bumps its dependency to zod to v4.
-// `jsqr` was removed from the dev dependencies while unused: add it back with this code.
+// TODO: uncomment and replace Jimp with native functions, unless the library bumps its dependency to zod to v4
 export const getQRCodeValueFromDataURL = async ({
 	dataUrl: _
 }: {
