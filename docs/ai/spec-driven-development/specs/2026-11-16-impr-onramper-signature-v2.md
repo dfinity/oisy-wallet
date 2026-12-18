@@ -111,9 +111,9 @@ This replaces "the lists load while the backend signs" from the imported-tokens 
   included. Controllers set, replace or clear it, and can read the public key back to send it to
   OnRamper and to check which key an environment holds.
 - The key survives backend upgrades, like the V1 secret.
-- On `ic` and `beta` the key goes in through governance, as the V1 secret does. The key is part of
-  that proposal, so whoever can read the proposal can read the key. The V1 secret is exposed the
-  same way today.
+- On `ic` the key goes in through governance, as the V1 secret does, with an Orbit request. The
+  request shows only a checksum of the argument, not the key. On `beta`, a personal controller sets
+  it with the script, as on staging.
 - A pair is created with `openssl genpkey -algorithm ED25519`, as OnRamper documents. The public key
   goes to OnRamper in PEM.
 
@@ -176,7 +176,7 @@ This replaces "the lists load while the backend signs" from the imported-tokens 
    returns it. `PRODUCT.md` is updated here. It merges once PR 1 is in production, so the
    production frontend never calls an endpoint the backend doesn't have yet.
 4. **Key on production:** after the tests on staging, set the same Production private key on `ic`
-   and `beta` through governance.
+   through governance and on `beta` with the script.
 5. **Tell OnRamper** that production signs with V2, so they turn V1 off.
 6. **PR 3:** remove V1, once PR 2's frontend is in production. This is a breaking Candid change.
 
@@ -235,8 +235,8 @@ Made while implementing PR 1, on 2026-11-16:
   and the network wallets, and returns the V2-signed query, or the V1 signature while the backend
   holds no V2 key. `set_onramper_signing_key` takes the private key as PEM; `null` clears it.
   `get_onramper_signing_public_key` returns the public key as PEM to controllers and to allowed
-  callers: on `ic` and `beta` the controller is governance, so nobody could call a
-  controller-only read there.
+  callers: on `ic` the controller is governance, so nobody could call a controller-only
+  read there.
 - **Parameters are checked only for V2.** The V1 fallback signs only the network wallets, as
   today, so a parameter V2 refuses cannot break Buy on an environment that V1 still serves.
 - **The forms.** An id (token, network or payment method): 1 to 64 ASCII letters, digits, `_`, `-`
