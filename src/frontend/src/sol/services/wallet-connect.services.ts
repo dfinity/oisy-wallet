@@ -135,6 +135,10 @@ type WalletConnectSignTransactionParams = WalletConnectExecuteParams & {
 	// Whether the run pays into a token account of the user's that someone else can close. Only the
 	// run reads who can close an account, and the decode already has it, for the same reason.
 	paysAccountOthersCanClose: boolean;
+	// Whether the run pays the wallet, out of an account somebody else holds, more than that account
+	// is sure to hold when the transaction runs. Only the run reads who holds an account and what it
+	// pays out, and the decode already has it, for the same reason.
+	paysWalletFromOthers: boolean;
 	// Whether the run hands the user's wallet to another program. A program can make that assignment
 	// inside its own call, where only the run shows it, and the review already has the run, so it is
 	// handed on for the same reason the simulated flag is.
@@ -215,6 +219,7 @@ export const decode = async ({
 		keepsBatchWhole,
 		signsForMultisig,
 		paysAccountOthersCanClose,
+		paysWalletFromOthers,
 		createdMints = {},
 		rescaledMints = []
 	} = simulation ?? {};
@@ -374,6 +379,7 @@ export const decode = async ({
 		...(keepsBatchWhole === true && { keepsBatchWhole }),
 		...(signsForMultisig === true && { signsForMultisig }),
 		...(paysAccountOthersCanClose === true && { paysAccountOthersCanClose }),
+		...(paysWalletFromOthers === true && { paysWalletFromOthers }),
 		...(feePaidByOthers && { feePaidByOthers }),
 		// For this review alone, laid over what the store holds: the request may never run, and the
 		// store keeps only what the network answered.
@@ -631,6 +637,7 @@ export const sign = ({
 	keepsBatchWhole,
 	signsForMultisig,
 	paysAccountOthersCanClose,
+	paysWalletFromOthers,
 	reassignsWallet,
 	...params
 }: WalletConnectSignTransactionParams): Promise<ResultSuccess> =>
@@ -741,12 +748,17 @@ export const sign = ({
 			// So is a payment into a token account of the user's that someone else can close. That
 			// account can be closed and opened again for another owner before the transaction runs, and
 			// the same message then pays them, while the review showed the amount arriving with the user.
+			//
+			// So is a payment into the wallet, out of an account somebody else holds, of more than that
+			// account is sure to hold when the transaction runs. Its holder can take the rest out first,
+			// and the same message then pays the wallet less, while what it sends out stays as stated.
 			if (
 				ambiguous ||
 				opensAccountBeyondRent ||
 				keepsBatchWhole ||
 				signsForMultisig ||
 				paysAccountOthersCanClose ||
+				paysWalletFromOthers ||
 				reassignsWallet
 			) {
 				toastsError({
