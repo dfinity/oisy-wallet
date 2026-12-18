@@ -1693,6 +1693,8 @@ interface I18nWallet_connect {
 		unread_programs_one: string;
 		unread_programs_other: string;
 		unread_programs_acknowledge: string;
+		durable_nonce: string;
+		durable_nonce_acknowledge: string;
 		cannot_be_shown: string;
 		close_pays_others: string;
 		fee_paid_by_others: string;
@@ -1849,6 +1851,7 @@ interface I18nWallet_connect {
 		unreviewed_without_simulation: string;
 		unreviewed_not_described_by_simulation: string;
 		unread_programs_unconfirmed: string;
+		durable_nonce_unconfirmed: string;
 		unexplained_request_unconfirmed: string;
 		sol_transaction_as_message: string;
 		request_not_defined: string;
