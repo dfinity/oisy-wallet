@@ -392,9 +392,11 @@ call is `ledger_call_timeout_seconds`, and `LedgerPauses` keeps the pauses.
   - **Only the recurring refresh sends price lookups**, once a minute. Each
     refresh asks for at most 500 custom tokens
     (`MAX_CUSTOM_TOKENS_PER_REFRESH`, about 10 lookups); when more are active
-    or queued, they take turns (`take_in_turn`), so the number of lookups does
-    not grow with the number of accounts or tokens. The natives are outside
-    that budget. Keep any outcall a caller can cause behind such a budget.
+    or queued, they take turns in rounds (`take_in_turn`): a token that becomes
+    due during a round waits for the next one, so new tokens cannot keep going
+    ahead of waiting ones, and the number of lookups does not grow with the
+    number of accounts or tokens. The natives are outside that budget. Keep any
+    outcall a caller can cause behind such a budget.
   - **Token activity** is recorded only through
     `exchange::record_token_activity`: only while the refresh is on, only for
     priceable custom tokens (the natives are refreshed while callers ask for

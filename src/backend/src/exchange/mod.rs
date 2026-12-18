@@ -120,9 +120,9 @@ thread_local! {
     static QUEUED_FOR_REFRESH: RefCell<BTreeSet<StoredTokenId>> =
         const { RefCell::new(BTreeSet::new()) };
 
-    /// The last custom token a refresh took, so that the next one continues after it (see
-    /// [`take_in_turn`]). Ephemeral: after an upgrade, the turns start from the first token again.
-    static LAST_TAKEN_FOR_REFRESH: RefCell<Option<StoredTokenId>> = const { RefCell::new(None) };
+    /// The custom tokens of the current round of refreshes that no refresh has taken yet (see
+    /// [`take_in_turn`]). Ephemeral: after an upgrade, the next refresh starts a new round.
+    static REFRESH_ROUND: RefCell<BTreeSet<StoredTokenId>> = const { RefCell::new(BTreeSet::new()) };
 }
 
 /// Most tokens [`QUEUED_FOR_REFRESH`] holds. They take turns with the active tokens (see
@@ -310,40 +310,48 @@ fn refresh_candidates(
     tokens_to_fetch
 }
 
-/// Takes every native token in `tokens` and at most `budget` of its custom tokens, in turn: the
-/// custom tokens after `after` (the last one the previous refresh took) first, then from the start.
-/// Returns the tokens taken and the last custom token among them.
-///
-/// `tokens` must be sorted, as [`refresh_candidates`] returns them. Taking turns gives every token
-/// the same share of the budget, whether or not a provider ever prices it.
+/// Takes every native token in `due` and at most `budget` of its custom tokens, in rounds: first
+/// the ones left in `round`, which were due when the current round began, then, once the round is
+/// used up, from a new round of every custom token due now. A token that becomes due during a
+/// round waits for the next one, so tokens added later cannot keep going ahead of the ones already
+/// waiting, and every token gets the same share of the budget, whether or not a provider ever
+/// prices it. A token in `round` that is no longer due leaves it.
 fn take_in_turn(
-    tokens: Vec<StoredTokenId>,
-    after: Option<&StoredTokenId>,
+    due: Vec<StoredTokenId>,
+    round: &mut BTreeSet<StoredTokenId>,
     budget: usize,
-) -> (Vec<StoredTokenId>, Option<StoredTokenId>) {
+) -> Vec<StoredTokenId> {
     let natives = native_token_ids();
-    let (mut taken, custom): (Vec<StoredTokenId>, Vec<StoredTokenId>) = tokens
+    let (mut taken, custom): (Vec<StoredTokenId>, Vec<StoredTokenId>) = due
         .into_iter()
         .partition(|token_id| natives.contains(token_id));
+    let custom: BTreeSet<StoredTokenId> = custom.into_iter().collect();
 
-    let start = if custom.len() <= budget {
-        0
-    } else {
-        after.map_or(0, |after| {
-            custom.partition_point(|token_id| token_id <= after)
-        })
-    };
-    let in_turn: Vec<StoredTokenId> = custom
-        .iter()
-        .cycle()
-        .skip(start)
-        .take(budget.min(custom.len()))
-        .cloned()
-        .collect();
+    round.retain(|token_id| custom.contains(token_id));
+    let mut in_turn = BTreeSet::new();
+    take_from_round(round, &mut in_turn, budget);
+    if in_turn.len() < budget {
+        *round = custom.difference(&in_turn).cloned().collect();
+        take_from_round(round, &mut in_turn, budget);
+    }
 
-    let last = in_turn.last().cloned();
     taken.extend(in_turn);
-    (taken, last)
+    taken
+}
+
+/// Moves tokens from `round` to `taken`, in order, until `taken` holds `budget` of them or `round`
+/// is empty.
+fn take_from_round(
+    round: &mut BTreeSet<StoredTokenId>,
+    taken: &mut BTreeSet<StoredTokenId>,
+    budget: usize,
+) {
+    while taken.len() < budget {
+        let Some(token_id) = round.pop_first() else {
+            break;
+        };
+        taken.insert(token_id);
+    }
 }
 
 /// Starts a recurring timer that refreshes exchange rates for active tokens
@@ -720,16 +728,12 @@ fn tokens_for_refresh(now: u64) -> Vec<StoredTokenId> {
         )
     });
 
-    let tokens_to_fetch = LAST_TAKEN_FOR_REFRESH.with(|last_taken| {
-        let (taken, last) = take_in_turn(
+    let tokens_to_fetch = REFRESH_ROUND.with(|round| {
+        take_in_turn(
             due.clone(),
-            last_taken.borrow().as_ref(),
+            &mut round.borrow_mut(),
             MAX_CUSTOM_TOKENS_PER_REFRESH,
-        );
-        if last.is_some() {
-            *last_taken.borrow_mut() = last;
-        }
-        taken
+        )
     });
 
     // Queued tokens still due that this refresh did not take keep their place for a later one.
@@ -1200,19 +1204,20 @@ mod tests {
     fn take_in_turn_takes_every_token_within_the_budget() {
         let native = StoredTokenId(TokenId::EvmNative(1));
         let tokens = refresh_candidates(custom_tokens(3), true);
+        let mut round = BTreeSet::new();
 
-        let (taken, last) = take_in_turn(tokens.clone(), None, 3);
+        let taken = take_in_turn(tokens.clone(), &mut round, 3);
 
         assert_eq!(taken.len(), tokens.len());
         assert!(taken.contains(&native));
-        assert_eq!(last, custom_tokens(3).into_iter().max());
+        assert_eq!(round, BTreeSet::new());
     }
 
     #[test]
     fn take_in_turn_takes_the_natives_outside_the_budget() {
         let tokens = refresh_candidates(custom_tokens(10), true);
 
-        let (taken, _) = take_in_turn(tokens, None, 4);
+        let taken = take_in_turn(tokens, &mut BTreeSet::new(), 4);
 
         assert_eq!(taken.len(), native_token_ids().len() + 4);
         assert!(native_token_ids()
@@ -1223,36 +1228,57 @@ mod tests {
     #[test]
     fn take_in_turn_gives_every_custom_token_its_turn() {
         let custom = refresh_candidates(custom_tokens(10), false);
-        let mut after = None;
-        let mut turns = Vec::new();
+        let mut round = BTreeSet::new();
 
-        for _ in 0..3 {
-            let (taken, last) = take_in_turn(custom.clone(), after.as_ref(), 4);
-            turns.push(taken);
-            after = last;
-        }
+        let turns: Vec<Vec<StoredTokenId>> = (0..3)
+            .map(|_| take_in_turn(custom.clone(), &mut round, 4))
+            .collect();
 
         assert_eq!(turns[0], custom[0..4].to_vec());
         assert_eq!(turns[1], custom[4..8].to_vec());
         assert_eq!(
             turns[2],
-            [&custom[8..10], &custom[0..2]].concat(),
-            "the turns wrap around to the first token"
+            [&custom[0..2], &custom[8..10]].concat(),
+            "the round ends with the last two, and a new one starts from the first"
         );
     }
 
     #[test]
-    fn take_in_turn_continues_after_a_last_taken_token_that_has_left() {
-        let custom = refresh_candidates(custom_tokens(10), false);
-        let without_fourth: Vec<StoredTokenId> = custom
-            .iter()
-            .filter(|token_id| **token_id != custom[3])
-            .cloned()
-            .collect();
+    fn take_in_turn_makes_tokens_due_later_wait_for_the_next_round() {
+        let token = |n: u64| StoredTokenId(TokenId::Icrc(Principal::from_slice(&n.to_be_bytes())));
+        // Ten tokens are waiting. Before each later refresh, four new ones become due that sort
+        // right after the last token the refresh before took, ahead of the ones still waiting.
+        let mut due: Vec<StoredTokenId> = (10..20).map(|n| token(n * 10)).collect();
+        let mut round = BTreeSet::new();
+        let mut turns = vec![take_in_turn(due.clone(), &mut round, 4)];
+        for added in [131..135, 171..175] {
+            due.extend(added.map(token));
+            due.sort_unstable();
+            turns.push(take_in_turn(due.clone(), &mut round, 4));
+        }
 
-        let (taken, _) = take_in_turn(without_fourth, Some(&custom[3]), 2);
+        assert_eq!(turns[0], [100, 110, 120, 130].map(token).to_vec());
+        assert_eq!(
+            turns[1],
+            [140, 150, 160, 170].map(token).to_vec(),
+            "the new tokens wait for the next round"
+        );
+        assert_eq!(
+            turns[2],
+            [100, 110, 180, 190].map(token).to_vec(),
+            "the round ends with the last two, then a new round of every token due starts"
+        );
+    }
 
-        assert_eq!(taken, custom[4..6].to_vec());
+    #[test]
+    fn take_in_turn_drops_a_token_from_the_round_once_it_is_no_longer_due() {
+        let custom = refresh_candidates(custom_tokens(4), false);
+        let mut round: BTreeSet<StoredTokenId> = custom[0..3].iter().cloned().collect();
+
+        let taken = take_in_turn(custom[1..4].to_vec(), &mut round, 1);
+
+        assert_eq!(taken, vec![custom[1].clone()]);
+        assert_eq!(round, BTreeSet::from([custom[2].clone()]));
     }
 
     #[test]
@@ -1281,8 +1307,8 @@ mod tests {
         let second = tokens_for_refresh(now);
         assert_eq!(
             second,
-            [&queued[budget..], &queued[..budget - 100]].concat(),
-            "the next refresh continues after the last token taken"
+            [&queued[..budget - 100], &queued[budget..]].concat(),
+            "the next refresh ends the round with the last 100, then starts a new one"
         );
         assert_eq!(
             take_queued_for_refresh(),
