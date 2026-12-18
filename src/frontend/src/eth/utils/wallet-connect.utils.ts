@@ -1517,7 +1517,7 @@ export const hasInvalidSignMessage = ({
 
 	const message: string | undefined = getSignParamsMessageHex(params);
 
-	return isNullish(message) || !SIGN_MESSAGE_HEX.test(message);
+	return typeof message !== 'string' || !SIGN_MESSAGE_HEX.test(message);
 };
 
 export const convertHexToUtf8 = (value: string): string => {

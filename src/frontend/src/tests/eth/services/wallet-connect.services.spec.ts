@@ -292,7 +292,8 @@ describe('eth wallet-connect.services', () => {
 					{ form: 'plain text', message: 'Hello' },
 					{ form: 'hex of half a byte', message: '0x48656c6c6' },
 					{ form: 'hex with the prefix twice', message: '0x0x48656c6c6f' },
-					{ form: 'typed-data JSON', message: daiPermitJson(true) }
+					{ form: 'typed-data JSON', message: daiPermitJson(true) },
+					{ form: 'an array of 0x hex', message: ['0x48656c6c6f'] as unknown as string }
 				])('is refused, never signed, when sent as $form', async ({ message }) => {
 					const spyToastsError = vi.spyOn(toastsStore, 'toastsError');
 

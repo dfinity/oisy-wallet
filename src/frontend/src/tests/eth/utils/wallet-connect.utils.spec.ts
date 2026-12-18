@@ -491,6 +491,16 @@ describe('wallet-connect.utils', () => {
 			it('is true when the request carries nothing but addresses', () => {
 				expect(hasInvalidSignMessage({ method, params: [ADDRESS, ADDRESS] })).toBeTruthy();
 			});
+
+			// An array of one `0x` string reads as that string once converted, and is still no message.
+			it('is true for a message param that is not a string', () => {
+				expect(
+					hasInvalidSignMessage({
+						method,
+						params: paramsFor({ method, message: ['0x48656c6c6f'] as unknown as string })
+					})
+				).toBeTruthy();
+			});
 		});
 
 		it.each([SESSION_REQUEST_ETH_SIGN_V4, SESSION_REQUEST_ETH_SIGN_LEGACY])(

@@ -535,11 +535,14 @@ describe('WalletConnectSignReview', () => {
 		});
 
 		// The dApp chooses the JSON type of every param, so the message param need not be a string.
-		it('warns and disables approval for a message param that is not a string', () => {
+		it.each([
+			{ form: 'a number', param: 42 },
+			{ form: 'an array of 0x hex', param: ['0x48656c6c6f'] }
+		])('warns and disables approval for a message param that is $form', ({ param }) => {
 			const { getByText, getByRole, getByTestId } = render(WalletConnectSignReview, {
 				props: {
 					...props,
-					request: messageRequest({ params: [42 as unknown as string, HOLDER] })
+					request: messageRequest({ params: [param as unknown as string, HOLDER] })
 				}
 			});
 
