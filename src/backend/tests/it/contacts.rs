@@ -1533,61 +1533,118 @@ fn test_contacts_and_their_images_load_as_certified_calls() {
     );
 }
 
-#[test]
-fn test_get_contacts_page_loads_an_address_book_at_the_caps() {
-    let pic_setup = setup();
-    let caller: Principal = Principal::from_text(CALLER).unwrap();
-
-    // Every contact at the caps: a 100-character name and 40 addresses, each a 128-character
-    // address string with a 50-character label. Solana addresses only get the length check.
-    let addresses: Vec<ContactAddressData> = (0..40)
+/// 40 addresses at the limits of one contact, each a 128-character address string with a
+/// 50-character label. Solana addresses only get the length check.
+fn addresses_at_the_limits() -> Vec<ContactAddressData> {
+    (0..40)
         .map(|index| ContactAddressData {
             token_account_id: TokenAccountId::Sol(SolPrincipal(format!("{index:0>128}"))),
             label: Some(format!("{index:0>50}")),
         })
-        .collect();
+        .collect()
+}
 
-    for index in 0..MAX_CONTACTS_PER_USER {
-        let contact = call_create_contact(&pic_setup, caller, format!("{index:0>100}")).unwrap();
-        call_update_contact(
-            &pic_setup,
+/// Fills the caller's address book with contacts at the limits of one contact (a 100-character
+/// name and [`addresses_at_the_limits`]) until an update would take it past the size bound.
+///
+/// Returns the contacts written in full, and the contact whose update was turned down, which keeps
+/// its name only.
+fn fill_address_book_to_the_size_bound(
+    pic_setup: &PicBackend,
+    caller: Principal,
+) -> (Vec<Contact>, Contact) {
+    let addresses = addresses_at_the_limits();
+    let mut filled = Vec::new();
+
+    loop {
+        assert!(
+            filled.len() < MAX_CONTACTS_PER_USER,
+            "the size bound should be reached before the contact limit"
+        );
+
+        let contact =
+            call_create_contact(pic_setup, caller, format!("{:0>100}", filled.len())).unwrap();
+        match call_update_contact(
+            pic_setup,
             caller,
             Contact {
                 addresses: addresses.clone(),
-                ..contact
+                ..contact.clone()
             },
-        )
-        .unwrap();
-    }
-
-    // In one reply, the address book passes the 2 MiB of a certified call.
-    let whole = pic_setup.update::<Result<Vec<Contact>, ContactError>>(caller, "get_contacts", ());
-    assert!(whole.is_err());
-
-    // Page by page, as certified calls, every contact comes back once, in ID order.
-    let mut ids: Vec<u64> = Vec::new();
-    let mut pages = 0;
-    let mut after = None;
-    loop {
-        let page = pic_setup
-            .update::<Result<ContactsPage, ContactError>>(caller, "get_contacts_page", after)
-            .expect("that get_contacts_page succeeds")
-            .expect("that the page is returned");
-
-        pages += 1;
-        assert!(page
-            .contacts
-            .iter()
-            .all(|contact| contact.addresses == addresses));
-        ids.extend(page.contacts.iter().map(|contact| contact.id));
-
-        match page.next {
-            Some(next) => after = Some(next),
-            None => break,
+        ) {
+            Ok(written) => filled.push(written),
+            Err(err) => {
+                assert_eq!(err, ContactError::TooManyContacts);
+                return (filled, contact);
+            }
         }
     }
+}
 
-    assert!(pages > 1);
-    assert_eq!(ids.len(), MAX_CONTACTS_PER_USER);
-    assert!(ids.windows(2).all(|pair| pair[0] < pair[1]));
+#[test]
+fn test_contact_writes_that_pass_the_size_bound_are_turned_down() {
+    let pic_setup = setup();
+    let caller: Principal = Principal::from_text(CALLER).unwrap();
+
+    let (filled, turned_down) = fill_address_book_to_the_size_bound(&pic_setup, caller);
+
+    // The update that was turned down stored nothing.
+    assert_eq!(
+        call_get_contact(&pic_setup, caller, turned_down.id),
+        Ok(turned_down)
+    );
+
+    // New contacts are turned down once they no longer fit either, well before the contact limit.
+    let mut created = 0;
+    let refused = loop {
+        assert!(created < MAX_CONTACTS_PER_USER);
+        match call_create_contact(&pic_setup, caller, format!("{created:0>100}")) {
+            Ok(_) => created += 1,
+            Err(err) => break err,
+        }
+    };
+    assert_eq!(refused, ContactError::TooManyContacts);
+    let stored = call_get_contacts(&pic_setup, caller).len();
+    assert!(stored < MAX_CONTACTS_PER_USER);
+
+    // An update that does not make its contact larger is still written.
+    let smaller = Contact {
+        addresses: filled[0].addresses[..1].to_vec(),
+        ..filled[0].clone()
+    };
+    let written = call_update_contact(&pic_setup, caller, smaller.clone())
+        .expect("that an update that makes a contact smaller is written at the bound");
+    assert_eq!(written.addresses, smaller.addresses);
+
+    // Deleting is never turned down, and it makes room again.
+    assert_eq!(
+        pic_setup.update::<Result<u64, ContactError>>(caller, "delete_contact", filled[1].id),
+        Ok(Ok(filled[1].id))
+    );
+    call_create_contact(&pic_setup, caller, "Room again".to_string())
+        .expect("that a contact fits again after a delete");
+}
+
+#[test]
+fn test_an_address_book_at_the_size_bound_loads_in_one_page() {
+    let pic_setup = setup();
+    let caller: Principal = Principal::from_text(CALLER).unwrap();
+
+    let (filled, turned_down) = fill_address_book_to_the_size_bound(&pic_setup, caller);
+
+    // As a certified call, the whole address book comes back in one page, in ID order.
+    let page = pic_setup
+        .update::<Result<ContactsPage, ContactError>>(caller, "get_contacts_page", None::<u64>)
+        .expect("that get_contacts_page succeeds")
+        .expect("that the page is returned");
+
+    assert_eq!(page.next, None);
+    let mut expected_ids: Vec<u64> = filled
+        .iter()
+        .map(|contact| contact.id)
+        .chain([turned_down.id])
+        .collect();
+    expected_ids.sort_unstable();
+    let ids: Vec<u64> = page.contacts.iter().map(|contact| contact.id).collect();
+    assert_eq!(ids, expected_ids);
 }
