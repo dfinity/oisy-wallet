@@ -1269,6 +1269,8 @@ interface I18nSwap {
 		lifi_route_via_estimated_time: string;
 		rift_route_via: string;
 		rift_estimate_warning: string;
+		no_slippage_protection: string;
+		no_slippage_protection_select_other: string;
 		near_intents_tos: string;
 		onesec_transfer_fee: string;
 		onesec_protocol_fee: string;
@@ -1723,6 +1725,7 @@ interface I18nWallet_connect {
 		dapp_gas_limit: string;
 		high_gas_limit: string;
 		invalid_typed_data: string;
+		invalid_sign_message: string;
 		unreviewable_typed_data: string;
 		unreviewable_typed_data_witness: string;
 		liquidium_message: string;
@@ -1852,6 +1855,7 @@ interface I18nWallet_connect {
 		unreviewed_not_described_by_simulation: string;
 		unread_programs_unconfirmed: string;
 		unexplained_request_unconfirmed: string;
+		invalid_sign_message: string;
 		liquidium_message_unconfirmed: string;
 		sol_transaction_as_message: string;
 		request_not_defined: string;

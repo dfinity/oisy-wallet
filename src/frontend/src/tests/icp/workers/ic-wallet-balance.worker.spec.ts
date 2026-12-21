@@ -1,4 +1,5 @@
-import { walletDataRef, type IcWalletScheduler } from '$icp/schedulers/ic-wallet.scheduler';
+import type { IcWalletScheduler } from '$icp/schedulers/ic-wallet.scheduler';
+import { walletDataRef } from '$icp/utils/wallet-ref.utils';
 import { initIcrcWalletScheduler } from '$icp/workers/icrc-wallet.worker';
 import { WALLET_TIMER_INTERVAL_MILLIS } from '$lib/constants/app.constants';
 import { AuthClientProvider } from '$lib/providers/auth-client.providers';

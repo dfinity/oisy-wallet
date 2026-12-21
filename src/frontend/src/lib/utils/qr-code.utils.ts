@@ -1,5 +1,6 @@
 import {
 	DecodedUrnSchema,
+	URN_EIP681_NUMBER_PARAMS,
 	URN_NUMERIC_PARAMS,
 	URN_STRING_PARAMS,
 	type DecodedUrn,
@@ -41,7 +42,7 @@ export const decodeQrCodeUrn = ({ urn }: { urn: string }): DecodedUrn | undefine
 			return { [key]: parseFloat(value) };
 		}
 
-		if ((URN_STRING_PARAMS as readonly string[]).includes(key)) {
+		if (([...URN_STRING_PARAMS, ...URN_EIP681_NUMBER_PARAMS] as readonly string[]).includes(key)) {
 			return { [key]: value };
 		}
 
@@ -55,7 +56,9 @@ export const decodeQrCodeUrn = ({ urn }: { urn: string }): DecodedUrn | undefine
 		qs: string
 	): { [key: string]: string | number | undefined } | undefined => {
 		try {
-			return [...new URLSearchParams(qs).entries()].reduce(
+			// A URI query is not form data: `+` is a literal plus (RFC 3986), as in EIP-681's
+			// `value=+1000000`, which `URLSearchParams` would otherwise read as a space.
+			return [...new URLSearchParams(qs.replaceAll('+', '%2B')).entries()].reduce(
 				(acc, entry) => ({
 					...acc,
 					...processParam(entry)
