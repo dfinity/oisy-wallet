@@ -159,8 +159,10 @@ describe('wallet.utils', () => {
 			workers = new Map();
 		});
 
+		const isCurrent = () => true;
+
 		it('should initialise worker if not already present', async () => {
-			await loadWorker({ workers, token, initWalletWorker });
+			await loadWorker({ workers, token, initWalletWorker, isCurrent });
 
 			expect(initWalletWorker).toHaveBeenCalledExactlyOnceWith({ token });
 
@@ -168,7 +170,7 @@ describe('wallet.utils', () => {
 		});
 
 		it('should start worker if not already present', async () => {
-			await loadWorker({ workers, token, initWalletWorker });
+			await loadWorker({ workers, token, initWalletWorker, isCurrent });
 
 			expect(stop).toHaveBeenCalledOnce();
 			expect(start).toHaveBeenCalledOnce();
@@ -178,7 +180,7 @@ describe('wallet.utils', () => {
 		it('should not initialise worker if already present', async () => {
 			workers.set(token.id, mockWorker);
 
-			await loadWorker({ workers, token, initWalletWorker });
+			await loadWorker({ workers, token, initWalletWorker, isCurrent });
 
 			expect(workers.has(token.id)).toBeTruthy();
 
@@ -186,6 +188,19 @@ describe('wallet.utils', () => {
 
 			expect(stop).not.toHaveBeenCalled();
 			expect(start).not.toHaveBeenCalled();
+		});
+
+		it('should destroy the worker without starting it if its token is no longer current once initialised', async () => {
+			await loadWorker({ workers, token, initWalletWorker, isCurrent: () => false });
+
+			expect(initWalletWorker).toHaveBeenCalledExactlyOnceWith({ token });
+
+			expect(destroy).toHaveBeenCalledOnce();
+
+			expect(stop).not.toHaveBeenCalled();
+			expect(start).not.toHaveBeenCalled();
+
+			expect(workers.has(token.id)).toBeFalsy();
 		});
 	});
 });

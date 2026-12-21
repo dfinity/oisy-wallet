@@ -1269,6 +1269,8 @@ interface I18nSwap {
 		lifi_route_via_estimated_time: string;
 		rift_route_via: string;
 		rift_estimate_warning: string;
+		no_slippage_protection: string;
+		no_slippage_protection_select_other: string;
 		near_intents_tos: string;
 		onesec_transfer_fee: string;
 		onesec_protocol_fee: string;
@@ -1723,8 +1725,11 @@ interface I18nWallet_connect {
 		dapp_gas_limit: string;
 		high_gas_limit: string;
 		invalid_typed_data: string;
+		invalid_sign_message: string;
 		unreviewable_typed_data: string;
 		unreviewable_typed_data_witness: string;
+		liquidium_message: string;
+		liquidium_message_acknowledge: string;
 		unsigned_typed_data_keys: string;
 		tab_summary: string;
 		tab_raw_data: string;
@@ -1850,6 +1855,8 @@ interface I18nWallet_connect {
 		unreviewed_not_described_by_simulation: string;
 		unread_programs_unconfirmed: string;
 		unexplained_request_unconfirmed: string;
+		invalid_sign_message: string;
+		liquidium_message_unconfirmed: string;
 		sol_transaction_as_message: string;
 		request_not_defined: string;
 		unexpected_processing_request: string;
@@ -2510,6 +2517,7 @@ interface I18nLiquidium {
 		action_withdraw: string;
 		transaction_failed: string;
 		destination_not_confirmed: string;
+		profile_with_other_wallets: string;
 		select_supply_token: string;
 		select_borrow_token: string;
 		select_withdraw_token: string;
@@ -2619,16 +2627,12 @@ interface I18nStake {
 		vault_description: string;
 		stake: string;
 		stake_now: string;
-		stake_amount: string;
-		not_enough_to_stake: string;
 		estimated_received: string;
 		estimated_yearly_yield: string;
 		unstake: string;
 		unstake_now: string;
 		unstaking: string;
 		unstake_token: string;
-		enable_token_text: string;
-		enable_token_button: string;
 		review: string;
 		executing_transaction: string;
 		unsupported_token_staking: string;
@@ -2646,28 +2650,8 @@ interface I18nStake {
 		max_apy_label: string;
 		stake_review_subtitle: string;
 		unstake_review_subtitle: string;
-		delayed_dissolve: string;
-		immediate_dissolve: string;
-		included_token_fee: string;
-		included_dissolve_fee: string;
-		delayed_dissolve_terms: string;
-		delayed_dissolve_info: string;
-		immediate_dissolve_terms: string;
-		amount_to_receive: string;
-		unclaimed_rewards: string;
-		unlock_requests: string;
-		unlocking_in: string;
-		unlocked: string;
-		withdraw: string;
-		withdraw_successful: string;
-		claim_reward: string;
-		claim_rewards: string;
-		claim_reward_short: string;
-		claim_now: string;
-		claiming: string;
 		get_tokens_with_amount: string;
 		get_asset_tokens: string;
-		reward_claimed: string;
 		staked: string;
 		unstaked: string;
 		title_empty_1: string;
@@ -2678,12 +2662,7 @@ interface I18nStake {
 		full_history: string;
 		recent_history: string;
 	};
-	error: {
-		unexpected_error_on_withdraw: string;
-		unexpected_error_on_unstake: string;
-		unexpected_error_on_stake: string;
-		dissolvement_limit_reached: string;
-	};
+	error: { unexpected_error_on_unstake: string; unexpected_error_on_stake: string };
 	info: {
 		harvest_autopilot: {
 			title: string;

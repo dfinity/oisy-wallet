@@ -16,6 +16,7 @@
 		getEthTypedDataMethods,
 		getEthTypedDataPrimaryType,
 		getSignedEthTypedData,
+		getSignParamsMessageHex,
 		getSignParamsMessageTypedDataV4,
 		getSignParamsMessageUtf8,
 		isEthSignTypedDataMethod,
@@ -41,27 +42,48 @@
 	interface Props {
 		request: WalletKitTypes.SessionRequest;
 		invalidTypedData?: boolean;
+		// A raw message in any other form than `0x` hex, which the review and the signer would not
+		// read alike. Resolved in the review, which gates approval on it.
+		invalidSignMessage?: boolean;
 		// Valid typed data whose schema OISY does not recognise, so none of the summary rows below
 		// can be filled, or a Permit2 witness transfer, whose rows state the transfer but not the
 		// witness. Resolved in the review beside `invalidTypedData`, which does gate approval,
 		// so the two states deciding what this component renders are settled in one place. Deriving
 		// it here would parse the payload a third time to reach the same answer.
 		unreviewableTypedData?: boolean;
-		// Ticked by the user to confirm they sign typed data OISY can't describe. The review holds
-		// Approve until then, and signing checks it again.
-		unreviewableTypedDataAcknowledged?: boolean;
+		// A raw message that is one of Liquidium's account instructions, resolved in the review for the
+		// same reason.
+		liquidiumMessage?: boolean;
+		// Ticked by the user on the confirmation this review shows. The review holds Approve until
+		// then, and signing checks it again.
+		acknowledged?: boolean;
 	}
 
 	let {
 		request,
 		invalidTypedData = false,
+		invalidSignMessage = false,
 		unreviewableTypedData = false,
-		unreviewableTypedDataAcknowledged = $bindable(false)
+		liquidiumMessage = false,
+		acknowledged = $bindable(false)
 	}: Props = $props();
 
 	let application = $derived(request.verifyContext.verified.origin);
 
 	let method = $derived(request.params.request.method);
+
+	// A raw message is what is signed, so it is stated on the screen Approve is on, not only in the
+	// raw data. It carries no schema, which leaves the summary nothing else to say about it.
+	let rawMessageMethod = $derived(!isEthSignTypedDataMethod(method));
+
+	// The text of the payload. A request may carry nothing but the address, and then there is no
+	// text to show; a raw message without one is refused at signing.
+	let messageText = $derived.by(() => {
+		const { params } = request.params.request;
+		const message: string | undefined = getSignParamsMessageHex(params);
+
+		return typeof message === 'string' ? visibleMessageText(getSignParamsMessageUtf8(params)) : '';
+	});
 
 	// Only a typed-data method is previewed as typed data. A raw-message request
 	// whose payload happens to parse as EIP-712 is signed as a plain message, so
@@ -237,15 +259,36 @@
 	const RAW_DATA_COLLAPSED_KEYS = ['types'];
 </script>
 
+{#snippet rawMessage()}
+	<p class="mb-4 font-normal">
+		<output
+			class="break-all whitespace-pre-wrap [unicode-bidi:isolate-override]"
+			data-tid="wallet-connect-message"
+			dir="ltr">{messageText}</output
+		>
+	</p>
+{/snippet}
+
 {#if invalidTypedData}
 	<MessageBox level="warning" testId="wallet-connect-invalid-typed-data-warning">
 		{$i18n.wallet_connect.text.invalid_typed_data}
+	</MessageBox>
+{:else if invalidSignMessage}
+	<MessageBox level="warning" testId="wallet-connect-invalid-sign-message-warning">
+		{$i18n.wallet_connect.text.invalid_sign_message}
 	</MessageBox>
 {:else if unreviewableTypedData}
 	<WalletConnectAcknowledgement
 		testId="wallet-connect-unreviewable-typed-data"
 		text={unreviewableText}
-		bind:acknowledged={unreviewableTypedDataAcknowledged}
+		bind:acknowledged
+	/>
+{:else if liquidiumMessage}
+	<WalletConnectAcknowledgement
+		label={$i18n.wallet_connect.text.liquidium_message_acknowledge}
+		testId="wallet-connect-liquidium-message"
+		text={$i18n.wallet_connect.text.liquidium_message}
+		bind:acknowledged
 	/>
 {:else if hasUnsignedKeys}
 	<MessageBox level="info" testId="wallet-connect-unsigned-typed-data-info">
@@ -267,6 +310,11 @@
 
 		<p class="mb-0.5 font-bold">{$i18n.wallet_connect.text.method}</p>
 		<p class="mb-4 font-normal">{method}</p>
+
+		{#if rawMessageMethod}
+			<p class="mb-0.5 font-bold">{$i18n.wallet_connect.text.message}</p>
+			{@render rawMessage()}
+		{/if}
 
 		<!-- The domain's two halves read as one party: the name it goes by, and the contract that will
 		     actually check the signature. The name is the request's own claim and nothing binds it to
@@ -374,11 +422,7 @@
 				<Json _collapsed={false} collapsedKeys={RAW_DATA_COLLAPSED_KEYS} json={signedJson} />
 			</div>
 		{:else}
-			<p class="mb-4 font-normal">
-				<output class="break-all whitespace-pre-wrap [unicode-bidi:isolate-override]" dir="ltr"
-					>{visibleMessageText(getSignParamsMessageUtf8(request.params.request.params))}</output
-				>
-			</p>
+			{@render rawMessage()}
 		{/if}
 	{/if}
 </Tabs>

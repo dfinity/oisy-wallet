@@ -1,7 +1,12 @@
 <script lang="ts">
 	import type { WalletKitTypes } from '@reown/walletkit';
 	import EthWalletConnectMessage from '$eth/components/wallet-connect/EthWalletConnectMessage.svelte';
-	import { hasInvalidTypedData, hasUnreviewableTypedData } from '$eth/utils/wallet-connect.utils';
+	import {
+		hasInvalidSignMessage,
+		hasInvalidTypedData,
+		hasUnreviewableTypedData,
+		isLiquidiumAccountMessage
+	} from '$eth/utils/wallet-connect.utils';
 	import ContentWithToolbar from '$lib/components/ui/ContentWithToolbar.svelte';
 	import WalletConnectActions from '$lib/components/wallet-connect/WalletConnectActions.svelte';
 	import WalletConnectScamWarning from '$lib/components/wallet-connect/WalletConnectScamWarning.svelte';
@@ -9,17 +14,12 @@
 
 	interface Props {
 		request: WalletKitTypes.SessionRequest;
-		unreviewableTypedDataAcknowledged?: boolean;
+		acknowledged?: boolean;
 		onApprove: () => void;
 		onReject: () => void;
 	}
 
-	let {
-		request,
-		unreviewableTypedDataAcknowledged = $bindable(false),
-		onApprove,
-		onReject
-	}: Props = $props();
+	let { request, acknowledged = $bindable(false), onApprove, onReject }: Props = $props();
 
 	let flaggedAsScam = $derived(!acceptedContext(request.verifyContext));
 
@@ -34,6 +34,15 @@
 		})
 	);
 
+	// The signer decodes a raw message whatever its form, the review only one sent as `0x` hex. Any
+	// other form is held here and refused at signing, so the message shown is the message signed.
+	let invalidSignMessage = $derived(
+		hasInvalidSignMessage({
+			method: request.params.request.method,
+			params: request.params.request.params
+		})
+	);
+
 	// Signable, but not describable: the struct is valid and would be signed, and OISY cannot say
 	// what signing it would authorize.
 	let unreviewableTypedData = $derived(
@@ -41,6 +50,15 @@
 			method: request.params.request.method,
 			params: request.params.request.params,
 			sessionChainId: request.params.chainId
+		})
+	);
+
+	// One of Liquidium's account instructions: signing it acts on the account that holds what the user
+	// lends through Earn, whatever the app asking for it says it is for.
+	let liquidiumMessage = $derived(
+		isLiquidiumAccountMessage({
+			method: request.params.request.method,
+			params: request.params.request.params
 		})
 	);
 </script>
@@ -51,17 +69,20 @@
 	{/if}
 
 	<EthWalletConnectMessage
+		{invalidSignMessage}
 		{invalidTypedData}
+		{liquidiumMessage}
 		{request}
 		{unreviewableTypedData}
-		bind:unreviewableTypedDataAcknowledged
+		bind:acknowledged
 	/>
 
 	{#snippet toolbar()}
 		<WalletConnectActions
 			approve={!flaggedAsScam}
 			approveDisabled={invalidTypedData ||
-				(unreviewableTypedData && !unreviewableTypedDataAcknowledged)}
+				invalidSignMessage ||
+				((unreviewableTypedData || liquidiumMessage) && !acknowledged)}
 			{onApprove}
 			{onReject}
 		/>

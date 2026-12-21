@@ -162,6 +162,51 @@ describe('custom-token.store', () => {
 				expect(get(mockStore)).toEqual(expectedResults);
 			});
 
+			it('should keep the id of an IC token whose index is unchanged', () => {
+				const token = { ...mockValidIcrcToken, indexCanisterId: 'qsgjb-riaaa-aaaaa-aaaga-cai' };
+
+				mockStore.setAll([{ data: { ...token, enabled }, certified }]);
+				mockStore.setAll([
+					{ data: { ...token, id: parseTokenId('NewTokenId'), enabled }, certified: true }
+				]);
+
+				expect(get(mockStore)).toEqual([{ data: { ...token, enabled }, certified: true }]);
+			});
+
+			it('should give an IC token whose index changed a new id', () => {
+				const token = { ...mockValidIcrcToken, indexCanisterId: 'qsgjb-riaaa-aaaaa-aaaga-cai' };
+				const tokenWithOtherIndex = {
+					...token,
+					id: parseTokenId('NewTokenId'),
+					indexCanisterId: 'renrk-eyaaa-aaaaa-aaada-cai'
+				};
+
+				mockStore.setAll([{ data: { ...token, enabled }, certified }]);
+				mockStore.setAll([{ data: { ...tokenWithOtherIndex, enabled }, certified: true }]);
+
+				const [{ data }] = get(mockStore) ?? [];
+
+				expect(get(mockStore)).toHaveLength(1);
+				expect(data.id).toBe(tokenWithOtherIndex.id);
+				expect(data.id).not.toBe(token.id);
+			});
+
+			it('should give an IC token whose index was added a new id', () => {
+				const tokenWithoutIndex = { ...mockValidIcrcToken, indexCanisterId: undefined };
+				const tokenWithIndex = {
+					...mockValidIcrcToken,
+					id: parseTokenId('NewTokenId'),
+					indexCanisterId: 'qsgjb-riaaa-aaaaa-aaaga-cai'
+				};
+
+				mockStore.setAll([{ data: { ...tokenWithoutIndex, enabled }, certified }]);
+				mockStore.setAll([{ data: { ...tokenWithIndex, enabled }, certified: true }]);
+
+				const [{ data }] = get(mockStore) ?? [];
+
+				expect(data.id).toBe(tokenWithIndex.id);
+			});
+
 			it('should not save ERC20 tokens with same address and same networks as different tokens', () => {
 				mockStore.setAll([
 					{ data: { ...mockValidErc20Token, network: BASE_NETWORK, enabled }, certified }
