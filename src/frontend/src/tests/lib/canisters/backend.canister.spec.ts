@@ -885,23 +885,7 @@ describe('backend.canister', () => {
 			expect(res).toStrictEqual(okResponse);
 		});
 
-		it('should return the V1 signature while the backend holds no V2 key', async () => {
-			const okResponse: SignOnramperWidgetUrlV2Response = {
-				V1: { signature: 'a'.repeat(64), signed_query: 'networkWallets=bitcoin:bc1q-user' }
-			};
-
-			service.sign_onramper_widget_url_v2.mockResolvedValue({ Ok: okResponse });
-
-			const { signOnramperWidgetUrlV2 } = await createBackendCanister({
-				serviceOverride: service
-			});
-
-			await expect(signOnramperWidgetUrlV2(signOnramperWidgetUrlV2Params)).resolves.toStrictEqual(
-				okResponse
-			);
-		});
-
-		it('should throw an OnramperSecretNotConfiguredError if no key or secret is set', async () => {
+		it('should throw an OnramperSecretNotConfiguredError if no key is set', async () => {
 			service.sign_onramper_widget_url_v2.mockResolvedValue({
 				Err: { NotConfigured: null }
 			});
@@ -912,7 +896,7 @@ describe('backend.canister', () => {
 
 			await expect(signOnramperWidgetUrlV2(signOnramperWidgetUrlV2Params)).rejects.toThrow(
 				new OnramperSecretNotConfiguredError(
-					'Neither an OnRamper signing key nor a signing secret is configured on the backend canister.'
+					'No OnRamper signing key is configured on the backend canister.'
 				)
 			);
 		});

@@ -39,10 +39,9 @@ use crate::{
             MAX_DISMISSED_NOTIFICATIONS_LIST_LENGTH,
         },
         onramper::{
-            OnramperSignedEntry, SignOnramperWidgetUrlRequest, SignOnramperWidgetUrlV2Request,
-            MAX_ONRAMPER_ENTRY_KEY_BYTES, MAX_ONRAMPER_ENTRY_VALUE_BYTES,
-            MAX_ONRAMPER_SIGNED_ENTRIES, MAX_ONRAMPER_WIDGET_PARAMS,
-            MAX_ONRAMPER_WIDGET_PARAM_VALUE_BYTES,
+            OnramperSignedEntry, SignOnramperWidgetUrlV2Request, MAX_ONRAMPER_ENTRY_KEY_BYTES,
+            MAX_ONRAMPER_ENTRY_VALUE_BYTES, MAX_ONRAMPER_SIGNED_ENTRIES,
+            MAX_ONRAMPER_WIDGET_PARAMS, MAX_ONRAMPER_WIDGET_PARAM_VALUE_BYTES,
         },
         settings::Settings,
         token::{UserToken, EVM_CONTRACT_ADDRESS_LENGTH},
@@ -1155,22 +1154,6 @@ fn validate_onramper_address_entries(
     )
 }
 
-impl Validate for SignOnramperWidgetUrlRequest {
-    fn validate(&self) -> Result<(), Error> {
-        validate_onramper_address_entries(&self.wallets, "SignOnramperWidgetUrlRequest.wallets")?;
-        validate_onramper_address_entries(
-            &self.network_wallets,
-            "SignOnramperWidgetUrlRequest.network_wallets",
-        )?;
-        validate_onramper_address_entries(
-            &self.wallet_address_tags,
-            "SignOnramperWidgetUrlRequest.wallet_address_tags",
-        )
-    }
-}
-
-/// Without a V2 key the backend signs with V1 and never reads `params`, so the bounds are checked
-/// here, for both paths.
 impl Validate for SignOnramperWidgetUrlV2Request {
     fn validate(&self) -> Result<(), Error> {
         validate_onramper_entries(
@@ -1218,10 +1201,9 @@ mod onramper_validation_tests {
     use crate::{
         ingress::MAX_INGRESS_ARG_BYTES,
         types::onramper::{
-            OnramperSignedEntry, SignOnramperWidgetUrlRequest, SignOnramperWidgetUrlV2Request,
-            MAX_ONRAMPER_ENTRY_KEY_BYTES, MAX_ONRAMPER_ENTRY_VALUE_BYTES,
-            MAX_ONRAMPER_SIGNED_ENTRIES, MAX_ONRAMPER_WIDGET_PARAMS,
-            MAX_ONRAMPER_WIDGET_PARAM_VALUE_BYTES,
+            OnramperSignedEntry, SignOnramperWidgetUrlV2Request, MAX_ONRAMPER_ENTRY_KEY_BYTES,
+            MAX_ONRAMPER_ENTRY_VALUE_BYTES, MAX_ONRAMPER_SIGNED_ENTRIES,
+            MAX_ONRAMPER_WIDGET_PARAMS, MAX_ONRAMPER_WIDGET_PARAM_VALUE_BYTES,
         },
         validate::Validate,
     };
@@ -1244,73 +1226,6 @@ mod onramper_validation_tests {
         )
     }
 
-    fn decodes(request: &SignOnramperWidgetUrlRequest) -> bool {
-        let bytes = candid::encode_one(request).unwrap();
-        candid::decode_one::<SignOnramperWidgetUrlRequest>(&bytes).is_ok()
-    }
-
-    /// Message inspection refuses a `sign_onramper_widget_url` argument above
-    /// `MAX_INGRESS_ARG_BYTES` before the canister decodes it, so the largest request the
-    /// validation accepts has to fit.
-    #[test]
-    fn the_largest_valid_onramper_request_fits_the_ingress_cap() {
-        let request = SignOnramperWidgetUrlRequest {
-            wallets: largest_valid_entries(),
-            network_wallets: largest_valid_entries(),
-            wallet_address_tags: largest_valid_entries(),
-        };
-        assert!(
-            request.validate().is_ok(),
-            "The request should be valid, or it is not the largest valid one."
-        );
-        assert!(decodes(&request));
-
-        let bytes = candid::encode_one(&request).unwrap().len();
-        assert!(
-            bytes <= MAX_INGRESS_ARG_BYTES,
-            "The largest valid Onramper request encodes to {bytes} bytes, above the ingress cap of {MAX_INGRESS_ARG_BYTES}."
-        );
-    }
-
-    #[test]
-    fn an_onramper_request_above_the_bounds_is_refused_on_decode() {
-        let too_many = entries(
-            MAX_ONRAMPER_SIGNED_ENTRIES + 1,
-            MAX_ONRAMPER_ENTRY_KEY_BYTES,
-            MAX_ONRAMPER_ENTRY_VALUE_BYTES,
-        );
-        let key_too_long = entries(
-            1,
-            MAX_ONRAMPER_ENTRY_KEY_BYTES + 1,
-            MAX_ONRAMPER_ENTRY_VALUE_BYTES,
-        );
-        let value_too_long = entries(
-            1,
-            MAX_ONRAMPER_ENTRY_KEY_BYTES,
-            MAX_ONRAMPER_ENTRY_VALUE_BYTES + 1,
-        );
-
-        for invalid in [too_many, key_too_long, value_too_long] {
-            for request in [
-                SignOnramperWidgetUrlRequest {
-                    wallets: invalid.clone(),
-                    ..SignOnramperWidgetUrlRequest::default()
-                },
-                SignOnramperWidgetUrlRequest {
-                    network_wallets: invalid.clone(),
-                    ..SignOnramperWidgetUrlRequest::default()
-                },
-                SignOnramperWidgetUrlRequest {
-                    wallet_address_tags: invalid.clone(),
-                    ..SignOnramperWidgetUrlRequest::default()
-                },
-            ] {
-                assert!(request.validate().is_err());
-                assert!(!decodes(&request));
-            }
-        }
-    }
-
     fn decodes_v2(request: &SignOnramperWidgetUrlV2Request) -> bool {
         let bytes = candid::encode_one(request).unwrap();
         candid::decode_one::<SignOnramperWidgetUrlV2Request>(&bytes).is_ok()
@@ -1324,8 +1239,9 @@ mod onramper_validation_tests {
         )
     }
 
-    /// As for V1: message inspection refuses a `sign_onramper_widget_url_v2` argument above
-    /// `MAX_INGRESS_ARG_BYTES`, so the largest request the validation accepts has to fit.
+    /// Message inspection refuses a `sign_onramper_widget_url_v2` argument above
+    /// `MAX_INGRESS_ARG_BYTES` before the canister decodes it, so the largest request the
+    /// validation accepts has to fit.
     #[test]
     fn the_largest_valid_onramper_v2_request_fits_the_ingress_cap() {
         let request = SignOnramperWidgetUrlV2Request {
@@ -2069,5 +1985,4 @@ validate_on_deserialize!(ExchangeRate);
 validate_on_deserialize!(GetFrontendApiKeysRequest);
 validate_on_deserialize!(SetFrontendApiKeysRequest);
 validate_on_deserialize!(SetFrontendApiKeyRotatorsRequest);
-validate_on_deserialize!(SignOnramperWidgetUrlRequest);
 validate_on_deserialize!(SignOnramperWidgetUrlV2Request);

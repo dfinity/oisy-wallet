@@ -39,7 +39,6 @@ import type { Nullish } from '@dfinity/zod-schemas';
 
 describe('onramper.utils', () => {
 	describe('buildOnramperLink', () => {
-		const mockSignature = 'a'.repeat(64);
 		const mockV2Query =
 			'apiKey=pk_test_x&mode=buy&sigV2=v2%3Aabc%3D%3D&sigV2Timestamp=2026-12-15T10%3A00%3A00.000Z' +
 			'&sigV2Nonce=550e8400-e29b-41d4-a716-446655440000&sigV2Fields=apiKey%2Cmode';
@@ -77,13 +76,6 @@ describe('onramper.utils', () => {
 			vi
 				.spyOn(backendApi, 'signOnramperWidgetUrlV2')
 				.mockResolvedValue({ V2: { query: mockV2Query } });
-
-		// The backend signs with V1 until it holds a V2 key: only the network wallets, which it returns
-		// as the exact fragment it signed.
-		const mockSignedV1 = (signedQuery: string) =>
-			vi
-				.spyOn(backendApi, 'signOnramperWidgetUrlV2')
-				.mockResolvedValue({ V1: { signature: mockSignature, signed_query: signedQuery } });
 
 		afterEach(() => {
 			vi.restoreAllMocks();
@@ -146,42 +138,9 @@ describe('onramper.utils', () => {
 			).resolves.toBe(`${ONRAMPER_BASE_URL}?${mockV2Query}&themeName=dark`);
 		});
 
-		it('builds the link from the V1 signature while the backend holds no V2 key', async () => {
-			const signedQuery = `networkWallets=bitcoin:${mockBtcAddress},icp:${mockAccountIdentifierText}`;
-			mockSignedV1(signedQuery);
-
-			await expect(
-				buildOnramperLink({ identity: mockIdentity, networkWallets, toParams: () => allParams })
-			).resolves.toBe(
-				`${ONRAMPER_BASE_URL}?apiKey=${ONRAMPER_API_KEY}` +
-					`&mode=buy,sell&defaultCrypto=icp&defaultPaymentMethod=creditcard` +
-					`&onlyCryptos=btc,eth,icp&onlyCryptoNetworks=bitcoin,ethereum` +
-					`&sell_defaultCrypto=eth&sell_onlyCryptos=eth&sell_onlyCryptoNetworks=ethereum` +
-					`&supportRecurringPayments=true&enableCountrySelector=false&themeName=dark` +
-					`&${signedQuery}` +
-					`&signature=${mockSignature}`
-			);
-		});
-
-		it('adds no signed fragment with V1 when there are no network wallets', async () => {
-			mockSignedV1('');
-
-			await expect(
-				buildOnramperLink({
-					identity: mockIdentity,
-					networkWallets: [],
-					toParams: () => minimalParams
-				})
-			).resolves.toBe(
-				`${ONRAMPER_BASE_URL}?apiKey=${ONRAMPER_API_KEY}` +
-					`&mode=buy&supportRecurringPayments=false&enableCountrySelector=true&themeName=dark` +
-					`&signature=${mockSignature}`
-			);
-		});
-
 		it('propagates errors from the backend signing call', async () => {
 			vi.spyOn(backendApi, 'signOnramperWidgetUrlV2').mockRejectedValue(
-				new Error('No OnRamper signing key or secret is configured on the backend canister.')
+				new Error('No OnRamper signing key is configured on the backend canister.')
 			);
 
 			await expect(
@@ -190,7 +149,7 @@ describe('onramper.utils', () => {
 					networkWallets,
 					toParams: () => minimalParams
 				})
-			).rejects.toThrow(/No OnRamper signing key or secret is configured/);
+			).rejects.toThrow(/No OnRamper signing key is configured/);
 		});
 
 		describe('with ids from OnRamper lists', () => {
