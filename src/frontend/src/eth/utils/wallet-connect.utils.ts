@@ -460,8 +460,10 @@ export const isWalletConnectEthTokenCallWithValue = ({
 	value > ZERO &&
 	(type === 'erc20Transfer' || type === 'erc20Approve' || type === 'erc20AllowanceDelta');
 
+// The dApp chooses the JSON type of the params too: a container that is not an array holds no
+// message, which every caller already treats as a missing one.
 export const getSignParamsMessageHex = (params: string[]): string =>
-	params.filter((p) => !isEthAddress(p))[0];
+	(Array.isArray(params) ? params : []).filter((p) => !isEthAddress(p))[0];
 
 export const getSignParamsMessageUtf8 = (params: string[]): string => {
 	const message = getSignParamsMessageHex(params);

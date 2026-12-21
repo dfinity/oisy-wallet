@@ -501,6 +501,10 @@ describe('wallet-connect.utils', () => {
 					})
 				).toBeTruthy();
 			});
+
+			it('is true when the params are not an array', () => {
+				expect(hasInvalidSignMessage({ method, params: {} as unknown as string[] })).toBeTruthy();
+			});
 		});
 
 		it.each([SESSION_REQUEST_ETH_SIGN_V4, SESSION_REQUEST_ETH_SIGN_LEGACY])(

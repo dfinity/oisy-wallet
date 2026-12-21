@@ -320,6 +320,25 @@ describe('eth wallet-connect.services', () => {
 						error: UNEXPECTED_ERROR
 					});
 				});
+
+				it('is refused, never signed, when the params are not an array', async () => {
+					const spyToastsError = vi.spyOn(toastsStore, 'toastsError');
+
+					const params = buildParams(buildRequest({ method, params: {} as unknown as string[] }));
+
+					const { success } = await signMessage(params);
+
+					expect(success).toBeFalsy();
+					expect(signMessageApi).not.toHaveBeenCalled();
+					expect(spyToastsError).toHaveBeenCalledWith({
+						msg: { text: get(i18n).wallet_connect.error.invalid_sign_message }
+					});
+					expect(mockListener.rejectRequest).toHaveBeenCalledExactlyOnceWith({
+						topic: 'mock-topic',
+						id: 1,
+						error: UNEXPECTED_ERROR
+					});
+				});
 			}
 		);
 

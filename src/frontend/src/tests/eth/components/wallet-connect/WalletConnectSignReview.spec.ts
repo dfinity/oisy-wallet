@@ -550,6 +550,16 @@ describe('WalletConnectSignReview', () => {
 			expect(getByRole('button', { name: en.core.text.approve })).toBeDisabled();
 			expect(getByTestId('wallet-connect-message').textContent).toBe('');
 		});
+
+		it('warns and disables approval when the params are not an array', () => {
+			const { getByText, getByRole, getByTestId } = render(WalletConnectSignReview, {
+				props: { ...props, request: messageRequest({ params: {} as unknown as string[] }) }
+			});
+
+			expect(getByText(en.wallet_connect.text.invalid_sign_message)).toBeInTheDocument();
+			expect(getByRole('button', { name: en.core.text.approve })).toBeDisabled();
+			expect(getByTestId('wallet-connect-message').textContent).toBe('');
+		});
 	});
 
 	// Verify states its verdict on every request, so a site flagged after it connected is caught here.
