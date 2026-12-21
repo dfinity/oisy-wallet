@@ -699,6 +699,54 @@ describe('lifi-swap.utils', () => {
 			expect(() => assertQuote(quote)).toThrow(LifiQuoteRejectedError);
 		});
 
+		describe('the minimum', () => {
+			// 25 003 034 less the 1.5 % the request sent, rounded down.
+			const lowestMinimum = 24_627_988n;
+
+			it('should accept a minimum of exactly the amount less the slippage requested', () => {
+				expect(() => assertQuote(withEstimate({ toAmountMin: `${lowestMinimum}` }))).not.toThrow();
+			});
+
+			it.each([
+				{ minimum: 'one unit below the amount less the slippage', toAmountMin: lowestMinimum - 1n },
+				{ minimum: 'of a single unit', toAmountMin: 1n }
+			])('should refuse a minimum $minimum', ({ toAmountMin }) => {
+				expect(() => assertQuote(withEstimate({ toAmountMin: `${toAmountMin}` }))).toThrow(
+					'the minimum is below the slippage requested'
+				);
+			});
+
+			it('should hold the minimum to a slippage with four decimals as a percentage', () => {
+				const slippageRequest = buildRequest({ ...baseParams, slippage: '1.2345' });
+				// 25 003 034 less 1.2345 %, rounded down.
+				const minimum = 24_694_371n;
+
+				const assertMinimum = (toAmountMin: bigint) =>
+					assertLifiQuote({
+						quote: withEstimate({ toAmountMin: `${toAmountMin}` }),
+						request: slippageRequest,
+						sourceNetworkId: BASE_NETWORK_ID
+					});
+
+				expect(() => assertMinimum(minimum)).not.toThrow();
+				expect(() => assertMinimum(minimum - 1n)).toThrow(LifiQuoteRejectedError);
+			});
+
+			it.each([
+				{ slippage: 'no slippage', value: undefined },
+				{ slippage: 'a zero slippage', value: 0 },
+				{ slippage: 'a slippage of the whole amount', value: 1 }
+			])('should refuse a quote for a request with $slippage', ({ value }) => {
+				expect(() =>
+					assertLifiQuote({
+						quote: mockLifiQuote,
+						request: { ...request, slippage: value },
+						sourceNetworkId: BASE_NETWORK_ID
+					})
+				).toThrow(LifiQuoteRejectedError);
+			});
+		});
+
 		it('should refuse a quote without a transaction', () => {
 			expect(() => assertQuote({ ...mockLifiQuote, transactionRequest: undefined })).toThrow(
 				LifiQuoteRejectedError
@@ -891,6 +939,17 @@ describe('lifi-swap.utils', () => {
 				expect(() => assertSolQuote()).not.toThrow();
 			});
 
+			it('should refuse a minimum below the amount less the slippage requested', () => {
+				expect(() =>
+					assertSolQuote({
+						quote: {
+							...solQuote(),
+							estimate: { ...fixtureQuote.estimate, toAmountMin: '1' }
+						}
+					})
+				).toThrow('the minimum is below the slippage requested');
+			});
+
 			it('should refuse a list of transactions, which a Jito bundle is', () => {
 				const bundle: unknown = [fixtureData, fixtureData];
 
@@ -1026,6 +1085,17 @@ describe('lifi-swap.utils', () => {
 				{ name: 'NEAR Intents', quote: mockLifiBtcNearQuote }
 			])('should accept a live $name quote, with no Diamond', ({ quote }) => {
 				expect(() => assertBtcQuote({ quote, request: btcRequestOf(quote) })).not.toThrow();
+			});
+
+			it('should refuse a minimum below the amount less the slippage requested', () => {
+				expect(() =>
+					assertBtcQuote({
+						quote: {
+							...mockLifiBtcLayerswapQuote,
+							estimate: { ...mockLifiBtcLayerswapQuote.estimate, toAmountMin: '1' }
+						}
+					})
+				).toThrow('the minimum is below the slippage requested');
 			});
 
 			it('should refuse a quote below the floor, whose fee output exceeds its quoted fee', () => {

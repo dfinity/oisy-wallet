@@ -549,13 +549,38 @@ export const decodeLifiBtcTransaction = ({
 	return { deposit, memo, fee };
 };
 
+// OISY's slippage has at most four decimals as a percentage, so six as LI.FI's fraction: parts per
+// million hold it exactly, where a `Number` product would round an 18-decimal amount.
+const SLIPPAGE_PARTS = 1_000_000n;
+
+/**
+ * The lowest minimum a quote may state for its amount: the amount less the slippage the request
+ * sent, rounded down. `undefined` for a request without a usable slippage.
+ */
+const lowestLifiMinimum = ({
+	toAmount,
+	slippage
+}: {
+	toAmount: bigint;
+	slippage: number | undefined;
+}): bigint | undefined => {
+	if (isNullish(slippage) || !(slippage > 0 && slippage < 1)) {
+		return;
+	}
+
+	const slippageParts = BigInt(Math.round(slippage * Number(SLIPPAGE_PARTS)));
+
+	return (toAmount * (SLIPPAGE_PARTS - slippageParts)) / SLIPPAGE_PARTS;
+};
+
 /**
  * Refuses a LI.FI quote that OISY did not ask for. Quotes are unsigned, so a compromised or
- * intercepted response could name any call target or spender; every quote, shown or executed, must
- * echo the request it answers. An EVM one must be addressed to the Diamond pinned for its source
- * network; a Solana one must be a version 0 transaction that only the user signs; a BTC one must pay
- * the deposit, LI.FI's memo and LI.FI's fee as `decodeLifiBtcTransaction` reads them, and nothing
- * else but the user's change.
+ * intercepted response could name any call target, spender or minimum; every quote, shown or
+ * executed, must echo the request it answers and state a minimum within the slippage it sent, which
+ * every later check of the minimum compares with. An EVM one must be addressed to the Diamond pinned
+ * for its source network; a Solana one must be a version 0 transaction that only the user signs; a
+ * BTC one must pay the deposit, LI.FI's memo and LI.FI's fee as `decodeLifiBtcTransaction` reads
+ * them, and nothing else but the user's change.
  *
  * This binds where the transaction goes, not what it does: the quote that is signed is additionally
  * checked against the Diamond's own calldata decoder (EVM) or the pinned instructions (Solana).
@@ -629,6 +654,15 @@ export const assertLifiQuote = ({
 		toAmountMin > toAmount
 	) {
 		throw rejected('invalid estimate');
+	}
+
+	// The slippage is only a request parameter, and the minimum the quote states is what the review,
+	// the refreshed quote and the transaction's own minimum are held to: so it may be no lower than
+	// the amount less the slippage the user set.
+	const lowestMinimum = lowestLifiMinimum({ toAmount, slippage: request.slippage });
+
+	if (isNullish(lowestMinimum) || toAmountMin < lowestMinimum) {
+		throw rejected('the minimum is below the slippage requested');
 	}
 
 	if (isNullish(transactionRequest)) {
