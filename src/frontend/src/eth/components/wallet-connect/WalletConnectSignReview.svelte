@@ -2,6 +2,7 @@
 	import type { WalletKitTypes } from '@reown/walletkit';
 	import EthWalletConnectMessage from '$eth/components/wallet-connect/EthWalletConnectMessage.svelte';
 	import {
+		hasInvalidSignMessage,
 		hasInvalidTypedData,
 		hasUnreviewableTypedData,
 		isLiquidiumAccountMessage
@@ -33,6 +34,15 @@
 		})
 	);
 
+	// The signer decodes a raw message whatever its form, the review only one sent as `0x` hex. Any
+	// other form is held here and refused at signing, so the message shown is the message signed.
+	let invalidSignMessage = $derived(
+		hasInvalidSignMessage({
+			method: request.params.request.method,
+			params: request.params.request.params
+		})
+	);
+
 	// Signable, but not describable: the struct is valid and would be signed, and OISY cannot say
 	// what signing it would authorize.
 	let unreviewableTypedData = $derived(
@@ -59,6 +69,7 @@
 	{/if}
 
 	<EthWalletConnectMessage
+		{invalidSignMessage}
 		{invalidTypedData}
 		{liquidiumMessage}
 		{request}
@@ -70,6 +81,7 @@
 		<WalletConnectActions
 			approve={!flaggedAsScam}
 			approveDisabled={invalidTypedData ||
+				invalidSignMessage ||
 				((unreviewableTypedData || liquidiumMessage) && !acknowledged)}
 			{onApprove}
 			{onReject}
