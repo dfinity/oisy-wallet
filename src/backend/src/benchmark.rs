@@ -9,6 +9,7 @@ use serde_bytes::ByteBuf;
 use shared::{
     http::HttpRequest,
     types::{
+        account::{SolPrincipal, TokenAccountId},
         active_user_transaction::{
             ActiveUserTransactionData, ActiveUserTransactionStatus,
             CreateActiveUserTransactionRequest, OneSecIcpToEvmData,
@@ -19,7 +20,10 @@ use shared::{
             MAX_AGREEMENT_HISTORY_ENTRIES_PER_USER,
         },
         bitcoin::{PendingTransaction, StoredPendingTransaction},
-        contact::{Contact, StoredContacts},
+        contact::{
+            contacts_bytes, validate_contacts_bytes, Contact, ContactAddressData, StoredContacts,
+            MAX_CONTACTS_BYTES_PER_USER,
+        },
         custom_token::{CustomToken, CustomTokenId, ErcToken, ErcTokenId, Token},
         exchange::{ExchangeData, ExchangeRate},
         experimental_feature::{ExperimentalFeatureSettings, ExperimentalFeatureSettingsFor},
@@ -654,6 +658,80 @@ fn bench_update_contact() -> BenchResult {
                     contact.update_timestamp_ns = TS1_NS;
                 }
                 stored.update_timestamp_ns = TS1_NS;
+                s.contact.insert(sp, Candid(stored));
+            }
+        });
+    })
+}
+
+/// A contact at the limits of one contact: a 100-character name and 40 addresses of 128
+/// characters, each with a 50-character label.
+fn contact_at_the_limits(id: u64) -> Contact {
+    Contact {
+        id,
+        name: format!("{id:0>100}"),
+        addresses: (0..40)
+            .map(|index| ContactAddressData {
+                token_account_id: TokenAccountId::Sol(SolPrincipal(format!("{index:0>128}"))),
+                label: Some(format!("{index:0>50}")),
+            })
+            .collect(),
+        update_timestamp_ns: TS0_NS,
+        image: None,
+    }
+}
+
+/// Fills the bench principal's address book with contacts at the limits of one contact, up to
+/// `MAX_CONTACTS_BYTES_PER_USER`.
+fn setup_contacts_at_size_bound() {
+    let mut stored = StoredContacts {
+        contacts: BTreeMap::new(),
+        update_timestamp_ns: TS0_NS,
+    };
+    for id in 0.. {
+        stored.contacts.insert(id, contact_at_the_limits(id));
+        if contacts_bytes(&stored) > MAX_CONTACTS_BYTES_PER_USER {
+            stored.contacts.remove(&id);
+            break;
+        }
+    }
+
+    let sp = bench_stored_principal();
+    mutate_state(|s| {
+        s.contact.insert(sp, Candid(stored));
+    });
+}
+
+/// Reads an address book at the size bound, as every contact call does.
+#[bench(raw)]
+fn bench_get_contacts_at_size_bound() -> BenchResult {
+    setup_contacts_at_size_bound();
+    let sp = bench_stored_principal();
+
+    bench_fn(|| {
+        std::hint::black_box(read_state(|s| {
+            s.contact
+                .get(&sp)
+                .map_or_default(|c| c.contacts.values().cloned().collect::<Vec<_>>())
+        }));
+    })
+}
+
+/// Writes one contact of an address book at the size bound, with the size check of an update that
+/// makes its contact larger.
+#[bench(raw)]
+fn bench_update_contact_at_size_bound() -> BenchResult {
+    setup_contacts_at_size_bound();
+    let sp = bench_stored_principal();
+
+    bench_fn(|| {
+        mutate_state(|s| {
+            if let Some(mut stored) = s.contact.get(&sp).map(|c| c.0.clone()) {
+                if let Some(contact) = stored.contacts.get_mut(&0) {
+                    contact.update_timestamp_ns = TS1_NS;
+                }
+                stored.update_timestamp_ns = TS1_NS;
+                std::hint::black_box(validate_contacts_bytes(&stored));
                 s.contact.insert(sp, Candid(stored));
             }
         });
