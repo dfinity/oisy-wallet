@@ -1,7 +1,11 @@
 import type { CustomToken } from '$declarations/backend/backend.did';
 import { ICP_NETWORK } from '$env/networks/networks.icp.env';
 import { EXT_BUILTIN_TOKENS } from '$env/tokens/tokens-ext/tokens.ext.env';
-import { loadCustomTokens, loadExtTokens, processCustomTokens } from '$icp/services/ext.services';
+import {
+	loadCustomTokens,
+	loadDefaultExtTokens,
+	processCustomTokens
+} from '$icp/services/ext.services';
 import { extCustomTokensStore } from '$icp/stores/ext-custom-tokens.store';
 import { extDefaultTokensStore } from '$icp/stores/ext-default-tokens.store';
 import { listCustomTokens } from '$lib/api/backend.api';
@@ -53,22 +57,13 @@ describe('ext.services', () => {
 		}
 	];
 
-	describe('loadExtTokens', () => {
+	describe('loadDefaultExtTokens', () => {
 		beforeEach(() => {
-			vi.clearAllMocks();
-
-			mockAuthStore();
-
-			vi.spyOn(toastsStore, 'toastsError');
-
 			extDefaultTokensStore.reset();
-			extCustomTokensStore.resetAll();
-
-			vi.mocked(listCustomTokens).mockResolvedValue(mockCustomTokensExt);
 		});
 
-		it('should save the default tokens in the store', async () => {
-			await loadExtTokens({ identity: mockIdentity });
+		it('should save the default tokens in the store', () => {
+			expect(loadDefaultExtTokens()).toStrictEqual({ success: true });
 
 			const tokens = get(extDefaultTokensStore);
 
@@ -78,29 +73,6 @@ describe('ext.services', () => {
 					id: (tokens ?? [])[index].id
 				});
 			});
-		});
-
-		it('should save the custom tokens in the store', async () => {
-			await loadExtTokens({ identity: mockIdentity });
-
-			const tokens = get(extCustomTokensStore);
-
-			const expected = expectedCustomTokens.map((token, index) => ({
-				...token,
-				data: {
-					...token.data,
-					id: (tokens ?? [])[index].data.id
-				}
-			}));
-
-			expect(tokens).toEqual(expected);
-		});
-
-		it('should not throw error if list custom tokens throws', async () => {
-			const mockError = new Error('Error loading custom tokens');
-			vi.mocked(listCustomTokens).mockRejectedValue(mockError);
-
-			await expect(loadExtTokens({ identity: mockIdentity })).resolves.not.toThrow();
 		});
 	});
 

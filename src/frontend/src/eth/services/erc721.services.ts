@@ -18,17 +18,10 @@ import { mapBackendTokens } from '$lib/services/load-tokens.services';
 import { i18n } from '$lib/stores/i18n.store';
 import { toastsError } from '$lib/stores/toasts.store';
 import type { LoadCustomTokenParams, ProcessCustomTokenParams } from '$lib/types/custom-token';
-import type { NullishIdentity } from '$lib/types/identity';
 import type { NetworkId } from '$lib/types/network';
 import { mapTokenSection } from '$lib/utils/custom-token-section.utils';
 import { isSameCustomTokenList, parseCustomTokenId } from '$lib/utils/custom-token.utils';
-import {
-	assertNonNullish,
-	fromNullable,
-	isNullish,
-	nonNullish,
-	queryAndUpdate
-} from '@dfinity/utils';
+import { assertNonNullish, fromNullable, isNullish, nonNullish } from '@dfinity/utils';
 import { get } from 'svelte/store';
 
 export const isInterfaceErc721 = async ({
@@ -42,25 +35,6 @@ export const isInterfaceErc721 = async ({
 
 	return await isInterfaceErc721({ address });
 };
-
-export const loadErc721Tokens = async ({
-	identity
-}: {
-	identity: NullishIdentity;
-}): Promise<void> => {
-	await Promise.all([loadCustomTokens({ identity, useCache: true })]);
-};
-
-export const loadCustomTokens = ({
-	identity,
-	useCache = false
-}: Omit<LoadCustomTokenParams, 'certified'>): Promise<void> =>
-	queryAndUpdate<Erc721CustomToken[]>({
-		request: (params) => loadCustomTokensWithMetadata({ ...params, useCache }),
-		onLoad: loadCustomTokenData,
-		onUpdateError,
-		identity
-	});
 
 const safeLoadMetadata = async ({
 	networkId,

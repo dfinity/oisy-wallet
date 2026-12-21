@@ -2619,16 +2619,12 @@ interface I18nStake {
 		vault_description: string;
 		stake: string;
 		stake_now: string;
-		stake_amount: string;
-		not_enough_to_stake: string;
 		estimated_received: string;
 		estimated_yearly_yield: string;
 		unstake: string;
 		unstake_now: string;
 		unstaking: string;
 		unstake_token: string;
-		enable_token_text: string;
-		enable_token_button: string;
 		review: string;
 		executing_transaction: string;
 		unsupported_token_staking: string;
@@ -2646,28 +2642,8 @@ interface I18nStake {
 		max_apy_label: string;
 		stake_review_subtitle: string;
 		unstake_review_subtitle: string;
-		delayed_dissolve: string;
-		immediate_dissolve: string;
-		included_token_fee: string;
-		included_dissolve_fee: string;
-		delayed_dissolve_terms: string;
-		delayed_dissolve_info: string;
-		immediate_dissolve_terms: string;
-		amount_to_receive: string;
-		unclaimed_rewards: string;
-		unlock_requests: string;
-		unlocking_in: string;
-		unlocked: string;
-		withdraw: string;
-		withdraw_successful: string;
-		claim_reward: string;
-		claim_rewards: string;
-		claim_reward_short: string;
-		claim_now: string;
-		claiming: string;
 		get_tokens_with_amount: string;
 		get_asset_tokens: string;
-		reward_claimed: string;
 		staked: string;
 		unstaked: string;
 		title_empty_1: string;
@@ -2678,12 +2654,7 @@ interface I18nStake {
 		full_history: string;
 		recent_history: string;
 	};
-	error: {
-		unexpected_error_on_withdraw: string;
-		unexpected_error_on_unstake: string;
-		unexpected_error_on_stake: string;
-		dissolvement_limit_reached: string;
-	};
+	error: { unexpected_error_on_unstake: string; unexpected_error_on_stake: string };
 	info: {
 		harvest_autopilot: {
 			title: string;
