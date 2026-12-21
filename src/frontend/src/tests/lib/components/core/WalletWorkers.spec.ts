@@ -176,4 +176,47 @@ describe('WalletWorkers', () => {
 		expect(initSlowWalletWorker).toHaveBeenLastCalledWith({ token: tokenB });
 		expect(events).toEqual(['destroy A', 'stop B', 'start B']);
 	});
+
+	it('should start no worker after unmount, neither one still starting nor one of a queued call', async () => {
+		const events: string[] = [];
+
+		const workerA: WalletWorker = {
+			...mockWorker,
+			stop: vi.fn(() => events.push('stop A')),
+			start: vi.fn(() => events.push('start A')),
+			destroy: vi.fn(() => events.push('destroy A'))
+		};
+
+		const workerB: WalletWorker = {
+			...mockWorker,
+			stop: vi.fn(() => events.push('stop B')),
+			start: vi.fn(() => events.push('start B'))
+		};
+
+		const startA = Promise.withResolvers<WalletWorker>();
+
+		const initSlowWalletWorker = vi.fn(({ token }: { token: Token }) =>
+			token.id === tokenA.id ? startA.promise : Promise.resolve(workerB)
+		);
+
+		const { rerender, unmount } = render(WalletWorkers, {
+			tokens: [tokenA],
+			initWalletWorker: initSlowWalletWorker
+		});
+
+		await waitTimer();
+
+		await rerender({ tokens: [tokenA, tokenB], initWalletWorker: initSlowWalletWorker });
+
+		await waitTimer();
+
+		unmount();
+
+		startA.resolve(workerA);
+
+		await waitTimer();
+
+		expect(initSlowWalletWorker).toHaveBeenCalledExactlyOnceWith({ token: tokenA });
+		expect(events).toEqual(['destroy A']);
+	});
 });

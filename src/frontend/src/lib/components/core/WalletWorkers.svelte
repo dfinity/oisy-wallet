@@ -25,7 +25,15 @@
 	// next call's clean-up, before the worker of the new token starts.
 	let manageWorkersQueue: Promise<unknown> = Promise.resolve();
 
+	// Set first on destroy: a call still queued, or a worker still starting, then starts nothing that
+	// no component would destroy.
+	let destroyed = false;
+
 	const manageWorkers = async () => {
+		if (destroyed) {
+			return;
+		}
+
 		cleanWorkers({ workers, tokens });
 
 		await Promise.allSettled(
@@ -35,7 +43,7 @@
 						workers,
 						token,
 						initWalletWorker,
-						isCurrent: () => tokens.some(({ id }) => id === token.id)
+						isCurrent: () => !destroyed && tokens.some(({ id }) => id === token.id)
 					})
 			)
 		);
@@ -61,6 +69,8 @@
 	});
 
 	onDestroy(() => {
+		destroyed = true;
+
 		workers.forEach((worker) => worker.destroy());
 		workers.clear();
 	});
