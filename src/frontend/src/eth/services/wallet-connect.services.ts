@@ -12,6 +12,7 @@ import {
 	getSignParamsMessageTypedDataV4Hash,
 	getWalletConnectEthCkDeposit,
 	getWalletConnectEthCkEthDeposit,
+	hasInvalidSignMessage,
 	hasUnreviewableTypedData,
 	isEthSignTypedDataMethod,
 	isLiquidiumAccountMessage,
@@ -338,6 +339,18 @@ export const signMessage = ({
 					chainId
 				}
 			} = request;
+
+			// The review holds Approve on a message in any other form than `0x` hex; this is the same
+			// condition, asked where the signature is made, so what is signed is what was shown.
+			if (hasInvalidSignMessage({ method, params })) {
+				toastsError({
+					msg: { text: get(i18n).wallet_connect.error.invalid_sign_message }
+				});
+
+				await listener.rejectRequest({ topic, id, error: UNEXPECTED_ERROR });
+
+				return { success: false };
+			}
 
 			// The review holds Approve on typed data OISY can't describe until the user confirms they
 			// understand that; this is the same condition, asked where the signature is made.

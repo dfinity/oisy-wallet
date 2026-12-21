@@ -269,6 +269,31 @@ export const icrc10SupportedStandards = async ({
 	return icrc10SupportedStandards({ certified });
 };
 
+/**
+ * Retrieves the Index canister the ICRC Ledger canister names through ICRC-106.
+ *
+ * @param {Object} params - The parameters for fetching the Index canister.
+ * @param {boolean} [params.certified=true] - Whether the data should be certified.
+ * @param {NullishIdentity} params.identity - The identity to use for the request.
+ * @param {CanisterIdText} params.ledgerCanisterId - The ledger canister ID.
+ * @returns {Promise<Principal>} The Index canister the Ledger canister names.
+ * @throws {IndexPrincipalNotSetError} If the Ledger canister names no Index canister.
+ */
+export const getIndexPrincipal = async ({
+	certified = true,
+	identity,
+	ledgerCanisterId
+}: {
+	identity: NullishIdentity;
+	ledgerCanisterId: CanisterIdText;
+} & QueryParams): Promise<Principal> => {
+	assertNonNullish(identity);
+
+	const { getIndexPrincipal } = await ledgerCanister({ identity, ledgerCanisterId });
+
+	return getIndexPrincipal({ certified });
+};
+
 export const getMintingAccount = async ({
 	certified,
 	identity,

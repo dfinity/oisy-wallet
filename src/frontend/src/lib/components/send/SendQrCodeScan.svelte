@@ -47,8 +47,8 @@
 			({ destination } = qrResponse);
 		}
 
-		if (nonNullish(qrResponse.amount)) {
-			({ amount } = qrResponse);
+		if (qrResponse.amount !== undefined) {
+			amount = qrResponse.amount ?? undefined;
 		}
 
 		onQRCodeBack();
