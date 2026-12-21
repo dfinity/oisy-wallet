@@ -241,10 +241,21 @@ describe('decodeUrn', () => {
 				expect(result?.value).toBe('2.014e18');
 			});
 
-			it('should keep a value written with a leading plus sign', () => {
-				const result = decodeQrCodeUrn({ urn: `ethereum:${validAddress}@1?value=%2B1000000` });
+			it.each(['%2B1000000', '+1000000'])(
+				'should keep a value written with a leading plus sign as %s',
+				(value) => {
+					const result = decodeQrCodeUrn({ urn: `ethereum:${validAddress}@1?value=${value}` });
 
-				expect(result?.value).toBe('+1000000');
+					expect(result?.value).toBe('+1000000');
+				}
+			);
+
+			it('should keep a uint256 written with an unescaped leading plus sign', () => {
+				const result = decodeQrCodeUrn({
+					urn: `ethereum:${validAddress}@1/transfer?address=${validAddress}&uint256=+1000000`
+				});
+
+				expect(result?.uint256).toBe('+1000000');
 			});
 		});
 
