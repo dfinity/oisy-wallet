@@ -40,13 +40,7 @@ import { consoleError } from '$lib/utils/console.utils';
 import { isSameCustomTokenList, parseCustomTokenId } from '$lib/utils/custom-token.utils';
 import { getCodebaseTokenIconPath } from '$lib/utils/tokens.utils';
 import { waitAndTriggerWallet } from '$lib/utils/wallet.utils';
-import {
-	assertNonNullish,
-	fromNullable,
-	isNullish,
-	nonNullish,
-	queryAndUpdate
-} from '@dfinity/utils';
+import { assertNonNullish, fromNullable, isNullish, nonNullish } from '@dfinity/utils';
 import { Interface } from 'ethers/abi';
 import { get } from 'svelte/store';
 
@@ -62,29 +56,9 @@ export const isInterfaceErc4626 = async ({
 	return await isInterfaceErc4626(address);
 };
 
-export const loadErc4626Tokens = async ({
-	identity
-}: {
-	identity: NullishIdentity;
-}): Promise<void> => {
-	loadDefaultErc4626Tokens();
-	await loadCustomErc4626Tokens({ identity, useCache: true });
-};
-
 export const loadDefaultErc4626Tokens = (): void => {
 	erc4626DefaultTokensStore.set(ERC4626_TOKENS);
 };
-
-export const loadCustomErc4626Tokens = ({
-	identity,
-	useCache = false
-}: Omit<LoadCustomTokenParams, 'certified'>): Promise<void> =>
-	queryAndUpdate<Erc4626CustomToken[]>({
-		request: (params) => loadCustomTokensWithMetadata({ ...params, useCache }),
-		onLoad: loadCustomTokenData,
-		onUpdateError,
-		identity
-	});
 
 const loadCustomTokensWithMetadata = async ({
 	tokens,
