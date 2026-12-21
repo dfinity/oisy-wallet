@@ -183,7 +183,7 @@ describe('EthWalletConnectSignModal', () => {
 		});
 
 		expect(vi.mocked(signMessage).mock.calls[0][0]).toMatchObject({
-			unreviewableTypedDataAcknowledged: true
+			acknowledged: true
 		});
 	});
 });
