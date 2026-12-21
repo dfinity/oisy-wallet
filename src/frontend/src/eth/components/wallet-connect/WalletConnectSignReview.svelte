@@ -4,7 +4,8 @@
 	import {
 		hasInvalidSignMessage,
 		hasInvalidTypedData,
-		hasUnreviewableTypedData
+		hasUnreviewableTypedData,
+		isLiquidiumAccountMessage
 	} from '$eth/utils/wallet-connect.utils';
 	import ContentWithToolbar from '$lib/components/ui/ContentWithToolbar.svelte';
 	import WalletConnectActions from '$lib/components/wallet-connect/WalletConnectActions.svelte';
@@ -13,17 +14,12 @@
 
 	interface Props {
 		request: WalletKitTypes.SessionRequest;
-		unreviewableTypedDataAcknowledged?: boolean;
+		acknowledged?: boolean;
 		onApprove: () => void;
 		onReject: () => void;
 	}
 
-	let {
-		request,
-		unreviewableTypedDataAcknowledged = $bindable(false),
-		onApprove,
-		onReject
-	}: Props = $props();
+	let { request, acknowledged = $bindable(false), onApprove, onReject }: Props = $props();
 
 	let flaggedAsScam = $derived(!acceptedContext(request.verifyContext));
 
@@ -56,6 +52,15 @@
 			sessionChainId: request.params.chainId
 		})
 	);
+
+	// One of Liquidium's account instructions: signing it acts on the account that holds what the user
+	// lends through Earn, whatever the app asking for it says it is for.
+	let liquidiumMessage = $derived(
+		isLiquidiumAccountMessage({
+			method: request.params.request.method,
+			params: request.params.request.params
+		})
+	);
 </script>
 
 <ContentWithToolbar>
@@ -66,9 +71,10 @@
 	<EthWalletConnectMessage
 		{invalidSignMessage}
 		{invalidTypedData}
+		{liquidiumMessage}
 		{request}
 		{unreviewableTypedData}
-		bind:unreviewableTypedDataAcknowledged
+		bind:acknowledged
 	/>
 
 	{#snippet toolbar()}
@@ -76,7 +82,7 @@
 			approve={!flaggedAsScam}
 			approveDisabled={invalidTypedData ||
 				invalidSignMessage ||
-				(unreviewableTypedData && !unreviewableTypedDataAcknowledged)}
+				((unreviewableTypedData || liquidiumMessage) && !acknowledged)}
 			{onApprove}
 			{onReject}
 		/>

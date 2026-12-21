@@ -7,6 +7,7 @@ import {
 	SESSION_REQUEST_PERSONAL_SIGN
 } from '$eth/constants/wallet-connect.constants';
 import en from '$tests/mocks/i18n.mock';
+import { mockLiquidiumLinkWalletMessageHex } from '$tests/mocks/liquidium-message.mock';
 import type { WalletKitTypes } from '@reown/walletkit';
 import { fireEvent, render } from '@testing-library/svelte';
 import { hexlify, toUtf8Bytes } from 'ethers/utils';
@@ -307,6 +308,38 @@ describe('WalletConnectSignReview', () => {
 	});
 
 	const props = { onApprove: vi.fn(), onReject: vi.fn() };
+
+	const personalSignRequest = (message: string): WalletKitTypes.SessionRequest =>
+		({
+			...daiPermitRequest(true),
+			params: {
+				request: { method: SESSION_REQUEST_PERSONAL_SIGN, params: [message, HOLDER] },
+				chainId: `eip155:${ETHEREUM_NETWORK.chainId}`
+			}
+		}) as WalletKitTypes.SessionRequest;
+
+	it('holds approval of a Liquidium account instruction until the user confirms it', async () => {
+		const { getByText, getByRole, getByLabelText } = render(WalletConnectSignReview, {
+			props: { ...props, request: personalSignRequest(mockLiquidiumLinkWalletMessageHex) }
+		});
+
+		expect(getByText(en.wallet_connect.text.liquidium_message)).toBeInTheDocument();
+		expect(getByRole('button', { name: en.core.text.approve })).toBeDisabled();
+
+		await fireEvent.click(getByLabelText(en.wallet_connect.text.liquidium_message_acknowledge));
+
+		expect(getByRole('button', { name: en.core.text.approve })).not.toBeDisabled();
+	});
+
+	it('asks no confirmation for another message', () => {
+		const { queryByText, queryByRole, getByRole } = render(WalletConnectSignReview, {
+			props: { ...props, request: personalSignRequest('0x48656c6c6f') }
+		});
+
+		expect(queryByText(en.wallet_connect.text.liquidium_message)).not.toBeInTheDocument();
+		expect(queryByRole('checkbox')).not.toBeInTheDocument();
+		expect(getByRole('button', { name: en.core.text.approve })).not.toBeDisabled();
+	});
 
 	it('warns and disables approval for a type-invalid permit', () => {
 		const { getByText, getByRole } = render(WalletConnectSignReview, {

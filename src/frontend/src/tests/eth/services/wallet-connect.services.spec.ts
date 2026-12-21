@@ -40,6 +40,7 @@ import {
 import { mockCkMinterInfo } from '$tests/mocks/ck-minter.mock';
 import en from '$tests/mocks/i18n.mock';
 import { mockIdentity, mockPrincipal } from '$tests/mocks/identity.mock';
+import { mockLiquidiumLinkWalletMessageHex } from '$tests/mocks/liquidium-message.mock';
 import {
 	encodeUniswapEurcToUsdc,
 	mockUniswapRouter,
@@ -125,7 +126,7 @@ describe('eth wallet-connect.services', () => {
 			listener: mockListener,
 			modalNext: vi.fn(),
 			progress: vi.fn(),
-			unreviewableTypedDataAcknowledged: false
+			acknowledged: false
 		});
 
 		beforeEach(() => {
@@ -181,11 +182,48 @@ describe('eth wallet-connect.services', () => {
 			it('signs it once the review confirmed it', async () => {
 				const result = await signMessage({
 					...buildParams(orderRequest()),
-					unreviewableTypedDataAcknowledged: true
+					acknowledged: true
 				});
 
 				expect(result).toStrictEqual({ success: true });
 				expect(signPrehash).toHaveBeenCalledOnce();
+			});
+		});
+
+		describe('a message that is a Liquidium account instruction', () => {
+			const linkWalletRequest = () =>
+				buildRequest({
+					method: SESSION_REQUEST_PERSONAL_SIGN,
+					params: [mockLiquidiumLinkWalletMessageHex, HOLDER]
+				});
+
+			it('refuses it when the review did not confirm it', async () => {
+				const spyToastsError = vi.spyOn(toastsStore, 'toastsError');
+
+				const { success } = await signMessage(buildParams(linkWalletRequest()));
+
+				expect(success).toBeFalsy();
+				expect(signMessageApi).not.toHaveBeenCalled();
+				expect(spyToastsError).toHaveBeenCalledWith({
+					msg: { text: get(i18n).wallet_connect.error.liquidium_message_unconfirmed }
+				});
+				expect(mockListener.rejectRequest).toHaveBeenCalledExactlyOnceWith({
+					topic: 'mock-topic',
+					id: 1,
+					error: UNEXPECTED_ERROR
+				});
+			});
+
+			it('signs it once the review confirmed it', async () => {
+				const result = await signMessage({
+					...buildParams(linkWalletRequest()),
+					acknowledged: true
+				});
+
+				expect(result).toStrictEqual({ success: true });
+				expect(signMessageApi).toHaveBeenCalledExactlyOnceWith(
+					expect.objectContaining({ message: mockLiquidiumLinkWalletMessageHex })
+				);
 			});
 		});
 

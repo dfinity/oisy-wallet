@@ -1,6 +1,5 @@
 import { enrichBtcPayableToken, validateBtcTransfer } from '$btc/utils/btc-open-crypto-pay.utils';
 import { isBitcoinToken } from '$btc/utils/token.utils';
-import { OCP_PAY_WITH_BTC_ENABLED } from '$env/open-crypto-pay.env';
 import { isTokenErc20 } from '$eth/utils/erc20.utils';
 import {
 	enrichEthEvmPayableToken,
@@ -173,9 +172,6 @@ export const prepareBasePayableTokens = ({
 		const payableToken = mapTokenToPayableToken({ token, methodDataMap });
 
 		if (nonNullish(payableToken)) {
-			if (isBitcoinToken(payableToken) && !OCP_PAY_WITH_BTC_ENABLED) {
-				return acc;
-			}
 			acc.push(payableToken);
 		}
 		return acc;
