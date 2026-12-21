@@ -19,9 +19,10 @@ accounts. Users see no change: the same widget, tokens and wallets.
   `src/frontend/src/lib/utils/onramper.utils.ts`). See
   [the signing-oracle spec](./2026-06-22-fix-onramper-signing-oracle.md).
 - The secret lives in the backend's `ApiKeys` cell. Controllers set it with
-  `set_onramper_signing_secret` (`scripts/provision-onramper-signing-secret.sh`). On `ic` and `beta`
-  the controller is governance, so the secret goes in through a proposal. `get_api_keys` returns it
-  to controllers in clear text.
+  `set_onramper_signing_secret` (`scripts/provision-onramper-signing-secret.sh`). On `ic` the
+  controller is governance, so the secret goes in through governance. On `beta`, a personal
+  controller sets it with the script, as on staging. `get_api_keys` returns it to controllers in
+  clear text.
 - The rest of the URL is not signed: `apiKey`, `mode`, `defaultCrypto`, `onlyCryptos` and
   `onlyCryptoNetworks` with their `sell_*` copies, `defaultPaymentMethod`,
   `supportRecurringPayments`, `enableCountrySelector` and `themeName` (`OnramperWidget.svelte`).
