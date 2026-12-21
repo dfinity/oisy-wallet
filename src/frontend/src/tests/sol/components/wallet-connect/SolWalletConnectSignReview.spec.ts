@@ -281,6 +281,28 @@ describe('SolWalletConnectSignReview', () => {
 
 			expect(queryByTestId('durable-nonce')).not.toBeInTheDocument();
 		});
+
+		it('should ask nothing about an allowance no simulated run states', () => {
+			const { queryByTestId } = render(SolWalletConnectSignReview, {
+				props: {
+					...props,
+					decoded: true,
+					isApproval: true,
+					approvalWithoutSimulation: true,
+					durableNonce: true
+				}
+			});
+
+			expect(queryByTestId('durable-nonce')).not.toBeInTheDocument();
+		});
+
+		it('should ask nothing about a request Verify flags as a scam', () => {
+			const { queryByTestId } = render(SolWalletConnectSignReview, {
+				props: { ...props, decoded: true, flaggedAsScam: true, durableNonce: true }
+			});
+
+			expect(queryByTestId('durable-nonce')).not.toBeInTheDocument();
+		});
 	});
 
 	describe('programs the run calls that OISY cannot read', () => {

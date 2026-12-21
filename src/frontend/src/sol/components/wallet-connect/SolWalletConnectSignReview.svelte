@@ -411,7 +411,7 @@
 
 	<!-- Asks something of the user too, on the same terms, and is hidden by a refusal for the same
 	     reason. -->
-	{#if !feePaidByOthers && !ambiguous && !closesPayOthers && !unreviewedNotDescribed && durableNonce}
+	{#if !feePaidByOthers && !ambiguous && !closesPayOthers && !approvalWithoutSimulation && !unreviewedNotDescribed && !flaggedAsScam && durableNonce}
 		<SolWalletConnectDurableNonce bind:acknowledged={durableNonceAcknowledged} />
 	{/if}
 
