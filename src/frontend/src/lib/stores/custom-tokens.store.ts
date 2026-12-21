@@ -45,6 +45,12 @@ export const initCertifiedCustomTokensStore = <
 						? token.ledgerCanisterId
 						: token.id;
 
+	// An IC token whose index changed is a new source of transactions. It gets a new id, so its
+	// worker restarts on the new index, and the transactions loaded from the old one stay under an
+	// id no token has: neither the transaction cache nor the known destinations read them.
+	const hasSameIndex = <T extends Token>({ current, next }: { current: T; next: T }): boolean =>
+		!isTokenIc(current) || !isTokenIc(next) || current.indexCanisterId === next.indexCanisterId;
+
 	return {
 		setAll: (tokens: CertifiedData<CustomToken<T>>[]) =>
 			update((state) => {
@@ -70,7 +76,9 @@ export const initCertifiedCustomTokensStore = <
 							// However, this approach presents a challenge with ERC20 tokens, which need to be loaded twice - once with a query and once with an update. When they are loaded the second time, the existing Symbol should be reused to ensure they are identified as the same token.
 							id:
 								(state ?? []).find(
-									({ data: stateData }) => getIdentifier(stateData) === getIdentifier(data)
+									({ data: stateData }) =>
+										getIdentifier(stateData) === getIdentifier(data) &&
+										hasSameIndex({ current: stateData, next: data })
 								)?.data.id ?? data.id
 						}
 					}))

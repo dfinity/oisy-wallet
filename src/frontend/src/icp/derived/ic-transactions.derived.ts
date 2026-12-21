@@ -5,6 +5,7 @@ import { ckBtcPendingUtxosStore } from '$icp/stores/ckbtc-utxos.store';
 import { ckBtcMinterInfoStore } from '$icp/stores/ckbtc.store';
 import { icPendingTransactionsStore } from '$icp/stores/ic-pending-transactions.store';
 import { icTransactionsStore, type IcTransactionsData } from '$icp/stores/ic-transactions.store';
+import { icrcLedgerIndexStore } from '$icp/stores/icrc-ledger-index.store';
 import { getAllIcTransactions, getIcExtendedTransactions } from '$icp/utils/ic-transactions.utils';
 import { authIdentity } from '$lib/derived/auth.derived';
 import { tokenWithFallback } from '$lib/derived/token.derived';
@@ -60,12 +61,13 @@ export const icTransactions: Readable<NonNullable<IcTransactionsData>> = derived
 );
 
 export const icKnownDestinations: Readable<KnownDestinations> = derived(
-	[icTransactionsStore, tokens, tokenWithFallback, authIdentity],
-	([$icTransactionsStore, $tokens, $tokenWithFallback, $authIdentity]) =>
+	[icTransactionsStore, tokens, tokenWithFallback, authIdentity, icrcLedgerIndexStore],
+	([$icTransactionsStore, $tokens, $tokenWithFallback, $authIdentity, $icrcLedgerIndexStore]) =>
 		getIcKnownDestinations({
 			transactions: $icTransactionsStore,
 			tokens: $tokens,
 			token: $tokenWithFallback,
-			identity: $authIdentity
+			identity: $authIdentity,
+			ledgerIndexes: $icrcLedgerIndexStore
 		})
 );

@@ -14,6 +14,7 @@ import {
 	loadDisabledIcrcTokensExchanges,
 	processCustomTokens
 } from '$icp/services/icrc.services';
+import { icTransactionsStore } from '$icp/stores/ic-transactions.store';
 import { icrcCustomTokensStore } from '$icp/stores/icrc-custom-tokens.store';
 import * as icrcMetadataUtils from '$icp/utils/icrc-metadata.utils';
 import { BackendCanister } from '$lib/canisters/backend.canister';
@@ -37,6 +38,7 @@ import { replacePlaceholders } from '$lib/utils/i18n.utils';
 import { parseTokenId } from '$lib/validation/token.validation';
 import { mockEthAddress } from '$tests/mocks/eth.mock';
 import { mockValidIcCkToken } from '$tests/mocks/ic-tokens.mock';
+import { createMockIcTransactionsUi } from '$tests/mocks/ic-transactions.mock';
 import { mockIcrcCustomToken } from '$tests/mocks/icrc-custom-tokens.mock';
 import { mockIdentity, mockPrincipal } from '$tests/mocks/identity.mock';
 import {
@@ -198,6 +200,67 @@ describe('icrc.services', () => {
 				expect(token?.certified).toBeTruthy();
 				// query + update
 				expect(mockOnSuccess).toHaveBeenCalledTimes(2);
+			});
+
+			it('should give a token reloaded with another index canister a new id, so the transactions loaded from the old one stay apart', async () => {
+				const mockEditedIndexCanisterId = 'bd3sg-teaaa-aaaaa-qaaba-cai';
+
+				const findToken = () =>
+					(get(icrcCustomTokensStore) ?? []).find(
+						({ data: { ledgerCanisterId } }) => ledgerCanisterId === mockLedgerCanisterId
+					)?.data;
+
+				backendCanisterMock.listCustomTokens.mockResolvedValue([mockCustomToken]);
+
+				await loadCustomTokens({ identity: mockIdentity });
+
+				const tokenBefore = findToken();
+
+				assert(nonNullish(tokenBefore));
+
+				icTransactionsStore.set({
+					tokenId: tokenBefore.id,
+					transactions: createMockIcTransactionsUi(2).map((data) => ({ data, certified: true }))
+				});
+
+				backendCanisterMock.listCustomTokens.mockResolvedValue([
+					{
+						...mockCustomToken,
+						token: {
+							Icrc: {
+								index_id: [Principal.fromText(mockEditedIndexCanisterId)],
+								ledger_id: Principal.fromText(mockLedgerCanisterId)
+							}
+						}
+					}
+				]);
+
+				// As the token modal does after saving another index canister: the token is reset once,
+				// when the reloaded list first arrives, so that its wallet worker starts again.
+				let reset = false;
+
+				await loadCustomTokens({
+					identity: mockIdentity,
+					onSuccess: () => {
+						if (reset) {
+							return;
+						}
+
+						reset = true;
+
+						icrcCustomTokensStore.resetByIdentifier(mockLedgerCanisterId);
+					}
+				});
+
+				const tokenAfter = findToken();
+
+				assert(nonNullish(tokenAfter));
+
+				expect(tokenAfter.indexCanisterId).toBe(mockEditedIndexCanisterId);
+				expect(tokenAfter.id).not.toBe(tokenBefore.id);
+				expect(get(icTransactionsStore)?.[tokenAfter.id]).toBeUndefined();
+
+				icTransactionsStore.reset(tokenBefore.id);
 			});
 
 			it('should load custom tokens without index canister', async () => {

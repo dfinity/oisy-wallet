@@ -7,7 +7,9 @@ import {
 	CONVERT_AMOUNT_DISPLAY_VALUE,
 	MAX_BUTTON,
 	SWAP_FEE_ROW,
+	SWAP_PROVIDER_CELL,
 	SWAP_PROVIDER_STATUS,
+	SWAP_RIFT_SLIPPAGE_WARNING,
 	SWAP_SWITCH_TOKENS_BUTTON,
 	TOKEN_INPUT_CURRENCY_TOKEN
 } from '$lib/constants/test-ids.constants';
@@ -17,11 +19,14 @@ import { SWAP_AMOUNTS_CONTEXT_KEY, initSwapAmountsStore } from '$lib/stores/swap
 import { initSwapQuoteActivityStore } from '$lib/stores/swap-quote-activity.store';
 import { SWAP_CONTEXT_KEY, initSwapContext, type SwapContext } from '$lib/stores/swap.store';
 import type { OptionAmount } from '$lib/types/send';
+import { SwapProvider, type SwapMappedResult } from '$lib/types/swap';
 import { formatToken } from '$lib/utils/format.utils';
+import { replacePlaceholders } from '$lib/utils/i18n.utils';
 import { withLifiMaxFeeHeadroom } from '$lib/utils/lifi-fee.utils';
 import { parseTokenId } from '$lib/validation/token.validation';
 import SwapEthFormLifiTest from '$tests/eth/components/swap/SwapEthFormLifiTest.svelte';
 import { mockValidErc20Token } from '$tests/mocks/erc20-tokens.mock';
+import { mockRiftQuote } from '$tests/mocks/rift.mock';
 import { mockVeloraMarketProvider } from '$tests/mocks/swap.mocks';
 import { fireEvent, render, waitFor } from '@testing-library/svelte';
 import { tick } from 'svelte';
@@ -93,6 +98,50 @@ describe('SwapFormEth', () => {
 
 	const amountSelector = `input[data-tid="${TOKEN_INPUT_CURRENCY_TOKEN}"]`;
 	const switchButtonSelector = `button[data-tid="${SWAP_SWITCH_TOKENS_BUTTON}"]`;
+
+	// Rift has no slippage protection; `SwapRiftSlippageWarning.spec.ts` covers its two texts.
+	describe('Rift slippage warning', () => {
+		const riftOffer: SwapMappedResult = {
+			provider: SwapProvider.RIFT,
+			receiveAmount: BigInt(mockRiftQuote.estimated_amount_out),
+			swapDetails: mockRiftQuote
+		};
+
+		it('warns between the provider and the separator above the fees with the Rift offer selected among others', () => {
+			const store = initSwapAmountsStore();
+			store.setSwaps({
+				swaps: [mockVeloraMarketProvider, riftOffer],
+				amountForSwap: '1',
+				selectedProvider: riftOffer
+			});
+			mockContext.set(SWAP_AMOUNTS_CONTEXT_KEY, { store });
+
+			const { container, getByTestId } = render(SwapEthForm, { props, context: mockContext });
+
+			const warning = getByTestId(SWAP_RIFT_SLIPPAGE_WARNING);
+			const fees = getByTestId(SWAP_FEE_ROW);
+			const isBefore = ({ first, then }: { first: Node; then: Node }) =>
+				(first.compareDocumentPosition(then) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+
+			expect(warning).toHaveTextContent(
+				replacePlaceholders(get(i18n).swap.text.no_slippage_protection_select_other, {
+					$provider: 'Rift'
+				})
+			);
+			expect(isBefore({ first: getByTestId(SWAP_PROVIDER_CELL), then: warning })).toBeTruthy();
+			expect(
+				Array.from(container.querySelectorAll('hr')).some(
+					(hr) => isBefore({ first: warning, then: hr }) && isBefore({ first: hr, then: fees })
+				)
+			).toBeTruthy();
+		});
+
+		it('does not warn with another provider selected', () => {
+			const { queryByTestId } = render(SwapEthForm, { props, context: mockContext });
+
+			expect(queryByTestId(SWAP_RIFT_SLIPPAGE_WARNING)).not.toBeInTheDocument();
+		});
+	});
 
 	it.each([false, true])('retains Total fee (LI.FI: %s)', (isLifi) => {
 		const { getByText } = render(SwapEthForm, {

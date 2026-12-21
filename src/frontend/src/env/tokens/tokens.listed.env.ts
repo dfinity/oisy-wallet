@@ -8,7 +8,7 @@ import { SUPPORTED_ICP_TOKENS } from '$env/tokens/tokens.icp.env';
 import { SNS_BUILTIN_TOKENS } from '$env/tokens/tokens.sns.env';
 import { SUPPORTED_SOLANA_TOKENS } from '$env/tokens/tokens.sol.env';
 import { SUPPORTED_XRP_TOKENS } from '$env/tokens/tokens.xrp.env';
-import type { LedgerCanisterIdText } from '$icp/types/canister';
+import type { IndexCanisterIdText, LedgerCanisterIdText } from '$icp/types/canister';
 import {
 	CUSTOM_NAMES_BY_LEDGER_CANISTER_ID,
 	CUSTOM_SYMBOLS_BY_LEDGER_CANISTER_ID
@@ -45,6 +45,22 @@ export const LISTED_ICRC_LEDGER_CANISTER_IDS: ReadonlySet<LedgerCanisterIdText> 
 	...ICRC_TOKENS.map(({ ledgerCanisterId }) => ledgerCanisterId),
 	...SNS_BUILTIN_TOKENS.map(({ ledgerCanisterId }) => ledgerCanisterId)
 ]);
+
+/**
+ * The index canister of each ck and SNS ledger OISY lists. The NNS decides what code these ledgers
+ * and indexes run: NNS root controls the ck ones, and an SNS cannot upgrade its own ledger or index
+ * outside the versions the NNS approved. Their history therefore holds only transfers the account
+ * owner, or a spender the owner approved, made.
+ */
+export const NNS_GOVERNED_ICRC_INDEX_CANISTER_IDS: ReadonlyMap<
+	LedgerCanisterIdText,
+	IndexCanisterIdText
+> = new Map(
+	[...PUBLIC_ICRC_TOKENS, ...ICRC_CK_TOKENS, ...SNS_BUILTIN_TOKENS].flatMap(
+		({ ledgerCanisterId, indexCanisterId }) =>
+			nonNullish(indexCanisterId) ? [[ledgerCanisterId, indexCanisterId]] : []
+	)
+);
 
 /**
  * The symbols and names of those ledgers and of the native coins of the other networks, as known

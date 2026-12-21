@@ -12,6 +12,7 @@ import { mapCyclesLedgerTransaction } from '$icp/utils/cycles-ledger-transaction
 import { mapDip20Transaction } from '$icp/utils/dip20-transactions.utils';
 import { mapIcpTransaction } from '$icp/utils/icp-transactions.utils';
 import { mapIcrcTransaction } from '$icp/utils/icrc-transactions.utils';
+import { walletDataRef } from '$icp/utils/wallet-ref.utils';
 import { initDip20WalletScheduler } from '$icp/workers/dip20-wallet.worker';
 import { initIcpWalletScheduler } from '$icp/workers/icp-wallet.worker';
 import { initIcrcWalletScheduler } from '$icp/workers/icrc-wallet.worker';
@@ -183,13 +184,7 @@ describe('ic-wallet-balance-and-transactions.worker', () => {
 	}): TestUtil => {
 		let scheduler: IcWalletScheduler<PostMessageDataRequest>;
 
-		const ref = isNullish(startData)
-			? undefined
-			: 'ledgerCanisterId' in startData
-				? startData.ledgerCanisterId
-				: 'indexCanisterId' in startData
-					? startData.indexCanisterId
-					: startData.canisterId;
+		const ref = isNullish(startData) ? undefined : walletDataRef(startData);
 
 		const mockPostMessageNoTransactionsNotCertified = {
 			msg,
@@ -276,13 +271,7 @@ describe('ic-wallet-balance-and-transactions.worker', () => {
 	}): TestUtil => {
 		let scheduler: IcWalletScheduler<PostMessageDataRequest>;
 
-		const ref = isNullish(startData)
-			? undefined
-			: 'ledgerCanisterId' in startData
-				? startData.ledgerCanisterId
-				: 'indexCanisterId' in startData
-					? startData.indexCanisterId
-					: startData.canisterId;
+		const ref = isNullish(startData) ? undefined : walletDataRef(startData);
 
 		return {
 			setup: () => {
@@ -422,13 +411,13 @@ describe('ic-wallet-balance-and-transactions.worker', () => {
 
 			const mockPostMessageNotCertified = mockPostMessage({
 				msg,
-				ref: startData.ledgerCanisterId,
+				ref: walletDataRef(startData),
 				transaction,
 				certified: false
 			});
 			const mockPostMessageCertified = mockPostMessage({
 				msg,
-				ref: startData.ledgerCanisterId,
+				ref: walletDataRef(startData),
 				transaction,
 				certified: true
 			});
@@ -709,20 +698,20 @@ describe('ic-wallet-balance-and-transactions.worker', () => {
 
 			const mockPostMessageNotCertified = mockPostMessage({
 				msg,
-				ref: startData.ledgerCanisterId,
+				ref: walletDataRef(startData),
 				transaction,
 				certified: false
 			});
 			const mockPostMessageCertified = mockPostMessage({
 				msg,
-				ref: startData.ledgerCanisterId,
+				ref: walletDataRef(startData),
 				transaction,
 				certified: true
 			});
 
 			const mockPostMessageWithoutNewTransactions = (certified: boolean) => ({
 				msg,
-				ref: startData.ledgerCanisterId,
+				ref: walletDataRef(startData),
 				data: {
 					wallet: {
 						balance: { certified, data: mockBalance },
@@ -951,7 +940,7 @@ describe('ic-wallet-balance-and-transactions.worker', () => {
 				expect(postMessageMock).toHaveBeenCalledTimes(3);
 				expect(postMessageMock).toHaveBeenNthCalledWith(1, mockPostMessageStatusInProgress);
 				expect(postMessageMock).toHaveBeenNthCalledWith(2, {
-					ref: startData.ledgerCanisterId,
+					ref: walletDataRef(startData),
 					msg: `${msg}Error`,
 					data: { error }
 				});
@@ -1002,7 +991,7 @@ describe('ic-wallet-balance-and-transactions.worker', () => {
 				expect(postMessageMock).toHaveBeenCalledWith(
 					mockPostMessage({
 						msg: 'syncIcrcWallet',
-						ref: IC_CYCLES_LEDGER_CANISTER_ID,
+						ref: walletDataRef(cyclesLedgerStartData),
 						transaction,
 						certified: true
 					})
@@ -1049,7 +1038,7 @@ describe('ic-wallet-balance-and-transactions.worker', () => {
 				expect(postMessageMock).toHaveBeenCalledWith(
 					mockPostMessage({
 						msg: 'syncIcrcWallet',
-						ref: IC_CKSOL_LEDGER_CANISTER_ID,
+						ref: walletDataRef(ckSolStartData),
 						transaction,
 						certified: true
 					})
