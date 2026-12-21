@@ -20,6 +20,12 @@
 
 	const workers = new SvelteMap<TokenId, WalletWorker>();
 
+	// A worker is registered only once it has started, which can take seconds. The workers are
+	// therefore managed one call at a time, so that a call cleans up only after the workers of the
+	// calls before it are registered: a worker whose token changed while it was starting is then
+	// destroyed before the new token's worker starts, instead of running next to it.
+	let manageWorkersQueue: Promise<unknown> = Promise.resolve();
+
 	const manageWorkers = async () => {
 		cleanWorkers({ workers, tokens });
 
@@ -28,7 +34,15 @@
 		);
 	};
 
-	const debounceManageWorkers = debounce(manageWorkers, 500);
+	const enqueueManageWorkers = (): Promise<void> => {
+		const managed = manageWorkersQueue.then(() => manageWorkers());
+
+		manageWorkersQueue = managed.catch(() => undefined);
+
+		return managed;
+	};
+
+	const debounceManageWorkers = debounce(enqueueManageWorkers, 500);
 
 	// TODO: here we debounce the manageWorkers function to avoid multiple calls in a short period
 	//  of time due to the several dependencies of enabledIcTokens, that are not strictly only IC tokens.

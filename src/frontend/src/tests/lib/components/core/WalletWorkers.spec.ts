@@ -3,7 +3,7 @@ import { ETHEREUM_TOKEN } from '$env/tokens/tokens.eth.env';
 import { SOLANA_DEVNET_TOKEN } from '$env/tokens/tokens.sol.env';
 import WalletWorkers from '$lib/components/core/WalletWorkers.svelte';
 import type { WalletWorker } from '$lib/types/listener';
-import type { TokenId } from '$lib/types/token';
+import type { Token, TokenId } from '$lib/types/token';
 import { emit } from '$lib/utils/events.utils';
 import * as walletUtils from '$lib/utils/wallet.utils';
 import { cleanWorkers, loadWorker } from '$lib/utils/wallet.utils';
@@ -130,5 +130,47 @@ describe('WalletWorkers', () => {
 
 		expect(loadWorker).toHaveBeenCalledTimes(mockTokens.length * 2 + 1);
 		expect(initWalletWorker).toHaveBeenCalledTimes(mockTokens.length + 1);
+	});
+
+	it('should destroy a worker whose token changed while it was starting before the next worker starts', async () => {
+		const events: string[] = [];
+
+		const workerA: WalletWorker = {
+			...mockWorker,
+			start: vi.fn(() => events.push('start A')),
+			destroy: vi.fn(() => events.push('destroy A'))
+		};
+
+		const workerB: WalletWorker = {
+			...mockWorker,
+			start: vi.fn(() => events.push('start B'))
+		};
+
+		const startA = Promise.withResolvers<WalletWorker>();
+
+		const initSlowWalletWorker = vi.fn(({ token }: { token: Token }) =>
+			token.id === tokenA.id ? startA.promise : Promise.resolve(workerB)
+		);
+
+		const { rerender } = render(WalletWorkers, {
+			tokens: [tokenA],
+			initWalletWorker: initSlowWalletWorker
+		});
+
+		await waitTimer();
+
+		await rerender({ tokens: [tokenB], initWalletWorker: initSlowWalletWorker });
+
+		await waitTimer();
+
+		expect(initSlowWalletWorker).toHaveBeenCalledExactlyOnceWith({ token: tokenA });
+
+		startA.resolve(workerA);
+
+		await waitTimer();
+
+		expect(initSlowWalletWorker).toHaveBeenCalledTimes(2);
+		expect(initSlowWalletWorker).toHaveBeenLastCalledWith({ token: tokenB });
+		expect(events).toEqual(['start A', 'destroy A', 'start B']);
 	});
 });
