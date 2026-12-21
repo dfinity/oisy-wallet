@@ -1,16 +1,27 @@
 import { ARBITRUM_MAINNET_NETWORK } from '$env/networks/networks-evm/networks.evm.arbitrum.env';
 import { ETHEREUM_NETWORK } from '$env/networks/networks.eth.env';
+import { USDC_TOKEN } from '$env/tokens/tokens-erc20/tokens.usdc.env';
 import WalletConnectSignReview from '$eth/components/wallet-connect/WalletConnectSignReview.svelte';
 import {
 	SESSION_REQUEST_ETH_SIGN,
 	SESSION_REQUEST_ETH_SIGN_V4,
 	SESSION_REQUEST_PERSONAL_SIGN
 } from '$eth/constants/wallet-connect.constants';
+import { loadErc20ScaledUiAmount } from '$eth/services/erc20-scaled-ui-amount.services';
+import { erc20CustomTokensStore } from '$eth/stores/erc20-custom-tokens.store';
+import { erc20DefaultTokensStore } from '$eth/stores/erc20-default-tokens.store';
+import { erc20ScaledUiAmountStore } from '$eth/stores/erc20-scaled-ui-amount.store';
+import { formatToken } from '$lib/utils/format.utils';
 import en from '$tests/mocks/i18n.mock';
 import { mockLiquidiumLinkWalletMessageHex } from '$tests/mocks/liquidium-message.mock';
 import type { WalletKitTypes } from '@reown/walletkit';
 import { fireEvent, render } from '@testing-library/svelte';
 import { hexlify, toUtf8Bytes } from 'ethers/utils';
+
+vi.mock('$eth/services/erc20-scaled-ui-amount.services', async (importOriginal) => ({
+	...(await importOriginal()),
+	loadErc20ScaledUiAmount: vi.fn()
+}));
 
 describe('WalletConnectSignReview', () => {
 	const HOLDER = '0x96329840d29ab4ac4A324cA0B01F64EAE7aA7a6a';
@@ -612,5 +623,69 @@ describe('WalletConnectSignReview', () => {
 		expect(getByTestId('wallet-connect-scam-warning')).toBeInTheDocument();
 		expect(queryByRole('button', { name: en.core.text.approve })).not.toBeInTheDocument();
 		expect(getByRole('button', { name: en.core.text.reject })).toBeInTheDocument();
+	});
+
+	describe('a listed token with a scaled UI amount', () => {
+		const fourfold = 4_000_000_000_000_000_000n;
+
+		beforeEach(() => {
+			erc20DefaultTokensStore.reset();
+			erc20CustomTokensStore.resetAll();
+
+			erc20DefaultTokensStore.add(USDC_TOKEN);
+			erc20CustomTokensStore.setAll([{ data: { ...USDC_TOKEN, enabled: true }, certified: false }]);
+
+			erc20ScaledUiAmountStore.reset();
+			vi.mocked(loadErc20ScaledUiAmount).mockReset();
+		});
+
+		afterEach(() => {
+			erc20DefaultTokensStore.reset();
+			erc20CustomTokensStore.resetAll();
+		});
+
+		const renderTransfer = () =>
+			render(WalletConnectSignReview, {
+				props: { ...props, request: transferWithAuthorizationRequest() }
+			});
+
+		it('holds approval while the token is read', () => {
+			vi.mocked(loadErc20ScaledUiAmount).mockReturnValue(new Promise(() => {}));
+
+			const { getByTestId, getByRole } = renderTransfer();
+
+			expect(getByTestId('wallet-connect-scaled-ui-amount-loading')).toBeInTheDocument();
+			expect(getByRole('button', { name: en.core.text.approve })).toBeDisabled();
+		});
+
+		it('states the amount in its scaled terms and allows approval once the token is read', async () => {
+			vi.mocked(loadErc20ScaledUiAmount).mockImplementation(({ token }) => {
+				erc20ScaledUiAmountStore.set({ tokenId: token.id, multiplier: fourfold });
+
+				return Promise.resolve(fourfold);
+			});
+
+			const { findByTestId, getByRole } = renderTransfer();
+
+			await expect(findByTestId('wallet-connect-typed-data-amount')).resolves.toHaveTextContent(
+				`${formatToken({
+					value: 20_000_000_000n,
+					unitName: USDC_TOKEN.decimals,
+					displayDecimals: USDC_TOKEN.decimals
+				})} ${USDC_TOKEN.symbol}`
+			);
+			expect(getByRole('button', { name: en.core.text.approve })).not.toBeDisabled();
+		});
+
+		it('warns and keeps approval disabled when the token cannot be read', async () => {
+			vi.mocked(loadErc20ScaledUiAmount).mockRejectedValue(new Error('no multiplier'));
+
+			const { findByTestId, getByRole } = renderTransfer();
+
+			await expect(
+				findByTestId('wallet-connect-unverifiable-erc20-warning')
+			).resolves.toBeInTheDocument();
+			expect(getByRole('button', { name: en.core.text.approve })).toBeDisabled();
+		});
 	});
 });
