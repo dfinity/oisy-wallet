@@ -85,6 +85,13 @@ in the same PR — that's the
   `UpdateContactRequest::validate` for contact addresses,
   `ErcTokenId::is_hex_address` in `set_custom_token` /
   `set_many_custom_tokens` for EVM token addresses.
+- **Bound what one user stores in total, not only each item.** Limits per
+  item multiply with the number of items. Check the whole list as it will be
+  written, the stored and the incoming items together, before writing it:
+  `validate_allowed_external_content_source_url_total` in
+  [`token/service.rs`](../../../src/backend/src/token/service.rs) enforces
+  `MAX_EXTERNAL_CONTENT_SOURCE_URL_BYTES_PER_USER` and is passed as the
+  `check_list` argument of `add_to_user_token`.
 - **Keys must decode cheaply.** A `StableBTreeMap` decodes every key it
   compares, so a lookup decodes a few keys in every node on its path.
   Write a key's bytes by hand, as `StoredTokenId` and
@@ -158,6 +165,16 @@ principals, and principals cost nothing to make, so:
   caller is the same principal, so a limit there is one budget for all of
   them, which any caller could use up for everyone holding a code. Example:
   `consume_personal_note_share`.
+- Size a per-caller limit by the wallet's own peak, and have the wallet load
+  what several loaders need once per action: after a token save,
+  `reloadAllCustomTokens` loads the custom token list once for every
+  standard, and `LIST_CUSTOM_TOKENS_RATE_LIMITER` allows 120 calls a minute.
+  An endpoint whose interface has no error to return traps when its limiter
+  turns a call away; the refused call is not counted (`list_custom_tokens`).
+  A call such an endpoint turns down after the limiter counted it is answered
+  with `ic_cdk::api::msg_reject` from a `manual_reply = true` endpoint: unlike
+  a trap, a reject keeps the count, and the Candid signature stays as it is
+  (`set_custom_token` with `reply_or_reject`).
 
 ## Ingress inspection — refuse before the canister pays
 

@@ -1,4 +1,4 @@
-# Spec: Rift becomes a swap provider (BTC ↔ EVM)
+# Spec: Rift becomes a swap provider (BTC ↔ EVM, EVM ↔ EVM)
 
 This spec follows the workflow defined in `docs/ai/spec-driven-development/workflow.md`.
 
@@ -14,6 +14,10 @@ v1 covers two directions, delivered as separate PRs:
   or Robinhood Chain that Rift has a route for.
 - **EVM → BTC**: any enabled token on those five networks to native BTC.
 
+Once both had run live on staging, **EVM → EVM** followed in one PR (decided 2026-12-17): any
+enabled token on those five networks to another token on them, on the same network or across two,
+that Rift has a route for.
+
 Rift has **no slippage concept**. Its quotes are estimates. It executes at whatever price it
 finds once the deposit arrives, with no minimum receive amount and no revert. v1 integrates Rift
 "as usual" with an **interim** treatment of that difference (see [Presentation](#presentation-interim)).
@@ -27,8 +31,7 @@ a closed tab or a re-login.
 
 **Out of scope:**
 
-- **EVM ↔ EVM** (same-chain or cross-chain) routes, and any Solana, BSC, ICP or XRP leg. Rift lists
-  no Solana, BSC, ICP or XRP. EVM ↔ EVM can follow once the BTC directions are proven.
+- Any Solana, BSC, ICP or XRP leg. Rift lists no Solana, BSC, ICP or XRP.
 - **The no-slippage form redesign** (slippage pill, form receive amount, ranking of offers that
   guarantee nothing): its own spec.
 - An OISY integrator fee (decided 2026-11-25: none in v1).
@@ -184,7 +187,8 @@ New `src/frontend/src/env/rest/rift.env.ts`:
 - Gates widened to `|| RIFT_SWAP_ENABLED`: Bitcoin networks in `cross-chain-networks.derived.ts`,
   `swapUniverseBitcoinTokens` in `swap.derived.ts`, and the BTC entries of
   `SUPPORTED_CROSS_SWAP_NETWORKS`. With BTC → EVM (PR 3), the Bitcoin row gains the networks in
-  `RIFT_EVM_NATIVE_ASSETS`. With EVM → BTC (PR 6), those networks' rows gain Bitcoin.
+  `RIFT_EVM_NATIVE_ASSETS`. With EVM → BTC (PR 6), those networks' rows gain Bitcoin. EVM → EVM
+  needs no gate: every EVM network's row already lists the others.
 
 ### REST client (no SDK, no new dependency)
 
@@ -245,6 +249,12 @@ The native-coin ids are pinned from live `format: "raw"` quotes (2026-11-26; see
   - `getSupportedDestinations` → native BTC mainnet.
   - The recipient is the user's BTC address (`recipientAddress`, threaded through for EVM sources
     as for NEAR Intents BTC destinations) and the refund address is the user's ETH address.
+- **EVM → EVM.** The same `evmSwapProviders` entry:
+  - `getSupportedDestinations` → native BTC and `{ evm: 'any' }`; `getQuote` returns no offer for a
+    destination outside `RIFT_EVM_NATIVE_ASSETS`, or for the source token itself.
+  - The recipient and the refund address are both the user's ETH address.
+  - A route can chain venues, such as a bridge then a DEX, and still ends in its one `delivery`
+    step, which the quote checks below require.
 - **Request:** `{ from, to, amount_in, format: "raw", quote_mode: "fast", integrator_id }`. No venue
   lists and no fee fields.
   - `fast` because a provider round is bounded by `SWAP_QUOTE_TIMEOUT_MS` (10 s), which `optimal`
@@ -368,9 +378,11 @@ either direction, reports an allow-listed category in its `TRACK_COUNT_SWAP_ERRO
 never the error's text: Rift's can name the user's addresses, and so can the signer's refusal to build
 the BTC deposit; a node's refusal of an EVM deposit can carry the signed transaction.
 
-### Execution: EVM → BTC
+### Execution: from EVM
 
-`fetchRiftEvmSwap`; `SwapEthWizard.svelte` dispatches to it like NEAR Intents (`isTransferNeeded`).
+`fetchRiftEvmSwap`, for a BTC or an EVM destination; `SwapEthWizard.svelte` dispatches to it like
+NEAR Intents (`isTransferNeeded`), with the user's BTC address as the recipient for a BTC destination
+and their ETH address for an EVM one.
 
 1. Run the [Pre-send checks](#pre-send-checks).
 2. `send` (`eth/services/send.services.ts`) of exactly `amount_in` to `deposit_address`, native or
@@ -387,7 +399,8 @@ the BTC deposit; a node's refusal of an EVM deposit can carry the signed transac
    - On `isDefinitiveTransactionRefusal` (`eth/utils/eth-error.utils.ts`), delete the row.
    - Any other broadcast failure may have relayed the deposit. As on LI.FI's EVM path, the swap goes
      on as sent and the row settles it: signing again would read the next nonce and could pay twice.
-3. The BTC destination token is native BTC, which is always enabled; no token enabling is needed.
+3. `enableSwapDestinationToken`, once the deposit is sent or may have been, so an EVM payout lands
+   in a token the user can see. Native BTC is always enabled, so for it this does nothing.
 4. Track `TRACK_COUNT_SWAP_SUBMITTED`. The modal closes.
 
 ### Active User Transactions
@@ -552,8 +565,9 @@ Status mapping (decided 2026-11-25):
   allow-listed categories only, never Rift's error text (invariant 4 in
   `docs/ai/frontend/analytics.md`).
 - **Balances refresh at every terminal state, on both chains** (decided 2026-11-25). The BTC wallet
-  is triggered (`waitAndTriggerWallet`). On the EVM side, the row's EVM token (resolved with
-  `findTokenByBackendTokenId`, as LI.FI does) and that network's native gas token are reloaded
+  is triggered (`waitAndTriggerWallet`). On the EVM side, the row's EVM tokens, one or both
+  (resolved with `findTokenByBackendTokenId`, as LI.FI does), and their networks' native gas tokens
+  are reloaded
   through `reloadEthereumBalance`. A refund lands on the source chain and a delivery on the
   destination chain, so both sides are refreshed whatever the outcome.
 - `ActiveUserTransactionItem.svelte`: Rift joins the `isSwap` list and the `providerName` chain.
@@ -576,7 +590,7 @@ New keys in `en.json`, the other locales and `i18n.d.ts`. The i18n types are gen
   `swap.error.rift_deposit_expired`, `swap.error.rift_order_frozen`,
   `swap.error.rift_order_in_flight`.
 
-PR 6 adds no key. A refund reuses `swap.error.swap_refunded`; a reverted or replaced EVM deposit
+PR 6 and EVM → EVM add no key. A refund reuses `swap.error.swap_refunded`; a reverted or replaced EVM deposit
 reuses `swap.error.failed_unexpectedly` and `swap.error.swap_replaced_or_dropped`. Copy follows
 `docs/ai/frontend/brand-and-copy.md`.
 
@@ -601,6 +615,9 @@ Each PR is atomic and updates `docs/ai/PRODUCT.md` when it changes behaviour.
    behaviour change.
 6. **EVM → BTC:** the `evmSwapProviders` entry with the BTC destination, `fetchRiftEvmSwap`,
    `SwapEthWizard` dispatch, EVM deposit refs and the nonce reconciliation in the poller.
+7. **EVM → EVM** (2026-12-17): EVM destinations on the `evmSwapProviders` entry, the payout to the
+   user's ETH address, and the destination token enabled after the deposit. The backend variant and
+   the poller already take any pair.
 
 After v1, in their own specs and PRs: the no-slippage form redesign, then the one-line production
 flip, gated as in [Flag and env](#flag-and-env).
@@ -611,8 +628,8 @@ flip, gated as in [Flag and env](#flag-and-env).
    exactly as before. Rift rows that already exist are still polled, refreshed at their terminal
    state and shown.
 2. On staging, BTC → (ETH, cbBTC, USDC, … on Ethereum, Arbitrum, Base, Polygon, Robinhood Chain)
-   shows a Rift offer when Rift has a route. EVM → BTC likewise. No Rift offer appears for Solana,
-   BSC, ICP or XRP, or for any EVM ↔ EVM pair.
+   shows a Rift offer when Rift has a route. EVM → BTC and EVM → EVM likewise, on one network or
+   across two. No Rift offer appears for Solana, BSC, ICP or XRP, or from a token to itself.
 3. A Rift offer has no `receiveOutMinimum`, and changing the max slippage does not change it.
 4. The provider sheet labels the amount as an estimate and shows no minimum. Review shows the Rift
    estimate warning while Rift is the selected offer, and only then.
@@ -633,7 +650,7 @@ flip, gated as in [Flag and env](#flag-and-env).
    deadline.
 10. A Rift row shows its amount, tokens and networks from its shared display refs, and its delivered
     or refunded amount from `rift_amount_out`, in any session, even after its tokens are disabled.
-11. At every terminal state, the BTC wallet, the swap's EVM token and that network's native token
+11. At every terminal state, the BTC wallet, the swap's EVM tokens and their networks' native tokens
     are refreshed.
 12. A session never starts two Rift requests (quotes, orders and status reads together) less than
     one second apart, and a 429 stops every Rift request until `Retry-After` elapses. After a 429,
@@ -655,7 +672,12 @@ flip, gated as in [Flag and env](#flag-and-env).
 - **Rate limit.** Keyless is 1 request/s, and whether it is per IP or global is not documented. A
   user with several open Rift rows plus quoting shares that budget through one limiter, so status
   updates and offers slow down; a 429 still degrades to "no update" or "no offer" until
-  `Retry-After` elapses.
+  `Retry-After` elapses. With EVM → EVM, every EVM swap's quote round asks Rift too.
+- **Estimates against minimums on EVM → EVM.** LI.FI and Velora quote the same pairs with a
+  minimum. On 2026-12-17 Rift's estimate was 0.07–0.45% above LI.FI's on 6 of the 7 pairs both
+  quoted, less than the live BTC orders delivered under their estimates (0.8% and 2.1%). Ranked by
+  `receiveAmount`, Rift's offer comes first on most EVM pairs with nothing guaranteed; how such
+  offers rank is the redesign spec's, before production.
 - **No testnet.** Every test is a mainnet swap with small amounts on a staging deploy.
 - **`frozen` is final on the row** while Rift may still resolve it later.
 
@@ -678,14 +700,17 @@ flip, gated as in [Flag and env](#flag-and-env).
 4. **Rate limit and keys.** Is the keyless limit per IP or global? Can a key be restricted to
    origins?
 5. **BTC confirmations and timing.** How many confirmations does Rift wait for, and what is the
-   typical duration per direction?
+   typical duration per direction? Timing measured on live staging orders (2026-12-15, 2026-12-16):
+   BTC → EVM about 18 minutes from the broadcast, EVM → BTC 10 to 23 minutes. The confirmations
+   are still unknown.
 6. **Minimums and `underfunded`.** What is the minimum per route? What does "far below" mean? What
    does the 422 body say for a too-small amount (to map it to `amount-too-low`)?
 7. **Refund timeout window** and the typical time to a refund.
 8. **`frozen` afterwards.** Does an operator's intervention move the order on to `delivered` /
    `refunded`, and how long are orders retrievable by `GET /order/{id}`?
-9. **EVM deposit address.** Is it an EOA or a contract? A contract can need more than 21 000 gas
-   for a native transfer, which the form's fee estimate must cover.
+9. **EVM deposit address.** Resolved (2026-12-16): a fresh EOA per order, with no code when the
+   deposit arrives, so a native deposit needs only 21 000 gas. A live 0.002 ETH deposit on Base
+   used exactly that.
 
 ## Pending decisions (facts are clear — we just need to decide)
 
@@ -693,9 +718,9 @@ flip, gated as in [Flag and env](#flag-and-env).
   wording; the intent is fixed above.
 - **Logo**: the official asset from Rift, replacing the placeholder.
 
-## Decisions (2026-11-25, 2026-11-26, 2026-12-11)
+## Decisions (2026-11-25, 2026-11-26, 2026-12-11, 2026-12-17)
 
-1. **Scope:** BTC ↔ EVM in v1, one PR per direction; EVM ↔ EVM later.
+1. **Scope:** BTC ↔ EVM in v1, one PR per direction; EVM ↔ EVM later (see 14).
 2. **Midway stop:** design for Rift's documented model (`delivered` in the destination token,
    `refunded` in the source token for less, `frozen`), with balances refreshed on both chains at
    every terminal state.
@@ -718,6 +743,9 @@ flip, gated as in [Flag and env](#flag-and-env).
 13. **BTC deposits through the Chain Fusion Signer** (2026-12-11): the backend's BTC send path is
     retired (#14906), so the BTC row is created before the signer's call, and its txid is added
     once broadcast.
+14. **EVM ↔ EVM** (2026-12-17): in one PR, once both BTC directions had run live on staging. Rift
+    quoted all 8 pairs tried, on one network and across two, including Polygon POL → Base USDC, a
+    pair LI.FI had no route for.
 
 ## References
 

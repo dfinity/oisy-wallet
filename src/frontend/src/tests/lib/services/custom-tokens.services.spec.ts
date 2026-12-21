@@ -1,5 +1,6 @@
 import { listCustomTokens } from '$lib/api/backend.api';
 import * as idbTokensApi from '$lib/api/idb-tokens.api';
+import { startCustomTokensRefresh } from '$lib/services/custom-tokens-refresh.services';
 import { loadNetworkCustomTokens } from '$lib/services/custom-tokens.services';
 import { backendCustomTokens } from '$lib/stores/backend-custom-tokens.store';
 import { mockCustomTokens } from '$tests/mocks/custom-tokens.mock';
@@ -9,6 +10,10 @@ import en from '$tests/mocks/i18n.mock';
 import { mockIndexCanisterId, mockLedgerCanisterId } from '$tests/mocks/ic-tokens.mock';
 import { mockIcPunksCanisterId } from '$tests/mocks/icpunks-tokens.mock';
 import { mockIdentity } from '$tests/mocks/identity.mock';
+import {
+	acceptedCustomTokensRefresh,
+	supersededCustomTokensRefresh
+} from '$tests/utils/custom-tokens-refresh.test-utils';
 import { toNullable } from '@dfinity/utils';
 import { Principal } from '@icp-sdk/core/principal';
 import { get } from 'svelte/store';
@@ -55,6 +60,26 @@ describe('custom-tokens.services', () => {
 			expect(get(backendCustomTokens)).toStrictEqual(mockCustomTokens);
 		});
 
+		it('should set the backend custom tokens store for the newest refresh', async () => {
+			backendCustomTokens.set([]);
+
+			await loadNetworkCustomTokens({ ...mockParams, refresh: acceptedCustomTokensRefresh() });
+
+			expect(get(backendCustomTokens)).toStrictEqual(mockCustomTokens);
+		});
+
+		it('should leave the backend custom tokens store to a later refresh but return the list', async () => {
+			backendCustomTokens.set([]);
+
+			const result = await loadNetworkCustomTokens({
+				...mockParams,
+				refresh: supersededCustomTokensRefresh()
+			});
+
+			expect(result).toStrictEqual(mockCustomTokens);
+			expect(get(backendCustomTokens)).toStrictEqual([]);
+		});
+
 		it('should handle empty token list from the backend', async () => {
 			vi.mocked(listCustomTokens).mockResolvedValue([]);
 
@@ -77,6 +102,34 @@ describe('custom-tokens.services', () => {
 				...mockParams,
 				certified: false
 			});
+
+			expect(mockSetIdbTokens).not.toHaveBeenCalled();
+		});
+
+		it('should set the IDB tokens for the newest refresh', async () => {
+			await loadNetworkCustomTokens({ ...mockParams, refresh: acceptedCustomTokensRefresh() });
+
+			expect(mockSetIdbTokens).toHaveBeenCalledExactlyOnceWith({
+				identity: mockIdentity,
+				tokens: mockCustomTokens
+			});
+		});
+
+		it('should not set the IDB tokens for a superseded refresh', async () => {
+			await loadNetworkCustomTokens({ ...mockParams, refresh: supersededCustomTokensRefresh() });
+
+			expect(mockSetIdbTokens).not.toHaveBeenCalled();
+		});
+
+		it('should not set the IDB tokens for a refresh once a later refresh has started writing them', async () => {
+			const older = startCustomTokensRefresh();
+			const newer = startCustomTokensRefresh();
+
+			await loadNetworkCustomTokens({ ...mockParams, refresh: newer });
+
+			mockSetIdbTokens.mockClear();
+
+			await loadNetworkCustomTokens({ ...mockParams, refresh: older });
 
 			expect(mockSetIdbTokens).not.toHaveBeenCalled();
 		});
@@ -132,6 +185,31 @@ describe('custom-tokens.services', () => {
 			mockSetIdbTokens.mockRejectedValue(new Error('IDB error'));
 
 			await expect(loadNetworkCustomTokens(mockParams)).rejects.toThrow('IDB error');
+
+			expect(get(backendCustomTokens)).toStrictEqual(mockCustomTokens);
+		});
+
+		it('should return the fresh rows and log the error when the IDB write fails and ignoreCacheWriteError is set', async () => {
+			const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+			backendCustomTokens.set([]);
+			mockSetIdbTokens.mockRejectedValue(new Error('IDB error'));
+
+			await expect(
+				loadNetworkCustomTokens({ ...mockParams, ignoreCacheWriteError: true })
+			).resolves.toStrictEqual(mockCustomTokens);
+
+			expect(get(backendCustomTokens)).toStrictEqual(mockCustomTokens);
+
+			await vi.waitFor(() => expect(consoleErrorSpy).toHaveBeenCalledOnce());
+		});
+
+		it('should not wait for the IDB write when ignoreCacheWriteError is set', async () => {
+			backendCustomTokens.set([]);
+			mockSetIdbTokens.mockReturnValue(new Promise(() => {}));
+
+			await expect(
+				loadNetworkCustomTokens({ ...mockParams, ignoreCacheWriteError: true })
+			).resolves.toStrictEqual(mockCustomTokens);
 
 			expect(get(backendCustomTokens)).toStrictEqual(mockCustomTokens);
 		});

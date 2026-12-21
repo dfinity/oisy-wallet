@@ -2,6 +2,8 @@ import { NFLXX_DECIMALS, NFLXX_TOKEN } from '$env/tokens/tokens-spl/tokens.nflxx
 import { USDC_TOKEN } from '$env/tokens/tokens-spl/tokens.usdc.env';
 import { ICP_TOKEN } from '$env/tokens/tokens.icp.env';
 import { SOLANA_TOKEN } from '$env/tokens/tokens.sol.env';
+import { erc20ScaledUiAmountStore } from '$eth/stores/erc20-scaled-ui-amount.store';
+import type { EthTransactionUi } from '$eth/types/eth-transaction';
 import { loadNextIcTransactionsByOldest } from '$icp/services/ic-transactions.services';
 import { isIcrcTokenSupportIcrc3 } from '$icp/services/icrc.services';
 import { Currency } from '$lib/enums/currency';
@@ -24,6 +26,8 @@ import { solUnreadableTransactionsStore } from '$sol/stores/sol-unreadable-trans
 import { splScaledUiAmountStore } from '$sol/stores/spl-scaled-ui-amount.store';
 import { SolanaNetworks } from '$sol/types/network';
 import type { SolTransactionUi } from '$sol/types/sol-transaction';
+import { mockValidErc20Token } from '$tests/mocks/erc20-tokens.mock';
+import { createMockEthTransactionsUi } from '$tests/mocks/eth-transactions.mock';
 import en from '$tests/mocks/i18n.mock';
 import { mockValidDip20Token, mockValidIcrcToken } from '$tests/mocks/ic-tokens.mock';
 import { createMockIcTransactionsUi } from '$tests/mocks/ic-transactions.mock';
@@ -284,6 +288,36 @@ describe('export-data.services', () => {
 				{ ...received, delta: 1_000_000_000n }
 			]);
 			expect(transaction.netChanges).toStrictEqual([received]);
+		});
+
+		it('hands EVM rows over in the scaled terms of a token with a scaled UI amount', async () => {
+			erc20ScaledUiAmountStore.set({
+				tokenId: mockValidErc20Token.id,
+				multiplier: 4_000_000_000_000_000_000n
+			});
+
+			const [base] = createMockEthTransactionsUi(1);
+			const transaction: EthTransactionUi = { ...base, type: 'receive', value: 2n * 10n ** 18n };
+
+			mockBuildTransactionRows.mockReturnValue([transactionRow]);
+			mockSortTransactionRows.mockImplementation((rows) => rows);
+
+			await exportTransactionsCsv({
+				...defaultTransactionParams(),
+				buildTransactions: () => [
+					{ component: 'ethereum', transaction, token: mockValidErc20Token }
+				],
+				variant: 'basic'
+			});
+
+			const [[{ transactions }]] = mockBuildTransactionRows.mock.calls;
+			const [exported] = transactions;
+
+			expect(exported?.component).toBe('ethereum');
+			expect((exported?.transaction as EthTransactionUi).value).toBe(8n * 10n ** 18n);
+			expect(transaction.value).toBe(2n * 10n ** 18n);
+
+			erc20ScaledUiAmountStore.reset();
 		});
 
 		it('keeps exporting after one paginated token loader fails', async () => {

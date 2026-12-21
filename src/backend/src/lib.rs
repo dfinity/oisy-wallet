@@ -162,6 +162,10 @@ pub fn post_upgrade(arg: Option<Arg>) {
     // TODO: remove once every canister has been upgraded past the release that ships it; see
     // `user_profile::migration`.
     user_profile::start_long_qualifier_cleanup();
+
+    // TODO: remove only after every upgraded canister has logged cleanup completion; see
+    // `token::migration`.
+    token::start_external_content_source_url_cleanup();
 }
 
 /// Refuses, before the canister pays for it, an ingress message from the anonymous principal to a

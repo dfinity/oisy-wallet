@@ -1,6 +1,5 @@
 import { ICP_TOKEN } from '$env/tokens/tokens.icp.env';
 import * as icSendServices from '$icp/services/ic-send.services';
-import * as liquidiumApi from '$lib/api/liquidium.api';
 import LiquidiumRepayIcrcWizard from '$lib/components/liquidium/repay/LiquidiumRepayIcrcWizard.svelte';
 import { ZERO } from '$lib/constants/app.constants';
 import { STAKE_REVIEW_FORM_BUTTON } from '$lib/constants/test-ids.constants';
@@ -17,8 +16,10 @@ import type { WizardStep } from '$lib/types/wizard';
 import { mockAuthStore } from '$tests/mocks/auth.mock';
 import { mockEthAddress } from '$tests/mocks/eth.mock';
 import en from '$tests/mocks/i18n.mock';
+import type { SupplyFlow } from '@liquidium/client';
 import { fireEvent, render, waitFor } from '@testing-library/svelte';
 import { readable } from 'svelte/store';
+import { mock } from 'vitest-mock-extended';
 
 describe('LiquidiumRepayIcrcWizard', () => {
 	const reserve: LiquidiumReserve = {
@@ -190,17 +191,14 @@ describe('LiquidiumRepayIcrcWizard', () => {
 			// The real service, so the test covers what reaches the ledger.
 			vi.spyOn(liquidiumRepayServices, 'executeLiquidiumRepay').mockRestore();
 
-			vi.spyOn(liquidiumServices, 'getOrCreateLiquidiumProfile').mockResolvedValue('profile-1');
-			vi.spyOn(liquidiumApi, 'liquidiumClient').mockReturnValue({
-				lending: {
-					supply: vi
-						.fn()
-						.mockResolvedValue({ target: { address: 'repay-target' }, submit: vi.fn() })
-				}
-			} as unknown as ReturnType<typeof liquidiumApi.liquidiumClient>);
-			vi.spyOn(activeUserTransactionsServices, 'createActiveUserTransaction').mockRejectedValue(
-				new Error('TooManyActiveTransactions')
-			);
+			vi.spyOn(liquidiumServices, 'loadLiquidiumSupplyFlow').mockResolvedValue({
+				profileId: 'profile-1',
+				flow: mock<SupplyFlow>({ target: { address: 'repay-target' } })
+			});
+			const recordingError = new Error('TooManyActiveTransactions');
+			const createSpy = vi
+				.spyOn(activeUserTransactionsServices, 'createActiveUserTransaction')
+				.mockRejectedValue(recordingError);
 			vi.spyOn(activeUserTransactionsServices, 'deleteActiveUserTransaction').mockResolvedValue(
 				undefined
 			);
@@ -221,10 +219,12 @@ describe('LiquidiumRepayIcrcWizard', () => {
 				expect(onBack).toHaveBeenCalledOnce();
 			});
 
+			expect(createSpy).toHaveBeenCalledOnce();
 			expect(sendIcpSpy).not.toHaveBeenCalled();
-			expect(toastsErrorSpy).toHaveBeenCalledWith(
-				expect.objectContaining({ msg: { text: en.liquidium.text.transaction_failed } })
-			);
+			expect(toastsErrorSpy).toHaveBeenCalledExactlyOnceWith({
+				msg: { text: en.liquidium.text.transaction_failed },
+				err: recordingError
+			});
 		});
 	});
 });

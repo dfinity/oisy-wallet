@@ -1,3 +1,5 @@
+use std::thread::LocalKey;
+
 use ic_cdk::{
     api::{msg_caller, time},
     update,
@@ -12,8 +14,48 @@ use crate::{
     state::{mutate_state, read_state},
     token::{self, MAX_TOKEN_LIST_LENGTH},
     types::StoredPrincipal,
-    utils::guards::caller_is_registered_user,
+    utils::{
+        guards::caller_is_registered_user,
+        rate_limiter::{
+            RateLimiter, CUSTOM_TOKEN_WRITE_RATE_LIMITER, LIST_CUSTOM_TOKENS_RATE_LIMITER,
+        },
+    },
 };
+
+/// Traps when the caller has no calls left in `limiter`.
+///
+/// A refused call is not counted, so the trap takes nothing back. A write that is counted and then
+/// turned down is answered with a reject instead ([`reply_or_reject`]), which keeps the count.
+fn check_rate_limit(limiter: &'static LocalKey<RateLimiter>) {
+    let caller = msg_caller();
+    let now_ns = time();
+    limiter.with(|limiter| {
+        if let Err(e) = limiter.check_only(caller, now_ns) {
+            ic_cdk::trap(format!(
+                "Rate limit reached: at most {} calls per {} seconds",
+                e.max_calls,
+                e.window_ns / 1_000_000_000
+            ));
+        }
+        limiter.record(caller, now_ns);
+    });
+}
+
+/// Answers a write made with `manual_reply = true`. When `result` is `Ok`, it sends what
+/// `#[update]` sends for a function without a return value (`encode_one(())`); otherwise it rejects
+/// the call with the error.
+///
+/// Unlike a trap, a reject keeps the state changes of the call, so the limiter's count of a write
+/// that is turned down stays. Nothing else is written before such an error.
+fn reply_or_reject(result: Result<(), String>) {
+    match result {
+        Ok(()) => match candid::encode_one(()) {
+            Ok(bytes) => ic_cdk::api::msg_reply(bytes),
+            Err(err) => ic_cdk::trap(format!("Failed to encode the reply: {err}")),
+        },
+        Err(err) => ic_cdk::api::msg_reject(err),
+    }
+}
 
 /// Maximum number of entries allowed in
 /// [`CustomToken::allowed_external_content_source_urls`].
@@ -34,13 +76,13 @@ const MAX_ALLOWED_EXTERNAL_CONTENT_SOURCE_URL_LENGTH: usize = 2048;
 /// [`CustomToken::allowed_external_content_source_urls`] field before
 /// persisting it, to prevent unbounded growth of stable memory and cycle
 /// costs on `set_custom_token` / `set_many_custom_tokens`.
-fn validate_allowed_external_content_source_urls(token: &CustomToken) {
+fn validate_allowed_external_content_source_urls(token: &CustomToken) -> Result<(), String> {
     let Some(urls) = token.allowed_external_content_source_urls.as_ref() else {
-        return;
+        return Ok(());
     };
 
     if urls.len() > MAX_ALLOWED_EXTERNAL_CONTENT_SOURCE_URLS {
-        ic_cdk::trap(format!(
+        return Err(format!(
             "allowed_external_content_source_urls length should not exceed {MAX_ALLOWED_EXTERNAL_CONTENT_SOURCE_URLS}"
         ));
     }
@@ -49,68 +91,46 @@ fn validate_allowed_external_content_source_urls(token: &CustomToken) {
         .iter()
         .any(|url| url.len() > MAX_ALLOWED_EXTERNAL_CONTENT_SOURCE_URL_LENGTH)
     {
-        ic_cdk::trap(format!(
+        return Err(format!(
             "allowed_external_content_source_urls entry length should not exceed {MAX_ALLOWED_EXTERNAL_CONTENT_SOURCE_URL_LENGTH}"
         ));
     }
+
+    Ok(())
 }
 
 /// Refuses an EVM token whose contract address is not `0x` followed by 40 hex digits (see
 /// [`shared::types::custom_token::ErcTokenId::is_hex_address`]).
-fn validate_erc_token_address(token: &CustomToken) {
+fn validate_erc_token_address(token: &CustomToken) -> Result<(), String> {
     let (Token::Erc20(erc_token)
     | Token::Erc721(erc_token)
     | Token::Erc1155(erc_token)
     | Token::Erc4626(erc_token)) = &token.token
     else {
-        return;
+        return Ok(());
     };
 
-    if !erc_token.token_address.is_hex_address() {
-        ic_cdk::trap("token_address should be 0x followed by 40 hex digits");
+    if erc_token.token_address.is_hex_address() {
+        Ok(())
+    } else {
+        Err("token_address should be 0x followed by 40 hex digits".to_string())
     }
 }
 
-/// Add or update custom token for the user.
-#[update(guard = "caller_is_registered_user")]
-pub fn set_custom_token(token: CustomToken) {
-    validate_allowed_external_content_source_urls(&token);
-    validate_erc_token_address(&token);
-
-    let stored_principal = StoredPrincipal(msg_caller());
-
-    mutate_state(|s| {
-        token::add_to_user_token(
-            stored_principal,
-            &mut s.custom_token,
-            std::slice::from_ref(&token),
-            |t: &CustomToken| CustomTokenId::from(&t.token),
-        );
-    });
-
-    let CustomToken { token, .. } = token;
-
-    exchange::record_token_activity(msg_caller(), &[TokenId::from(&token)], time());
-}
-
-#[update(guard = "caller_is_registered_user")]
-pub fn set_many_custom_tokens(tokens: Vec<CustomToken>) {
-    let tokens = tokens.into_boxed_slice();
-
+/// Checks `tokens`, merges them into the caller's list and records their activity.
+fn save_custom_tokens(tokens: Vec<CustomToken>) -> Result<(), String> {
     if tokens.len() > MAX_TOKEN_LIST_LENGTH {
-        ic_cdk::trap(format!(
+        return Err(format!(
             "Token list length should not exceed {MAX_TOKEN_LIST_LENGTH}"
         ));
     }
 
     for token in &tokens {
-        validate_allowed_external_content_source_urls(token);
-        validate_erc_token_address(token);
+        validate_allowed_external_content_source_urls(token)?;
+        validate_erc_token_address(token)?;
     }
 
     let stored_principal = StoredPrincipal(msg_caller());
-
-    let ids: Vec<TokenId> = tokens.iter().map(|t| TokenId::from(&t.token)).collect();
 
     mutate_state(|s| {
         token::add_to_user_token(
@@ -118,15 +138,40 @@ pub fn set_many_custom_tokens(tokens: Vec<CustomToken>) {
             &mut s.custom_token,
             &tokens,
             |t: &CustomToken| CustomTokenId::from(&t.token),
-        );
-    });
+            token::validate_allowed_external_content_source_url_total,
+        )
+    })?;
+
+    let ids: Vec<TokenId> = tokens
+        .into_iter()
+        .map(|CustomToken { token, .. }| TokenId::from(&token))
+        .collect();
 
     exchange::record_token_activity(msg_caller(), &ids, time());
+
+    Ok(())
+}
+
+/// Add or update custom token for the user.
+#[update(guard = "caller_is_registered_user", manual_reply = true)]
+pub fn set_custom_token(token: CustomToken) {
+    check_rate_limit(&CUSTOM_TOKEN_WRITE_RATE_LIMITER);
+
+    reply_or_reject(save_custom_tokens(vec![token]));
+}
+
+#[update(guard = "caller_is_registered_user", manual_reply = true)]
+pub fn set_many_custom_tokens(tokens: Vec<CustomToken>) {
+    check_rate_limit(&CUSTOM_TOKEN_WRITE_RATE_LIMITER);
+
+    reply_or_reject(save_custom_tokens(tokens));
 }
 
 /// Remove custom token for the user.
 #[update(guard = "caller_is_registered_user")]
 pub fn remove_custom_token(token: CustomToken) {
+    check_rate_limit(&CUSTOM_TOKEN_WRITE_RATE_LIMITER);
+
     let CustomToken { token, .. } = token;
 
     let stored_principal = StoredPrincipal(msg_caller());
@@ -156,9 +201,14 @@ pub fn remove_custom_token(token: CustomToken) {
 #[update(guard = "caller_is_registered_user")]
 #[must_use]
 pub fn list_custom_tokens() -> Vec<CustomToken> {
+    check_rate_limit(&LIST_CUSTOM_TOKENS_RATE_LIMITER);
+
     let stored_principal = StoredPrincipal(msg_caller());
 
-    let tokens = read_state(|s| s.custom_token.get(&stored_principal).unwrap_or_default().0);
+    let mut tokens = read_state(|s| s.custom_token.get(&stored_principal).unwrap_or_default().0);
+    // A list stored before the bound can hold more until the cleanup reaches it, and its whole
+    // reply could pass 2 MiB. The stored list is left to the cleanup.
+    token::strip_entries_above_bound(&mut tokens);
 
     if !tokens.is_empty() {
         let ids: Vec<TokenId> = tokens.iter().map(|t| TokenId::from(&t.token)).collect();

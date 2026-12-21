@@ -91,7 +91,7 @@
 	} from '$lib/utils/lifi-fee.utils';
 	import { toLifiSwapErrorType } from '$lib/utils/lifi-swap-error.utils';
 	import { lifiUserTokenAddresses } from '$lib/utils/lifi-swap.utils';
-	import { isNetworkEthereum } from '$lib/utils/network.utils';
+	import { isNetworkEthereum, isNetworkIdBTCMainnet } from '$lib/utils/network.utils';
 	import { riftSwapRefusedMessage, toRiftSwapErrorType } from '$lib/utils/rift.utils';
 	import { nearIntentsQuoteRejectedMessage } from '$lib/utils/swap.utils';
 
@@ -702,8 +702,12 @@
 						})
 				});
 			} else if (selectedProvider?.provider === SwapProvider.RIFT) {
-				// Rift pays out to the user's Bitcoin address, which the order binds.
-				if (isNullish($btcAddressMainnet)) {
+				// Rift pays out to the user's own address on the destination chain, which the order binds.
+				const riftRecipientAddress = isNetworkIdBTCMainnet($destinationToken.network.id)
+					? $btcAddressMainnet
+					: $ethAddress;
+
+				if (isNullish(riftRecipientAddress)) {
 					toastsError({
 						msg: { text: $i18n.swap.error.unexpected_missing_data }
 					});
@@ -722,7 +726,7 @@
 					swapAmount,
 					sourceNetwork: $sourceToken.network,
 					userAddress: $ethAddress,
-					recipientAddress: $btcAddressMainnet,
+					recipientAddress: riftRecipientAddress,
 					offer: selectedProvider,
 					gas,
 					maxFeePerGas,

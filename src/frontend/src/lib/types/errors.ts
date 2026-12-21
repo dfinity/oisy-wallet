@@ -264,3 +264,9 @@ export class LiquidiumSolBlockhashExpiredError extends Error {
 		super(`The blockhash ${blockhash} of the SOL transfer is no longer valid`);
 	}
 }
+
+/**
+ * OISY could not confirm with certified reads where a Liquidium supply or repayment goes, so nothing
+ * was sent. The message is the translated text the toast shows; the reason goes to the logs.
+ */
+export class LiquidiumDestinationNotConfirmedError extends Error {}

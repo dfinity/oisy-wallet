@@ -17,6 +17,7 @@ import {
 import { infuraProviders } from '$eth/providers/infura.providers';
 import { approve as approveToken } from '$eth/services/approve.services';
 import { createPermit } from '$eth/services/eip2612-permit.services';
+import { isErc20ScaledUiAmountToken } from '$eth/services/erc20-scaled-ui-amount.services';
 import { loadCustomTokens as loadCustomErc20Tokens } from '$eth/services/erc20.services';
 import { send as sendEvm } from '$eth/services/send.services';
 import { swap as sendEvmSwap } from '$eth/services/swap.services';
@@ -156,6 +157,11 @@ import {
 } from '@velora-dex/sdk';
 import { Interface } from 'ethers/abi';
 import { get, readable } from 'svelte/store';
+
+vi.mock('$eth/services/erc20-scaled-ui-amount.services', async (importOriginal) => ({
+	...(await importOriginal()),
+	isErc20ScaledUiAmountToken: vi.fn(() => Promise.resolve(false))
+}));
 
 vi.mock('$icp/services/icrc.services', async (importOriginal) => ({
 	...(await importOriginal<object>()),
@@ -3953,6 +3959,7 @@ describe('swap.services', () => {
 		afterEach(() => {
 			mockGetQuote.mockReset();
 			exchangeStore.reset();
+			vi.mocked(isErc20ScaledUiAmountToken).mockResolvedValue(false);
 		});
 
 		it('reports Velora pricing after eligibility checks and before requesting the quote', async () => {
@@ -3994,6 +4001,32 @@ describe('swap.services', () => {
 			expect(onProviderParticipating).not.toHaveBeenCalled();
 			expect(mockGetQuote).toHaveBeenCalledOnce();
 		});
+
+		it.each(['source', 'destination'])(
+			'gives no offer, nor takes part in pricing, when the %s is an ERC-20 with a scaled UI amount',
+			async (side) => {
+				const onProviderParticipating = vi.fn();
+				const scaledToken = side === 'source' ? sourceToken : destinationToken;
+
+				vi.mocked(isErc20ScaledUiAmountToken).mockImplementation((token) =>
+					Promise.resolve(token === scaledToken)
+				);
+
+				await expect(
+					fetchVeloraSwapAmount({
+						sourceToken,
+						destinationToken,
+						amount,
+						userAddress,
+						slippage,
+						onProviderParticipating
+					})
+				).resolves.toBeUndefined();
+
+				expect(mockGetQuote).not.toHaveBeenCalled();
+				expect(onProviderParticipating).not.toHaveBeenCalled();
+			}
+		);
 
 		it('returns undefined without calling the SDK when userAddress is nullish', async () => {
 			const result = await fetchVeloraSwapAmount({

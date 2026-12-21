@@ -98,8 +98,8 @@ export const evmSwapProviders: EvmSwapProviderConfig[] = [
 				} satisfies EvmSwapProviderConfig
 			]
 		: []),
-	// To native BTC only, and no source list either: any token on a network Rift is asked about may
-	// get an offer, and one it has no route for gets none.
+	// To native BTC and to any EVM token, with no source list either: any token on a network Rift is
+	// asked about may get an offer, and one it has no route for gets none.
 	...(RIFT_SWAP_ENABLED
 		? [
 				{
