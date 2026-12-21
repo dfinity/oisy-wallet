@@ -1493,6 +1493,7 @@
 			"oisy_trade_rounding_minimum_info": "मौजूदा कीमतों और राउंडिंग के कारण OISY Trade के लिए न्यूनतम $amount $symbol आवश्यक है।",
 			"swap_amount_too_low": "",
 			"swap_amount_too_low_minimum": "",
+			"swap_amount_too_low_minimum_fiat": "",
 			"executing_transaction": "लेनदेन निष्पादित हो रहा है...",
 			"initializing": "लेनदेन प्रारंभ कर रहा है...",
 			"swapping": "स्वैप कर रहा है...",

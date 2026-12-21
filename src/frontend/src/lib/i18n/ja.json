@@ -1493,6 +1493,7 @@
 			"oisy_trade_rounding_minimum_info": "現在の価格と端数処理により、OISY Trade では最低$amount $symbolが必要です。",
 			"swap_amount_too_low": "",
 			"swap_amount_too_low_minimum": "",
+			"swap_amount_too_low_minimum_fiat": "",
 			"executing_transaction": "トランザクションを実行中...",
 			"initializing": "トランザクションを初期化中...",
 			"swapping": "スワップ中...",
