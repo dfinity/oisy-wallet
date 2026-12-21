@@ -1374,6 +1374,46 @@ fn test_inline_image_migration_finishes_after_canister_upgrade() {
     assert_eq!(after.image, Some(png_image));
 }
 
+#[test]
+fn test_size_cleanup_finishes_after_canister_upgrade() {
+    let pic_setup = setup();
+    let caller: Principal = Principal::from_text(CALLER).unwrap();
+
+    let contact = call_create_contact(&pic_setup, caller, "Kept".to_string()).unwrap();
+
+    // Same rate-limit idiom as `test_images_survive_canister_upgrade`.
+    pic_setup.pic.advance_time(Duration::from_mins(1));
+    for _ in 0..20 {
+        pic_setup.pic.tick();
+    }
+
+    pic_setup
+        .upgrade_with_wasm(&BackendBuilder::default_wasm_path(), None)
+        .expect("canister upgrade should succeed");
+
+    // `post_upgrade` starts the cleanup on a timer; let its first batch run.
+    for _ in 0..5 {
+        pic_setup.pic.tick();
+    }
+
+    // The only address book is within the bound, so the cleanup finishes with nothing to trim.
+    let logs = pic_setup
+        .pic
+        .fetch_canister_logs(pic_setup.canister_id, controller())
+        .expect("a controller can read the canister logs");
+    assert!(
+        logs.iter()
+            .any(|record| String::from_utf8_lossy(&record.content)
+                .contains("Trimmed 0 address books to the size bound, dropping 0 contacts")),
+        "the cleanup should finish after the upgrade"
+    );
+
+    assert_eq!(
+        call_get_contact(&pic_setup, caller, contact.id),
+        Ok(contact)
+    );
+}
+
 // -------------------------------------------------------------------------------------------------
 // - Integration tests for loading contacts and their images apart
 // -------------------------------------------------------------------------------------------------

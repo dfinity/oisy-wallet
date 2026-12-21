@@ -147,6 +147,10 @@ pub fn post_upgrade(arg: Option<Arg>) {
     // `contacts::migration`.
     contacts::start_inline_image_migration();
 
+    // TODO: remove only after every upgraded canister has logged cleanup completion; see
+    // `contacts::size_cleanup`.
+    contacts::start_size_cleanup();
+
     // TODO: remove once every canister has been upgraded past the release that ships it; see
     // `user_profile::migration`.
     user_profile::start_long_qualifier_cleanup();
