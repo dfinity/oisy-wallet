@@ -398,4 +398,55 @@ describe('AddressBookModal', () => {
 			})
 		);
 	});
+
+	it('should create a new contact when the form restarts after saving its address failed', async () => {
+		const onComplete = vi.fn();
+
+		modalStore.openAddressBook({
+			id: Symbol(),
+			data: {
+				entrypoint: { type: AddressBookSteps.SAVE_ADDRESS, address: mockSolAddress, onComplete }
+			}
+		});
+
+		const { getByTestId, getByLabelText } = render(AddressBookModal);
+
+		await fireEvent.click(getByLabelText(en.address.save.create_contact));
+		await fireEvent.input(getByTestId(ADDRESS_BOOK_CONTACT_NAME_INPUT), {
+			target: { value: 'First Contact' }
+		});
+
+		vi.mocked(updateContact).mockRejectedValueOnce(new Error('Update refused'));
+
+		await fireEvent.click(getByTestId(ADDRESS_BOOK_SAVE_BUTTON));
+
+		await waitFor(() => {
+			expect(updateContact).toHaveBeenCalledOnce();
+			expect(getByTestId(ADDRESS_BOOK_CANCEL_BUTTON)).not.toBeDisabled();
+		});
+
+		await fireEvent.click(getByTestId(ADDRESS_BOOK_CANCEL_BUTTON));
+		await fireEvent.click(getByLabelText(en.address.save.create_contact));
+		await fireEvent.input(getByTestId(ADDRESS_BOOK_CONTACT_NAME_INPUT), {
+			target: { value: 'Second Contact' }
+		});
+		await fireEvent.click(getByTestId(ADDRESS_BOOK_SAVE_BUTTON));
+
+		await waitFor(() => {
+			expect(onComplete).toHaveBeenCalledOnce();
+		});
+
+		expect(createContact).toHaveBeenCalledTimes(2);
+		expect(createContact).toHaveBeenLastCalledWith(
+			expect.objectContaining({ name: 'Second Contact' })
+		);
+
+		const secondContact = await vi.mocked(createContact).mock.results[1].value;
+
+		expect(updateContact).toHaveBeenLastCalledWith(
+			expect.objectContaining({
+				contact: expect.objectContaining({ id: secondContact.id, name: 'Second Contact' })
+			})
+		);
+	});
 });

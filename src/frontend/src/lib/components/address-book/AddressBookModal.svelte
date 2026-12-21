@@ -303,8 +303,8 @@
 		gotoStep(AddressBookSteps.EDIT_ADDRESS);
 	};
 
-	// The contact a save created while writing its address failed: saving again updates it instead
-	// of creating a second one.
+	// The contact a save created while writing its address failed: saving again in the same form
+	// updates it instead of creating a second one.
 	let createdContactToSave: ContactUi | undefined;
 
 	const onSave = async (contact: ContactUi) => {
@@ -516,6 +516,7 @@
 				onClose={close}
 				onCreateContact={() => {
 					currentContact = undefined;
+					createdContactToSave = undefined;
 					gotoStep(AddressBookSteps.CREATE_CONTACT);
 				}}
 				{onSelectContact}
