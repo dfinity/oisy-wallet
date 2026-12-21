@@ -21,8 +21,9 @@ that Rift has a route for.
 Rift has **no slippage concept**. Its quotes are estimates. It executes at whatever price it
 finds once the deposit arrives, with no minimum receive amount and no revert. v1 integrates Rift
 "as usual" with an **interim** treatment of that difference (see [Presentation](#presentation-interim)).
-A **separate, later spec** redesigns the Swap form for no-slippage offers. Rift reaches production
-only after that redesign ships (see [Flag and env](#flag-and-env)).
+A **separate, later spec** may redesign the Swap form for no-slippage offers. Rift does not wait
+for it: it is on in every environment since 2026-12-21, after the form's slippage warning (see
+[Flag and env](#flag-and-env)).
 
 Every Rift swap is tracked by **Active User Transactions** (AUT). Its row is created **before**
 the deposit is broadcast, so no Rift deposit ever goes out untracked. The modal closes once the
@@ -165,9 +166,10 @@ NEAR_INTENTS_BTC_SWAP_ENABLED`.
 New `src/frontend/src/env/rest/rift.env.ts`:
 
 - `RIFT_SWAP_ENABLED`: `false` until the first PR that can execute a Rift swap (PR 4), then
-  `LOCAL || STAGING`. It stays there through v1. The production flip is its own one-line PR,
-  gated on **all** of: the no-slippage form redesign shipped, a production API key in place, and
-  CORS confirmed from OISY's production origin.
+  `LOCAL || STAGING` through v1, then `true` (2026-12-21): on in every environment, after the
+  form's slippage warning. The flip was first gated on the no-slippage form redesign, a production
+  API key and CORS confirmed from OISY's production origin. CORS allows every origin. The flip does
+  not wait for a key: a build without one calls Rift keyless, paced to one request per second.
 - The flag gates **new** quotes and orders only. Rift rows that already exist are polled, refreshed
   and shown whatever its value, as LI.FI's are: turning it off while a deposit settles must not
   strand the row or skip its balance refresh.
@@ -178,7 +180,10 @@ New `src/frontend/src/env/rest/rift.env.ts`:
 - `RIFT_API_URL = 'https://api.rift.trade'`.
 - `RIFT_API_KEY: string | undefined = import.meta.env.VITE_RIFT_API_KEY`: one key per environment,
   shipped in the bundle as LI.FI's is. Request an origin restriction from Rift if it offers one.
-  Unset means keyless, so local development works without a key.
+  Unset means keyless, so local development works without a key. The deploy workflows pass it from
+  optional secrets (#14995): `VITE_RIFT_API_KEY_STAGING` to staging, test and audit builds,
+  `VITE_RIFT_API_KEY_BETA` to beta. No workflow here builds production, so its key is set outside
+  them.
 - `RIFT_INTEGRATOR_ID = 'oisy'`: sent on every quote for attribution.
 - `RIFT_EVM_NATIVE_ASSETS`: Rift's name for the native coin of each EVM network it is asked
   about: `eth` on Ethereum, Arbitrum, Base and Robinhood Chain, and `pol` on Polygon. Its keys are
@@ -633,9 +638,9 @@ Each PR is atomic and updates `docs/ai/PRODUCT.md` when it changes behaviour.
    the poller already take any pair.
 8. **Form slippage warning** (2026-12-21): `SwapRiftSlippageWarning` in `SwapProviderCell`, right
    below the provider and above the separator and the fees, and its two [i18n keys](#i18n).
+9. **Every environment** (2026-12-21): `RIFT_SWAP_ENABLED` becomes `true`, after PR 8.
 
-After v1, in their own specs and PRs: the no-slippage form redesign, then the one-line production
-flip, gated as in [Flag and env](#flag-and-env).
+After v1, in its own spec and PRs: the no-slippage form redesign.
 
 ## Acceptance criteria
 
@@ -681,8 +686,8 @@ flip, gated as in [Flag and env](#flag-and-env).
 
 - **No slippage protection.** A Rift swap can deliver much less than estimated. This is especially
   true for long-tail ERC-20s (any enabled ERC-20 is quoted, by decision) and for BTC sources, whose
-  execution starts only after confirmations. The interim mitigation is disclosure. Production waits
-  for the form redesign.
+  execution starts only after confirmations. The mitigation is disclosure: on the form, in the
+  provider sheet and in the review.
 - **The deposit address is unverifiable.** A forged or wrong `POST /order` response could name any
   address. The binding checks cover every echoed field, but not the address itself.
 - **Trust in Rift's TEE deployment**, with no third-party audit. An admin key can trigger refunds
@@ -695,7 +700,8 @@ flip, gated as in [Flag and env](#flag-and-env).
   minimum. On 2026-12-17 Rift's estimate was 0.07–0.45% above LI.FI's on 6 of the 7 pairs both
   quoted, less than the live BTC orders delivered under their estimates (0.8% and 2.1%). Ranked by
   `receiveAmount`, Rift's offer comes first on most EVM pairs with nothing guaranteed; how such
-  offers rank is the redesign spec's, before production.
+  offers rank is the redesign spec's. Until then, the form's slippage warning points to the other
+  providers.
 - **No testnet.** Every test is a mainnet swap with small amounts on a staging deploy.
 - **`frozen` is final on the row** while Rift may still resolve it later.
 
@@ -709,8 +715,8 @@ flip, gated as in [Flag and env](#flag-and-env).
 ## Open questions (facts to confirm)
 
 1. **CORS.** Resolved (2026-11-26): every origin is allowed (see
-   [Background — Rift](#background--rift)). The browser check on staging still confirms it before
-   the production flip.
+   [Background — Rift](#background--rift)). Live swaps from staging deploys confirmed it in the
+   browser.
 2. **Native asset ids.** Resolved (2026-11-26): pinned from live quotes (see
    [Background — Rift](#background--rift)).
 3. **Signed orders or TEE attestation.** Can Rift sign the order, or attest the `deposit_address`,
@@ -750,11 +756,13 @@ flip, gated as in [Flag and env](#flag-and-env).
 6. **End states:** `frozen` → `Failed` with a stored "contact Rift support" reason; `underfunded`
    stays `Executing`.
 7. **Fee:** no OISY integrator fee; `integrator_id` only.
-8. **API key:** a per-environment `VITE_RIFT_API_KEY` in the bundle with a keyless fallback; the
-   production flip is gated on the key and CORS.
+8. **API key:** a per-environment `VITE_RIFT_API_KEY` in the bundle with a keyless fallback,
+   passed by the deploy workflows from optional secrets (#14995). The production flip does not
+   wait for a key (2026-12-21).
 9. **Terms gate:** none (LI.FI precedent).
 10. **Tokens:** any enabled ERC-20 on the five Rift networks, by contract address.
-11. **Production timing:** after the no-slippage form redesign (`LOCAL || STAGING` through v1).
+11. **Production timing:** `LOCAL || STAGING` through v1, then every environment (2026-12-21),
+    after the form's slippage warning rather than the full no-slippage redesign.
 12. **Stalled tabs** (2026-11-26): the frontend re-reads the order right before broadcasting,
     rather than the backend keeping tombstones of used order ids.
 13. **BTC deposits through the Chain Fusion Signer** (2026-12-11): the backend's BTC send path is
