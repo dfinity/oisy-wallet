@@ -22,7 +22,7 @@ use crate::{
 /// Instructions a batch may use before the remaining address books wait for the next batch.
 ///
 /// A timer message may use 40B instructions, so the headroom above this budget leaves room for the
-/// largest address book a batch may end on.
+/// largest address book a batch may end on, measured by `bench_trim_address_book_at_the_caps`.
 const BATCH_INSTRUCTION_BUDGET: u64 = 2_000_000_000;
 
 /// Pause between batches, so that the cleanup leaves room for other messages.
@@ -67,7 +67,7 @@ fn schedule_batch(after: Option<StoredPrincipal>, trimmed_so_far: Trimmed) {
 ///
 /// Returns the owner of the last address book visited while address books remain, or `None` once
 /// all of them are done, together with what was trimmed.
-fn trim_batch(
+pub(crate) fn trim_batch(
     s: &mut State,
     mut after: Option<StoredPrincipal>,
     mut within_budget: impl FnMut() -> bool,

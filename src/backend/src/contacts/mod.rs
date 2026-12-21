@@ -8,3 +8,5 @@ pub(crate) use service::{
     get_contacts_page, update_contact,
 };
 pub(crate) use size_cleanup::start_size_cleanup;
+#[cfg(feature = "canbench-rs")]
+pub(crate) use size_cleanup::trim_batch;

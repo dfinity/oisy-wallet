@@ -22,7 +22,7 @@ use shared::{
         bitcoin::{PendingTransaction, StoredPendingTransaction},
         contact::{
             contacts_bytes, validate_contacts_bytes, Contact, ContactAddressData, StoredContacts,
-            MAX_CONTACTS_BYTES_PER_USER,
+            MAX_CONTACTS_BYTES_PER_USER, MAX_CONTACTS_PER_USER,
         },
         custom_token::{CustomToken, CustomTokenId, ErcToken, ErcTokenId, Token},
         exchange::{ExchangeData, ExchangeRate},
@@ -48,6 +48,7 @@ use crate::{
     active_user_transactions::model as active_user_transactions_model,
     api::admin::http_request,
     bitcoin::pending_tx_model::{BtcUserPendingTransactionsModel, TipUtxos},
+    contacts,
     personal_notes::{
         service as personal_notes_service,
         share::{model::PersonalNoteShareRecord, service::prune_expired_shares},
@@ -735,6 +736,43 @@ fn bench_update_contact_at_size_bound() -> BenchResult {
                 s.contact.insert(sp, Candid(stored));
             }
         });
+    })
+}
+
+/// A contact at the limits of one contact in 4-byte characters: the most a contact can hold.
+fn largest_contact(id: u64) -> Contact {
+    let text = |chars: usize| "\u{10000}".repeat(chars);
+    Contact {
+        id,
+        name: text(100),
+        addresses: (0..40)
+            .map(|_| ContactAddressData {
+                token_account_id: TokenAccountId::Sol(SolPrincipal(text(128))),
+                label: Some(text(50)),
+            })
+            .collect(),
+        update_timestamp_ns: TS0_NS,
+        image: None,
+    }
+}
+
+/// One cleanup batch on the largest address book the limits of each contact allow, stored before
+/// the size bound: it is the most a batch may end on.
+#[bench(raw)]
+fn bench_trim_address_book_at_the_caps() -> BenchResult {
+    let stored = StoredContacts {
+        contacts: (0..MAX_CONTACTS_PER_USER as u64)
+            .map(|id| (id, largest_contact(id)))
+            .collect(),
+        update_timestamp_ns: TS0_NS,
+    };
+    let sp = bench_stored_principal();
+    mutate_state(|s| {
+        s.contact.insert(sp, Candid(stored));
+    });
+
+    bench_fn(|| {
+        std::hint::black_box(mutate_state(|s| contacts::trim_batch(s, None, || true)));
     })
 }
 

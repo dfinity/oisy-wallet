@@ -307,6 +307,12 @@ benches:
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
+  bench_trim_address_book_at_the_caps:
+    total:
+      instructions: 1258422808
+      heap_increase: 0
+      stable_memory_increase: 0
+    scopes: {}
   bench_update_active_user_transaction:
     total:
       instructions: 3732472
