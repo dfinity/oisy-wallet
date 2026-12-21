@@ -168,9 +168,8 @@ New `src/frontend/src/env/rest/rift.env.ts`:
 - `RIFT_SWAP_ENABLED`: `false` until the first PR that can execute a Rift swap (PR 4), then
   `LOCAL || STAGING` through v1, then `true` (2026-12-21): on in every environment, after the
   form's slippage warning. The flip was first gated on the no-slippage form redesign, a production
-  API key and CORS confirmed from OISY's production origin. CORS allows every origin. The deploy
-  workflow passes no `VITE_RIFT_API_KEY` yet, so deployed builds call Rift keyless, paced to one
-  request per second.
+  API key and CORS confirmed from OISY's production origin. CORS allows every origin. The flip does
+  not wait for a key: a build without one calls Rift keyless, paced to one request per second.
 - The flag gates **new** quotes and orders only. Rift rows that already exist are polled, refreshed
   and shown whatever its value, as LI.FI's are: turning it off while a deposit settles must not
   strand the row or skip its balance refresh.
@@ -181,7 +180,10 @@ New `src/frontend/src/env/rest/rift.env.ts`:
 - `RIFT_API_URL = 'https://api.rift.trade'`.
 - `RIFT_API_KEY: string | undefined = import.meta.env.VITE_RIFT_API_KEY`: one key per environment,
   shipped in the bundle as LI.FI's is. Request an origin restriction from Rift if it offers one.
-  Unset means keyless, so local development works without a key.
+  Unset means keyless, so local development works without a key. The deploy workflows pass it from
+  optional secrets (#14995): `VITE_RIFT_API_KEY_STAGING` to staging, test and audit builds,
+  `VITE_RIFT_API_KEY_BETA` to beta. No workflow here builds production, so its key is set outside
+  them.
 - `RIFT_INTEGRATOR_ID = 'oisy'`: sent on every quote for attribution.
 - `RIFT_EVM_NATIVE_ASSETS`: Rift's name for the native coin of each EVM network it is asked
   about: `eth` on Ethereum, Arbitrum, Base and Robinhood Chain, and `pol` on Polygon. Its keys are
@@ -754,8 +756,9 @@ After v1, in its own spec and PRs: the no-slippage form redesign.
 6. **End states:** `frozen` → `Failed` with a stored "contact Rift support" reason; `underfunded`
    stays `Executing`.
 7. **Fee:** no OISY integrator fee; `integrator_id` only.
-8. **API key:** a per-environment `VITE_RIFT_API_KEY` in the bundle with a keyless fallback. The
-   production flip went ahead without one (2026-12-21).
+8. **API key:** a per-environment `VITE_RIFT_API_KEY` in the bundle with a keyless fallback,
+   passed by the deploy workflows from optional secrets (#14995). The production flip does not
+   wait for a key (2026-12-21).
 9. **Terms gate:** none (LI.FI precedent).
 10. **Tokens:** any enabled ERC-20 on the five Rift networks, by contract address.
 11. **Production timing:** `LOCAL || STAGING` through v1, then every environment (2026-12-21),
