@@ -304,6 +304,75 @@ describe('_worker.services', () => {
 
 				expect(worker.worker.terminate).toHaveBeenCalledOnce();
 			});
+
+			describe('when destroyed with messages still queued', () => {
+				class QueueTestWorker extends AppWorker {
+					constructor(worker: WorkerData) {
+						super(worker);
+					}
+
+					protected override stopTimer = () => this.postMessage({ msg: 'stop' });
+
+					stop = () => this.stopTimer();
+
+					start = () => this.postMessage({ msg: 'start' });
+				}
+
+				const createQueueTestWorker = async (): Promise<{
+					instance: QueueTestWorker;
+					worker: WorkerData;
+				}> => {
+					const worker = await AppWorker.getInstance({ pooled: true, poolKey: 'a' });
+					const instance = new QueueTestWorker(worker);
+					return { instance, worker };
+				};
+
+				beforeEach(() => {
+					vi.useFakeTimers();
+
+					vi.stubGlobal('crypto', {
+						randomUUID: vi
+							.fn()
+							.mockReturnValueOnce('old')
+							.mockReturnValueOnce('other')
+							.mockReturnValueOnce('new')
+					});
+				});
+
+				afterEach(() => {
+					vi.clearAllTimers();
+					vi.useRealTimers();
+				});
+
+				it('should send only its stop, before the start of the wrapper replacing it on the shared worker', async () => {
+					const { instance: old, worker } = await createQueueTestWorker();
+
+					// Keeps the shared worker alive once the old wrapper is destroyed.
+					await createQueueTestWorker();
+
+					// Started as `loadWorker` does, then destroyed as `cleanWorkers` does while its start
+					// is still queued.
+					old.stop();
+					old.start();
+
+					old.stop();
+					old.destroy();
+
+					const { instance: replacement, worker: replacementWorker } =
+						await createQueueTestWorker();
+
+					expect(replacementWorker.worker).toBe(worker.worker);
+
+					replacement.stop();
+					replacement.start();
+
+					vi.advanceTimersByTime(500);
+
+					expect(
+						postMessageSpy.mock.calls.map(([{ workerId, msg }]) => `${workerId} ${msg}`)
+					).toStrictEqual(['old stop', 'new stop', 'old stop', 'new start']);
+				});
+			});
 		});
 
 		describe('terminateAllWorkers', () => {
