@@ -41,6 +41,7 @@ import {
 	hasInvalidTypedData,
 	hasUnreviewableTypedData,
 	isEthSignTypedDataMethod,
+	isLiquidiumAccountMessage,
 	isWalletConnectEthApproval,
 	isWalletConnectEthTokenCallWithValue,
 	toTypedDataDomainChainId,
@@ -61,6 +62,10 @@ import {
 import { mockCkMinterInfo } from '$tests/mocks/ck-minter.mock';
 import { mockPrincipal } from '$tests/mocks/identity.mock';
 import {
+	mockLiquidiumLinkWalletMessage,
+	mockLiquidiumLinkWalletMessageHex
+} from '$tests/mocks/liquidium-message.mock';
+import {
 	encodeUniswapEurcToUsdc,
 	mockUniswapRouter,
 	mockUniswapWallet
@@ -70,6 +75,7 @@ import { encodePrincipalToEthAddress } from '@icp-sdk/canisters/cketh';
 import { Principal } from '@icp-sdk/core/principal';
 import { Interface } from 'ethers/abi';
 import { id, TypedDataEncoder, type TypedDataField } from 'ethers/hash';
+import { hexlify, toUtf8Bytes } from 'ethers/utils';
 
 // The fixtures below state chain 1 in their domain, so the session allowed to sign them is chain 1
 // — bar the Hyperliquid one, which states Arbitrum.
@@ -1476,6 +1482,87 @@ describe('wallet-connect.utils', () => {
 		it('names nothing for a payload that declares no types', () => {
 			expect(getEthTypedDataPrimaryType(JSON.parse('{}'))).toBeUndefined();
 		});
+	});
+
+	describe('isLiquidiumAccountMessage', () => {
+		const ADDRESS = '0x96329840d29ab4ac4A324cA0B01F64EAE7aA7a6a';
+		const hex = (text: string): string => hexlify(toUtf8Bytes(text));
+		const personalSign = (message: string) => ({
+			method: SESSION_REQUEST_PERSONAL_SIGN,
+			params: [message, ADDRESS]
+		});
+
+		it('recognises a Liquidium account instruction sent through personal_sign', () => {
+			expect(
+				isLiquidiumAccountMessage(personalSign(mockLiquidiumLinkWalletMessageHex))
+			).toBeTruthy();
+		});
+
+		it('recognises it sent through eth_sign, which puts the address first', () => {
+			expect(
+				isLiquidiumAccountMessage({
+					method: SESSION_REQUEST_ETH_SIGN,
+					params: [ADDRESS, mockLiquidiumLinkWalletMessageHex]
+				})
+			).toBeTruthy();
+		});
+
+		it.each([
+			'Liquidium: Add Account\n\nAction: Link wallet to account',
+			'Liquidium: Withdraw Assets\n\nAction: Withdraw from pool',
+			'Liquidium: Save Outflow Address',
+			'I want to withdraw assets from pool \n Pool Id: abc'
+		])('recognises %j', (text) => {
+			expect(isLiquidiumAccountMessage(personalSign(hex(text)))).toBeTruthy();
+		});
+
+		// The signer drops every leading `0x` and decodes the rest as hex, whatever the review shows.
+		it.each([
+			{ description: 'without 0x', message: mockLiquidiumLinkWalletMessageHex.slice(2) },
+			{ description: 'with 0x twice', message: `0x${mockLiquidiumLinkWalletMessageHex}` },
+			{
+				description: 'in upper case',
+				message: `0x${mockLiquidiumLinkWalletMessageHex.slice(2).toUpperCase()}`
+			}
+		])('reads the bytes the signer signs for a payload $description', ({ message }) => {
+			expect(isLiquidiumAccountMessage(personalSign(message))).toBeTruthy();
+		});
+
+		it.each([
+			{ description: 'a sign-in message', message: hex('Sign in to example.app\nNonce: 1') },
+			{
+				description: 'a text that names Liquidium later on',
+				message: hex('Welcome. Liquidium: Link Wallet')
+			},
+			{
+				description: 'a text that starts with a space',
+				message: hex(` ${mockLiquidiumLinkWalletMessage}`)
+			},
+			// Not hex, so the signer signs nothing at all.
+			{
+				description: 'the text itself instead of its hex',
+				message: mockLiquidiumLinkWalletMessage
+			},
+			{
+				description: 'an odd number of hex digits',
+				message: `${mockLiquidiumLinkWalletMessageHex}0`
+			},
+			{ description: 'an empty message', message: '0x' }
+		])('does not recognise $description', ({ message }) => {
+			expect(isLiquidiumAccountMessage(personalSign(message))).toBeFalsy();
+		});
+
+		it.each([SESSION_REQUEST_ETH_SIGN_V4, SESSION_REQUEST_ETH_SIGN_LEGACY])(
+			'does not read %s, which signs typed data',
+			(method) => {
+				expect(
+					isLiquidiumAccountMessage({
+						method,
+						params: [ADDRESS, mockLiquidiumLinkWalletMessageHex]
+					})
+				).toBeFalsy();
+			}
+		);
 	});
 
 	describe('hasUnreviewableTypedData', () => {

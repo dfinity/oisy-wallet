@@ -6,7 +6,7 @@ import type { CompilableTransactionMessage } from '$sol/types/sol-transaction-me
 import { calculateSolPrioritizationFee, resolveSolComputeUnitLimit } from '$sol/utils/fee.utils';
 import {
 	mapSolInstruction,
-	solTokenProgramOpeningsInitialised,
+	solClaimableOpeningsInitialised,
 	solUnbatchedInstructions,
 	solWrappedSolOpeningsReturnedToWallet
 } from '$sol/utils/sol-instructions.utils';
@@ -154,9 +154,9 @@ export const mapSolTransactionMessage = ({
 		instructions: unbatched,
 		userAddress
 	});
-	// So is whether the message initialises an account it opens for a token program, and an
-	// initialisation a batch carries sets the account up as one stated on its own does.
-	const initialised = solTokenProgramOpeningsInitialised({ instructions: unbatched });
+	// So is whether the message initialises an account it opens for a program that lets anybody claim
+	// it, and an initialisation a batch carries sets the account up as one stated on its own does.
+	const initialised = solClaimableOpeningsInitialised({ instructions: unbatched });
 
 	const mapped = unbatched.reduce<MappedSolTransaction>(
 		(acc, instruction, index) => {

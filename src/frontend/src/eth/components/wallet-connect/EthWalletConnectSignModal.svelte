@@ -93,7 +93,7 @@
 
 	let signProgressStep = $state<ProgressStepsSign>(ProgressStepsSign.INITIALIZATION);
 
-	let unreviewableTypedDataAcknowledged = $state(false);
+	let acknowledged = $state(false);
 
 	/**
 	 * Reject a message
@@ -113,7 +113,7 @@
 		const { success } = await signMessage({
 			request,
 			listener,
-			unreviewableTypedDataAcknowledged,
+			acknowledged,
 			modalNext: modal.next,
 			progress: (step: ProgressStepsSign) => (signProgressStep = step)
 		});
@@ -135,12 +135,7 @@
 		{#if currentStep?.name === WizardStepsSign.SIGNING}
 			<InProgressWizard progressStep={signProgressStep} steps={walletConnectSignSteps($i18n)} />
 		{:else if currentStep?.name === WizardStepsSign.REVIEW}
-			<WalletConnectSignReview
-				onApprove={approve}
-				onReject={reject}
-				{request}
-				bind:unreviewableTypedDataAcknowledged
-			/>
+			<WalletConnectSignReview onApprove={approve} onReject={reject} {request} bind:acknowledged />
 		{/if}
 	{/key}
 </WizardModal>

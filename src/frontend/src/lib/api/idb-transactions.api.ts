@@ -31,7 +31,11 @@ const idbTransactionsStore = (key: string): UseStore =>
 		: ({} as unknown as UseStore);
 
 const idbBtcTransactionsStore = idbTransactionsStore(BTC_MAINNET_NETWORK_SYMBOL.toLowerCase());
-const idbEthTransactionsStore = idbTransactionsStore(ETHEREUM_NETWORK_SYMBOL.toLowerCase());
+// Versioned once the backend copy of the history holds only transactions that succeeded: records
+// cached before can include failed ones, so every ETH cache starts over once and refills from that
+// copy and the explorer. The old database goes at the next sign-out, with every other `oisy-`
+// database (`deleteIdbAllOisyRelated`).
+const idbEthTransactionsStore = idbTransactionsStore(`${ETHEREUM_NETWORK_SYMBOL.toLowerCase()}-v2`);
 // Versioned whenever records cached before can no longer be read as they are, so every IC cache
 // starts over once. v2 brought the ICP top-up label (records before carry none and not the memo it
 // is read from), v3 renamed it `transaction.label.top_up`, v4 keys each history by the Ledger and
