@@ -1272,6 +1272,30 @@ describe('EthWalletConnectMessage', () => {
 					);
 				});
 
+				it('should warn and state no amount when the read answers only after the interval', async () => {
+					vi.mocked(loadErc20ScaledUiAmount).mockImplementation(async ({ token }) => {
+						await Promise.resolve();
+
+						erc20ScaledUiAmountStore.set({
+							tokenId: token.id,
+							multiplier: fourfold,
+							readAt: Date.now() - WALLET_TIMER_INTERVAL_MILLIS
+						});
+
+						return fourfold;
+					});
+
+					const { findByTestId, queryByTestId, scaledUiAmountsUnverified } = renderPermit();
+
+					await expect(
+						findByTestId('wallet-connect-unverifiable-erc20-warning')
+					).resolves.toBeInTheDocument();
+					expect(queryByTestId('wallet-connect-scaled-ui-amount-loading')).not.toBeInTheDocument();
+					expect(queryByTestId('wallet-connect-typed-data-amount')).not.toBeInTheDocument();
+					expect(scaledUiAmountsUnverified.value).toBeTruthy();
+					expect(loadErc20ScaledUiAmount).toHaveBeenCalledOnce();
+				});
+
 				it('should warn and state no amount when the token cannot be read again', async () => {
 					readLongAgo();
 					vi.mocked(loadErc20ScaledUiAmount).mockRejectedValue(new Error('no multiplier'));
