@@ -1,3 +1,4 @@
+import { walletDataRef } from '$icp/utils/wallet-ref.utils';
 import { WALLET_TIMER_INTERVAL_MILLIS } from '$lib/constants/app.constants';
 import { SchedulerTimer, type Scheduler, type SchedulerJobData } from '$lib/schedulers/scheduler';
 import type {
@@ -11,18 +12,6 @@ import type {
 import { isNullish } from '@dfinity/utils';
 
 export type IcWalletMsg = 'syncIcpWallet' | 'syncIcrcWallet' | 'syncDip20Wallet';
-
-/**
- * Resolves the message `ref` used to disambiguate wallet workers running as a singleton.
- *
- * ICRC and ICP tokens are keyed on their Ledger canister ID (both always provide one), while
- * DIP-20 tokens fall back to their single canister ID. Extracted as a concrete-union helper because
- * `in`-narrowing does not resolve cleanly on the generic `PostMessageDataRequest` type parameter.
- */
-export const walletDataRef = (
-	data: PostMessageDataRequestIcrc | PostMessageDataRequestIcp | PostMessageDataRequestDip20
-): PostMessageCommon['ref'] =>
-	'ledgerCanisterId' in data ? data.ledgerCanisterId : data.canisterId;
 
 export abstract class IcWalletScheduler<
 	PostMessageDataRequest extends

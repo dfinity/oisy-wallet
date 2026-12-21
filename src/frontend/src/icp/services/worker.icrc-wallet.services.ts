@@ -4,6 +4,7 @@ import {
 	onTransactionsCleanUp
 } from '$icp/services/ic-transactions.services';
 import type { IcToken } from '$icp/types/ic-token';
+import { walletDataRef } from '$icp/utils/wallet-ref.utils';
 import { AppWorker } from '$lib/services/_worker.services';
 import type { WalletWorker } from '$lib/types/listener';
 import type {
@@ -27,6 +28,8 @@ export class IcrcWalletWorker extends AppWorker implements WalletWorker {
 	) {
 		super(worker);
 
+		const walletRef = walletDataRef({ ledgerCanisterId, indexCanisterId, env });
+
 		this.setOnMessage(
 			({
 				data: dataMsg
@@ -41,7 +44,9 @@ export class IcrcWalletWorker extends AppWorker implements WalletWorker {
 
 				// This is an additional guard because it may happen that the worker is initialised as a singleton.
 				// In this case, we need to check if we should treat the message or if the message was intended for another worker.
-				if (ref !== this.ledgerCanisterId) {
+				// The `ref` includes the Index canister, so a reply loaded from a previous Index canister of
+				// this Ledger canister is ignored too.
+				if (ref !== walletRef) {
 					return;
 				}
 

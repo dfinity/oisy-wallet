@@ -1,9 +1,11 @@
+import { ICP_INDEX_CANISTER_ID } from '$env/networks/networks.icp.env';
 import { syncWallet, syncWalletFromCache } from '$icp/services/ic-listener.services';
 import {
 	onLoadTransactionsError,
 	onTransactionsCleanUp
 } from '$icp/services/ic-transactions.services';
 import { IcrcWalletWorker } from '$icp/services/worker.icrc-wallet.services';
+import { walletDataRef } from '$icp/utils/wallet-ref.utils';
 import { AppWorker } from '$lib/services/_worker.services';
 import type { WalletWorker } from '$lib/types/listener';
 import { mockIndexCanisterId, mockValidIcToken } from '$tests/mocks/ic-tokens.mock';
@@ -71,6 +73,8 @@ describe('worker.icrc-wallet.services', () => {
 				indexCanisterId,
 				network: { env }
 			} = mockToken;
+
+			const walletRef = walletDataRef({ ledgerCanisterId, indexCanisterId, env });
 
 			beforeEach(async () => {
 				vi.clearAllMocks();
@@ -166,9 +170,20 @@ describe('worker.icrc-wallet.services', () => {
 					expect(syncWallet).not.toHaveBeenCalled();
 				});
 
+				it('should return early if the reply was loaded from another index canister of the ledger', () => {
+					const payload = {
+						ref: walletDataRef({ ledgerCanisterId, indexCanisterId: ICP_INDEX_CANISTER_ID, env }),
+						msg: 'syncIcrcWallet',
+						data: { balance: 1000 }
+					};
+					workerInstance.onmessage?.({ data: payload } as MessageEvent);
+
+					expect(syncWallet).not.toHaveBeenCalled();
+				});
+
 				it('should handle syncIcrcWallet message', () => {
 					const payload = {
-						ref: ledgerCanisterId,
+						ref: walletRef,
 						msg: 'syncIcrcWallet',
 						data: { balance: 1000 }
 					};
@@ -182,7 +197,7 @@ describe('worker.icrc-wallet.services', () => {
 
 				it('should handle syncIcrcWalletError message', () => {
 					const payload = {
-						ref: ledgerCanisterId,
+						ref: walletRef,
 						msg: 'syncIcrcWalletError',
 						data: { error: 'error' }
 					};
@@ -197,7 +212,7 @@ describe('worker.icrc-wallet.services', () => {
 
 				it('should handle syncIcrcWalletCleanUp message', () => {
 					const payload = {
-						ref: ledgerCanisterId,
+						ref: walletRef,
 						msg: 'syncIcrcWalletCleanUp',
 						data: { transactionIds: ['id1', 'id2'] }
 					};
@@ -212,7 +227,7 @@ describe('worker.icrc-wallet.services', () => {
 
 				it('should not restart the worker with ledger only on error', () => {
 					const payload = {
-						ref: ledgerCanisterId,
+						ref: walletRef,
 						msg: 'syncIcrcWalletError',
 						data: { error: 'error' }
 					};
