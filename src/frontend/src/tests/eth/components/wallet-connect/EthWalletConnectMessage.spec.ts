@@ -5,14 +5,20 @@ import {
 	SESSION_REQUEST_ETH_SIGN_V4,
 	SESSION_REQUEST_PERSONAL_SIGN
 } from '$eth/constants/wallet-connect.constants';
+import { loadErc20ScaledUiAmount } from '$eth/services/erc20-scaled-ui-amount.services';
 import { erc20CustomTokensStore } from '$eth/stores/erc20-custom-tokens.store';
 import { erc20DefaultTokensStore } from '$eth/stores/erc20-default-tokens.store';
+import { erc20ScaledUiAmountStore } from '$eth/stores/erc20-scaled-ui-amount.store';
 import * as walletConnectUtils from '$eth/utils/wallet-connect.utils';
 import {
 	getSignParamsMessageTypedDataV4,
 	getSignParamsMessageUtf8
 } from '$eth/utils/wallet-connect.utils';
-import { MAX_UINT_160, MAX_UINT_256 } from '$lib/constants/app.constants';
+import {
+	MAX_UINT_160,
+	MAX_UINT_256,
+	WALLET_TIMER_INTERVAL_MILLIS
+} from '$lib/constants/app.constants';
 import { Languages } from '$lib/enums/languages';
 import {
 	formatSecondsToDate,
@@ -22,8 +28,13 @@ import {
 import { replacePlaceholders } from '$lib/utils/i18n.utils';
 import en from '$tests/mocks/i18n.mock';
 import type { WalletKitTypes } from '@reown/walletkit';
-import { fireEvent, render } from '@testing-library/svelte';
+import { fireEvent, render, waitFor } from '@testing-library/svelte';
 import { hexlify, toUtf8Bytes } from 'ethers/utils';
+
+vi.mock('$eth/services/erc20-scaled-ui-amount.services', async (importOriginal) => ({
+	...(await importOriginal()),
+	loadErc20ScaledUiAmount: vi.fn()
+}));
 
 describe('EthWalletConnectMessage', () => {
 	// The raw message lives on its own tab. Reaching it is a click, not a scroll.
@@ -83,6 +94,15 @@ describe('EthWalletConnectMessage', () => {
 
 		erc20DefaultTokensStore.add(USDC_TOKEN);
 		erc20CustomTokensStore.setAll([{ data: { ...USDC_TOKEN, enabled: true }, certified: false }]);
+
+		// Every token reads as one without a scaled UI amount, unless a case says otherwise.
+		erc20ScaledUiAmountStore.reset();
+		vi.mocked(loadErc20ScaledUiAmount).mockReset();
+		vi.mocked(loadErc20ScaledUiAmount).mockImplementation(({ token }) => {
+			erc20ScaledUiAmountStore.set({ tokenId: token.id, multiplier: null });
+
+			return Promise.resolve(undefined);
+		});
 	});
 
 	it('should render the JSON parsed message', async () => {
@@ -1092,6 +1112,179 @@ describe('EthWalletConnectMessage', () => {
 			expect(getByTestId('wallet-connect-typed-data-amount')).toHaveTextContent(
 				`1000000 ${en.wallet_connect.text.token_units}`
 			);
+		});
+
+		describe('a listed token with a scaled UI amount', () => {
+			const fourfold = 4_000_000_000_000_000_000n;
+
+			const stated = (value: bigint) =>
+				`${formatToken({
+					value,
+					unitName: USDC_TOKEN.decimals,
+					displayDecimals: USDC_TOKEN.decimals
+				})} ${USDC_TOKEN.symbol}`;
+
+			const renderPermit = (value = '1000000') => {
+				const scaledUiAmountsUnverified = { value: false };
+
+				const rendered = render(EthWalletConnectMessage, {
+					props: {
+						request: erc2612Request({ value }),
+						get scaledUiAmountsUnverified() {
+							return scaledUiAmountsUnverified.value;
+						},
+						set scaledUiAmountsUnverified(unverified: boolean) {
+							scaledUiAmountsUnverified.value = unverified;
+						}
+					}
+				});
+
+				return { ...rendered, scaledUiAmountsUnverified };
+			};
+
+			it('should state the allowance in its scaled terms, as its balance is', () => {
+				erc20ScaledUiAmountStore.set({ tokenId: USDC_TOKEN.id, multiplier: fourfold });
+
+				const { getByTestId, scaledUiAmountsUnverified } = renderPermit();
+
+				expect(getByTestId('wallet-connect-typed-data-amount')).toHaveTextContent(
+					stated(4_000_000n)
+				);
+				expect(scaledUiAmountsUnverified.value).toBeFalsy();
+				expect(loadErc20ScaledUiAmount).not.toHaveBeenCalled();
+			});
+
+			it('should state a Permit2 allowance in its scaled terms too', () => {
+				erc20ScaledUiAmountStore.set({ tokenId: USDC_TOKEN.id, multiplier: fourfold });
+
+				const { getByTestId } = render(EthWalletConnectMessage, { props: { request } });
+
+				expect(getByTestId('wallet-connect-typed-data-amount')).toHaveTextContent(
+					stated(BigInt('123456789123456789123456789123456789123456789') * 4n)
+				);
+			});
+
+			it('should keep an allowance of the largest amount unlimited, without reading the token', () => {
+				const { getByTestId, scaledUiAmountsUnverified } = renderPermit(MAX_UINT_256.toString());
+
+				expect(getByTestId('wallet-connect-typed-data-amount')).toHaveTextContent(
+					replacePlaceholders(en.core.text.unlimited, { $items: USDC_TOKEN.symbol }).trim()
+				);
+				expect(scaledUiAmountsUnverified.value).toBeFalsy();
+				expect(loadErc20ScaledUiAmount).not.toHaveBeenCalled();
+			});
+
+			it('should read a token not read yet, and state no amount until it is', () => {
+				vi.mocked(loadErc20ScaledUiAmount).mockReturnValue(new Promise(() => {}));
+
+				const { getByTestId, queryByTestId, scaledUiAmountsUnverified } = renderPermit();
+
+				expect(loadErc20ScaledUiAmount).toHaveBeenCalledExactlyOnceWith({
+					token: expect.objectContaining({ address: USDC_TOKEN.address })
+				});
+				expect(getByTestId('wallet-connect-scaled-ui-amount-loading')).toBeInTheDocument();
+				expect(queryByTestId('wallet-connect-typed-data-amount')).not.toBeInTheDocument();
+				expect(scaledUiAmountsUnverified.value).toBeTruthy();
+			});
+
+			it('should state the allowance once the read finds the multiplier', async () => {
+				vi.mocked(loadErc20ScaledUiAmount).mockImplementation(({ token }) => {
+					erc20ScaledUiAmountStore.set({ tokenId: token.id, multiplier: fourfold });
+
+					return Promise.resolve(fourfold);
+				});
+
+				const { findByTestId, scaledUiAmountsUnverified } = renderPermit();
+
+				await expect(findByTestId('wallet-connect-typed-data-amount')).resolves.toHaveTextContent(
+					stated(4_000_000n)
+				);
+				expect(scaledUiAmountsUnverified.value).toBeFalsy();
+			});
+
+			it('should warn and state no amount when the token cannot be read', async () => {
+				vi.mocked(loadErc20ScaledUiAmount).mockRejectedValue(new Error('no multiplier'));
+
+				const { findByTestId, queryByTestId, scaledUiAmountsUnverified } = renderPermit();
+
+				await expect(
+					findByTestId('wallet-connect-unverifiable-erc20-warning')
+				).resolves.toBeInTheDocument();
+				expect(queryByTestId('wallet-connect-typed-data-amount')).not.toBeInTheDocument();
+				expect(scaledUiAmountsUnverified.value).toBeTruthy();
+			});
+
+			it('should state the allowance once a later read succeeds', async () => {
+				vi.mocked(loadErc20ScaledUiAmount).mockRejectedValue(new Error('no multiplier'));
+
+				const { findByTestId, queryByTestId, getByTestId, scaledUiAmountsUnverified } =
+					renderPermit();
+
+				await expect(
+					findByTestId('wallet-connect-unverifiable-erc20-warning')
+				).resolves.toBeInTheDocument();
+
+				// A balance load reads the token in the meantime.
+				erc20ScaledUiAmountStore.set({ tokenId: USDC_TOKEN.id, multiplier: fourfold });
+
+				await waitFor(() =>
+					expect(queryByTestId('wallet-connect-unverifiable-erc20-warning')).not.toBeInTheDocument()
+				);
+
+				expect(getByTestId('wallet-connect-typed-data-amount')).toHaveTextContent(
+					stated(4_000_000n)
+				);
+				expect(scaledUiAmountsUnverified.value).toBeFalsy();
+			});
+
+			describe('a multiplier read longer ago than the balance refresh interval', () => {
+				const readLongAgo = () =>
+					erc20ScaledUiAmountStore.set({
+						tokenId: USDC_TOKEN.id,
+						multiplier: fourfold,
+						readAt: Date.now() - WALLET_TIMER_INTERVAL_MILLIS
+					});
+
+				it('should read the token again, and state no amount until it is', () => {
+					readLongAgo();
+					vi.mocked(loadErc20ScaledUiAmount).mockReturnValue(new Promise(() => {}));
+
+					const { getByTestId, queryByTestId, scaledUiAmountsUnverified } = renderPermit();
+
+					expect(loadErc20ScaledUiAmount).toHaveBeenCalledOnce();
+					expect(getByTestId('wallet-connect-scaled-ui-amount-loading')).toBeInTheDocument();
+					expect(queryByTestId('wallet-connect-typed-data-amount')).not.toBeInTheDocument();
+					expect(scaledUiAmountsUnverified.value).toBeTruthy();
+				});
+
+				it('should state the allowance with the multiplier read again', async () => {
+					readLongAgo();
+					vi.mocked(loadErc20ScaledUiAmount).mockImplementation(({ token }) => {
+						erc20ScaledUiAmountStore.set({ tokenId: token.id, multiplier: 2n * fourfold });
+
+						return Promise.resolve(2n * fourfold);
+					});
+
+					const { findByTestId } = renderPermit();
+
+					await expect(findByTestId('wallet-connect-typed-data-amount')).resolves.toHaveTextContent(
+						stated(8_000_000n)
+					);
+				});
+
+				it('should warn and state no amount when the token cannot be read again', async () => {
+					readLongAgo();
+					vi.mocked(loadErc20ScaledUiAmount).mockRejectedValue(new Error('no multiplier'));
+
+					const { findByTestId, queryByTestId, scaledUiAmountsUnverified } = renderPermit();
+
+					await expect(
+						findByTestId('wallet-connect-unverifiable-erc20-warning')
+					).resolves.toBeInTheDocument();
+					expect(queryByTestId('wallet-connect-typed-data-amount')).not.toBeInTheDocument();
+					expect(scaledUiAmountsUnverified.value).toBeTruthy();
+				});
+			});
 		});
 	});
 
