@@ -198,12 +198,25 @@ const findActiveSvgContent = (buffer: Buffer): string | undefined => {
 		return 'a document type declaration';
 	}
 
-	for (const [, element] of body
-		.replace(/<!--[\s\S]*?(?:-->|$)|<!\[CDATA\[[\s\S]*?(?:\]\]>|$)/g, '')
-		.matchAll(new RegExp(`<(?:${XML_NAME}:)?(${XML_NAME})`, 'g'))) {
+	const markup = body.replace(/<!--[\s\S]*?(?:-->|$)|<!\[CDATA\[[\s\S]*?(?:\]\]>|$)/g, '');
+
+	for (const [, element] of markup.matchAll(new RegExp(`<(?:${XML_NAME}:)?(${XML_NAME})`, 'g'))) {
 		if (ACTIVE_SVG_ELEMENTS.includes(element.toLowerCase())) {
 			return `a <${element}> element`;
 		}
+	}
+
+	// The browser reads a `<style>` element's CSS without the text of elements inside it, while the
+	// joined text below keeps that text: `@im<g>x</g>port` is `@import` to the browser and `@imxport`
+	// there. A start tag ends at the first `>` outside its quoted values; one that ends with `/>` has
+	// no content.
+	if (
+		new RegExp(
+			`<(?:${XML_NAME}:)?style(?:[ \\t\\r\\n](?:[^"'<>]|"[^"]*"|'[^']*')*)?(?<!/)>[^<]*<(?!/)`,
+			'i'
+		).test(markup)
+	) {
+		return 'an element inside a <style> element';
 	}
 
 	// The CSS of a `<style>` element is its child text joined together, so a comment, a CDATA marker

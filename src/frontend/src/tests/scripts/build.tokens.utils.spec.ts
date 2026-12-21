@@ -323,6 +323,10 @@ ${svg({
 					content: svg({ inner: '<style>@im<x/>port "https://example.com/a.css";</style>' })
 				},
 				{
+					description: 'a stylesheet import split by a child element that holds text',
+					content: svg({ inner: '<style>@im<g>x</g>port "https://example.com/a.css";</style>' })
+				},
+				{
 					description: 'a CSS reference split by a CDATA section',
 					content: svg({
 						inner: '<style>rect { fill: u<![CDATA[rl(https://example.com/a.svg#g) }]]></style>'
