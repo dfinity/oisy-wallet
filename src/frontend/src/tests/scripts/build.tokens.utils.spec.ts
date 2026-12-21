@@ -94,6 +94,16 @@ ${svg({
 					content: svg({ inner: '<!-- <script/> --><path d="M0 0h1v1z"/>' })
 				},
 				{
+					description: 'a processing instruction and a document type in a CDATA section',
+					content: svg({
+						inner: '<text><![CDATA[<?x?><!DOCTYPE svg>]]></text><path d="M0 0h1v1z"/>'
+					})
+				},
+				{
+					description: 'a processing instruction and a document type in a comment',
+					content: svg({ inner: '<!-- <?x?><!DOCTYPE svg> --><path d="M0 0h1v1z"/>' })
+				},
+				{
 					description: 'an embedded image whose data ends like an event handler',
 					content: svg({
 						inner:

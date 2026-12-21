@@ -188,17 +188,17 @@ const findActiveSvgContent = (buffer: Buffer): string | undefined => {
 		''
 	);
 
-	if (body.includes('<?')) {
+	const markup = body.replace(/<!--[\s\S]*?(?:-->|$)|<!\[CDATA\[[\s\S]*?(?:\]\]>|$)/g, '');
+
+	if (markup.includes('<?')) {
 		return 'a processing instruction';
 	}
 
 	// A document type declaration can define entities and default attributes that do not appear in
 	// the markup.
-	if (/<!(?!--|\[CDATA\[)/.test(body)) {
+	if (markup.includes('<!')) {
 		return 'a document type declaration';
 	}
-
-	const markup = body.replace(/<!--[\s\S]*?(?:-->|$)|<!\[CDATA\[[\s\S]*?(?:\]\]>|$)/g, '');
 
 	for (const [, element] of markup.matchAll(new RegExp(`<(?:${XML_NAME}:)?(${XML_NAME})`, 'g'))) {
 		if (ACTIVE_SVG_ELEMENTS.includes(element.toLowerCase())) {
