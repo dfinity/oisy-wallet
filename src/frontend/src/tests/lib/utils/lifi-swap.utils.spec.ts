@@ -734,6 +734,7 @@ describe('lifi-swap.utils', () => {
 
 			it.each([
 				{ slippage: 'no slippage', value: undefined },
+				{ slippage: 'a slippage OISY does not send, as a string', value: '0.015' },
 				{ slippage: 'a zero slippage', value: 0 },
 				{ slippage: 'a slippage of the whole amount', value: 1 }
 			])('should refuse a quote for a request with $slippage', ({ value }) => {

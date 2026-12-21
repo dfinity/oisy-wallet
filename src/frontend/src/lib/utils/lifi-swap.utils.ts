@@ -555,16 +555,17 @@ const SLIPPAGE_PARTS = 1_000_000n;
 
 /**
  * The lowest minimum a quote may state for its amount: the amount less the slippage the request
- * sent, rounded down. `undefined` for a request without a usable slippage.
+ * sent, rounded down. `undefined` for a request without a usable slippage: `buildLifiQuoteRequest`
+ * always sends one as a number.
  */
 const lowestLifiMinimum = ({
 	toAmount,
 	slippage
 }: {
 	toAmount: bigint;
-	slippage: number | undefined;
+	slippage: QuoteRequestFromAmount['slippage'];
 }): bigint | undefined => {
-	if (isNullish(slippage) || !(slippage > 0 && slippage < 1)) {
+	if (typeof slippage !== 'number' || !(slippage > 0 && slippage < 1)) {
 		return;
 	}
 
