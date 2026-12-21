@@ -1553,6 +1553,8 @@
 			"lifi_route_via_estimated_time": "",
 			"rift_route_via": "",
 			"rift_estimate_warning": "",
+			"no_slippage_protection": "",
+			"no_slippage_protection_select_other": "",
 			"near_intents_tos": "",
 			"onesec_transfer_fee": "",
 			"onesec_protocol_fee": "",

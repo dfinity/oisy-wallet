@@ -305,6 +305,18 @@ Until the no-slippage redesign:
   - the disclosure below, in a `MessageBox`.
 - The form's fee row (`SwapBtcFees.svelte`) shows the Bitcoin network fee of the deposit for a Rift
   offer, as for NEAR Intents. The deposit is a plain transfer, which the UTXO fee loader prices.
+- `SwapRiftSlippageWarning.svelte` on the form (decision 16), in `SwapProviderCell` right below the
+  provider, above the separator and the fees: a warning `MessageBox` shown while the selected offer
+  is Rift's. Rift is the only provider without slippage protection, so its text depends on whether
+  any other provider has an offer:
+  - Rift's is the only offer: "Rift does not provide slippage protection and can't guarantee a
+    minimum." (`swap.text.no_slippage_protection`);
+  - another provider has an offer too: the same, then "Select a different provider to keep slippage
+    protection." (`swap.text.no_slippage_protection_select_other`).
+
+  Both name the provider through `$provider`, from `swapProvidersDetails`. Review keeps its own
+  warning below.
+
 - `SwapRiftEstimateWarning.svelte` on Review: a `MessageBox` (pattern: `SwapLifiBtcRelayWarning`)
   shown while the selected offer is Rift's. Its copy says that Rift guarantees no minimum, swaps at
   the best price it finds once the deposit arrives, may deliver more or less than shown, and that the
@@ -588,6 +600,8 @@ New keys in `en.json`, the other locales and `i18n.d.ts`. The i18n types are gen
   `swap.error.rift_order_refused`, `swap.error.rift_order_unverified`,
   `swap.error.rift_deposit_expired`, `swap.error.rift_order_frozen`,
   `swap.error.rift_order_in_flight`.
+- **Form slippage warning** (2026-12-21): `swap.text.no_slippage_protection`,
+  `swap.text.no_slippage_protection_select_other`.
 
 PR 6 and EVM → EVM add no key. A refund reuses `swap.error.swap_refunded`; a reverted or replaced EVM deposit
 reuses `swap.error.failed_unexpectedly` and `swap.error.swap_replaced_or_dropped`. Copy follows
@@ -617,6 +631,8 @@ Each PR is atomic and updates `docs/ai/PRODUCT.md` when it changes behaviour.
 7. **EVM → EVM** (2026-12-17): EVM destinations on the `evmSwapProviders` entry, the payout to the
    user's ETH address, and the destination token enabled after the deposit. The backend variant and
    the poller already take any pair.
+8. **Form slippage warning** (2026-12-21): `SwapRiftSlippageWarning` in `SwapProviderCell`, right
+   below the provider and above the separator and the fees, and its two [i18n keys](#i18n).
 
 After v1, in their own specs and PRs: the no-slippage form redesign, then the one-line production
 flip, gated as in [Flag and env](#flag-and-env).
@@ -631,7 +647,10 @@ flip, gated as in [Flag and env](#flag-and-env).
    across two. No Rift offer appears for Solana, BSC, ICP or XRP, or from a token to itself.
 3. A Rift offer has no `receiveOutMinimum`, and changing the max slippage does not change it.
 4. The provider sheet labels the amount as an estimate and shows no minimum. Review shows the Rift
-   estimate warning while Rift is the selected offer, and only then.
+   estimate warning while Rift is the selected offer, and only then. So does the form, right below
+   the provider and above the separator and the fees, with its slippage warning: the short text when
+   Rift's is the only offer, and the one pointing to a different provider when another provider has
+   an offer too.
 5. A quote whose `from` / `to` / `amount_in` differ from the request, or that carries an integrator
    fee, is never shown.
 6. At Swap, an expired quote, a refused order, or an order that fails any binding check stops with
@@ -716,7 +735,7 @@ flip, gated as in [Flag and env](#flag-and-env).
 - **Copy** for `swap.text.rift_estimate_warning` and the stored error reasons. Product and legal
   wording; the intent is fixed above.
 
-## Decisions (2026-11-25, 2026-11-26, 2026-12-11, 2026-12-17, 2026-12-18)
+## Decisions (2026-11-25, 2026-11-26, 2026-12-11, 2026-12-17, 2026-12-18, 2026-12-21)
 
 1. **Scope:** BTC ↔ EVM in v1, one PR per direction; EVM ↔ EVM later (see 14).
 2. **Midway stop:** design for Rift's documented model (`delivered` in the destination token,
@@ -747,6 +766,11 @@ flip, gated as in [Flag and env](#flag-and-env).
 15. **Logo** (2026-12-18): `rift-logo.webp`, the glowing logo from Rift's brand kit
     (rift.trade/brand-kit) on a round black background, 256 px, replacing the placeholder SVG. The
     glowing variant keeps the mark legible at 22–42 px. A partner's mark is never edited.
+16. **Form slippage warning** (2026-12-21): a provider with slippage protection is a safe one, and
+    Rift is the only provider without it. While Rift's offer is selected, the form warns right below
+    the provider, above the separator and the fees: with the short text when Rift's is the only
+    offer, and when other providers have offers too, with one that also asks the user to select a
+    different provider to keep slippage protection. Both are warnings.
 
 ## References
 

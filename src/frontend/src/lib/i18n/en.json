@@ -1553,6 +1553,8 @@
 			"lifi_route_via_estimated_time": "LI.FI via $tool (~$minutes min)",
 			"rift_route_via": "Rift via $venues",
 			"rift_estimate_warning": "Rift guarantees no minimum. It swaps at the best price it finds once your deposit arrives, so you may receive more or less than shown. Your max slippage setting doesn't apply to this offer.",
+			"no_slippage_protection": "$provider does not provide slippage protection and can't guarantee a minimum.",
+			"no_slippage_protection_select_other": "$provider does not provide slippage protection and can't guarantee a minimum. Select a different provider to keep slippage protection.",
 			"near_intents_tos": "By clicking the \"Swap now\" button, you agree to the <a href=\"$link\" target=\"_blank\" rel=\"external noopener noreferrer\" class=\"underline\">Terms of Service</a> of 1Click Swap API. If you do not agree with those terms, do not use this swap provider.",
 			"onesec_transfer_fee": "Transfer fee",
 			"onesec_protocol_fee": "Protocol fee",

@@ -1269,6 +1269,8 @@ interface I18nSwap {
 		lifi_route_via_estimated_time: string;
 		rift_route_via: string;
 		rift_estimate_warning: string;
+		no_slippage_protection: string;
+		no_slippage_protection_select_other: string;
 		near_intents_tos: string;
 		onesec_transfer_fee: string;
 		onesec_protocol_fee: string;
