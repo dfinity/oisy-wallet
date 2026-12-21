@@ -91,7 +91,13 @@ in the same PR — that's the
   `validate_allowed_external_content_source_url_total` in
   [`token/service.rs`](../../../src/backend/src/token/service.rs) enforces
   `MAX_EXTERNAL_CONTENT_SOURCE_URL_BYTES_PER_USER` and is passed as the
-  `check_list` argument of `add_to_user_token`.
+  `check_list` argument of `add_to_user_token`; `validate_contacts_bytes` in
+  [`shared::types::contact`](../../../src/shared/src/types/contact.rs)
+  enforces `MAX_CONTACTS_BYTES_PER_USER` in `create_contact` and
+  `update_contact`. Let a write that does not make the stored data larger
+  through, so that data stored above a new bound can still shrink, and trim
+  what is stored above it in timer batches after the upgrade
+  (`contacts::size_cleanup`).
 - **Keys must decode cheaply.** A `StableBTreeMap` decodes every key it
   compares, so a lookup decodes a few keys in every node on its path.
   Write a key's bytes by hand, as `StoredTokenId` and
@@ -169,8 +175,9 @@ principals, and principals cost nothing to make, so:
   what several loaders need once per action: after a token save,
   `reloadAllCustomTokens` loads the custom token list once for every
   standard, and `LIST_CUSTOM_TOKENS_RATE_LIMITER` allows 120 calls a minute.
-  An endpoint whose interface has no error to return traps when its limiter
-  turns a call away; the refused call is not counted (`list_custom_tokens`).
+  An endpoint whose interface has no rate-limit error traps when its limiter
+  turns a call away, through `rate_limiter::check_rate_limit`; the refused
+  call is not counted (`list_custom_tokens`, the contact writes).
   A call such an endpoint turns down after the limiter counted it is answered
   with `ic_cdk::api::msg_reject` from a `manual_reply = true` endpoint: unlike
   a trap, a reject keeps the count, and the Candid signature stays as it is
@@ -185,6 +192,10 @@ runs before that at no cost to the canister. It refuses, by the rules in
 
 - the anonymous principal, except on `ANONYMOUS_METHODS`, the endpoints
   without a guard;
+- every message to `QUERY_ONLY_METHODS`, queries that are only read as
+  queries: inspection runs only for update calls. Each of them also has the
+  `called_as_query` guard, for the calls from other canisters, and a unit
+  test in `lib.rs` checks that it does;
 - an argument above `MAX_INGRESS_ARG_BYTES` (160 KiB), on any method.
 
 An endpoint without a guard goes into `ANONYMOUS_METHODS`. An endpoint whose
@@ -238,8 +249,8 @@ user data must stay below that at the caps, not only for typical data:
   from their own cap: `get_contact_images` takes at most
   `MAX_CONTACT_IMAGES_PER_CALL` (16) IDs of images up to 100 KiB, a bound
   enforced while the request decodes.
-- Leave the existing endpoint as it is for callers that already use it
-  (`get_contacts`).
+- Keep the endpoint that returns the whole list for query callers only:
+  `get_contacts` is in `QUERY_ONLY_METHODS`.
 
 ## Ledger transfers — carry a `created_at_time`
 
