@@ -1,5 +1,6 @@
 import { icTransactionsStatusStore } from '$icp/stores/ic-transactions-status.store';
 import { icTransactionsStore } from '$icp/stores/ic-transactions.store';
+import type { IcToken } from '$icp/types/ic-token';
 import { getIdbIcTransactions } from '$lib/api/idb-transactions.api';
 import { syncWalletFromIdbCache } from '$lib/services/listener.services';
 import { balancesStore } from '$lib/stores/balances.store';
@@ -52,9 +53,15 @@ export const syncWallet = ({
 	});
 };
 
-export const syncWalletFromCache = (params: Omit<GetIdbTransactionsParams, 'principal'>) =>
+export const syncWalletFromCache = ({
+	ledgerCanisterId,
+	indexCanisterId,
+	...params
+}: Omit<GetIdbTransactionsParams, 'principal'> &
+	Pick<IcToken, 'ledgerCanisterId' | 'indexCanisterId'>) =>
 	syncWalletFromIdbCache({
 		...params,
-		getIdbTransactions: getIdbIcTransactions,
+		getIdbTransactions: (idbParams) =>
+			getIdbIcTransactions({ ...idbParams, ledgerCanisterId, indexCanisterId }),
 		transactionsStore: icTransactionsStore
 	});

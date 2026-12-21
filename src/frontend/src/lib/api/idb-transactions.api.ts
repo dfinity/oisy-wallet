@@ -7,16 +7,21 @@ import { ICP_NETWORK_SYMBOL } from '$env/networks/networks.icp.env';
 import { SOLANA_MAINNET_NETWORK_SYMBOL } from '$env/networks/networks.sol.env';
 import type { EthCertifiedTransactionsData } from '$eth/stores/eth-transactions.store';
 import type { IcCertifiedTransactionsData } from '$icp/stores/ic-transactions.store';
+import type { IcToken } from '$icp/types/ic-token';
 import type { IcTransactionUi } from '$icp/types/ic-transaction';
+import { isTokenIc } from '$icp/utils/icrc.utils';
 import type {
+	GetIdbIcTransactionsParams,
 	GetIdbTransactionsParams,
 	IdbTransactionsStoreData,
 	SetIdbTransactionsParams
 } from '$lib/types/idb-transactions';
+import type { Token } from '$lib/types/token';
 import type { Transaction } from '$lib/types/transaction';
 import type { SolCertifiedTransactionsData } from '$sol/stores/sol-transactions.store';
 import type { SolTransactionUi } from '$sol/types/sol-transaction';
 import { isNullish, nonNullish } from '@dfinity/utils';
+import type { Principal } from '@icp-sdk/core/principal';
 import { clear, createStore, get, set as idbSet, type UseStore } from 'idb-keyval';
 
 // There is no IndexedDB in SSG. Since this initialization occurs at the module's root, SvelteKit would encounter an error during the dapp bundling process, specifically a "ReferenceError [Error]: indexedDB is not defined". Therefore, the object for bundling on NodeJS side.
@@ -31,11 +36,13 @@ const idbBtcTransactionsStore = idbTransactionsStore(BTC_MAINNET_NETWORK_SYMBOL.
 // copy and the explorer. The old database goes at the next sign-out, with every other `oisy-`
 // database (`deleteIdbAllOisyRelated`).
 const idbEthTransactionsStore = idbTransactionsStore(`${ETHEREUM_NETWORK_SYMBOL.toLowerCase()}-v2`);
-// Versioned whenever the ICP top-up label changes: records cached before carry an older label, or
-// none and not the memo it is read from, so every IC cache starts over once. v2 brought the label,
-// v3 renamed it `transaction.label.top_up`. The old databases go at the next sign-out, with every
-// other `oisy-` database (`deleteIdbAllOisyRelated`).
-const idbIcTransactionsStore = idbTransactionsStore(`${ICP_NETWORK_SYMBOL.toLowerCase()}-v3`);
+// Versioned whenever records cached before can no longer be read as they are, so every IC cache
+// starts over once. v2 brought the ICP top-up label (records before carry none and not the memo it
+// is read from), v3 renamed it `transaction.label.top_up`, v4 keys each history by the Ledger and
+// Index canister it was loaded from instead of the token symbol, so no record saved under a symbol
+// is read again. The old databases go at the next sign-out, with every other `oisy-` database
+// (`deleteIdbAllOisyRelated`).
+const idbIcTransactionsStore = idbTransactionsStore(`${ICP_NETWORK_SYMBOL.toLowerCase()}-v4`);
 const idbSolTransactionsStore = idbTransactionsStore(SOLANA_MAINNET_NETWORK_SYMBOL.toLowerCase());
 
 const toKey = ({ principal, tokenId, networkId }: GetIdbTransactionsParams): IDBValidKey[] => [
@@ -44,12 +51,58 @@ const toKey = ({ principal, tokenId, networkId }: GetIdbTransactionsParams): IDB
 	`${networkId.description}`
 ];
 
-export const setIdbTransactionsStore = async <T extends IdbTransactionsStoreData>({
+// An IC history belongs to the canister it is read from, not to the token's symbol: its Index
+// canister, or the Ledger alone for a token that has none. A token whose Index canister changes, or
+// another token with the same symbol, then never gets rows loaded from another canister.
+const toIcKey = ({
+	principal,
+	ledgerCanisterId,
+	indexCanisterId,
+	networkId
+}: GetIdbIcTransactionsParams): IDBValidKey[] => [
+	principal.toText(),
+	ledgerCanisterId,
+	...(nonNullish(indexCanisterId) ? [indexCanisterId] : []),
+	`${networkId.description}`
+];
+
+interface IdbTransactionsKeyParams<Tk extends Token> {
+	principal: Principal;
+	token: Tk;
+}
+
+const toTokenKey = ({
+	principal,
+	token: {
+		id: tokenId,
+		network: { id: networkId }
+	}
+}: IdbTransactionsKeyParams<Token>): IDBValidKey[] => toKey({ principal, tokenId, networkId });
+
+const toIcTokenKey = ({
+	principal,
+	token: {
+		ledgerCanisterId,
+		indexCanisterId,
+		network: { id: networkId }
+	}
+}: IdbTransactionsKeyParams<IcToken>): IDBValidKey[] =>
+	toIcKey({ principal, ledgerCanisterId, indexCanisterId, networkId });
+
+export const setIdbTransactionsStore = async <
+	T extends IdbTransactionsStoreData,
+	Tk extends Token = Token
+>({
 	identity,
 	tokens,
 	transactionsStoreData,
-	idbTransactionsStore
-}: SetIdbTransactionsParams<T> & { idbTransactionsStore: UseStore }) => {
+	idbTransactionsStore,
+	toTokenKey: toStoreKey = toTokenKey
+}: Omit<SetIdbTransactionsParams<T>, 'tokens'> & {
+	tokens: Tk[];
+	idbTransactionsStore: UseStore;
+	toTokenKey?: (params: IdbTransactionsKeyParams<Tk>) => IDBValidKey[];
+}) => {
 	if (isNullish(identity)) {
 		return;
 	}
@@ -60,14 +113,14 @@ export const setIdbTransactionsStore = async <T extends IdbTransactionsStoreData
 
 	// We don't necessarily need this function to work, it is just a cache-saving service. Useful but not critical. We can ignore errors.
 	await Promise.allSettled(
-		tokens.map(async ({ id: tokenId, network: { id: networkId } }) => {
-			const transactions = transactionsStoreData[tokenId];
+		tokens.map(async (token) => {
+			const transactions = transactionsStoreData[token.id];
 
 			if (isNullish(transactions)) {
 				return;
 			}
 
-			const key: IDBValidKey[] = toKey({ principal: identity.getPrincipal(), tokenId, networkId });
+			const key: IDBValidKey[] = toStoreKey({ principal: identity.getPrincipal(), token });
 
 			await idbSet(
 				key,
@@ -88,10 +141,16 @@ export const setIdbEthTransactions = (
 ): Promise<void> =>
 	setIdbTransactionsStore({ ...params, idbTransactionsStore: idbEthTransactionsStore });
 
-export const setIdbIcTransactions = (
-	params: SetIdbTransactionsParams<IcCertifiedTransactionsData>
-): Promise<void> =>
-	setIdbTransactionsStore({ ...params, idbTransactionsStore: idbIcTransactionsStore });
+export const setIdbIcTransactions = ({
+	tokens,
+	...params
+}: SetIdbTransactionsParams<IcCertifiedTransactionsData>): Promise<void> =>
+	setIdbTransactionsStore({
+		...params,
+		tokens: tokens.filter(isTokenIc),
+		idbTransactionsStore: idbIcTransactionsStore,
+		toTokenKey: toIcTokenKey
+	});
 
 export const setIdbSolTransactions = (
 	params: SetIdbTransactionsParams<SolCertifiedTransactionsData>
@@ -117,8 +176,8 @@ export const getIdbEthTransactions = async (
 	);
 
 export const getIdbIcTransactions = (
-	params: GetIdbTransactionsParams
-): Promise<IcTransactionUi[] | undefined> => get(toKey(params), idbIcTransactionsStore);
+	params: GetIdbIcTransactionsParams
+): Promise<IcTransactionUi[] | undefined> => get(toIcKey(params), idbIcTransactionsStore);
 
 export const getIdbSolTransactions = (
 	params: GetIdbTransactionsParams
