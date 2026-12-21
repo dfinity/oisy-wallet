@@ -130,11 +130,6 @@ export enum WizardStepsLiquidiumRepay {
 	TOKENS_LIST = 'Tokens List'
 }
 
-export enum WizardStepsClaimStakingReward {
-	REVIEW = 'Review',
-	CLAIMING = 'Claiming'
-}
-
 export enum WizardStepsTradingDeposit {
 	DEPOSIT = 'Deposit',
 	TOKENS_LIST = 'Tokens List',
