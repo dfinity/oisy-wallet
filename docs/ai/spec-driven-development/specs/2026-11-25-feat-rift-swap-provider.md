@@ -294,8 +294,7 @@ Until the no-slippage redesign:
 
 - `swapProvidersDetails[SwapProvider.RIFT]` (`lib/constants/swap.constants.ts`): unconditional,
   because a tracked row can outlive the flag. `name: 'Rift'`, `website: 'https://rift.trade'`, logo
-  `static/images/dapps/rift-logo.svg` (a placeholder, as LI.FI's was; the official logo replaces the
-  file later).
+  `static/images/dapps/rift-logo.webp` (decision 15).
 - `SwapDetailsRift.svelte` in the provider sheet (`SwapProviderDetails.svelte`):
   - the estimated receive amount, labelled as an estimate (`swap.text.you_receive_estimate`);
   - the route, as the venues of `route[]` in order, under `swap.text.rift_route_via`. Rift's own
@@ -716,9 +715,8 @@ flip, gated as in [Flag and env](#flag-and-env).
 
 - **Copy** for `swap.text.rift_estimate_warning` and the stored error reasons. Product and legal
   wording; the intent is fixed above.
-- **Logo**: the official asset from Rift, replacing the placeholder.
 
-## Decisions (2026-11-25, 2026-11-26, 2026-12-11, 2026-12-17)
+## Decisions (2026-11-25, 2026-11-26, 2026-12-11, 2026-12-17, 2026-12-18)
 
 1. **Scope:** BTC ↔ EVM in v1, one PR per direction; EVM ↔ EVM later (see 14).
 2. **Midway stop:** design for Rift's documented model (`delivered` in the destination token,
@@ -746,6 +744,9 @@ flip, gated as in [Flag and env](#flag-and-env).
 14. **EVM ↔ EVM** (2026-12-17): in one PR, once both BTC directions had run live on staging. Rift
     quoted all 8 pairs tried, on one network and across two, including Polygon POL → Base USDC, a
     pair LI.FI had no route for.
+15. **Logo** (2026-12-18): `rift-logo.webp`, the glowing logo from Rift's brand kit
+    (rift.trade/brand-kit) on a round black background, 256 px, replacing the placeholder SVG. The
+    glowing variant keeps the mark legible at 22–42 px. A partner's mark is never edited.
 
 ## References
 
