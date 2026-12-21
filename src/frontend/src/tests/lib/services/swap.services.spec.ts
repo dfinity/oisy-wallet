@@ -152,6 +152,7 @@ import {
 	type OptimalRate
 } from '@velora-dex/sdk';
 import { Interface } from 'ethers/abi';
+import { concat, toBeHex, zeroPadValue } from 'ethers/utils';
 import { get, readable } from 'svelte/store';
 
 vi.mock('$eth/services/erc20-scaled-ui-amount.services', async (importOriginal) => ({
@@ -3003,7 +3004,29 @@ describe('swap.services', () => {
 
 		const mockAugustusAddress = VELORA_AUGUSTUS_ADDRESSES[ETHEREUM_NETWORK.id];
 
+		const mockWbtc = '0x2260fac5e5542a773aa44fbcfedf7c193bc2c599';
+		const mockOtherToken = '0x1111111111111111111111111111111111111111';
+
 		const augustus = new Interface(VELORA_AUGUSTUS_SELL_ABI);
+
+		// `UniswapV3Utils`: a 96-byte entry per pool, `token0` with the top bit set when the pool sells
+		// it, then `token1` and the fee.
+		const uniswapV3Pool = ({
+			tokenIn,
+			tokenOut
+		}: {
+			tokenIn: string;
+			tokenOut: string;
+		}): string => {
+			const sellsToken0 = BigInt(tokenIn) < BigInt(tokenOut);
+			const [token0, token1] = sellsToken0 ? [tokenIn, tokenOut] : [tokenOut, tokenIn];
+
+			return concat([
+				toBeHex((sellsToken0 ? 1n << 255n : ZERO) | BigInt(token0), 32),
+				zeroPadValue(token1, 32),
+				toBeHex(100n, 32)
+			]);
+		};
 
 		// The transaction Velora builds for the mock quote at the default 0.5% slippage: the quoted
 		// 900000000 less the slippage, paid to the caller through a zero beneficiary, with the surplus
@@ -3031,7 +3054,10 @@ describe('swap.services', () => {
 					quotedAmount: 900000000n,
 					metadata: `0x${'00'.repeat(32)}`,
 					beneficiary: ZERO_ETH_ADDRESS,
-					pools: '0x',
+					pools: uniswapV3Pool({
+						tokenIn: mockSourceToken.address,
+						tokenOut: mockDestinationToken.address
+					}),
 					...sale
 				},
 				1n << 92n,
@@ -3089,6 +3115,8 @@ describe('swap.services', () => {
 			);
 			mockSwapGetSpender.mockResolvedValue('0xTokenTransferProxy');
 			mockSwapBuildTx.mockResolvedValue(mockTransaction());
+			// A test selling the network coin sets it to false; the other tests sell a token.
+			vi.mocked(ethUtils.isNotDefaultEthereumToken).mockReturnValue(true);
 			vi.mocked(geSwapEthTokenAddress).mockImplementation(({ address }) => address);
 			vi.mocked(sendEvmSwap).mockResolvedValue({ hash: mockTxHash, nonce: mockTxNonce });
 			vi.mocked(activeUserTransactionsServices.createActiveUserTransaction).mockResolvedValue(
@@ -3200,7 +3228,9 @@ describe('swap.services', () => {
 				isGasless: false
 			});
 
-			expect(mockSwapBuildTx).toHaveBeenCalledWith(expect.objectContaining({ slippage: 29 }));
+			expect(mockSwapBuildTx).toHaveBeenCalledWith(expect.objectContaining({ slippage: 29 }), {
+				ignoreChecks: true
+			});
 		});
 
 		it('registers an active user transaction carrying the tx hash, nonce and chain id', async () => {
@@ -3369,12 +3399,57 @@ describe('swap.services', () => {
 				{
 					case: 'measures the surplus from less than the quote',
 					transaction: { sale: { quotedAmount: 899999999n } }
+				},
+				{
+					case: 'takes another token through its pools',
+					transaction: {
+						sale: {
+							pools: concat([
+								uniswapV3Pool({ tokenIn: mockWbtc, tokenOut: mockOtherToken }),
+								uniswapV3Pool({ tokenIn: mockOtherToken, tokenOut: mockDestinationToken.address })
+							])
+						}
+					}
 				}
-			])('refuses to send a transaction that $case', async ({ transaction }) => {
-				mockSwapBuildTx.mockResolvedValue(mockTransaction(transaction));
+			])(
+				'refuses a transaction that $case before approving or sending anything',
+				async ({ transaction }) => {
+					mockSwapBuildTx.mockResolvedValue(mockTransaction(transaction));
 
-				await expect(fetchVeloraMarketSwap(params)).rejects.toThrow(VeloraSwapRejectedError);
+					await expect(fetchVeloraMarketSwap(params)).rejects.toThrow(VeloraSwapRejectedError);
 
+					expect(approveToken).not.toHaveBeenCalled();
+					expect(sendEvmSwap).not.toHaveBeenCalled();
+				}
+			);
+
+			it('builds the transaction without Velora checks and checks it before approving', async () => {
+				const steps: string[] = [];
+				mockSwapBuildTx.mockImplementationOnce(() => {
+					steps.push('build');
+
+					return Promise.resolve(mockTransaction());
+				});
+				vi.mocked(approveToken).mockImplementationOnce(() => {
+					steps.push('approve');
+
+					return Promise.resolve({ transactionNeededApproval: true, nonce: 0 });
+				});
+
+				await fetchVeloraMarketSwap(params);
+
+				expect(mockSwapBuildTx).toHaveBeenCalledExactlyOnceWith(expect.anything(), {
+					ignoreChecks: true
+				});
+				expect(steps).toEqual(['build', 'approve']);
+			});
+
+			it('approves nothing when Velora answers with an error', async () => {
+				mockSwapBuildTx.mockRejectedValue(new Error('Velora unavailable'));
+
+				await expect(fetchVeloraMarketSwap(params)).rejects.toThrow('Velora unavailable');
+
+				expect(approveToken).not.toHaveBeenCalled();
 				expect(sendEvmSwap).not.toHaveBeenCalled();
 			});
 
@@ -3385,6 +3460,7 @@ describe('swap.services', () => {
 					'Slippage exceeded. Velora returned 895499999, expected at least 895500000.'
 				);
 
+				expect(approveToken).not.toHaveBeenCalled();
 				expect(sendEvmSwap).not.toHaveBeenCalled();
 			});
 
