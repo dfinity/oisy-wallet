@@ -5,7 +5,6 @@ import { collectionMetadata } from '$icp/api/icrc7.api';
 import {
 	loadCustomTokens,
 	loadDefaultIcrc7Tokens,
-	loadIcrc7Tokens,
 	processCustomTokens
 } from '$icp/services/icrc7.services';
 import { icrc7CustomTokensStore } from '$icp/stores/icrc7-custom-tokens.store';
@@ -63,48 +62,6 @@ describe('icrc7.services', () => {
 					id: tokens[index].id
 				});
 			});
-		});
-	});
-
-	describe('loadIcrc7Tokens', () => {
-		beforeEach(() => {
-			vi.clearAllMocks();
-
-			mockAuthStore();
-
-			vi.spyOn(toastsStore, 'toastsError');
-
-			icrc7DefaultTokensStore.reset();
-			icrc7CustomTokensStore.resetAll();
-
-			vi.mocked(listCustomTokens).mockResolvedValue(mockCustomTokensIcrc7);
-			vi.mocked(collectionMetadata).mockResolvedValue(mockMetadataEntries);
-		});
-
-		it('should populate both default and custom stores', async () => {
-			await loadIcrc7Tokens({ identity: mockIdentity });
-
-			const defaultTokens = get(icrc7DefaultTokensStore) ?? [];
-
-			expect(defaultTokens).toHaveLength(ICRC7_BUILTIN_TOKENS.length);
-
-			ICRC7_BUILTIN_TOKENS.forEach((token, index) => {
-				expect(defaultTokens[index]).toEqual({
-					...token,
-					id: defaultTokens[index].id
-				});
-			});
-
-			const customTokens = get(icrc7CustomTokensStore);
-
-			expect(customTokens).toHaveLength(1);
-			expect(customTokens?.[0].data.canisterId).toEqual(mockIcrc7CanisterId);
-		});
-
-		it('should not throw if list custom tokens throws', async () => {
-			vi.mocked(listCustomTokens).mockRejectedValue(new Error('Error loading custom tokens'));
-
-			await expect(loadIcrc7Tokens({ identity: mockIdentity })).resolves.not.toThrow();
 		});
 	});
 

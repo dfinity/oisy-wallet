@@ -4,7 +4,7 @@ import { IC_PUNKS_BUILTIN_TOKENS } from '$env/tokens/tokens-icpunks/tokens.icpun
 import { collectionMetadata } from '$icp/api/icpunks.api';
 import {
 	loadCustomTokens,
-	loadIcPunksTokens,
+	loadDefaultIcPunksTokens,
 	processCustomTokens
 } from '$icp/services/icpunks.services';
 import { icPunksCustomTokensStore } from '$icp/stores/icpunks-custom-tokens.store';
@@ -54,22 +54,13 @@ describe('icpunks.services', () => {
 		token: { IcPunks: { canister_id: mockPrincipal } }
 	};
 
-	describe('loadIcPunksTokens', () => {
+	describe('loadDefaultIcPunksTokens', () => {
 		beforeEach(() => {
-			vi.clearAllMocks();
-
-			mockAuthStore();
-
-			vi.spyOn(toastsStore, 'toastsError');
-
 			icPunksDefaultTokensStore.reset();
-			icPunksCustomTokensStore.resetAll();
-
-			vi.mocked(listCustomTokens).mockResolvedValue(mockCustomTokensIcPunks);
 		});
 
-		it('should save the default tokens in the store', async () => {
-			await loadIcPunksTokens({ identity: mockIdentity });
+		it('should save the default tokens in the store', () => {
+			expect(loadDefaultIcPunksTokens()).toStrictEqual({ success: true });
 
 			const tokens = get(icPunksDefaultTokensStore);
 
@@ -79,29 +70,6 @@ describe('icpunks.services', () => {
 					id: (tokens ?? [])[index].id
 				});
 			});
-		});
-
-		it('should save the custom tokens in the store', async () => {
-			await loadIcPunksTokens({ identity: mockIdentity });
-
-			const tokens = get(icPunksCustomTokensStore);
-
-			const expected = expectedCustomTokens.map((token, index) => ({
-				...token,
-				data: {
-					...token.data,
-					id: (tokens ?? [])[index].data.id
-				}
-			}));
-
-			expect(tokens).toEqual(expected);
-		});
-
-		it('should not throw error if list custom tokens throws', async () => {
-			const mockError = new Error('Error loading custom tokens');
-			vi.mocked(listCustomTokens).mockRejectedValue(mockError);
-
-			await expect(loadIcPunksTokens({ identity: mockIdentity })).resolves.not.toThrow();
 		});
 	});
 

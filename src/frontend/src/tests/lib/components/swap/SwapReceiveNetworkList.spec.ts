@@ -231,6 +231,14 @@ describe('SwapReceiveNetworkList', () => {
 		});
 	});
 
+	// Wrapped in a plain block, the list grows to full height on a phone: it stops scrolling and Back
+	// ends up below the last network.
+	it('should leave the layout of the list to the modal', () => {
+		const { getByTestId } = renderList();
+
+		expect(getByTestId(SWAP_RECEIVE_NETWORK_LIST).parentElement).toHaveClass('contents');
+	});
+
 	it('should name a token that goes by another symbol', () => {
 		const { container } = renderList({
 			sourceToken: BTC_MAINNET_TOKEN,

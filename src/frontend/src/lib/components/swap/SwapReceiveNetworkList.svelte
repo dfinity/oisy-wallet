@@ -140,7 +140,8 @@
 	};
 </script>
 
-<div bind:this={root}>
+<!-- `contents` keeps the list and Back in the modal's column, so the list scrolls and Back stays at the bottom. -->
+<div bind:this={root} class="contents">
 	<div
 		bind:this={list}
 		class="mb-4 flex flex-col overflow-y-auto overscroll-contain sm:max-h-[26rem]"

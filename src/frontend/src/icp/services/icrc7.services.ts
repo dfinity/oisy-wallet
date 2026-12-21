@@ -19,7 +19,6 @@ import { mapBackendTokens } from '$lib/services/load-tokens.services';
 import { i18n } from '$lib/stores/i18n.store';
 import { toastsError } from '$lib/stores/toasts.store';
 import type { LoadCustomTokenParams } from '$lib/types/custom-token';
-import type { NullishIdentity } from '$lib/types/identity';
 import type { ResultSuccess } from '$lib/types/utils';
 import { mapTokenSection } from '$lib/utils/custom-token-section.utils';
 import { parseTokenId } from '$lib/validation/token.validation';
@@ -30,14 +29,6 @@ import {
 	type QueryAndUpdateRequestParams
 } from '@dfinity/utils';
 import { get } from 'svelte/store';
-
-export const loadIcrc7Tokens = async ({
-	identity
-}: {
-	identity: NullishIdentity;
-}): Promise<void> => {
-	await Promise.all([loadDefaultIcrc7Tokens(), loadCustomTokens({ identity, useCache: true })]);
-};
 
 export const loadDefaultIcrc7Tokens = (): ResultSuccess => {
 	icrc7DefaultTokensStore.set(
