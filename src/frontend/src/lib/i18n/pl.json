@@ -1577,7 +1577,7 @@
 			"withdraw_failed": "Wymiana nie powiodła się, a wypłata również się nie powiodła. Sprawdź niewykorzystane saldo i spróbuj ręcznej wypłaty: ",
 			"swap_failed_withdraw_success": "Wymiana nie powiodła się, a Twoje tokeny zostały pomyślnie zwrócone. Spróbuj ponownie lub zmień dostawcę wymiany.",
 			"withdraw_failed_first_part": "Wymiana nie powiodła się, a Twoje tokeny nie mogły zostać automatycznie wypłacone. Kliknij przycisk Wypłać poniżej, aby wypłacić je ręcznie.<br> Lub postępuj zgodnie z ",
-			"withdraw_failed_second_part": ", aby wypłacić je ręcznie na ",
+			"withdraw_failed_second_part": "aby w dowolnym momencie wypłacić je bezpośrednio na ich stronie internetowej: ",
 			"swap_failed_instruction_link": "tymi instrukcjami ",
 			"manually_withdraw_success": "Tokeny z poprzedniej nieudanej wymiany zostały pomyślnie wypłacone. Możesz spróbować wymiany ponownie lub zmienić dostawcę wymiany.",
 			"manually_withdraw_failed": "Wypłata środków nie powiodła się. <br> Spróbuj ponownie lub postępuj zgodnie z",
