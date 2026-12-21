@@ -28,16 +28,12 @@ const BATCH_INSTRUCTION_BUDGET: u64 = 2_000_000_000;
 /// Pause between batches, so that the cleanup leaves room for other messages.
 const BATCH_INTERVAL: Duration = Duration::from_secs(1);
 
-/// What the cleanup has trimmed.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct Trimmed {
-    address_books: usize,
-    contacts: usize,
-}
+/// What the cleanup has trimmed: the address books it trimmed and the contacts it dropped.
+type Trimmed = (usize, usize);
 
 /// Starts the cleanup from the first address book.
 pub(crate) fn start_size_cleanup() {
-    schedule_batch(None, Trimmed::default());
+    schedule_batch(None, (0, 0));
 }
 
 fn schedule_batch(after: Option<StoredPrincipal>, trimmed_so_far: Trimmed) {
@@ -53,17 +49,14 @@ fn schedule_batch(after: Option<StoredPrincipal>, trimmed_so_far: Trimmed) {
                 ic_cdk::api::instruction_counter() < BATCH_INSTRUCTION_BUDGET
             })
         });
-        let trimmed_so_far = Trimmed {
-            address_books: trimmed_so_far.address_books + trimmed.address_books,
-            contacts: trimmed_so_far.contacts + trimmed.contacts,
-        };
+        let trimmed_so_far = (trimmed_so_far.0 + trimmed.0, trimmed_so_far.1 + trimmed.1);
 
         match next {
             Some(after) => schedule_batch(Some(after), trimmed_so_far),
             None => ic_cdk::println!(
                 "Trimmed {} address books to the size bound, dropping {} contacts",
-                trimmed_so_far.address_books,
-                trimmed_so_far.contacts
+                trimmed_so_far.0,
+                trimmed_so_far.1
             ),
         }
     });
@@ -79,7 +72,7 @@ fn trim_batch(
     mut after: Option<StoredPrincipal>,
     mut within_budget: impl FnMut() -> bool,
 ) -> (Option<StoredPrincipal>, Trimmed) {
-    let mut trimmed = Trimmed::default();
+    let mut trimmed: Trimmed = (0, 0);
 
     loop {
         let next = match after {
@@ -95,8 +88,8 @@ fn trim_batch(
 
         let dropped = trim_to_bound(s, owner);
         if dropped > 0 {
-            trimmed.address_books += 1;
-            trimmed.contacts += dropped;
+            trimmed.0 += 1;
+            trimmed.1 += dropped;
         }
         after = Some(owner);
 
@@ -252,16 +245,7 @@ mod tests {
 
         let result = mutate_state(|s| trim_batch(s, None, || true));
 
-        assert_eq!(
-            result,
-            (
-                None,
-                Trimmed {
-                    address_books: 1,
-                    contacts: dropped,
-                }
-            )
-        );
+        assert_eq!(result, (None, (1, dropped)));
         let after = stored(o).expect("the address book stays");
         assert_eq!(after, expected);
         assert!(contacts_bytes(&after) <= MAX_CONTACTS_BYTES_PER_USER);
@@ -286,7 +270,7 @@ mod tests {
 
         let result = mutate_state(|s| trim_batch(s, None, || true));
 
-        assert_eq!(result, (None, Trimmed::default()));
+        assert_eq!(result, (None, (0, 0)));
         assert_eq!(stored(within), Some(within_contacts));
         assert_eq!(stored(empty), Some(empty_contacts));
         assert!(has_image(within, last_id));
@@ -319,7 +303,7 @@ mod tests {
         loop {
             let (next, batch_trimmed) = mutate_state(|s| trim_batch(s, after, || false));
             batches += 1;
-            address_books += batch_trimmed.address_books;
+            address_books += batch_trimmed.0;
             match next {
                 Some(next) => after = Some(next),
                 None => break,
@@ -340,7 +324,7 @@ mod tests {
 
         let result = mutate_state(|s| trim_batch(s, None, || true));
 
-        assert_eq!(result, (None, Trimmed::default()));
+        assert_eq!(result, (None, (0, 0)));
         assert_eq!(stored(o), Some(trimmed(&book_above_bound())));
     }
 
@@ -348,6 +332,6 @@ mod tests {
     fn finishes_at_once_without_address_books() {
         let result = mutate_state(|s| trim_batch(s, None, || true));
 
-        assert_eq!(result, (None, Trimmed::default()));
+        assert_eq!(result, (None, (0, 0)));
     }
 }
