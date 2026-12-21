@@ -1601,9 +1601,9 @@
 			"near_intents_quote_deposit_memo": "此兑换报价附带一个存入备注，$oisy_short 无法将其添加到 XRP 付款中，因此未发送任何资金。",
 			"oisy_trade_not_trackable": "此兑换无法开始，因为无法将其记录以供跟踪。您的钱包中没有任何资金转出。请重试。",
 			"oisy_trade_order_killed": "该订单无法按您审核的价格全部成交，因此已被取消，资金已退回您的钱包。仅收取了网络费用。",
-			"oisy_trade_settlement_unresolved": "已无法找到该订单，且两种代币均未存放在 OISY Trade 上。重试前，请在“交易中”标签页查看您的余额。",
+			"oisy_trade_settlement_unresolved": "已无法找到该订单，且两种代币均未存放在 OISY Trade 上。重试前，请在“交易”标签页查看您的余额。",
 			"oisy_trade_order_not_placed": "OISY Trade 未接受该订单，因此资金已退回您的钱包。仅收取了网络费用。",
-			"oisy_trade_recovery_failed": "OISY Trade 未接受该订单，且您的资金无法自动退回钱包。请在“交易中”标签页查看您的余额并将其提取。",
+			"oisy_trade_recovery_failed": "OISY Trade 未接受该订单，且您的资金无法自动退回钱包。请在“交易”标签页查看您的余额并将其提取。",
 			"lifi_status_unknown": "LI.FI 无法报告此兑换的结果。请检查您的目标钱包。",
 			"lifi_fee_changed": "自您审核以来，此兑换的网络费用已上涨。请查看新的最高费用并再次确认兑换。",
 			"lifi_route_unverified": "此 LI.FI 路径经过一个 $oisy_short 尚无法验证的交易所，因此无法确认。请选择其他服务商。",
@@ -2191,7 +2191,7 @@
 	},
 	"trading": {
 		"text": {
-			"tab_title": "交易中",
+			"tab_title": "交易",
 			"tab_title_short": "交易",
 			"intro": "",
 			"learn_more": "了解更多",

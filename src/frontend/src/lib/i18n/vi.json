@@ -1601,9 +1601,9 @@
 			"near_intents_quote_deposit_memo": "Báo giá hoán đổi này đi kèm một ghi chú nạp tiền (memo) mà $oisy_short không biết cách thêm vào khoản thanh toán XRP, nên không có khoản tiền nào được gửi.",
 			"oisy_trade_not_trackable": "Không thể bắt đầu giao dịch hoán đổi này vì không thể ghi lại để theo dõi. Không có khoản tiền nào rời khỏi ví của bạn. Vui lòng thử lại.",
 			"oisy_trade_order_killed": "Lệnh không thể được khớp toàn bộ ở mức giá bạn đã xem lại, nên lệnh đã bị hủy và tiền đã được trả lại ví của bạn. Bạn chỉ bị tính phí mạng.",
-			"oisy_trade_settlement_unresolved": "Không còn tìm thấy lệnh và không token nào được giữ trên OISY Trade. Vui lòng kiểm tra số dư của bạn trong tab \"Đang giao dịch\" trước khi thử lại.",
+			"oisy_trade_settlement_unresolved": "Không còn tìm thấy lệnh và không token nào được giữ trên OISY Trade. Vui lòng kiểm tra số dư của bạn trong tab \"Giao dịch\" trước khi thử lại.",
 			"oisy_trade_order_not_placed": "OISY Trade không chấp nhận lệnh, nên tiền đã được trả lại ví của bạn. Bạn chỉ bị tính phí mạng.",
-			"oisy_trade_recovery_failed": "OISY Trade không chấp nhận lệnh và tiền của bạn không thể tự động được trả lại ví. Vui lòng kiểm tra số dư của bạn trong tab \"Đang giao dịch\" để rút tiền.",
+			"oisy_trade_recovery_failed": "OISY Trade không chấp nhận lệnh và tiền của bạn không thể tự động được trả lại ví. Vui lòng kiểm tra số dư của bạn trong tab \"Giao dịch\" để rút tiền.",
 			"lifi_status_unknown": "LI.FI không thể báo cáo kết quả của giao dịch hoán đổi này. Vui lòng kiểm tra ví đích của bạn.",
 			"lifi_fee_changed": "Phí mạng cho giao dịch hoán đổi này đã tăng kể từ khi bạn xem lại. Vui lòng kiểm tra phí tối đa mới và xác nhận lại giao dịch hoán đổi.",
 			"lifi_route_unverified": "Lộ trình LI.FI này đi qua một sàn giao dịch mà $oisy_short chưa thể xác minh, nên không thể xác nhận. Vui lòng chọn nhà cung cấp khác.",
@@ -2191,7 +2191,7 @@
 	},
 	"trading": {
 		"text": {
-			"tab_title": "Đang giao dịch",
+			"tab_title": "Giao dịch",
 			"tab_title_short": "Giao dịch",
 			"intro": "",
 			"learn_more": "Tìm hiểu thêm",
