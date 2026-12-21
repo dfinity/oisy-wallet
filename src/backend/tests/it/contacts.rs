@@ -24,12 +24,22 @@ use crate::utils::{
 // - Helper methods for contact testing
 // -------------------------------------------------------------------------------------------------
 
+/// Contact writes share a per-caller limit of 30 a minute. The write helpers wait this long before
+/// each write, so that a test can make as many as it needs and still has room for writes of its
+/// own.
+const CONTACT_WRITE_INTERVAL: Duration = Duration::from_secs(3);
+
+fn wait_before_contact_write(pic_setup: &PicBackend) {
+    pic_setup.pic.advance_time(CONTACT_WRITE_INTERVAL);
+}
+
 pub fn call_create_contact(
     pic_setup: &PicBackend,
     caller: Principal,
     name: String,
 ) -> Result<Contact, ContactError> {
     pic_setup.ensure_user_profile(caller);
+    wait_before_contact_write(pic_setup);
     let request = CreateContactRequest { name, image: None };
     let wrapped_result =
         pic_setup.update::<Result<Contact, ContactError>>(caller, "create_contact", request);
@@ -43,6 +53,7 @@ pub fn call_create_contact_with_image(
     image: Option<ContactImage>,
 ) -> Result<Contact, ContactError> {
     pic_setup.ensure_user_profile(caller);
+    wait_before_contact_write(pic_setup);
     let request = CreateContactRequest { name, image };
     let wrapped_result =
         pic_setup.update::<Result<Contact, ContactError>>(caller, "create_contact", request);
@@ -96,6 +107,7 @@ pub fn call_update_contact(
     contact: Contact,
 ) -> Result<Contact, ContactError> {
     pic_setup.ensure_user_profile(caller);
+    wait_before_contact_write(pic_setup);
     let request = UpdateContactRequest {
         id: contact.id,
         name: contact.name,
@@ -1617,6 +1629,7 @@ fn test_contact_writes_that_pass_the_size_bound_are_turned_down() {
     assert_eq!(written.addresses, smaller.addresses);
 
     // Deleting is never turned down, and it makes room again.
+    wait_before_contact_write(&pic_setup);
     assert_eq!(
         pic_setup.update::<Result<u64, ContactError>>(caller, "delete_contact", filled[1].id),
         Ok(Ok(filled[1].id))
@@ -1647,4 +1660,71 @@ fn test_an_address_book_at_the_size_bound_loads_in_one_page() {
     expected_ids.sort_unstable();
     let ids: Vec<u64> = page.contacts.iter().map(|contact| contact.id).collect();
     assert_eq!(ids, expected_ids);
+}
+
+#[test]
+fn test_contact_writes_are_limited_per_caller() {
+    let pic_setup = setup();
+    let caller: Principal = Principal::from_text(CALLER).unwrap();
+    let another_caller = Principal::self_authenticating("another-contact-writer");
+    pic_setup.ensure_user_profile(caller);
+    pic_setup.ensure_user_profile(another_caller);
+
+    let create = CreateContactRequest {
+        name: "Limited".to_string(),
+        image: None,
+    };
+    let contact = pic_setup
+        .update::<Result<Contact, ContactError>>(caller, "create_contact", create.clone())
+        .expect("that create_contact succeeds")
+        .expect("that the contact is created");
+    let update = UpdateContactRequest {
+        id: contact.id,
+        name: contact.name.clone(),
+        addresses: vec![],
+        update_timestamp_ns: contact.update_timestamp_ns,
+        image: None,
+    };
+    for _ in 0..28 {
+        assert!(pic_setup
+            .update::<Result<Contact, ContactError>>(caller, "update_contact", update.clone())
+            .expect("that update_contact succeeds")
+            .is_ok());
+    }
+    // A write turned down for its content still counts.
+    assert_eq!(
+        pic_setup.update::<Result<u64, ContactError>>(
+            caller,
+            "delete_contact",
+            contact.id.wrapping_add(1)
+        ),
+        Ok(Err(ContactError::ContactNotFound))
+    );
+
+    // The three writes share one budget.
+    let refusal = "Rate limit reached: at most 30 calls per 60 seconds";
+    let created =
+        pic_setup.update::<Result<Contact, ContactError>>(caller, "create_contact", create.clone());
+    assert!(created.unwrap_err().contains(refusal));
+    let updated =
+        pic_setup.update::<Result<Contact, ContactError>>(caller, "update_contact", update.clone());
+    assert!(updated.unwrap_err().contains(refusal));
+    let deleted = pic_setup.update::<Result<u64, ContactError>>(caller, "delete_contact", contact.id);
+    assert!(deleted.unwrap_err().contains(refusal));
+
+    // Reads and other callers' writes are counted apart.
+    assert!(pic_setup
+        .update::<Result<ContactsPage, ContactError>>(caller, "get_contacts_page", None::<u64>)
+        .expect("that get_contacts_page succeeds")
+        .is_ok());
+    assert!(pic_setup
+        .update::<Result<Contact, ContactError>>(another_caller, "create_contact", create)
+        .expect("that create_contact succeeds")
+        .is_ok());
+
+    pic_setup.pic.advance_time(Duration::from_secs(60));
+    assert!(pic_setup
+        .update::<Result<Contact, ContactError>>(caller, "update_contact", update)
+        .expect("that update_contact succeeds")
+        .is_ok());
 }

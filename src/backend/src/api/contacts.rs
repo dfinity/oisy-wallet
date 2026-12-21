@@ -9,7 +9,10 @@ use shared::types::{
 
 use crate::{
     contacts,
-    utils::guards::{caller_is_not_anonymous, caller_is_registered_user},
+    utils::{
+        guards::{caller_is_not_anonymous, caller_is_registered_user},
+        rate_limiter::{check_rate_limit, CONTACT_WRITE_RATE_LIMITER},
+    },
 };
 
 /// Creates a new contact for the caller.
@@ -23,6 +26,8 @@ use crate::{
 #[update(guard = "caller_is_registered_user")]
 #[must_use]
 pub async fn create_contact(request: CreateContactRequest) -> CreateContactResult {
+    check_rate_limit(&CONTACT_WRITE_RATE_LIMITER);
+
     let result = contacts::create_contact(request).await;
     result.into()
 }
@@ -34,6 +39,8 @@ pub async fn create_contact(request: CreateContactRequest) -> CreateContactResul
 #[update(guard = "caller_is_registered_user")]
 #[must_use]
 pub fn update_contact(request: UpdateContactRequest) -> UpdateContactResult {
+    check_rate_limit(&CONTACT_WRITE_RATE_LIMITER);
+
     let result = contacts::update_contact(request);
     result.into()
 }
@@ -48,6 +55,8 @@ pub fn update_contact(request: UpdateContactRequest) -> UpdateContactResult {
 #[update(guard = "caller_is_registered_user")]
 #[must_use]
 pub fn delete_contact(contact_id: u64) -> DeleteContactResult {
+    check_rate_limit(&CONTACT_WRITE_RATE_LIMITER);
+
     let result = contacts::delete_contact(contact_id);
     result.into()
 }
