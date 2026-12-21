@@ -78,8 +78,9 @@ To check it worked, open Buy on that environment: the OnRamper widget loads inst
 unavailable" notice. `Invalid Signature` inside the widget means the secret doesn't match the
 `apiKey` the frontend was built with.
 
-On `ic` / `beta`, the controller is governance — provisioning goes through the appropriate ops /
-proposal path rather than a personal `dfx` identity.
+On `ic`, the controller is governance — provisioning goes through the appropriate ops / proposal
+path rather than a personal `dfx` identity. On `beta`, a personal controller identity runs the
+script, as on staging.
 
 ### Rotating / clearing
 
@@ -163,9 +164,10 @@ dfx canister call --network staging --query backend get_onramper_signing_public_
 No endpoint returns the private key; it is stored outside the API keys, so `get_api_keys` does not
 return it either. It survives canister upgrades; only a fresh install needs it set again.
 
-On `ic` / `beta`, the controller is governance: the key goes in through a proposal calling
-`set_onramper_signing_key` with the PEM as `opt text`. Whoever can read the proposal can read the
-key, as for the V1 secret.
+On `ic`, the controller is governance: the key goes in through an Orbit request calling
+`set_onramper_signing_key` with the PEM as `opt text`. The request shows only a checksum of the
+argument, not the key. On `beta`, a personal controller identity sets it with the script, as on
+staging.
 
 ### Rotate or clear
 

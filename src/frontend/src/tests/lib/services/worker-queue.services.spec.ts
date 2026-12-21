@@ -126,5 +126,29 @@ describe('worker-queue.services', () => {
 			expect(worker.postMessage).toHaveBeenCalledTimes(2);
 			expect(worker.postMessage).toHaveBeenNthCalledWith(2, 'second');
 		});
+
+		it('should drop the messages not sent yet on clear and keep pacing the next ones', () => {
+			const worker = new MockWorker();
+			const q = new WorkerQueue(worker as unknown as Worker);
+
+			q.send('a');
+			q.send('b');
+			q.send('c');
+
+			q.clear();
+
+			q.send('d');
+
+			expect(worker.postMessage).toHaveBeenCalledExactlyOnceWith('a');
+
+			vi.advanceTimersByTime(interval);
+
+			expect(worker.postMessage).toHaveBeenCalledTimes(2);
+			expect(worker.postMessage).toHaveBeenNthCalledWith(2, 'd');
+
+			vi.advanceTimersByTime(interval);
+
+			expect(worker.postMessage).toHaveBeenCalledTimes(2);
+		});
 	});
 });

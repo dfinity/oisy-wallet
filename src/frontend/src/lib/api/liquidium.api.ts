@@ -4,7 +4,8 @@ import { CanisterApi } from '$lib/api/canister.api';
 import { LiquidiumEthDepositCanister } from '$lib/canisters/liquidium-eth-deposit.canister';
 import {
 	LiquidiumLendingCanister,
-	type LiquidiumLendingPool
+	type LiquidiumLendingPool,
+	type LiquidiumLendingWallet
 } from '$lib/canisters/liquidium-lending.canister';
 import {
 	LIQUIDIUM_ETH_DEPOSIT_CANISTER_ID,
@@ -60,6 +61,25 @@ export const getLiquidiumWalletProfile = async ({
 	});
 
 	return getWalletProfile({ account: getAddress(ethAddress), certified: true });
+};
+
+/**
+ * The wallets linked to a Liquidium profile, read certified.
+ */
+export const listLiquidiumProfileWallets = async ({
+	identity,
+	nullishIdentityErrorMessage,
+	profileId
+}: CanisterApiFunctionParams<{ profileId: Principal }>): Promise<LiquidiumLendingWallet[]> => {
+	assertNonNullish(identity, nullishIdentityErrorMessage);
+
+	const { getProfileWallets } = await lendingApi.getCanister({
+		identity,
+		canisterId: LIQUIDIUM_LENDING_CANISTER_ID,
+		create: LiquidiumLendingCanister.create
+	});
+
+	return getProfileWallets({ profileId, certified: true });
 };
 
 /**

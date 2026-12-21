@@ -7,7 +7,6 @@
 	import { btcPendingSentTransactionsStore } from '$btc/stores/btc-pending-sent-transactions.store';
 	import { feeRatePercentilesStore } from '$btc/stores/fee-rate-percentiles.store';
 	import { BTC_MAINNET_NETWORK_ID } from '$env/networks/networks.btc.env';
-	import { OCP_PAY_WITH_BTC_ENABLED } from '$env/open-crypto-pay.env';
 	import IconChain from '$lib/components/icons/IconChain.svelte';
 	import QrCodeScanner from '$lib/components/qr/QrCodeScanner.svelte';
 	import ScannerCodeInfoButton from '$lib/components/scanner/ScannerCodeInfoButton.svelte';
@@ -149,7 +148,7 @@
 
 			const [paymentData] = await Promise.all([
 				processOpenCryptoPayCode(code),
-				...(OCP_PAY_WITH_BTC_ENABLED ? [waitReady({ retries: 20, isDisabled })] : [])
+				waitReady({ retries: 20, isDisabled })
 			]);
 
 			setData(paymentData);
