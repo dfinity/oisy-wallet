@@ -10,7 +10,7 @@ use shared::types::{
 use crate::{
     contacts,
     utils::{
-        guards::{caller_is_not_anonymous, caller_is_registered_user},
+        guards::{called_as_query, caller_is_not_anonymous, caller_is_registered_user},
         rate_limiter::{check_rate_limit, CONTACT_WRITE_RATE_LIMITER},
     },
 };
@@ -69,7 +69,9 @@ pub fn delete_contact(contact_id: u64) -> DeleteContactResult {
 /// * `Ok(GetContactResult)` - The requested contact if found
 /// # Errors
 /// * `ContactNotFound` - If no contact for the provided `contact_id` could be found
-#[query(guard = "caller_is_not_anonymous")]
+// The wallet never reads it certified: it loads contacts with `get_contacts_page` and
+// `get_contact_images`. See `shared::ingress::QUERY_ONLY_METHODS`.
+#[query(guard = "called_as_query", guard = "caller_is_not_anonymous")]
 #[must_use]
 pub fn get_contact(contact_id: u64) -> GetContactResult {
     contacts::get_contact(contact_id).into()
@@ -80,7 +82,9 @@ pub fn get_contact(contact_id: u64) -> GetContactResult {
 /// This query function returns a list of the user's contacts.
 /// # Returns
 /// * `Ok(Vec<Contact>)` - A vector of the user's contacts.
-#[query(guard = "caller_is_not_anonymous")]
+// The wallet never reads it certified: it loads contacts with `get_contacts_page` and
+// `get_contact_images`. See `shared::ingress::QUERY_ONLY_METHODS`.
+#[query(guard = "called_as_query", guard = "caller_is_not_anonymous")]
 #[must_use]
 pub fn get_contacts() -> GetContactsResult {
     let result = Ok(contacts::get_contacts());
