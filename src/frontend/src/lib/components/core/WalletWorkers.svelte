@@ -20,17 +20,24 @@
 
 	const workers = new SvelteMap<TokenId, WalletWorker>();
 
-	// A worker is registered only once it has started, which can take seconds. The workers are
-	// therefore managed one call at a time, so that a call cleans up only after the workers of the
-	// calls before it are registered: a worker whose token changed while it was starting is then
-	// destroyed before the new token's worker starts, instead of running next to it.
+	// Starting a worker can take seconds. The workers are therefore managed one call at a time, so
+	// that a worker whose token changed while it was starting is destroyed, by `loadWorker` or by the
+	// next call's clean-up, before the worker of the new token starts.
 	let manageWorkersQueue: Promise<unknown> = Promise.resolve();
 
 	const manageWorkers = async () => {
 		cleanWorkers({ workers, tokens });
 
 		await Promise.allSettled(
-			tokens.map(async (token) => await loadWorker({ workers, token, initWalletWorker }))
+			tokens.map(
+				async (token) =>
+					await loadWorker({
+						workers,
+						token,
+						initWalletWorker,
+						isCurrent: () => tokens.some(({ id }) => id === token.id)
+					})
+			)
 		);
 	};
 

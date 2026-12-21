@@ -80,7 +80,8 @@ describe('WalletWorkers', () => {
 			expect(loadWorker).toHaveBeenNthCalledWith(index + 1, {
 				workers,
 				token,
-				initWalletWorker
+				initWalletWorker,
+				isCurrent: expect.any(Function)
 			});
 		});
 	});
@@ -132,17 +133,19 @@ describe('WalletWorkers', () => {
 		expect(initWalletWorker).toHaveBeenCalledTimes(mockTokens.length + 1);
 	});
 
-	it('should destroy a worker whose token changed while it was starting before the next worker starts', async () => {
+	it('should destroy a worker whose token changed while it was starting, without starting it, before the next worker starts', async () => {
 		const events: string[] = [];
 
 		const workerA: WalletWorker = {
 			...mockWorker,
+			stop: vi.fn(() => events.push('stop A')),
 			start: vi.fn(() => events.push('start A')),
 			destroy: vi.fn(() => events.push('destroy A'))
 		};
 
 		const workerB: WalletWorker = {
 			...mockWorker,
+			stop: vi.fn(() => events.push('stop B')),
 			start: vi.fn(() => events.push('start B'))
 		};
 
@@ -171,6 +174,6 @@ describe('WalletWorkers', () => {
 
 		expect(initSlowWalletWorker).toHaveBeenCalledTimes(2);
 		expect(initSlowWalletWorker).toHaveBeenLastCalledWith({ token: tokenB });
-		expect(events).toEqual(['start A', 'destroy A', 'start B']);
+		expect(events).toEqual(['destroy A', 'stop B', 'start B']);
 	});
 });
