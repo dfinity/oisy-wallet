@@ -404,7 +404,8 @@ mod tests {
     fn a_full_address_book_of_ordinary_contacts_fits_the_bound() {
         // A 30-character name and 6 addresses of the longest kind a supported chain produces (62
         // characters), each with a 20-character label.
-        let full = book((0..MAX_CONTACTS_PER_USER as u64).map(|id| contact(id, 'a', 30, 6, 62, 20)));
+        let full =
+            book((0..MAX_CONTACTS_PER_USER as u64).map(|id| contact(id, 'a', 30, 6, 62, 20)));
 
         assert!(contacts_bytes(&full) <= MAX_CONTACTS_BYTES_PER_USER);
         assert_eq!(validate_contacts_bytes(&full), Ok(()));

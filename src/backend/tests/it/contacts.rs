@@ -1709,7 +1709,8 @@ fn test_contact_writes_are_limited_per_caller() {
     let updated =
         pic_setup.update::<Result<Contact, ContactError>>(caller, "update_contact", update.clone());
     assert!(updated.unwrap_err().contains(refusal));
-    let deleted = pic_setup.update::<Result<u64, ContactError>>(caller, "delete_contact", contact.id);
+    let deleted =
+        pic_setup.update::<Result<u64, ContactError>>(caller, "delete_contact", contact.id);
     assert!(deleted.unwrap_err().contains(refusal));
 
     // Reads and other callers' writes are counted apart.
