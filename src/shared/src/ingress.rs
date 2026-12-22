@@ -42,7 +42,9 @@ pub const ANONYMOUS_METHODS: [&str; 6] = [
 /// Query methods that are only read as queries. Message inspection runs only for update calls,
 /// so it refuses every ingress message to them; their `called_as_query` guard refuses the calls
 /// from other canisters, which inspection never sees.
-pub const QUERY_ONLY_METHODS: [&str; 7] = [
+pub const QUERY_ONLY_METHODS: [&str; 9] = [
+    "get_contact",
+    "get_contacts",
     "get_my_tips",
     "get_personal_note_shares_count",
     "get_personal_notes",

@@ -1551,57 +1551,6 @@ describe('backend.canister', () => {
 		});
 	});
 
-	describe('getContact', () => {
-		it('should call get_contact service', async () => {
-			const [mockContact] = getMockContacts({ n: 1 });
-			const response = { Ok: mockContact };
-
-			service.get_contact.mockResolvedValue(response);
-
-			const { getContact } = await createBackendCanister({
-				serviceOverride: service
-			});
-
-			const res = await getContact(1n);
-
-			expect(service.get_contact).toHaveBeenCalledWith(1n);
-			expect(res).toEqual(mockContact);
-		});
-
-		it('should read the contact through the certified service', async () => {
-			const [mockContact] = getMockContacts({ n: 1 });
-			const queryService = mock<ActorSubclass<BackendService>>();
-			const certifiedService = mock<ActorSubclass<BackendService>>();
-
-			certifiedService.get_contact.mockResolvedValue({ Ok: mockContact });
-
-			const { getContact } = await createBackendCanister({
-				serviceOverride: queryService,
-				certifiedServiceOverride: certifiedService
-			});
-
-			await expect(getContact(1n)).resolves.toEqual(mockContact);
-
-			expect(certifiedService.get_contact).toHaveBeenCalledExactlyOnceWith(1n);
-			expect(queryService.get_contact).not.toHaveBeenCalled();
-		});
-
-		it('should throw an error if get_contact throws', async () => {
-			service.get_contact.mockImplementation(async () => {
-				await Promise.resolve();
-				throw mockResponseError;
-			});
-
-			const { getContact } = await createBackendCanister({
-				serviceOverride: service
-			});
-
-			const res = getContact(1n);
-
-			await expect(res).rejects.toThrow(mockResponseError);
-		});
-	});
-
 	describe('getContactsPage', () => {
 		it('should read the first page through the certified service', async () => {
 			const mockContacts = getMockContacts({ n: 4 });

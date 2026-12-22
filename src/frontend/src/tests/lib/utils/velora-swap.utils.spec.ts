@@ -26,6 +26,9 @@ const NO_METADATA = `0x${'00'.repeat(32)}`;
 const DELTA_CAP_SURPLUS = 1n << 9n;
 const AUGUSTUS_CAP_SURPLUS = 1n << 92n;
 
+// A partner in the top 160 bits of `partnerAndFee`, where Augustus and the Delta settlement read it.
+const OTHER_AS_PARTNER = BigInt(OTHER) << 96n;
+
 const augustus = new Interface(VELORA_AUGUSTUS_SELL_ABI);
 
 // `UniswapV3Utils`: a 96-byte entry per pool, `token0` with the top bit set when the pool sells it,
@@ -250,8 +253,7 @@ describe('velora-swap.utils', () => {
 				route: sameChainRoute,
 				wallet: WALLET,
 				amount: 100000000n,
-				permit: '0x',
-				feePercent: 0
+				permit: '0x'
 			};
 
 			it('accepts the order Velora built, paid to its owner by a zero beneficiary', () => {
@@ -262,39 +264,6 @@ describe('velora-swap.utils', () => {
 				expect(() =>
 					assertVeloraDeltaOrder({ ...params, order: { ...sameChainOrder, beneficiary: WALLET } })
 				).not.toThrow();
-			});
-
-			it('accepts a partner fee up to the quoted one', () => {
-				expect(() =>
-					assertVeloraDeltaOrder({
-						...params,
-						order: { ...sameChainOrder, partnerAndFee: `${(1n << 96n) | DELTA_CAP_SURPLUS | 25n}` },
-						feePercent: 0.25
-					})
-				).not.toThrow();
-			});
-
-			it.each([
-				{ feePercent: 0.125, fee: 12n },
-				{ feePercent: 0.29, fee: 29n }
-			])('accepts $fee basis points on a quote of $feePercent percent', ({ feePercent, fee }) => {
-				expect(() =>
-					assertVeloraDeltaOrder({
-						...params,
-						order: { ...sameChainOrder, partnerAndFee: `${(1n << 96n) | DELTA_CAP_SURPLUS | fee}` },
-						feePercent
-					})
-				).not.toThrow();
-			});
-
-			it('refuses 13 basis points on a quote of 0.125 percent', () => {
-				expect(() =>
-					assertVeloraDeltaOrder({
-						...params,
-						order: { ...sameChainOrder, partnerAndFee: `${(1n << 96n) | DELTA_CAP_SURPLUS | 13n}` },
-						feePercent: 0.125
-					})
-				).toThrow('partner fee');
 			});
 
 			it('refuses an order carrying the bridge of its cross-chain route', () => {
@@ -320,9 +289,19 @@ describe('velora-swap.utils', () => {
 					reason: 'another permit'
 				},
 				{
-					case: 'a partner fee above the quoted one',
-					order: { partnerAndFee: '1' },
-					reason: 'partner fee'
+					case: 'a partner fee',
+					order: { partnerAndFee: `${DELTA_CAP_SURPLUS | 1n}` },
+					reason: 'takes a partner fee'
+				},
+				{
+					case: 'the highest partner fee, paid to a partner',
+					order: { partnerAndFee: `${OTHER_AS_PARTNER | DELTA_CAP_SURPLUS | 200n}` },
+					reason: 'takes a partner fee'
+				},
+				{
+					case: 'a partner without a fee',
+					order: { partnerAndFee: `${OTHER_AS_PARTNER | DELTA_CAP_SURPLUS}` },
+					reason: 'names a partner'
 				},
 				{
 					case: 'a bridge on a same-chain route',
@@ -403,7 +382,6 @@ describe('velora-swap.utils', () => {
 			isNativeSource: false,
 			minimum,
 			quotedAmount: swapData.quotedAmount,
-			feePercent: 0,
 			wallet: WALLET
 		};
 
@@ -525,12 +503,23 @@ describe('velora-swap.utils', () => {
 				).toThrow(reason);
 			});
 
-			it('refuses a partner fee above the quoted one', () => {
+			it.each([
+				{ case: 'a partner fee', fee: AUGUSTUS_CAP_SURPLUS | 1n, reason: 'takes a partner fee' },
+				{
+					// The highest fee Augustus takes, paid straight to the partner.
+					case: 'the highest partner fee, paid to a partner',
+					fee: OTHER_AS_PARTNER | AUGUSTUS_CAP_SURPLUS | (1n << 91n) | 200n,
+					reason: 'takes a partner fee'
+				},
+				{
+					case: 'a partner without a fee',
+					fee: OTHER_AS_PARTNER | AUGUSTUS_CAP_SURPLUS,
+					reason: 'names a partner'
+				}
+			])('refuses $case', ({ fee, reason }) => {
 				expect(() =>
-					assertVeloraMarketTransaction(
-						withData(encode({ data: swapData, fee: AUGUSTUS_CAP_SURPLUS | 1n }))
-					)
-				).toThrow('partner fee');
+					assertVeloraMarketTransaction(withData(encode({ data: swapData, fee })))
+				).toThrow(reason);
 			});
 
 			it('refuses a minimum below the reviewed one as exceeded slippage', () => {
@@ -587,34 +576,6 @@ describe('velora-swap.utils', () => {
 				expect(() =>
 					assertVeloraMarketTransaction(selling({ partnerAndFee, quotedAmount }))
 				).toThrow(reason);
-			});
-		});
-
-		describe('a partner fee between two basis points', () => {
-			const charging = ({ fee, feePercent }: { fee: bigint; feePercent: number }) => ({
-				...withData(
-					augustus.encodeFunctionData('swapExactAmountIn', [
-						OTHER,
-						swapData,
-						AUGUSTUS_CAP_SURPLUS | fee,
-						'0x',
-						'0x'
-					])
-				),
-				feePercent
-			});
-
-			it.each([
-				{ feePercent: 0.125, fee: 12n },
-				{ feePercent: 0.29, fee: 29n }
-			])('accepts $fee basis points on a quote of $feePercent percent', ({ feePercent, fee }) => {
-				expect(() => assertVeloraMarketTransaction(charging({ fee, feePercent }))).not.toThrow();
-			});
-
-			it('refuses 13 basis points on a quote of 0.125 percent', () => {
-				expect(() =>
-					assertVeloraMarketTransaction(charging({ fee: 13n, feePercent: 0.125 }))
-				).toThrow('partner fee');
 			});
 		});
 

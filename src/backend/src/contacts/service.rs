@@ -3,9 +3,10 @@ use std::collections::BTreeMap;
 use candid::encode_one;
 use ic_cdk::api::{msg_caller, time};
 use shared::types::contact::{
-    count_contacts_with_inline_images, validate_principal_memory_limit, Contact, ContactError,
-    ContactImageEntry, ContactsPage, CreateContactRequest, StoredContacts, UpdateContactRequest,
-    CONTACTS_PAGE_MAX_BYTES, MAX_CONTACTS_PER_USER,
+    contact_bytes, count_contacts_with_inline_images, validate_contacts_bytes,
+    validate_principal_memory_limit, Contact, ContactError, ContactImageEntry, ContactsPage,
+    CreateContactRequest, StoredContacts, UpdateContactRequest, CONTACTS_PAGE_MAX_BYTES,
+    MAX_CONTACTS_PER_USER,
 };
 
 use crate::{
@@ -66,6 +67,8 @@ pub(crate) async fn create_contact(request: CreateContactRequest) -> Result<Cont
             .contacts
             .insert(new_id, stored_contact.clone());
         stored_contacts.update_timestamp_ns = current_time;
+
+        validate_contacts_bytes(&stored_contacts)?;
 
         // Update the storage
         s.contact.insert(stored_principal, Candid(stored_contacts));
@@ -207,10 +210,11 @@ pub(crate) fn update_contact(request: UpdateContactRequest) -> Result<Contact, C
 
         // Replacing or clearing an image leaves the image count unchanged, so only a contact
         // gaining its first image counts against the per-principal cap.
-        let had_image = match stored_contacts.contacts.get(&request.id) {
-            Some(existing_contact) => {
-                existing_contact.image.is_some() || s.contact_image.contains_key(&image_key)
-            }
+        let (had_image, previous_bytes) = match stored_contacts.contacts.get(&request.id) {
+            Some(existing_contact) => (
+                existing_contact.image.is_some() || s.contact_image.contains_key(&image_key),
+                contact_bytes(existing_contact),
+            ),
             None => return Err(ContactError::ContactNotFound),
         };
         let is_adding_new_image = request.image.is_some() && !had_image;
@@ -235,6 +239,12 @@ pub(crate) fn update_contact(request: UpdateContactRequest) -> Result<Contact, C
             .contacts
             .insert(request.id, stored_contact.clone());
         stored_contacts.update_timestamp_ns = current_time;
+
+        // A contact that does not grow is always written, so that an address book above the bound
+        // can still be made smaller.
+        if contact_bytes(&stored_contact) > previous_bytes {
+            validate_contacts_bytes(&stored_contacts)?;
+        }
 
         // Update the storage
         s.contact.insert(stored_principal, Candid(stored_contacts));

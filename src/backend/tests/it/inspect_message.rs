@@ -133,15 +133,15 @@ fn refused_ingress_costs_the_canister_nothing() {
 
 /// An argument `method` answers as a query.
 fn query_only_arg(method: &str) -> Vec<u8> {
-    if method == "http_request" {
-        encode_one(HttpRequest {
+    match method {
+        "get_contact" => encode_one(1_u64),
+        "http_request" => encode_one(HttpRequest {
             method: "GET".to_string(),
             url: "/status".to_string(),
             headers: vec![],
             body: ByteBuf::new(),
-        })
-    } else {
-        encode_one(())
+        }),
+        _ => encode_one(()),
     }
     .unwrap()
 }
