@@ -562,20 +562,24 @@ describe('ic-transactions.services', () => {
 						: Promise.resolve(toIndexResponse([...mockTransactions, queryOnlyTransaction]))
 				);
 
-				// Resolves once the query has loaded the page.
-				await loadNextIcTransactions(mockParams);
+				const loading = loadNextIcTransactions(mockParams);
+
+				// The query has loaded the page; the page resolves once the certified answer settles.
+				await vi.waitFor(() =>
+					expect(get(icTransactionsStore)?.[mockToken.id]).toHaveLength(mockTransactions.length + 1)
+				);
 
 				const nextPage = createMockIcTransactionsUi(2).map((data) => ({ data, certified: true }));
 				icTransactionsStore.append({ tokenId: mockToken.id, transactions: nextPage });
 
 				resolveCertified(mockIcpIndexResponse);
 
-				await vi.waitFor(() =>
-					expect(get(icTransactionsStore)?.[mockToken.id]).toStrictEqual([
-						...mockCertifiedPage,
-						...nextPage
-					])
-				);
+				await loading;
+
+				expect(get(icTransactionsStore)?.[mockToken.id]).toStrictEqual([
+					...mockCertifiedPage,
+					...nextPage
+				]);
 			});
 
 			it('should keep a transaction the query listed that another load certified in between', async () => {
@@ -589,8 +593,12 @@ describe('ic-transactions.services', () => {
 						: Promise.resolve(toIndexResponse([...mockTransactions, queryOnlyTransaction]))
 				);
 
-				// Resolves once the query has loaded the page.
-				await loadNextIcTransactions(mockParams);
+				const loading = loadNextIcTransactions(mockParams);
+
+				// The query has loaded the page; the page resolves once the certified answer settles.
+				await vi.waitFor(() =>
+					expect(get(icTransactionsStore)?.[mockToken.id]).toHaveLength(mockTransactions.length + 1)
+				);
 
 				const certifiedElsewhere = {
 					data: { ...queryOnlyTransaction, type: 'receive' as const },
@@ -600,11 +608,46 @@ describe('ic-transactions.services', () => {
 
 				resolveCertified(mockIcpIndexResponse);
 
+				await loading;
+
+				expect(get(icTransactionsStore)?.[mockToken.id]).toStrictEqual([
+					certifiedElsewhere,
+					...mockCertifiedPage
+				]);
+			});
+
+			it('should resolve the page only once its certified answer has settled', async () => {
+				let resolveCertified: (
+					response: IcpIndexDid.GetAccountIdentifierTransactionsResponse
+				) => void = () => {};
+
+				vi.mocked(getTransactionsIcp).mockImplementation(({ certified }) =>
+					certified
+						? new Promise((resolve) => (resolveCertified = resolve))
+						: Promise.resolve(toIndexResponse([...mockTransactions, queryOnlyTransaction]))
+				);
+
+				let settled = false;
+
+				const loading = loadNextIcTransactions(mockParams).then((result) => {
+					settled = true;
+
+					return result;
+				});
+
 				await vi.waitFor(() =>
-					expect(get(icTransactionsStore)?.[mockToken.id]).toStrictEqual([
-						certifiedElsewhere,
-						...mockCertifiedPage
-					])
+					expect(get(icTransactionsStore)?.[mockToken.id]).toHaveLength(mockTransactions.length + 1)
+				);
+
+				expect(settled).toBeFalsy();
+
+				resolveCertified(mockIcpIndexResponse);
+
+				await expect(loading).resolves.toEqual({ success: true });
+
+				// The next page starts below the last row, which the certified answer confirmed.
+				expect(get(icTransactionsStore)?.[mockToken.id]?.at(-1)).toStrictEqual(
+					mockCertifiedPage.at(-1)
 				);
 			});
 		});
@@ -683,11 +726,9 @@ describe('ic-transactions.services', () => {
 
 			const result = await loadNextIcTransactions(mockParams);
 
-			// Let the update call settle after the race resolved on the query.
-			await vi.waitFor(() =>
-				expect(trackEventSpy).toHaveBeenCalledWith(
-					expect.objectContaining({ name: TRACK_COUNT_IC_LOADING_TRANSACTIONS_ERROR })
-				)
+			// The page resolves only once the update call has settled too.
+			expect(trackEventSpy).toHaveBeenCalledWith(
+				expect.objectContaining({ name: TRACK_COUNT_IC_LOADING_TRANSACTIONS_ERROR })
 			);
 
 			expect(result).toEqual({ success: true });

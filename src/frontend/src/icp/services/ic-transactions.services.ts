@@ -35,6 +35,7 @@ import {
 	nonNullish,
 	queryAndUpdate,
 	type QueryAndUpdateOnResponse,
+	type QueryAndUpdatePromiseResolution,
 	type QueryAndUpdateRequest
 } from '@dfinity/utils';
 import type { Principal } from '@icp-sdk/core/principal';
@@ -70,26 +71,29 @@ const getTransactions = async ({
  *
  * A failure is not the end of the history, so it never signals the end: that would retire the token
  * from the lists for as long as they stay mounted. Only a page that produced nothing by the time the
- * call returns counts as failed. The query usually settles first, so an update call failing after
- * the query already loaded the page is only tracked. Whether the Index canister is down is for the
- * wallet's regular check to decide, not for paging.
+ * call returns counts as failed. An update call failing after the query already loaded the page is
+ * only tracked. Whether the Index canister is down is for the wallet's regular check to decide, not
+ * for paging.
  */
 const loadNextPageRequest = async <R>({
 	tokenId,
 	identity,
 	request,
-	onLoad
+	onLoad,
+	resolution
 }: {
 	tokenId: TokenId;
 	identity: NullishIdentity;
 	request: QueryAndUpdateRequest<R>;
 	onLoad: QueryAndUpdateOnResponse<R>;
+	resolution?: QueryAndUpdatePromiseResolution;
 }): Promise<ResultSuccess> => {
 	let loaded = false;
 	let err: unknown;
 
 	await queryAndUpdate<R>({
 		request,
+		resolution,
 		onLoad: (params) => {
 			loaded = true;
 
@@ -170,6 +174,9 @@ const loadNextIcTransactionsRequest = ({
 	return loadNextPageRequest<IcTransaction[]>({
 		tokenId: token.id,
 		identity,
+		// The next page starts below the last row of this one, and the certified answer can replace
+		// that row: so this page resolves only once its certified answer has settled.
+		resolution: 'all_settled',
 		request: (params) =>
 			getTransactions({
 				token,
