@@ -5,7 +5,11 @@
 use candid::{encode_one, Principal};
 use pocket_ic::{ErrorCode, RejectResponse};
 use pretty_assertions::assert_eq;
-use shared::ingress::{MAX_INGRESS_ARG_BYTES, QUERY_ONLY_METHODS};
+use serde_bytes::ByteBuf;
+use shared::{
+    http::HttpRequest,
+    ingress::{MAX_INGRESS_ARG_BYTES, QUERY_ONLY_METHODS},
+};
 
 use crate::utils::pocketic::{setup, PicBackend, PicCanisterTrait};
 
@@ -127,18 +131,28 @@ fn refused_ingress_costs_the_canister_nothing() {
     );
 }
 
+/// An argument `method` answers as a query.
+fn query_only_arg(method: &str) -> Vec<u8> {
+    match method {
+        "get_contact" => encode_one(1_u64),
+        "http_request" => encode_one(HttpRequest {
+            method: "GET".to_string(),
+            url: "/status".to_string(),
+            headers: vec![],
+            body: ByteBuf::new(),
+        }),
+        _ => encode_one(()),
+    }
+    .unwrap()
+}
+
 #[test]
 fn update_calls_to_query_only_methods_are_refused_at_no_cost() {
     let pic_setup = setup();
     let caller = registered_user(&pic_setup);
 
     for method in QUERY_ONLY_METHODS {
-        let arg = if method == "get_contact" {
-            encode_one(1_u64)
-        } else {
-            encode_one(())
-        }
-        .unwrap();
+        let arg = query_only_arg(method);
 
         let balance_before = pic_setup.pic.cycle_balance(pic_setup.canister_id);
         let update = update_raw(&pic_setup, caller, method, arg.clone());

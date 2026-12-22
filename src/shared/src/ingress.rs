@@ -42,7 +42,17 @@ pub const ANONYMOUS_METHODS: [&str; 6] = [
 /// Query methods that are only read as queries. Message inspection runs only for update calls,
 /// so it refuses every ingress message to them; their `called_as_query` guard refuses the calls
 /// from other canisters, which inspection never sees.
-pub const QUERY_ONLY_METHODS: [&str; 2] = ["get_contact", "get_contacts"];
+pub const QUERY_ONLY_METHODS: [&str; 9] = [
+    "get_contact",
+    "get_contacts",
+    "get_my_tips",
+    "get_personal_note_shares_count",
+    "get_personal_notes",
+    "get_personal_notes_count",
+    "get_user_agreement_history",
+    "has_user_profile",
+    "http_request",
+];
 
 /// Whether a Candid argument of `arg_bytes` bytes is within [`MAX_INGRESS_ARG_BYTES`].
 #[must_use]
@@ -145,6 +155,16 @@ mod tests {
             assert!(
                 !accepts_ingress(method, user(), MAX_INGRESS_ARG_BYTES + 1),
                 "{method} should refuse an argument above the cap."
+            );
+        }
+    }
+
+    #[test]
+    fn queries_the_wallet_reads_certified_are_accepted_as_update_calls() {
+        for method in ["get_active_user_transactions", "get_user_profile"] {
+            assert!(
+                accepts_ingress(method, user(), 0),
+                "{method} is read certified, through update calls."
             );
         }
     }
