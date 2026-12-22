@@ -6,7 +6,10 @@ import { ETHEREUM_NETWORK_SYMBOL } from '$env/networks/networks.eth.env';
 import { ICP_NETWORK_SYMBOL } from '$env/networks/networks.icp.env';
 import { SOLANA_MAINNET_NETWORK_SYMBOL } from '$env/networks/networks.sol.env';
 import type { EthCertifiedTransactionsData } from '$eth/stores/eth-transactions.store';
-import type { IcCertifiedTransactionsData } from '$icp/stores/ic-transactions.store';
+import type {
+	IcCertifiedTransaction,
+	IcCertifiedTransactionsData
+} from '$icp/stores/ic-transactions.store';
 import type { IcToken } from '$icp/types/ic-token';
 import type { IcTransactionUi } from '$icp/types/ic-transaction';
 import { isTokenIc } from '$icp/utils/icrc.utils';
@@ -40,9 +43,10 @@ const idbEthTransactionsStore = idbTransactionsStore(`${ETHEREUM_NETWORK_SYMBOL.
 // starts over once. v2 brought the ICP top-up label (records before carry none and not the memo it
 // is read from), v3 renamed it `transaction.label.top_up`, v4 keys each history by the Ledger and
 // Index canister it was loaded from instead of the token symbol, so no record saved under a symbol
-// is read again. The old databases go at the next sign-out, with every other `oisy-` database
-// (`deleteIdbAllOisyRelated`).
-const idbIcTransactionsStore = idbTransactionsStore(`${ICP_NETWORK_SYMBOL.toLowerCase()}-v4`);
+// is read again. v5 holds only records a certified answer confirmed, so every record is read back
+// as certified; records saved before can include rows only a single node stated. The old databases
+// go at the next sign-out, with every other `oisy-` database (`deleteIdbAllOisyRelated`).
+const idbIcTransactionsStore = idbTransactionsStore(`${ICP_NETWORK_SYMBOL.toLowerCase()}-v5`);
 const idbSolTransactionsStore = idbTransactionsStore(SOLANA_MAINNET_NETWORK_SYMBOL.toLowerCase());
 
 const toKey = ({ principal, tokenId, networkId }: GetIdbTransactionsParams): IDBValidKey[] => [
@@ -141,16 +145,41 @@ export const setIdbEthTransactions = (
 ): Promise<void> =>
 	setIdbTransactionsStore({ ...params, idbTransactionsStore: idbEthTransactionsStore });
 
+/**
+ * The history after a reload goes on below the oldest saved transaction, and the worker loads only
+ * the newest page again, so the saved ones must not skip any transaction whose certified answer is
+ * missing: they run from the newest down to the first one not certified.
+ */
+const toCertifiedRange = (transactions: IcCertifiedTransaction[]): IcCertifiedTransaction[] => {
+	const end = transactions.findIndex(({ certified }) => !certified);
+
+	return end === -1 ? transactions : transactions.slice(0, end);
+};
+
 export const setIdbIcTransactions = ({
 	tokens,
+	transactionsStoreData,
 	...params
-}: SetIdbTransactionsParams<IcCertifiedTransactionsData>): Promise<void> =>
-	setIdbTransactionsStore({
+}: SetIdbTransactionsParams<IcCertifiedTransactionsData>): Promise<void> => {
+	const icTokens = tokens.filter(isTokenIc);
+
+	return setIdbTransactionsStore({
 		...params,
-		tokens: tokens.filter(isTokenIc),
+		tokens: icTokens,
+		transactionsStoreData: nonNullish(transactionsStoreData)
+			? icTokens.reduce<NonNullable<IcCertifiedTransactionsData>>((acc, { id }) => {
+					const transactions = transactionsStoreData[id];
+
+					return {
+						...acc,
+						[id]: nonNullish(transactions) ? toCertifiedRange(transactions) : transactions
+					};
+				}, {})
+			: transactionsStoreData,
 		idbTransactionsStore: idbIcTransactionsStore,
 		toTokenKey: toIcTokenKey
 	});
+};
 
 export const setIdbSolTransactions = (
 	params: SetIdbTransactionsParams<SolCertifiedTransactionsData>
