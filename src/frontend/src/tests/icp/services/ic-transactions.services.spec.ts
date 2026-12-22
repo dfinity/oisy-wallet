@@ -188,30 +188,33 @@ describe('ic-transactions.services', () => {
 			certified: false
 		}));
 
-		const mockIcpIndexResponse = {
-			transactions: mockTransactions.map(
-				(transaction) =>
-					({
-						transaction: {
-							...transaction,
-							memo: ZERO,
-							icrc1_memo: [],
-							operation: {
-								Transfer: {
-									to: transaction.to,
-									fee: { e8s: 456n },
-									from: transaction.from,
-									amount: { e8s: transaction.value },
-									spender: []
-								}
-							},
-							timestamp: toNullable({ timestamp_nanos: transaction.timestamp }),
-							created_at_time: []
-						},
-						id: BigInt(transaction.id)
-					}) as IcpIndexDid.TransactionWithId
-			)
-		} as IcpIndexDid.GetAccountIdentifierTransactionsResponse;
+		const toIndexTransaction = (transaction: (typeof mockTransactions)[number]) =>
+			({
+				transaction: {
+					...transaction,
+					memo: ZERO,
+					icrc1_memo: [],
+					operation: {
+						Transfer: {
+							to: transaction.to,
+							fee: { e8s: 456n },
+							from: transaction.from,
+							amount: { e8s: transaction.value },
+							spender: []
+						}
+					},
+					timestamp: toNullable({ timestamp_nanos: transaction.timestamp }),
+					created_at_time: []
+				},
+				id: BigInt(transaction.id)
+			}) as IcpIndexDid.TransactionWithId;
+
+		const toIndexResponse = (transactions: typeof mockTransactions) =>
+			({
+				transactions: transactions.map(toIndexTransaction)
+			}) as IcpIndexDid.GetAccountIdentifierTransactionsResponse;
+
+		const mockIcpIndexResponse = toIndexResponse(mockTransactions);
 
 		const accountValue = (principal: typeof mockPrincipal): Value => ({
 			Map: [['owner', { Text: principal.toText() }]]
@@ -434,9 +437,143 @@ describe('ic-transactions.services', () => {
 		it('should save the loaded transactions to the transactions store', async () => {
 			await loadNextIcTransactions(mockParams);
 
-			expect(get(icTransactionsStore)?.[mockToken.id]).toStrictEqual(mockCertifiedTransactions);
+			await vi.waitFor(() =>
+				expect(get(icTransactionsStore)?.[mockToken.id]).toStrictEqual(
+					mockTransactions.map((data) => ({ data, certified: true }))
+				)
+			);
 
 			expect(signalEnd).not.toHaveBeenCalled();
+		});
+
+		describe('when the certified page arrives after the query', () => {
+			const mockCertifiedPage = mockTransactions.map((data) => ({ data, certified: true }));
+
+			const [firstTransaction, ...otherTransactions] = mockTransactions;
+
+			const queryOnlyTransaction = {
+				...firstTransaction,
+				id: `${Number.MAX_SAFE_INTEGER}`,
+				txExplorerUrl: `${ICP_EXPLORER_URL}/transaction/${Number.MAX_SAFE_INTEGER}`
+			};
+
+			const mockPages = ({
+				query,
+				certified
+			}: {
+				query: typeof mockTransactions;
+				certified: typeof mockTransactions;
+			}) =>
+				vi
+					.mocked(getTransactionsIcp)
+					.mockImplementation(({ certified: isCertified }) =>
+						Promise.resolve(toIndexResponse(isCertified ? certified : query))
+					);
+
+			it('should remove a transaction only the query listed', async () => {
+				mockPages({
+					query: [...mockTransactions, queryOnlyTransaction],
+					certified: mockTransactions
+				});
+
+				await loadNextIcTransactions(mockParams);
+
+				await vi.waitFor(() =>
+					expect(get(icTransactionsStore)?.[mockToken.id]).toStrictEqual(mockCertifiedPage)
+				);
+			});
+
+			it('should replace a transaction the query listed differently', async () => {
+				mockPages({
+					query: [{ ...firstTransaction, value: 1n }, ...otherTransactions],
+					certified: mockTransactions
+				});
+
+				await loadNextIcTransactions(mockParams);
+
+				await vi.waitFor(() =>
+					expect(get(icTransactionsStore)?.[mockToken.id]).toStrictEqual(mockCertifiedPage)
+				);
+			});
+
+			it('should remove the transactions of the query when the certified page is empty', async () => {
+				mockPages({ query: mockTransactions, certified: [] });
+
+				await loadNextIcTransactions(mockParams);
+
+				await vi.waitFor(() => expect(get(icTransactionsStore)?.[mockToken.id]).toEqual([]));
+
+				expect(signalEnd).toHaveBeenCalledExactlyOnceWith();
+			});
+
+			it('should keep the transactions stored before the page', async () => {
+				const storedTransactions = createMockIcTransactionsUi(3).map((data) => ({
+					data,
+					certified: true
+				}));
+				icTransactionsStore.append({ tokenId: mockToken.id, transactions: storedTransactions });
+
+				mockPages({
+					query: [
+						{ ...firstTransaction, id: storedTransactions[0].data.id, value: 1n },
+						...mockTransactions,
+						queryOnlyTransaction
+					],
+					certified: mockTransactions
+				});
+
+				await loadNextIcTransactions(mockParams);
+
+				await vi.waitFor(() =>
+					expect(get(icTransactionsStore)?.[mockToken.id]).toStrictEqual([
+						...storedTransactions,
+						...mockCertifiedPage
+					])
+				);
+			});
+
+			it('should replace a stored transaction that is not certified yet', async () => {
+				const uncertifiedTransaction = { data: firstTransaction, certified: false };
+				icTransactionsStore.append({
+					tokenId: mockToken.id,
+					transactions: [uncertifiedTransaction]
+				});
+
+				mockPages({ query: otherTransactions, certified: mockTransactions });
+
+				await loadNextIcTransactions(mockParams);
+
+				await vi.waitFor(() =>
+					expect(get(icTransactionsStore)?.[mockToken.id]).toStrictEqual(mockCertifiedPage)
+				);
+			});
+
+			it('should keep the position of the page when another page was added in between', async () => {
+				let resolveCertified: (
+					response: IcpIndexDid.GetAccountIdentifierTransactionsResponse
+				) => void = () => {};
+
+				vi.mocked(getTransactionsIcp).mockImplementation(({ certified }) =>
+					certified
+						? new Promise((resolve) => (resolveCertified = resolve))
+						: Promise.resolve(toIndexResponse([...mockTransactions, queryOnlyTransaction]))
+				);
+
+				// Resolves once the query has loaded the page.
+				await loadNextIcTransactions(mockParams);
+
+				const nextPage = createMockIcTransactionsUi(2).map((data) => ({ data, certified: true }));
+				icTransactionsStore.append({ tokenId: mockToken.id, transactions: nextPage });
+
+				resolveCertified(mockIcpIndexResponse);
+
+				await vi.waitFor(() =>
+					expect(get(icTransactionsStore)?.[mockToken.id]).toStrictEqual([
+						...mockCertifiedPage,
+						...nextPage
+					])
+				);
+			});
 		});
 
 		it('should not save transactions if the response is empty', async () => {
