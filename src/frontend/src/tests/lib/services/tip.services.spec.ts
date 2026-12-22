@@ -1,11 +1,19 @@
+import type { PublicTip, TipDetails } from '$declarations/backend/backend.did';
 import * as icrcLedgerApi from '$icp/api/icrc-ledger.api';
 import * as backendApi from '$lib/api/backend.api';
 import { BACKEND_CANISTER_ID, ZERO } from '$lib/constants/app.constants';
 import { ProgressStepsTip } from '$lib/enums/progress-steps';
-import { tipSpenderSubaccount } from '$lib/services/tip.crypto';
+import {
+	claimKey,
+	claimPublicKey,
+	signClaim,
+	tipSpenderSubaccount
+} from '$lib/services/tip.crypto';
 import {
 	buildTipLink,
 	cancelTip,
+	claimTip,
+	loadTipDetails,
 	newTipDraft,
 	parseClaimCodeFromFragment,
 	parseTipIdFromFragment,
@@ -362,7 +370,7 @@ describe('tip.services', () => {
 			expect(recorded.ii_delegation_chain).toEqual(mockIIDelegationChain);
 		});
 
-		it('never sends the claim code to the canister, only its hash', async () => {
+		it('never sends the claim code to the canister, only its hash and its claim key', async () => {
 			vi.spyOn(icrcLedgerApi, 'approve').mockResolvedValue(1n);
 			const createSpy = vi.spyOn(backendApi, 'createTip').mockResolvedValue(undefined);
 
@@ -379,6 +387,7 @@ describe('tip.services', () => {
 			const [[recorded]] = createSpy.mock.calls;
 
 			expect(recorded.claim_code_hash).toHaveLength(32);
+			expect(recorded.claim_public_key).toEqual([await claimPublicKey(draft.claimCode)]);
 
 			// Serialize with bigints stringified, so the whole payload is searchable.
 			const serialized = JSON.stringify(recorded, (_key, value) =>
@@ -492,7 +501,7 @@ describe('tip.services', () => {
 					...overrides
 				}) as Awaited<ReturnType<typeof backendApi.getTipDetails>>;
 
-			it('reconciles with the claim code and still returns the link', async () => {
+			it('reconciles with the claim key and still returns the link', async () => {
 				vi.spyOn(icrcLedgerApi, 'approve').mockResolvedValue(1n);
 				vi.spyOn(backendApi, 'createTip').mockRejectedValue({ DuplicateTipId: null });
 				const detailsSpy = vi.spyOn(backendApi, 'getTipDetails').mockResolvedValue(storedTip());
@@ -514,13 +523,20 @@ describe('tip.services', () => {
 					secretStored: true
 				});
 
-				// The claim code is what proves the stored tip is this draft's, so it
-				// has to be the one sent — a bare id lookup would pass for someone
-				// else's tip.
+				// The claim key is what proves the stored tip is this draft's, so its
+				// signature has to be the one sent — a bare id lookup would pass for
+				// someone else's tip. The code itself is not sent.
 				const [[verified]] = detailsSpy.mock.calls;
 
 				expect(verified.tip_id).toBe(draft.tipId);
-				expect(verified.claim_code).toBe(draft.claimCode);
+				expect(verified.claim_code).toBe('');
+				expect(verified.claim_signature).toEqual([
+					await signClaim({
+						key: await claimKey(draft.claimCode),
+						tipId: draft.tipId,
+						claimer: mockIdentity.getPrincipal()
+					})
+				]);
 
 				// The whole point: the recovery secret gets written, so the sender can
 				// find this link again.
@@ -724,6 +740,91 @@ describe('tip.services', () => {
 
 				expect(warnSpy).toHaveBeenCalledOnce();
 			});
+		});
+	});
+
+	describe('claiming', () => {
+		const tipId = 'tip-to-claim';
+		const claimCode = 'claim-code-to-claim';
+		const details: TipDetails = {
+			amount: AMOUNT,
+			expires_at_ns: EXPIRES_AT_NS,
+			ledger_canister_id: Principal.fromText(LEDGER_ID),
+			message: []
+		};
+		const publicTip = (claimBySignature: [] | [boolean]): PublicTip => ({
+			amount: AMOUNT,
+			expires_at_ns: EXPIRES_AT_NS,
+			ledger_canister_id: Principal.fromText(LEDGER_ID),
+			claim_by_signature: claimBySignature
+		});
+
+		it('signs for the claimer, and never sends the code, when the tip takes a signature', async () => {
+			const tipSpy = vi.spyOn(backendApi, 'getTip').mockResolvedValue(publicTip([true]));
+			const detailsSpy = vi.spyOn(backendApi, 'getTipDetails').mockResolvedValue(details);
+			const claimSpy = vi.spyOn(backendApi, 'claimTip').mockResolvedValue({
+				amount: AMOUNT,
+				block_index: 1n,
+				ledger_canister_id: Principal.fromText(LEDGER_ID)
+			});
+
+			const { details: read, proof } = await loadTipDetails({
+				identity: mockIdentity,
+				tipId,
+				claimCode
+			});
+			await claimTip({ identity: mockIdentity, tipId, proof });
+
+			// Certified: which of the two goes out must not rest on one node's answer.
+			expect(tipSpy).toHaveBeenCalledExactlyOnceWith({
+				identity: mockIdentity,
+				tipId,
+				certified: true
+			});
+			expect(read).toEqual(details);
+
+			const signature = await signClaim({
+				key: await claimKey(claimCode),
+				tipId,
+				claimer: mockIdentity.getPrincipal()
+			});
+			const expected = {
+				identity: mockIdentity,
+				tip_id: tipId,
+				claim_code: '',
+				claim_signature: [signature]
+			};
+
+			expect(detailsSpy).toHaveBeenCalledExactlyOnceWith(expected);
+			expect(claimSpy).toHaveBeenCalledExactlyOnceWith(expected);
+		});
+
+		it.each([
+			{ backend: 'a tip made before claim keys', claimBySignature: [false] as [boolean] },
+			{ backend: 'a backend without claim keys', claimBySignature: [] as [] }
+		])('sends the code for $backend', async ({ claimBySignature }) => {
+			vi.spyOn(backendApi, 'getTip').mockResolvedValue(publicTip(claimBySignature));
+			const detailsSpy = vi.spyOn(backendApi, 'getTipDetails').mockResolvedValue(details);
+
+			const { proof } = await loadTipDetails({ identity: mockIdentity, tipId, claimCode });
+
+			expect(proof).toEqual({ claim_code: claimCode, claim_signature: [] });
+			expect(detailsSpy).toHaveBeenCalledExactlyOnceWith({
+				identity: mockIdentity,
+				tip_id: tipId,
+				claim_code: claimCode,
+				claim_signature: []
+			});
+		});
+
+		it('sends nothing about the link when the tip cannot be read', async () => {
+			vi.spyOn(backendApi, 'getTip').mockRejectedValue({ NotFound: null });
+			const detailsSpy = vi.spyOn(backendApi, 'getTipDetails');
+
+			await expect(loadTipDetails({ identity: mockIdentity, tipId, claimCode })).rejects.toEqual({
+				NotFound: null
+			});
+			expect(detailsSpy).not.toHaveBeenCalled();
 		});
 	});
 

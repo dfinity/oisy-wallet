@@ -532,10 +532,11 @@ export const createTip = async ({
 
 export const getTip = async ({
 	identity,
-	tipId
-}: CanisterApiFunctionParams<{ tipId: string }>): Promise<PublicTip> => {
+	tipId,
+	certified = false
+}: CanisterApiFunctionParams<{ tipId: string } & QueryParams>): Promise<PublicTip> => {
 	const { getTip } = await backendCanister({ identity });
-	return getTip(tipId);
+	return getTip({ tipId, certified });
 };
 
 export const getTipDetails = async ({

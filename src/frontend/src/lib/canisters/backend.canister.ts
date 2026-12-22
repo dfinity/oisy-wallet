@@ -896,8 +896,11 @@ export class BackendCanister extends Canister<BackendService> {
 
 	// Anonymous-callable, like `getPersonalNoteShare`: the recipient of a tip link
 	// has no OISY identity yet, which is the entire point of the feature.
-	getTip = async (tipId: string): Promise<PublicTip> => {
-		const { get_tip } = this.caller({ certified: false });
+	//
+	// Certified when the answer decides what a claim sends: whether a tip takes a
+	// signature or its code.
+	getTip = async ({ tipId, certified }: { tipId: string } & QueryParams): Promise<PublicTip> => {
+		const { get_tip } = this.caller({ certified });
 		const response = await get_tip(tipId);
 
 		if ('Ok' in response) {

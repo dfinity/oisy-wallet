@@ -53,7 +53,7 @@
 	import { toastsError } from '$lib/stores/toasts.store';
 	import { userProfileCreated } from '$lib/stores/user-profile.store';
 	import type { SaveCustomTokenWithKey } from '$lib/types/custom-token';
-	import type { PendingTipClaim, TipClaimOutcome } from '$lib/types/tip';
+	import type { PendingTipClaim, TipClaimOutcome, TipClaimProof } from '$lib/types/tip';
 	import { consoleWarn } from '$lib/utils/console.utils';
 	import { toCustomToken } from '$lib/utils/custom-token.utils';
 	import { formatToken } from '$lib/utils/format.utils';
@@ -404,7 +404,7 @@
 		tipId: string;
 		claimCode: string;
 	}): Promise<
-		| { details: TipDetails }
+		| { details: TipDetails; proof: TipClaimProof }
 		| {
 				failure: TipClaimOutcome;
 				limit: ReturnType<typeof tipRateLimit>;
@@ -412,7 +412,7 @@
 		  }
 	> => {
 		try {
-			return { details: await loadTipDetails(params) };
+			return await loadTipDetails(params);
 		} catch (err: unknown) {
 			// Logged, not swallowed. A silent catch here cost an afternoon: the screen
 			// said the tip was gone while the canister was answering fine, and there
@@ -451,7 +451,7 @@
 		claimState = 'claiming';
 
 		// Reading the review the recipient no longer has to confirm. It validates the
-		// code before anything moves, and it carries the sender's message, which is
+		// link before anything moves, and it carries the sender's message, which is
 		// revealed to whoever claimed and to nobody else.
 		const outcome = await loadDetails({ identity, tipId, claimCode });
 
@@ -472,14 +472,14 @@
 			return;
 		}
 
-		const { details } = outcome;
+		const { details, proof } = outcome;
 
 		// Started, not awaited: the label needs the ledger's decimals and symbol,
 		// and that lookup has no business delaying a payout.
 		const metadata = loadTokenMetadata(details.ledger_canister_id);
 
 		try {
-			const claimed = await claimTip({ identity, tipId, claimCode });
+			const claimed = await claimTip({ identity, tipId, proof });
 
 			// Not awaited before flipping to `received`. The payout has happened, and
 			// an unresponsive ledger metadata call would otherwise hold the modal on
