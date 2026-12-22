@@ -971,6 +971,10 @@ Saved connections belong to the identity that approved them. When a different id
 
 Requests are still handled **one at a time**: while a request from one dApp is under review, a request arriving from another is rejected with a "request skipped" notice. Session proposals are likewise reviewed one at a time — the user adds connections sequentially (scan/paste → review → approve, then repeat).
 
+The scanner's own reviews count too: while it shows a payment review, the token choice for a payment, a payment in progress or its outcome, or a connection review the user has not answered yet, a request is skipped with the same notice and the scanner stays as it is. Once the user has answered the connection review, a request that arrives before it closes opens as usual. Only the scan step, the scanner's info and the pairing-code form let a request open over the scanner.
+
+Approve on every WalletConnect review, the connection review included, stays disabled for one second after the review opens, so a tap meant for the screen before it does not confirm it. Reject can be pressed at once.
+
 ---
 
 ## Ethereum
