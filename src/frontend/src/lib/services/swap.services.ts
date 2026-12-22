@@ -2194,8 +2194,7 @@ export const fetchVeloraDeltaSwap = async ({
 		route: swapDetails.route,
 		wallet: userAddress,
 		amount: parsedSwapAmount,
-		permit,
-		feePercent: swapDetails.partner.feePercent
+		permit
 	});
 
 	// Hashed with OISY's own domain and types: the API's would let it choose what is signed.
@@ -2362,7 +2361,6 @@ export const fetchVeloraMarketSwap = async ({
 			slippageBasisPoints
 		}),
 		quotedAmount: BigInt(swapDetails.destAmount),
-		feePercent: swapDetails.partnerFee,
 		wallet: userAddress
 	});
 
