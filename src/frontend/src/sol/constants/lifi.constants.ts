@@ -322,6 +322,7 @@ export const LIFI_SOLANA_PROGRAM_ADDRESSES: SolAddress[] = [
 	'jupnw4B6Eqs7ft6rxpzYLJZYSnrpRgPcr589n5Kv4oc', // JupLend AMM, internal (no published label or IDL)
 	'BQEJZUB4CzoT6UhRffoCkqCyqQNrCPCSGHcPEmsdbEsX', // LemmingsFi
 	'MSwapi3WhNKMUGm9YrxGhypgUEt7wYQH3ZgG32XoWzH', // M Swap
+	'MNFSTqtC93rEfYHB6hF82sKdZpUDFWkViLByLd1k1Ms', // Manifest
 	'MEME4gfGe6itEpxgM1xaBVmiFF5XuCTc4oVXUE5w56F', // MemeFun
 	'MERLuDFBMmsHnsBPZw2sDQZHvXFMwp8EdjudcU2HKky', // Mercurial
 	'FUTARELBfJfQ8RDGhg1wdhddq1odMAJUePHFuBYfUxKq', // MetaDAO

@@ -37,10 +37,11 @@ export const SOLANA_ROUTER_PROGRAM_ADDRESSES: SolAddress[] = [
  * Sized from the calls ordinary swaps make: the runs of swaps built through Jupiter (Ultra and the
  * Swap API) and Raydium, and swaps made on chain through DFlow, OKX, Titan, Orca, Meteora and
  * pump.fun, measured on 2026-09-29. Applications where users keep balances of their own - lending,
- * derivatives, staking - are left out on purpose, since those balances are what the confirmation
- * is about. The list dates: routers keep adding venues, and a venue missing here asks for the
- * confirmation on every swap routed through it. Jupiter publishes the programs it routes through
- * (`/swap/v1/program-id-to-label`), which is the list to compare against.
+ * derivatives, staking, order books - are left out on purpose, since those balances are what the
+ * confirmation is about: an order placed in an order book trades the balance deposited there, and
+ * no balance change shows it. The list dates: routers keep adding venues, and a venue missing here
+ * asks for the confirmation on every swap routed through it. Jupiter publishes the programs it
+ * routes through (`/swap/v1/program-id-to-label`), which is the list to compare against.
  */
 export const SOLANA_KNOWN_PROGRAM_ADDRESSES: SolAddress[] = [
 	// What every transaction is made of.
@@ -93,9 +94,5 @@ export const SOLANA_KNOWN_PROGRAM_ADDRESSES: SolAddress[] = [
 	// Other pools.
 	'HpNfyc2Saw7RKkQd8nEL4khUcuPhQ7WwY1B2qjx8jxFq', // PancakeSwap
 	'REALQqNEomY6cQGZJUGwywTBD2UmDT32rZcNnfxQ5N2', // Byreal
-	'fUSioN9YKKSa3CUC2YUc4tPkHJ5Y6XW1yz8y6F7qWz9', // FusionAMM (DefiTuna)
-
-	// An order book. A withdrawal from it can only pay a token account of the signer, so it shows
-	// among the balance changes.
-	'MNFSTqtC93rEfYHB6hF82sKdZpUDFWkViLByLd1k1Ms' // Manifest
+	'fUSioN9YKKSa3CUC2YUc4tPkHJ5Y6XW1yz8y6F7qWz9' // FusionAMM (DefiTuna)
 ];
