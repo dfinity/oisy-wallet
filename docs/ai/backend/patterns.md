@@ -114,8 +114,8 @@ Public update / query handlers should declare the right guard:
 
 | Caller class                                  | Guard                                | Defined in                        |
 | --------------------------------------------- | ------------------------------------ | --------------------------------- |
-| Anonymous OK                                  | _none_                               | —                                 |
-| Authenticated, profile may not yet exist      | `caller_is_not_anonymous`            | `src/backend/src/utils/guards.rs` |
+| Anonymous OK                                  | `argument_fits`                      | `src/backend/src/utils/guards.rs` |
+| Authenticated, profile may not yet exist      | `caller_is_not_anonymous`            | same                              |
 | Authenticated, must have a registered profile | `caller_is_registered_user`          | same                              |
 | Controller-only (admin)                       | `caller_is_controller`               | same                              |
 | Allowed-callers list (admin / monitoring)     | `caller_is_allowed`                  | same                              |
@@ -130,6 +130,14 @@ guard (as `http_request` has).
 Apply with `#[update(guard = "caller_is_X")]` /
 `#[query(guard = "caller_is_X")]`. New guards live in
 `utils/guards.rs`.
+
+Every endpoint has a guard, and every guard starts with `argument_fits`
+(directly or through `caller_is_not_anonymous`). It refuses an argument above
+`MAX_INGRESS_ARG_BYTES` before the argument is decoded, for every caller:
+message inspection refuses such an argument only in ingress messages, and calls
+from other canisters skip it. The tests in
+[`lib.rs`](../../../src/backend/src/lib.rs) read the endpoint attributes and
+the guards and fail when an endpoint or a guard leaves the check out.
 
 ## Rate limits — a shared tier only behind the Internet Identity check
 
@@ -191,24 +199,25 @@ runs before that at no cost to the canister. It refuses, by the rules in
 [`shared::ingress`](../../../src/shared/src/ingress.rs):
 
 - the anonymous principal, except on `ANONYMOUS_METHODS`, the endpoints
-  without a guard;
+  without a caller guard;
 - every message to `QUERY_ONLY_METHODS`, queries that are only read as
   queries: inspection runs only for update calls. Each of them also has the
   `called_as_query` guard, for the calls from other canisters, and a unit
   test in `lib.rs` checks that it does;
 - an argument above `MAX_INGRESS_ARG_BYTES` (160 KiB), on any method.
 
-An endpoint without a guard goes into `ANONYMOUS_METHODS`. An endpoint whose
-valid requests can exceed the cap should take smaller requests (pages,
-batches): the frontend's `splitByBackendArgBytes` splits a batch until each
-call fits, so the largest valid item has to fit on its own, as the transaction
-and custom-token tests check. If an endpoint can't take smaller requests, raise
-the cap together with a test that encodes its largest valid request, as the
-contact test does.
+An endpoint whose only guard is `argument_fits` goes into `ANONYMOUS_METHODS`.
+An endpoint whose valid requests can exceed the cap should take smaller
+requests (pages, batches): the frontend's `splitByBackendArgBytes` splits a
+batch until each call fits, so the largest valid item has to fit on its own,
+as the transaction and custom-token tests check. If an endpoint can't take
+smaller requests, raise the cap together with a test that encodes its largest
+valid request, as the contact test does.
 
 Keep the guards: inspection runs on one node only and never for calls from
-other canisters. It doesn't check registration either, because that node may
-not yet have applied a user's sign-up.
+other canisters, so the guards check the argument size again
+([Guards on endpoints](#guards-on-endpoints)). Inspection doesn't check
+registration either, because that node may not have a user's sign-up yet.
 
 ## Endpoint shape
 
