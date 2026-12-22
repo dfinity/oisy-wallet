@@ -475,7 +475,7 @@ describe('btc wallet-connect.services', () => {
 				btcScript.compile([opcodes.OP_RETURN, Buffer.from(memo, 'ascii')])
 			);
 
-			expect(decoded.outputs[1]).toEqual({ address: undefined, data: { text: memo }, value: 0n });
+			expect(decoded.outputs[1]).toEqual({ address: undefined, data: { text: memo }, value: ZERO });
 			expect(decoded.undescribed).toBeFalsy();
 		});
 
@@ -487,7 +487,7 @@ describe('btc wallet-connect.services', () => {
 			expect(decoded.outputs[1]).toEqual({
 				address: undefined,
 				data: { hex: '5d0300ff01' },
-				value: 0n
+				value: ZERO
 			});
 			expect(decoded.undescribed).toBeFalsy();
 		});
@@ -513,7 +513,7 @@ describe('btc wallet-connect.services', () => {
 		it('flags an output that pays a bare public key as undescribed', () => {
 			const decoded = decodeWithOutput(btcScript.compile([pubkey, opcodes.OP_CHECKSIG]));
 
-			expect(decoded.outputs[1]).toEqual({ address: undefined, value: 0n });
+			expect(decoded.outputs[1]).toEqual({ address: undefined, value: ZERO });
 			expect(decoded.undescribed).toBeTruthy();
 		});
 	});

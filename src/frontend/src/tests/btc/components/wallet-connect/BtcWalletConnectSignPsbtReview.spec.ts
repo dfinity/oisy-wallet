@@ -1,5 +1,6 @@
 import BtcWalletConnectSignPsbtReview from '$btc/components/wallet-connect/BtcWalletConnectSignPsbtReview.svelte';
 import type { WalletConnectBtcDecodedPsbt } from '$btc/types/wallet-connect';
+import { ZERO } from '$lib/constants/app.constants';
 import { replacePlaceholders } from '$lib/utils/i18n.utils';
 import { mockBtcAddress } from '$tests/mocks/btc.mock';
 import en from '$tests/mocks/i18n.mock';
@@ -68,8 +69,8 @@ describe('BtcWalletConnectSignPsbtReview', () => {
 					...decoded,
 					outputs: [
 						{ address: mockBtcAddress, value: 9_000n },
-						{ address: undefined, data: { text: memo }, value: 0n },
-						{ address: undefined, data: { hex: '5d0300ff01' }, value: 0n }
+						{ address: undefined, data: { text: memo }, value: ZERO },
+						{ address: undefined, data: { hex: '5d0300ff01' }, value: ZERO }
 					]
 				}
 			}
