@@ -79,6 +79,12 @@ at the Bitcoin canister's id, and drives it through
 tip, refuse page tokens, and read which pages the backend asked for. Its
 pages hold 10 UTXOs, so a read of many pages needs few UTXOs.
 
+A test that has to call the backend as another canister does, for example
+because such calls skip message inspection, deploys
+`utils::relay_canister`. It passes each method it is given on to the backend,
+with the argument bytes as they are, and answers with the backend's reply or
+reject.
+
 When adding a new endpoint, add (or extend) an `*.rs` file matching the
 domain and exercise the endpoint via `pocket-ic` calls. Mirror the shape
 of an existing test in the same file — tooling, fixture loading, and

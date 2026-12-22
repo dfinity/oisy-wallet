@@ -61,7 +61,8 @@ vi.mock('$env/rest/near-intents.env', () => ({
 
 // The real implementation is covered against a captured 1Click response in
 // near-intents-quote.utils.spec.ts; here the quotes are fixtures with no genuine signature.
-vi.mock('$lib/utils/near-intents-quote.utils', () => ({
+vi.mock('$lib/utils/near-intents-quote.utils', async (importOriginal) => ({
+	...(await importOriginal()),
 	verifyNearIntentsQuoteSignature: vi.fn(),
 	findNearIntentsQuoteRequestMismatch: vi.fn(),
 	isNearIntentsQuoteExpired: vi.fn()
@@ -446,6 +447,37 @@ describe('near-intents.services', () => {
 			expect(result).toBeUndefined();
 		});
 
+		it.each([
+			{
+				side: 'source',
+				index: 0,
+				assetId: 'nep141:eth-0x2260fac5e5542a773aa44fbcfedf7c193bc2c599.omft.near'
+			},
+			{
+				side: 'destination',
+				index: 2,
+				assetId: 'nep141:eth-0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48.omft.near'
+			}
+		])(
+			'should request no quote when the token list names another asset for the $side token',
+			async ({ index, assetId }) => {
+				vi.mocked(nearIntentsApi.fetchNearIntentsTokens).mockResolvedValue(
+					mockNearIntentsTokens.map((token, i) => (i === index ? { ...token, assetId } : token))
+				);
+
+				const result = await fetchNearIntentsSwapQuote({
+					sourceToken,
+					destinationToken,
+					amount: 1_000_000n,
+					userAddress: mockEthAddress,
+					slippage
+				});
+
+				expect(result).toBeUndefined();
+				expect(nearIntentsApi.fetchNearIntentsQuote).not.toHaveBeenCalled();
+			}
+		);
+
 		describe('quote deadline per origin chain', () => {
 			const now = new Date('2026-03-16T00:00:00.000Z');
 
@@ -631,7 +663,7 @@ describe('near-intents.services', () => {
 
 				expect(nearIntentsApi.fetchNearIntentsQuote).toHaveBeenCalledWith(
 					expect.objectContaining({
-						originAsset: 'nep141:sol-EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v.omft.near',
+						originAsset: 'nep141:sol-5ce3bf3a31af18be40ba30f721101b4341690186.omft.near',
 						destinationAsset: 'nep141:eth-0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48.omft.near',
 						recipient: mockSolAddress,
 						refundTo: mockSolAddress

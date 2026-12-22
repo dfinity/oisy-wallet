@@ -28,8 +28,10 @@ import {
 	modalWalletConnectSend,
 	modalWalletConnectSign
 } from '$lib/derived/modal.derived';
+import { WizardStepsScanner } from '$lib/enums/wizard-steps';
 import { i18n } from '$lib/stores/i18n.store';
 import { modalStore } from '$lib/stores/modal.store';
+import { scannerStepStore } from '$lib/stores/scanner.store';
 import { toastsError, toastsShow } from '$lib/stores/toasts.store';
 import { walletConnectProposalStore as proposalStore } from '$lib/stores/wallet-connect.store';
 import type { OptionWalletConnectListener } from '$lib/types/wallet-connect';
@@ -69,6 +71,24 @@ export const onSessionDelete = ({
 	callback?.();
 };
 
+// The scanner's steps that hold nothing for the user to decide.
+const SCANNER_STEPS_WITHOUT_REVIEW: WizardStepsScanner[] = [
+	WizardStepsScanner.SCAN,
+	WizardStepsScanner.OISY_SCANNER_INFO,
+	WizardStepsScanner.WALLET_CONNECT_CONNECT
+];
+
+// The scanner holds reviews of its own: a payment and a connection to a dApp.
+const scannerReviewInProgress = (): boolean => {
+	if (!get(modalUniversalScannerOpen)) {
+		return false;
+	}
+
+	const step = get(scannerStepStore);
+
+	return nonNullish(step) && !SCANNER_STEPS_WITHOUT_REVIEW.includes(step);
+};
+
 export const onSessionRequest = async ({
 	listener,
 	sessionRequest
@@ -88,7 +108,8 @@ export const onSessionRequest = async ({
 	// A review the user has not answered yet is itself in progress. Letting a second request replace
 	// it would swap the summary under the user's cursor, so the decision they end up making would be
 	// about a transaction they never reviewed.
-	const reviewInProgress = get(modalWalletConnectSign) || get(modalWalletConnectSend);
+	const reviewInProgress =
+		get(modalWalletConnectSign) || get(modalWalletConnectSend) || scannerReviewInProgress();
 
 	if (otherModalInProgress || reviewInProgress) {
 		toastsError({
