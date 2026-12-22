@@ -726,7 +726,8 @@ const hasLedgerNamedHistory = ({
  * token, nor the other way round. Among the other tokens, the history of a ck or SNS token OISY
  * lists counts for all of them, with the ledger and index OISY lists for it. The history of any
  * other token counts only for sends of that token, and only when it comes from where its ledger
- * says; otherwise whoever controls the index could list a send the user never made.
+ * says; otherwise whoever controls the index could list a send the user never made. In every case
+ * only certified transactions count, the ones a subnet as a whole answered for, never a single node.
  */
 export const getIcKnownDestinations = ({
 	transactions,
@@ -767,7 +768,11 @@ export const getIcKnownDestinations = ({
 					hasNnsGovernedHistory(token) ||
 					(token.id === sendToken.id && hasLedgerNamedHistory({ token, ledgerIndexes })))
 			) {
-				(transactions?.[tokenId as TokenId] ?? []).forEach(({ data }) => {
+				(transactions?.[tokenId as TokenId] ?? []).forEach(({ data, certified }) => {
+					if (!certified) {
+						return;
+					}
+
 					if (
 						nonNullish(cyclesMintDepositAccountIdentifier) &&
 						data.to?.toLowerCase() === cyclesMintDepositAccountIdentifier
