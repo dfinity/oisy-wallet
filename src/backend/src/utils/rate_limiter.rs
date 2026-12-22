@@ -1,6 +1,7 @@
 use std::{
     cell::{Cell, RefCell},
     collections::{HashMap, VecDeque},
+    thread::LocalKey,
 };
 
 use candid::Principal;
@@ -93,6 +94,11 @@ thread_local! {
     /// together.
     pub(crate) static LIST_CUSTOM_TOKENS_RATE_LIMITER: RateLimiter =
         RateLimiter::new(120, 60 * 1_000_000_000);
+
+    /// Rate-limits `create_contact`, `update_contact` and `delete_contact` together: max 30 calls
+    /// per caller per minute. The wallet writes one contact per action of the user.
+    pub(crate) static CONTACT_WRITE_RATE_LIMITER: RateLimiter =
+        RateLimiter::new(30, 60 * 1_000_000_000);
 
     /// Rate-limits `set_personal_note`: max 30 calls per caller per minute.
     /// Generous — a single `set` covers both add and edit — while bounding write
@@ -437,6 +443,26 @@ impl RateLimiter {
     fn tracked_callers(&self) -> usize {
         self.calls.borrow().len()
     }
+}
+
+/// Traps when the caller has no calls left in `limiter`, and counts the call otherwise.
+///
+/// For endpoints without a rate-limit error in their interface. A refused call is not counted, so
+/// the trap takes nothing back. A call that is counted and then turned down must answer without a
+/// trap, which would take the count back.
+pub(crate) fn check_rate_limit(limiter: &'static LocalKey<RateLimiter>) {
+    let caller = msg_caller();
+    let now_ns = ic_cdk::api::time();
+    limiter.with(|limiter| {
+        if let Err(e) = limiter.check_only(caller, now_ns) {
+            ic_cdk::trap(format!(
+                "Rate limit reached: at most {} calls per {} seconds",
+                e.max_calls,
+                e.window_ns / 1_000_000_000
+            ));
+        }
+        limiter.record(caller, now_ns);
+    });
 }
 
 /// Which budget of a [`TieredRateLimiter`]'s shared tiers a call counts against.

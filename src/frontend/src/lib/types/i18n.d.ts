@@ -1787,6 +1787,8 @@ interface I18nWallet_connect {
 		psbt_outputs: string;
 		psbt_total_signed_inputs: string;
 		psbt_unknown_address: string;
+		psbt_output_data: string;
+		psbt_output_data_hex: string;
 		psbt_unknown_value: string;
 		psbt_fee_unknown: string;
 		psbt_signed_by_wallet: string;
@@ -1843,6 +1845,7 @@ interface I18nWallet_connect {
 		btc_psbt_input_not_owned: string;
 		btc_psbt_input_ambiguous: string;
 		btc_psbt_input_unverified: string;
+		btc_psbt_output_undescribed: string;
 		from_address_not_wallet: string;
 		unknown_destination: string;
 		cketh_deposit_refused: string;

@@ -213,11 +213,6 @@ export interface BtcGetFeePercentilesParams {
 	network: BitcoinNetwork;
 }
 
-export interface GetContactParams {
-	identity: Identity;
-	contactId: bigint;
-}
-
 export interface GetContactsPageParams {
 	identity: Identity;
 	after?: bigint;

@@ -1,5 +1,3 @@
-use std::thread::LocalKey;
-
 use ic_cdk::{
     api::{msg_caller, time},
     update,
@@ -17,29 +15,10 @@ use crate::{
     utils::{
         guards::caller_is_registered_user,
         rate_limiter::{
-            RateLimiter, CUSTOM_TOKEN_WRITE_RATE_LIMITER, LIST_CUSTOM_TOKENS_RATE_LIMITER,
+            check_rate_limit, CUSTOM_TOKEN_WRITE_RATE_LIMITER, LIST_CUSTOM_TOKENS_RATE_LIMITER,
         },
     },
 };
-
-/// Traps when the caller has no calls left in `limiter`.
-///
-/// A refused call is not counted, so the trap takes nothing back. A write that is counted and then
-/// turned down is answered with a reject instead ([`reply_or_reject`]), which keeps the count.
-fn check_rate_limit(limiter: &'static LocalKey<RateLimiter>) {
-    let caller = msg_caller();
-    let now_ns = time();
-    limiter.with(|limiter| {
-        if let Err(e) = limiter.check_only(caller, now_ns) {
-            ic_cdk::trap(format!(
-                "Rate limit reached: at most {} calls per {} seconds",
-                e.max_calls,
-                e.window_ns / 1_000_000_000
-            ));
-        }
-        limiter.record(caller, now_ns);
-    });
-}
 
 /// Answers a write made with `manual_reply = true`. When `result` is `Ok`, it sends what
 /// `#[update]` sends for a function without a return value (`encode_one(())`); otherwise it rejects

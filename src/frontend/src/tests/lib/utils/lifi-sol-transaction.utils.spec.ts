@@ -2076,6 +2076,11 @@ describe('lifi-sol-transaction.utils', () => {
 			expect(callsUnpinnedProgram([WHIRLPOOL])).toBeFalsy();
 		});
 
+		// Jupiter routes swaps through the Manifest order book, which the known list leaves out.
+		it('should leave out a venue pinned for LI.FI', () => {
+			expect(callsUnpinnedProgram(['MNFSTqtC93rEfYHB6hF82sKdZpUDFWkViLByLd1k1Ms'])).toBeFalsy();
+		});
+
 		it('should find a program neither known nor pinned beside a known one', () => {
 			expect(callsUnpinnedProgram([WHIRLPOOL, mockSolAddress2])).toBeTruthy();
 		});
