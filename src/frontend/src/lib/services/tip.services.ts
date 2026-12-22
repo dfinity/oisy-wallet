@@ -15,6 +15,7 @@ import { ProgressStepsTip } from '$lib/enums/progress-steps';
 import {
 	claimCodeHash,
 	claimKey,
+	claimPublicKey,
 	generateClaimCode,
 	generateTipId,
 	signClaim,
@@ -485,8 +486,6 @@ export const reserveTip = async ({
 
 	progress?.(ProgressStepsTip.CREATE);
 
-	const key = await claimKey(draft.claimCode);
-
 	try {
 		await createTipApi({
 			identity,
@@ -497,7 +496,7 @@ export const reserveTip = async ({
 			message: toNullable(message),
 			claim_code_hash: await claimCodeHash(draft.claimCode),
 			ii_delegation_chain: extractIIDelegationChain(identity),
-			claim_public_key: toNullable(key.getPublicKey().toRaw())
+			claim_public_key: toNullable(await claimPublicKey(draft.claimCode))
 		});
 	} catch (err: unknown) {
 		if (!isDuplicateTipId(err)) {
@@ -519,18 +518,16 @@ export const reserveTip = async ({
 		// create left a funded, claimable tip with no recovery secret and no way to
 		// find it again, while telling the sender the reservation had failed.
 		//
-		// Reading the tip back with this draft's claim key is what separates that
-		// from a genuine id collision: only the tip created from this draft answers
-		// to this key, so success here proves the stored tip is ours and the flow
-		// can continue. A collision answers `NotFound` and rethrows. Signed like a
-		// claim, so the code itself is not sent here either.
-		const stored = await getTipDetails({
+		// Reading the tip back with this draft's link is what separates that from a
+		// genuine id collision: only the tip created from this draft answers to its
+		// claim key or code, so success here proves the stored tip is ours and the
+		// flow can continue. A collision answers `NotFound` and rethrows. Read like a
+		// claim review, so a backend that stored the tip without its key still gets
+		// the code, and one that stored the key never does.
+		const { details: stored } = await loadTipDetails({
 			identity,
-			tip_id: draft.tipId,
-			claim_code: '',
-			claim_signature: [
-				await signClaim({ key, tipId: draft.tipId, claimer: identity.getPrincipal() })
-			]
+			tipId: draft.tipId,
+			claimCode: draft.claimCode
 		});
 
 		// Ours is not enough — it also has to be for the same thing. The draft is

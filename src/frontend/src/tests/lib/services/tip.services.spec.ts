@@ -501,6 +501,19 @@ describe('tip.services', () => {
 					...overrides
 				}) as Awaited<ReturnType<typeof backendApi.getTipDetails>>;
 
+			// What the certified `get_tip` says the backend stored: a key, unless a
+			// test says otherwise.
+			const storedPublicTip = (claimBySignature: [] | [boolean]): PublicTip => ({
+				amount: AMOUNT,
+				expires_at_ns: EXPIRES_AT_NS,
+				ledger_canister_id: Principal.fromText(LEDGER_ID),
+				claim_by_signature: claimBySignature
+			});
+
+			beforeEach(() => {
+				vi.spyOn(backendApi, 'getTip').mockResolvedValue(storedPublicTip([true]));
+			});
+
 			it('reconciles with the claim key and still returns the link', async () => {
 				vi.spyOn(icrcLedgerApi, 'approve').mockResolvedValue(1n);
 				vi.spyOn(backendApi, 'createTip').mockRejectedValue({ DuplicateTipId: null });
@@ -540,6 +553,45 @@ describe('tip.services', () => {
 
 				// The whole point: the recovery secret gets written, so the sender can
 				// find this link again.
+				expect(secretSpy).toHaveBeenCalledOnce();
+			});
+
+			// A frontend that is live before the backend has claim keys: the backend
+			// stored the tip without the key, so only the code reads it back.
+			it('reconciles with the code when the backend stored the tip without its key', async () => {
+				vi.spyOn(icrcLedgerApi, 'approve').mockResolvedValue(1n);
+				vi.spyOn(backendApi, 'createTip').mockRejectedValue({ DuplicateTipId: null });
+				const tipSpy = vi.spyOn(backendApi, 'getTip').mockResolvedValue(storedPublicTip([]));
+				const detailsSpy = vi.spyOn(backendApi, 'getTipDetails').mockResolvedValue(storedTip());
+				const secretSpy = vi.spyOn(backendApi, 'setTipSecret').mockResolvedValue(undefined);
+
+				const draft = newTipDraft();
+
+				await expect(
+					reserveTip({
+						identity: mockIdentity,
+						draft,
+						ledgerCanisterId: LEDGER_ID,
+						amount: AMOUNT,
+						fee: FEE,
+						expiresAtNs: EXPIRES_AT_NS
+					})
+				).resolves.toEqual({
+					link: expect.stringContaining(draft.claimCode),
+					secretStored: true
+				});
+
+				expect(tipSpy).toHaveBeenCalledExactlyOnceWith({
+					identity: mockIdentity,
+					tipId: draft.tipId,
+					certified: true
+				});
+				expect(detailsSpy).toHaveBeenCalledExactlyOnceWith({
+					identity: mockIdentity,
+					tip_id: draft.tipId,
+					claim_code: draft.claimCode,
+					claim_signature: []
+				});
 				expect(secretSpy).toHaveBeenCalledOnce();
 			});
 
