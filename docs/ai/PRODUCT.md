@@ -973,7 +973,7 @@ Requests are still handled **one at a time**: while a request from one dApp is u
 
 The scanner's own reviews count too: while it shows a payment review, the token choice for a payment, a payment in progress or its outcome, or a connection review the user has not answered yet, a request is skipped with the same notice and the scanner stays as it is. Once the user has answered the connection review, a request that arrives before it closes opens as usual. Only the scan step, the scanner's info and the pairing-code form let a request open over the scanner.
 
-Approve on every WalletConnect review, the connection review included, stays disabled for one second after the review opens, so a tap meant for the screen before it does not confirm it. Reject can be pressed at once.
+Approve on every WalletConnect review, the connection review included, stays disabled for one second after the review opens, so a tap meant for the screen before it does not confirm it. The second starts again whenever Approve appears or becomes usable later, for example once the review's details have loaded or a confirmation box is ticked, and when a new connection proposal replaces the one on screen. Reject can be pressed at once.
 
 ---
 

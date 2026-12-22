@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
 	import Button from '$lib/components/ui/Button.svelte';
 	import ButtonGroup from '$lib/components/ui/ButtonGroup.svelte';
 	import { WALLET_CONNECT_APPROVE_HOLD_MS } from '$lib/constants/wallet-connect.constants';
@@ -15,12 +14,18 @@
 
 	let { approve = true, approveDisabled = false, onApprove, onReject }: Props = $props();
 
+	// Approve can appear, or become usable, after the review has opened: once its content has loaded
+	// or a confirmation box is ticked. The hold starts again each time.
+	let approveAvailable = $derived(approve && !approveDisabled);
+
 	let held = $state(WALLET_CONNECT_APPROVE_HOLD_MS > 0);
 
-	onMount(() => {
-		if (!held) {
+	$effect(() => {
+		if (!approveAvailable || WALLET_CONNECT_APPROVE_HOLD_MS <= 0) {
 			return;
 		}
+
+		held = true;
 
 		const timer = setTimeout(() => (held = false), WALLET_CONNECT_APPROVE_HOLD_MS);
 

@@ -82,6 +82,60 @@ describe('WalletConnectActions', () => {
 			expect(getByRole('button', { name: en.core.text.approve })).toBeDisabled();
 		});
 
+		it('should hold Approve again when it is shown after the review opened', async () => {
+			const { getByRole, rerender } = render(WalletConnectActions, {
+				props: { ...props, approve: false }
+			});
+
+			await vi.advanceTimersByTimeAsync(holdMs);
+
+			await rerender({ ...props, approve: true });
+
+			expect(getByRole('button', { name: en.core.text.approve })).toBeDisabled();
+
+			await vi.advanceTimersByTimeAsync(holdMs - 1);
+			await tick();
+
+			expect(getByRole('button', { name: en.core.text.approve })).toBeDisabled();
+
+			await vi.advanceTimersByTimeAsync(1);
+			await tick();
+
+			expect(getByRole('button', { name: en.core.text.approve })).toBeEnabled();
+		});
+
+		it('should hold Approve again when the review stops disabling it', async () => {
+			const { getByRole, rerender } = render(WalletConnectActions, {
+				props: { ...props, approveDisabled: true }
+			});
+
+			await vi.advanceTimersByTimeAsync(holdMs * 2);
+
+			await rerender({ ...props, approveDisabled: false });
+
+			expect(getByRole('button', { name: en.core.text.approve })).toBeDisabled();
+
+			await vi.advanceTimersByTimeAsync(holdMs);
+			await tick();
+
+			expect(getByRole('button', { name: en.core.text.approve })).toBeEnabled();
+		});
+
+		it('should hold Approve again when it becomes usable a second time', async () => {
+			const { getByRole, rerender } = render(WalletConnectActions, { props });
+
+			await vi.advanceTimersByTimeAsync(holdMs);
+			await rerender({ ...props, approveDisabled: true });
+			await rerender({ ...props, approveDisabled: false });
+
+			expect(getByRole('button', { name: en.core.text.approve })).toBeDisabled();
+
+			await vi.advanceTimersByTimeAsync(holdMs);
+			await tick();
+
+			expect(getByRole('button', { name: en.core.text.approve })).toBeEnabled();
+		});
+
 		it('should let Reject be pressed while Approve is held', async () => {
 			const { getByRole } = render(WalletConnectActions, { props });
 
