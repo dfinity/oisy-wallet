@@ -5,8 +5,9 @@
 //! fee grows with the size of the message. Message inspection runs before that, on a single node
 //! and at no cost to the canister, so a message refused there costs the canister nothing. It
 //! refuses the anonymous principal calling a guarded method, which the guard would refuse anyway,
-//! and an argument above one cap for every method. The cap fits every valid request but a large
-//! batch, which the frontend sends in several calls that each fit.
+//! an update call to a query method that is only read as a query, and an argument above one cap
+//! for every method. The cap fits every valid request but a large batch, which the frontend sends
+//! in several calls that each fit.
 //!
 //! It does not check whether the caller is a registered user. Inspection may run on a node that
 //! has not yet applied the latest updates, so it would refuse some calls a user makes right after
@@ -38,6 +39,11 @@ pub const ANONYMOUS_METHODS: [&str; 6] = [
     "new_user_signups_allowed",
 ];
 
+/// Query methods that are only read as queries. Message inspection runs only for update calls,
+/// so it refuses every ingress message to them; their `called_as_query` guard refuses the calls
+/// from other canisters, which inspection never sees.
+pub const QUERY_ONLY_METHODS: [&str; 2] = ["get_contact", "get_contacts"];
+
 /// Whether a Candid argument of `arg_bytes` bytes is within [`MAX_INGRESS_ARG_BYTES`].
 #[must_use]
 pub fn arg_fits(arg_bytes: usize) -> bool {
@@ -49,14 +55,16 @@ pub fn arg_fits(arg_bytes: usize) -> bool {
 #[must_use]
 pub fn accepts_ingress(method: &str, caller: Principal, arg_bytes: usize) -> bool {
     let caller_accepted = caller != Principal::anonymous() || ANONYMOUS_METHODS.contains(&method);
-    caller_accepted && arg_fits(arg_bytes)
+    caller_accepted && !QUERY_ONLY_METHODS.contains(&method) && arg_fits(arg_bytes)
 }
 
 #[cfg(test)]
 mod tests {
     use candid::Principal;
 
-    use super::{accepts_ingress, arg_fits, ANONYMOUS_METHODS, MAX_INGRESS_ARG_BYTES};
+    use super::{
+        accepts_ingress, arg_fits, ANONYMOUS_METHODS, MAX_INGRESS_ARG_BYTES, QUERY_ONLY_METHODS,
+    };
 
     fn user() -> Principal {
         Principal::from_slice(&[1; 29])
@@ -110,6 +118,20 @@ mod tests {
         assert!(
             !accepts_ingress("get_tip", Principal::anonymous(), MAX_INGRESS_ARG_BYTES + 1),
             "The cap applies to the methods without a caller guard too."
+        );
+    }
+
+    #[test]
+    fn query_only_methods_are_refused_as_update_calls() {
+        for method in QUERY_ONLY_METHODS {
+            assert!(
+                !accepts_ingress(method, user(), 0),
+                "{method} is read as a query only, so an update call to it should be refused."
+            );
+        }
+        assert!(
+            accepts_ingress("get_contacts_page", user(), 0),
+            "The wallet reads contacts certified, through update calls."
         );
     }
 

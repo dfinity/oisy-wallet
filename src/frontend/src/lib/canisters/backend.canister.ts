@@ -561,16 +561,6 @@ export class BackendCanister extends Canister<BackendService> {
 	};
 
 	// Contact addresses can become send destinations, so contacts are always read certified.
-	getContact = async (id: bigint): Promise<Contact> => {
-		const { get_contact } = this.caller({ certified: true });
-		const response = await get_contact(id);
-
-		if ('Ok' in response) {
-			return response.Ok;
-		}
-		throw response.Err;
-	};
-
 	getContactsPage = async (after?: bigint): Promise<ContactsPage> => {
 		const { get_contacts_page } = this.caller({ certified: true });
 		const response = await get_contacts_page(toNullable(after));
