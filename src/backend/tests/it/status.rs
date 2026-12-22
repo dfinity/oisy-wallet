@@ -18,7 +18,7 @@ use shared::{
     },
 };
 
-use crate::utils::pocketic::{BackendBuilder, PicCanisterTrait};
+use crate::utils::pocketic::{BackendBuilder, PicCanisterTrait, REFUSED_BY_INSPECTION};
 
 /// Mirror of `crate::status::cache::CACHE_TTL_NS` (60s). Hardcoded here to keep this test crate
 /// independent of the canister-internal module.
@@ -245,7 +245,8 @@ fn http_request_refuses_update_calls() {
     let pic_setup = BackendBuilder::default().deploy();
 
     for path in ["/status", "/metrics", "/does-not-exist"] {
-        // Not the anonymous principal: message inspection refuses that one before the guard runs.
+        // Message inspection refuses it before the guard runs; the guard refuses the calls from
+        // other canisters.
         let response = pic_setup.update::<HttpResponse>(
             Principal::from_slice(&[1; 29]),
             "http_request",
@@ -254,7 +255,7 @@ fn http_request_refuses_update_calls() {
         assert!(
             response
                 .as_ref()
-                .is_err_and(|e| e.contains("This method can only be called as a query.")),
+                .is_err_and(|e| e.contains(REFUSED_BY_INSPECTION)),
             "an update call to {path} must be refused, got: {response:?}"
         );
     }

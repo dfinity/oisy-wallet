@@ -1,11 +1,15 @@
 //! Message inspection refuses, before the canister pays to accept them, ingress messages from the
-//! anonymous principal to a guarded method and ingress messages with an argument above
-//! `MAX_INGRESS_ARG_BYTES`.
+//! anonymous principal to a guarded method, ingress messages to `QUERY_ONLY_METHODS` and ingress
+//! messages with an argument above `MAX_INGRESS_ARG_BYTES`.
 
 use candid::{encode_one, Principal};
 use pocket_ic::{ErrorCode, RejectResponse};
 use pretty_assertions::assert_eq;
-use shared::ingress::MAX_INGRESS_ARG_BYTES;
+use serde_bytes::ByteBuf;
+use shared::{
+    http::HttpRequest,
+    ingress::{MAX_INGRESS_ARG_BYTES, QUERY_ONLY_METHODS},
+};
 
 use crate::utils::pocketic::{setup, PicBackend, PicCanisterTrait};
 
@@ -125,4 +129,45 @@ fn refused_ingress_costs_the_canister_nothing() {
         spent, 0,
         "Twenty refused ingress messages should cost the canister nothing, but cost {spent} cycles."
     );
+}
+
+/// An argument `method` answers as a query.
+fn query_only_arg(method: &str) -> Vec<u8> {
+    if method == "http_request" {
+        encode_one(HttpRequest {
+            method: "GET".to_string(),
+            url: "/status".to_string(),
+            headers: vec![],
+            body: ByteBuf::new(),
+        })
+    } else {
+        encode_one(())
+    }
+    .unwrap()
+}
+
+#[test]
+fn update_calls_to_query_only_methods_are_refused_at_no_cost() {
+    let pic_setup = setup();
+    let caller = registered_user(&pic_setup);
+
+    for method in QUERY_ONLY_METHODS {
+        let arg = query_only_arg(method);
+
+        let balance_before = pic_setup.pic.cycle_balance(pic_setup.canister_id);
+        let update = update_raw(&pic_setup, caller, method, arg.clone());
+        assert!(refused_by_inspection(&update), "{method}: {update:?}");
+        let spent =
+            balance_before.saturating_sub(pic_setup.pic.cycle_balance(pic_setup.canister_id));
+        assert_eq!(
+            spent, 0,
+            "{method}: the refused update call cost {spent} cycles."
+        );
+
+        // As a query, it is answered.
+        let query = pic_setup
+            .pic
+            .query_call(pic_setup.canister_id, caller, method, arg);
+        assert!(query.is_ok(), "{method}: {query:?}");
+    }
 }
