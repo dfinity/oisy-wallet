@@ -3576,6 +3576,9 @@ export interface _SERVICE {
 	 * Returns the caller's active-share count (drives the client-side "at cap"
 	 * gate). Mirrors `get_personal_notes_count`.
 	 *
+	 * Refuses update calls (see [`called_as_query`]): the app reads it as a query
+	 * only.
+	 *
 	 * # Errors
 	 * Errors are enumerated by `PersonalNoteShareError`.
 	 */
@@ -3583,12 +3586,18 @@ export interface _SERVICE {
 	/**
 	 * Returns all of the caller's (encrypted) personal notes, decrypted client-side.
 	 *
+	 * Refuses update calls (see [`called_as_query`]): the app reads it as a query
+	 * only.
+	 *
 	 * # Errors
 	 * Errors are enumerated by `PersonalNoteError`.
 	 */
 	get_personal_notes: ActorMethod<[], GetPersonalNotesResult>;
 	/**
 	 * Returns the caller's total note count (drives the client-side capacity gate).
+	 *
+	 * Refuses update calls (see [`called_as_query`]): the app reads it as a query
+	 * only.
 	 *
 	 * # Errors
 	 * Errors are enumerated by `PersonalNoteError`.
@@ -3698,6 +3707,8 @@ export interface _SERVICE {
 	 * # Returns
 	 * - `Ok(Vec<AgreementHistoryEntry>)` — the chronological audit trail.
 	 *
+	 * Refuses update calls (see [`called_as_query`]): nothing reads it certified.
+	 *
 	 * # Errors
 	 * - `Err(UserNotFound)` if no history exists and the user has no profile.
 	 */
@@ -3728,6 +3739,9 @@ export interface _SERVICE {
 	 * # Returns
 	 * - `Ok(true)` if a user profile exists for the caller.
 	 * - `Ok(false)` if no user profile exists for the caller.
+	 *
+	 * Refuses update calls (see [`called_as_query`]): nothing reads it certified.
+	 *
 	 * # Errors
 	 * Does not return any error
 	 */
