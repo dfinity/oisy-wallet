@@ -439,13 +439,15 @@
 		return read;
 	};
 
-	$effect(() => {
-		// Not read yet, or a multiplier read longer ago than a balance load would read it again.
-		const unread = statedErc20Tokens.filter(({ id }) => {
-			const held = $erc20ScaledUiAmountStore[id];
+	// Not read yet, or a multiplier read longer ago than a balance load would read it again.
+	const needsScaledUiAmountRead = ({ id }: (typeof statedErc20Tokens)[number]): boolean => {
+		const held = $erc20ScaledUiAmountStore[id];
 
-			return held === undefined || (held !== null && !isErc20ScaledUiAmountFresh({ tokenId: id }));
-		});
+		return held === undefined || (held !== null && !isErc20ScaledUiAmountFresh({ tokenId: id }));
+	};
+
+	$effect(() => {
+		const unread = statedErc20Tokens.filter(needsScaledUiAmountRead);
 
 		// Every read the store takes notifies it, also one finding the same multiplier: a read that
 		// succeeds, this review's own or a balance load's, ends here.
@@ -459,11 +461,19 @@
 
 		let current = true;
 
-		Promise.all(unread.map(readScaledUiAmount)).catch(() => {
-			if (current) {
-				scaledUiAmountsFailed = true;
-			}
-		});
+		Promise.all(unread.map(readScaledUiAmount))
+			.then(() => {
+				// A read slower than the refresh interval stores a multiplier already too old: its store
+				// update reran this effect while it was pending, so no later run checks it again.
+				if (current && unread.some(needsScaledUiAmountRead)) {
+					scaledUiAmountsFailed = true;
+				}
+			})
+			.catch(() => {
+				if (current) {
+					scaledUiAmountsFailed = true;
+				}
+			});
 
 		return () => {
 			current = false;
