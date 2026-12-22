@@ -88,6 +88,28 @@ describe('BtcWalletConnectSignPsbtReview', () => {
 		expect(getByRole('button', { name: en.core.text.approve })).toBeInTheDocument();
 	});
 
+	it('keeps every space of the text an OP_RETURN output carries', () => {
+		const memo = 'pay:alice  bob ';
+
+		const { container } = render(BtcWalletConnectSignPsbtReview, {
+			props: {
+				...props,
+				decoded: {
+					...decoded,
+					outputs: [{ address: undefined, data: { text: memo }, value: ZERO }]
+				}
+			}
+		});
+
+		const output = Array.from(container.querySelectorAll('output')).find(
+			({ textContent }) =>
+				textContent ===
+				replacePlaceholders(en.wallet_connect.text.psbt_output_data, { $data: memo })
+		);
+
+		expect(output).toHaveClass('whitespace-pre-wrap');
+	});
+
 	it('only offers to reject a request with an output it cannot name, and says why', () => {
 		const { getByRole, getByText, queryByRole, queryByText } = render(
 			BtcWalletConnectSignPsbtReview,

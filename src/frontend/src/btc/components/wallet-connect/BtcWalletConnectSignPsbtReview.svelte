@@ -104,7 +104,7 @@
 		<ul class="mb-4 list-none p-0">
 			{#each decoded.outputs as output, index (index)}
 				<li class="mb-1 break-all">
-					<output>{outputRecipient(output)}</output>
+					<output class="whitespace-pre-wrap">{outputRecipient(output)}</output>
 					— {formatBtc(output.value)}
 				</li>
 			{/each}
