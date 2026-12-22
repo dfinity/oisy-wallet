@@ -1,6 +1,8 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import Button from '$lib/components/ui/Button.svelte';
 	import ButtonGroup from '$lib/components/ui/ButtonGroup.svelte';
+	import { WALLET_CONNECT_APPROVE_HOLD_MS } from '$lib/constants/wallet-connect.constants';
 	import { isBusy } from '$lib/derived/busy.derived';
 	import { i18n } from '$lib/stores/i18n.store';
 
@@ -12,13 +14,25 @@
 	}
 
 	let { approve = true, approveDisabled = false, onApprove, onReject }: Props = $props();
+
+	let held = $state(WALLET_CONNECT_APPROVE_HOLD_MS > 0);
+
+	onMount(() => {
+		if (!held) {
+			return;
+		}
+
+		const timer = setTimeout(() => (held = false), WALLET_CONNECT_APPROVE_HOLD_MS);
+
+		return () => clearTimeout(timer);
+	});
 </script>
 
 <ButtonGroup>
 	<Button colorStyle="error" disabled={$isBusy} onclick={onReject}>{$i18n.core.text.reject}</Button>
 
 	{#if approve}
-		<Button colorStyle="success" disabled={$isBusy || approveDisabled} onclick={onApprove}>
+		<Button colorStyle="success" disabled={$isBusy || approveDisabled || held} onclick={onApprove}>
 			{$i18n.core.text.approve}
 		</Button>
 	{/if}
