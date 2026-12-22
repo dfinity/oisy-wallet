@@ -9,6 +9,10 @@ export const WALLET_CONNECT_METADATA: WalletKitTypes.Metadata = {
 	icons: [OISY_ICON]
 };
 
+// How long Approve takes no tap after a review opens. A review can open under a tap aimed at the
+// screen before it.
+export const WALLET_CONNECT_APPROVE_HOLD_MS = 1_000 as number;
+
 export const UNEXPECTED_ERROR: ErrorResponse = {
 	code: 20001,
 	message: 'Unexpected error.'
