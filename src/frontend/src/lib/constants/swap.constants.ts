@@ -219,8 +219,10 @@ export const NEAR_INTENTS_ASSET_ID_CHAINS: Record<string, string> = {
 };
 
 // Solana tokens whose 1Click id names the mint only through a hash, so the id cannot be derived
-// from the mint; keyed by mint, as 1Click listed them on 2026-12-22. A Solana token missing here
-// and without a `1cs_v1:sol:spl:<mint>` id gets no NEAR Intents offer.
+// from the mint; keyed by mint, as 1Click listed them on 2026-12-22. Source: 1Click's token list
+// (`GET https://1click.chaindefuser.com/v0/tokens`), each entry with `blockchain: "sol"`, the mint
+// as `contractAddress` and an `assetId` of the form `nep141:sol-<hash>`. A Solana token missing
+// here and without a `1cs_v1:sol:spl:<mint>` id gets no NEAR Intents offer.
 export const NEAR_INTENTS_SOLANA_ASSET_IDS: Record<string, string> = {
 	EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm:
 		'nep141:sol-b9c68f94ec8fd160137af8cdfe5e61cd68e2afba.omft.near', // $WIF
