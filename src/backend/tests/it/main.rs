@@ -1,6 +1,7 @@
 mod active_user_transactions;
 mod agreements;
 mod api_doc;
+mod argument_size;
 mod bitcoin;
 mod bitcoin_utxo_reads;
 mod canister_status;
