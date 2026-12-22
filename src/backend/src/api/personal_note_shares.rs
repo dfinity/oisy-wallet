@@ -10,7 +10,7 @@ use shared::types::{
 use crate::{
     personal_notes::share::service,
     utils::{
-        guards::{caller_is_not_anonymous, caller_is_registered_user},
+        guards::{called_as_query, caller_is_not_anonymous, caller_is_registered_user},
         rate_limiter::{self, CREATE_PERSONAL_NOTE_SHARE_RATE_LIMITER},
     },
 };
@@ -74,9 +74,12 @@ pub fn consume_personal_note_share(token: String) -> ConsumePersonalNoteShareRes
 /// Returns the caller's active-share count (drives the client-side "at cap"
 /// gate). Mirrors `get_personal_notes_count`.
 ///
+/// Refuses update calls (see [`called_as_query`]): the app reads it as a query
+/// only.
+///
 /// # Errors
 /// Errors are enumerated by `PersonalNoteShareError`.
-#[query(guard = "caller_is_not_anonymous")]
+#[query(guard = "called_as_query", guard = "caller_is_not_anonymous")]
 #[must_use]
 pub fn get_personal_note_shares_count() -> GetPersonalNoteSharesCountResult {
     service::get_personal_note_shares_count().into()
