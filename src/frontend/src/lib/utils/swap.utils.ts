@@ -1,3 +1,4 @@
+import { isBitcoinToken } from '$btc/utils/token.utils';
 import type {
 	ICTokenReply,
 	SwapAmountsReply,
@@ -7,6 +8,7 @@ import type {
 import type { ErcFungibleToken } from '$eth/types/erc-fungible';
 import { isTokenErc20 } from '$eth/utils/erc20.utils';
 import { isDefaultEthereumToken } from '$eth/utils/eth.utils';
+import { isTokenEthereumNative } from '$eth/utils/native-token.utils';
 import type { IcToken } from '$icp/types/ic-token';
 import type { IcTokenToggleable } from '$icp/types/ic-token-toggleable';
 import { isIcToken } from '$icp/validation/ic-token.validation';
@@ -67,6 +69,8 @@ import { isTokenToggleable } from '$lib/utils/token-toggleable.utils';
 import { getTokenDisplaySymbol, mapTokenUi } from '$lib/utils/token.utils';
 import { findToken, sortTokens } from '$lib/utils/tokens.utils';
 import { isTokenSpl } from '$sol/utils/spl.utils';
+import { isTokenSolanaNative } from '$sol/utils/token.utils';
+import { isTokenXrpNative } from '$xrp/utils/token.utils';
 import { isNullish, nonNullish } from '@dfinity/utils';
 import type { OptimalRate } from '@velora-dex/sdk';
 
@@ -356,6 +360,17 @@ const nearIntentsAssetIdsOfToken = ({
 			`1cs_v1:${blockchain}:spl:${token.address}`,
 			...(nonNullish(hashedId) ? [hashedId] : [])
 		];
+	}
+
+	// Only a native coin is named by its chain alone; any other standard (an ERC-4626 vault share,
+	// for example) gets no id.
+	if (
+		!isTokenEthereumNative(token) &&
+		!isTokenSolanaNative(token) &&
+		!isBitcoinToken(token) &&
+		!isTokenXrpNative(token)
+	) {
+		return [];
 	}
 
 	return [

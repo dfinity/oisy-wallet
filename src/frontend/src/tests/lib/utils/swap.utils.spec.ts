@@ -19,6 +19,7 @@ import { USDC_TOKEN as ARBITRUM_USDC_TOKEN } from '$env/tokens/tokens-evm/tokens
 import { ARBITRUM_ETH_TOKEN } from '$env/tokens/tokens-evm/tokens-arbitrum/tokens.eth.env';
 import { CBBTC_TOKEN } from '$env/tokens/tokens-evm/tokens-base/tokens-erc20/tokens.cbbtc.env';
 import { USDC_TOKEN as BASE_USDC_TOKEN } from '$env/tokens/tokens-evm/tokens-base/tokens-erc20/tokens.usdc.env';
+import { BAUTOPILOT_USDC_TOKEN } from '$env/tokens/tokens-evm/tokens-base/tokens-erc4626/tokens.bautopilot_usdc.env';
 import { BASE_ETH_TOKEN } from '$env/tokens/tokens-evm/tokens-base/tokens.eth.env';
 import { USDC_TOKEN as BSC_USDC_TOKEN } from '$env/tokens/tokens-evm/tokens-bsc/tokens-bep20/tokens.usdc.env';
 import { USDC_TOKEN as POLYGON_USDC_TOKEN } from '$env/tokens/tokens-evm/tokens-polygon/tokens-erc20/tokens.usdc.env';
@@ -1239,6 +1240,23 @@ describe('swap utils', () => {
 					findNearIntentsAsset({
 						tokens: [{ ...baseUsdc, contractAddress: null, assetId: 'nep141:base.omft.near' }],
 						token: BASE_USDC_TOKEN,
+						blockchain: 'base'
+					})
+				).toBeUndefined();
+			});
+
+			it('should not find an ERC-4626 vault share through a native entry with its symbol', () => {
+				expect(
+					findNearIntentsAsset({
+						tokens: [
+							{
+								...baseUsdc,
+								symbol: BAUTOPILOT_USDC_TOKEN.symbol,
+								contractAddress: null,
+								assetId: 'nep141:base.omft.near'
+							}
+						],
+						token: BAUTOPILOT_USDC_TOKEN,
 						blockchain: 'base'
 					})
 				).toBeUndefined();
