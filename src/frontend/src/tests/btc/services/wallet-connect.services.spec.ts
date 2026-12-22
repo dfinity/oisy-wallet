@@ -389,6 +389,66 @@ describe('btc wallet-connect.services', () => {
 		expect(decoded.unverified).toBeFalsy();
 	});
 
+	describe('Taproot', () => {
+		// BIP-350 test vector: the address and the output script that pays it.
+		const taprootAddress = 'bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0';
+		const taprootScript = Buffer.from(
+			'512079be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798',
+			'hex'
+		);
+
+		const { address: mainnetWalletAddress, output: mainnetWalletScript } = payments.p2wpkh({
+			pubkey,
+			network: networks.bitcoin
+		});
+
+		const buildMainnetRequest = (psbt: Psbt): WalletKitTypes.SessionRequest =>
+			({
+				params: {
+					chainId: BIP122_MAINNET_CHAIN_ID,
+					request: { method: 'signPsbt', params: { psbt: psbt.toBase64(), broadcast: false } }
+				}
+			}) as unknown as WalletKitTypes.SessionRequest;
+
+		it('names a Taproot output by its address', () => {
+			const psbt = new Psbt({ network: networks.bitcoin });
+			psbt.addInput({
+				hash: FIRST_TXID,
+				index: 0,
+				witnessUtxo: { script: mainnetWalletScript as Buffer, value: 100_000 }
+			});
+			psbt.addOutput({ script: taprootScript, value: 98_000 });
+
+			const decoded = decodePsbt({
+				request: buildMainnetRequest(psbt),
+				address: mainnetWalletAddress,
+				walletUtxos: [walletUtxo({ txid: FIRST_TXID, value: 100_000n })]
+			});
+
+			expect(decoded.outputs).toEqual([{ address: taprootAddress, value: 98_000n }]);
+			expect(decoded.fee).toBe(2_000n);
+		});
+
+		it('names a Taproot input of another address by its address', () => {
+			const prevTx = buildPrevTx({ script: taprootScript, value: 50_000 });
+
+			const psbt = new Psbt({ network: networks.bitcoin });
+			psbt.addInput({ hash: prevTx.getId(), index: 0, nonWitnessUtxo: prevTx.toBuffer() });
+			psbt.addOutput({ script: mainnetWalletScript as Buffer, value: 49_000 });
+
+			const decoded = decodePsbt({
+				request: buildMainnetRequest(psbt),
+				address: mainnetWalletAddress,
+				walletUtxos: []
+			});
+
+			expect(decoded.inputs).toEqual([
+				{ address: taprootAddress, value: 50_000n, signedByWallet: false }
+			]);
+			expect(decoded.unverified).toBeFalsy();
+		});
+	});
+
 	it('decodes an input stating the same previous output in witnessUtxo and nonWitnessUtxo', () => {
 		const request = buildRequest({
 			psbt: buildPsbtWithBothUtxos({
@@ -1063,6 +1123,43 @@ describe('btc wallet-connect.services', () => {
 			expect(mockListener.rejectRequest).not.toHaveBeenCalled();
 			expect(signerApi.signBtcPrehash).toHaveBeenCalledOnce();
 			expect(progress).toHaveBeenCalledWith(ProgressStepsSign.DONE);
+		});
+
+		it('signs a request paying a Taproot address', async () => {
+			const { address: mainnetAddress, output: ownScript } = payments.p2wpkh({
+				pubkey: signerPubkey,
+				network: networks.bitcoin
+			});
+
+			const psbt = new Psbt({ network: networks.bitcoin });
+			psbt.addInput({
+				hash: FIRST_TXID,
+				index: 0,
+				witnessUtxo: { script: ownScript as Buffer, value: 100_000 }
+			});
+			psbt.addOutput({
+				script: Buffer.from(
+					'512079be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798',
+					'hex'
+				),
+				value: 90_000
+			});
+
+			const result = await signPsbt({
+				listener: mockListener,
+				request: buildSignRequest({
+					chainId: mainnetChainId,
+					params: { psbt: psbt.toBase64(), broadcast: false }
+				}),
+				address: mainnetAddress,
+				modalNext,
+				progress,
+				identity: mockIdentity
+			});
+
+			expect(result).toEqual({ success: true });
+			expect(mockListener.rejectRequest).not.toHaveBeenCalled();
+			expect(signerApi.signBtcPrehash).toHaveBeenCalledOnce();
 		});
 
 		it('signs a request whose witnessUtxo and nonWitnessUtxo state the same previous output', async () => {

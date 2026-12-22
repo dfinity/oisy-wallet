@@ -39,7 +39,14 @@ import { replacePlaceholders } from '$lib/utils/i18n.utils';
 import { fromNullable, isNullish, nonNullish } from '@dfinity/utils';
 import type { BitcoinDid } from '@icp-sdk/canisters/ckbtc';
 import type { WalletKitTypes } from '@reown/walletkit';
-import { address as btcAddressLib, networks, payments, Psbt, type Network } from 'bitcoinjs-lib';
+import {
+	address as btcAddressLib,
+	networks,
+	opcodes,
+	payments,
+	Psbt,
+	type Network
+} from 'bitcoinjs-lib';
 import { get } from 'svelte/store';
 
 type WalletConnectSignMessageParams = WalletConnectExecuteParams & {
@@ -319,6 +326,10 @@ const isAddressOfKey = ({
 	network: Network;
 }): boolean => payments.p2wpkh({ pubkey: Buffer.from(publicKey), network }).address === address;
 
+// `OP_1` followed by a push of a 32-byte witness program.
+const isP2trScript = (script: Uint8Array): boolean =>
+	script.length === 34 && script[0] === opcodes.OP_1 && script[1] === 32;
+
 const safeOutputAddress = ({
 	script,
 	network
@@ -326,10 +337,16 @@ const safeOutputAddress = ({
 	script: Uint8Array;
 	network: Network;
 }): string | undefined => {
+	// bitcoinjs-lib names a Taproot output through `payments.p2tr`, which throws without `initEccLib`,
+	// and the frontend has no ECC library. Encoding the witness program as an address needs none.
+	if (isP2trScript(script)) {
+		return btcAddressLib.toBech32(Buffer.from(script.subarray(2)), 1, network.bech32);
+	}
+
 	try {
 		return btcAddressLib.fromOutputScript(Buffer.from(script), network);
 	} catch (_: unknown) {
-		// Non-standard / unparsable scripts (e.g. OP_RETURN) have no address representation.
+		// Scripts with no address form, such as a bare public key or `OP_RETURN` data.
 	}
 };
 
