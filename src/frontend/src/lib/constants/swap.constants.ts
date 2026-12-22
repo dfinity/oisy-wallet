@@ -204,6 +204,62 @@ export const NEAR_INTENTS_BLOCKCHAIN_MAP: Record<NetworkId, string> = {
 	[XRP_MAINNET_NETWORK_ID]: 'xrp'
 };
 
+// The chain name 1Click's asset ids carry, keyed by the blockchain codes above: only BNB Chain is
+// named differently there (`nep141:bnb-0x….omdep.near`).
+export const NEAR_INTENTS_ASSET_ID_CHAINS: Record<string, string> = {
+	eth: 'eth',
+	arb: 'arb',
+	base: 'base',
+	bsc: 'bnb',
+	pol: 'pol',
+	hood: 'hood',
+	sol: 'sol',
+	btc: 'btc',
+	xrp: 'xrp'
+};
+
+// Solana tokens whose 1Click id names the mint only through a hash, so the id cannot be derived
+// from the mint; keyed by mint, as 1Click listed them on 2026-12-22. Source: 1Click's token list
+// (`GET https://1click.chaindefuser.com/v0/tokens`), each entry with `blockchain: "sol"`, the mint
+// as `contractAddress` and an `assetId` of the form `nep141:sol-<hash>`. A Solana token missing
+// here and without a `1cs_v1:sol:spl:<mint>` id gets no NEAR Intents offer.
+export const NEAR_INTENTS_SOLANA_ASSET_IDS: Record<string, string> = {
+	EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm:
+		'nep141:sol-b9c68f94ec8fd160137af8cdfe5e61cd68e2afba.omft.near', // $WIF
+	ukHH6c7mMyiWCf1b9pnWe25TSpkDDt3H5pQZgZ74J82:
+		'nep141:sol-57d087fd8c460f612f8701f5499ad8b2eec5ab68.omft.near', // BOME
+	'6p6xgHyF7AeE6TZkSmFsko444wqoP15icUSqi2jfGiPN':
+		'nep141:sol-c58e6539c2f2e097c251f8edf11f9c03e581f8d4.omft.near', // TRUMP
+	'2zMMhcVQEXDtdE6vsFS7S7D5oUodfJHE8vd1gnBouauv':
+		'nep141:sol-0xaad74c68eecfc9f8c5bdcea614f6167048c795ef.omdep.near', // PENGU
+	USD1ttGY1N17NEEHLmELoaybftRBUSErhqYiQzvEmuB:
+		'nep141:sol-0x936420c6ae310eb29511d139991654f922456fbe.omdep.near', // USD1
+	Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB:
+		'nep141:sol-c800a4bd850783ccb82c2b2c7e84175443606352.omft.near', // USDT
+	CtzPWv73Sn1dMGVU3ZtLv9yWSyUAanBni19YWDaznnkn:
+		'nep141:sol-91914f13d3b54f8126a2824d71632d4b078d7403.omft.near', // xBTC
+	EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v:
+		'nep141:sol-5ce3bf3a31af18be40ba30f721101b4341690186.omft.near', // USDC
+	'2Dyzu65QA9zdX1UeE7Gx71k7fiwyUK6sZdrvJ7auq5wm':
+		'nep141:sol-df27d7abcc1c656d4ac3b1399bbfbba1994e6d8c.omft.near', // TURBO
+	AXCp86262ZPfpcV9bmtmtnzmJSL5sD99mCVJD4GR9vS:
+		'nep141:sol-1f00bb36e75cfc8e1274c1507cc3054f5b3f3ce1.omft.near', // PUBLIC
+	J3NKxxXZcnNiMjKw9hYb2K4LUxgwB6t1FtPtQVsv3KFr:
+		'nep141:sol-c634d063ceff771aff0c972ec396fd915a6bbd0e.omft.near', // SPX
+	'3tMdx4g4grCgqHjELqALfTPnZnG1BLwsPntD3tGREgvp':
+		'nep141:sol-2dc7b64e5dd3c717fc85abaf51cdcd4b18687f09.omft.near', // sUSDC
+	'5EBsGgVTubrd7ShJgE89k6nC2bnLzqGCjXb2ejrhtdBK':
+		'nep141:sol-0xa69aa1bcb03a369e338156a8718ad60271145803.omdep.near', // kV-gtSOLb
+	FUAfBo2jgks6gB4Z4LfZkqSZgzNucisEHqnNebaRxM1P:
+		'nep141:sol-d600e625449a4d9380eaf5e3265e54c90d34e260.omft.near', // MELANIA
+	EJZJpNa4tDZ3kYdcRZgaAtaKm3fLJ5akmyPkCaKmfWvd:
+		'nep141:sol-bb27241c87aa401cc963c360c175dd7ca7035873.omft.near', // LOUD
+	'6UtY9iTZMQQ5QZVrbzFnNaJntV7oySm9k97mvwnuZcxr':
+		'nep141:sol-0x4629c2e57ccb57f0a21e04f5b5449ef251932cec.omdep.near', // NEARKAT
+	'415bGhU9GtBPPnbtz9csVfcEvFSkVMWJKxQQYAggCUBQ':
+		'nep141:sol-0xa1f9a1925e2dd108b1abc3248a567e69fa7ae4e8.omdep.near' // wNEARKAT
+};
+
 export const NEAR_INTENTS_QUOTE_DEADLINE_MS = 3 * 60 * 1000;
 
 // The 1Click deadline is the time by which the deposit must arrive; on expiry the swap
