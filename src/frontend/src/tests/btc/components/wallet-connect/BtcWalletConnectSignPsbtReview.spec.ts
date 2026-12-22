@@ -1,5 +1,6 @@
 import BtcWalletConnectSignPsbtReview from '$btc/components/wallet-connect/BtcWalletConnectSignPsbtReview.svelte';
 import type { WalletConnectBtcDecodedPsbt } from '$btc/types/wallet-connect';
+import { replacePlaceholders } from '$lib/utils/i18n.utils';
 import { mockBtcAddress } from '$tests/mocks/btc.mock';
 import en from '$tests/mocks/i18n.mock';
 import { render } from '@testing-library/svelte';
@@ -53,6 +54,56 @@ describe('BtcWalletConnectSignPsbtReview', () => {
 
 		expect(getByText(en.wallet_connect.error.btc_psbt_input_unverified)).toBeInTheDocument();
 		expect(queryByText(en.wallet_connect.text.psbt_inputs)).not.toBeInTheDocument();
+		expect(queryByRole('button', { name: en.core.text.approve })).not.toBeInTheDocument();
+		expect(getByRole('button', { name: en.core.text.reject })).toBeInTheDocument();
+	});
+
+	it('shows the text an OP_RETURN output carries, and its data in hex when it is not text', () => {
+		const memo = '=:ETH.ETH:0x1234567890abcdef1234567890abcdef12345678';
+
+		const { getByText, queryByText, getByRole } = render(BtcWalletConnectSignPsbtReview, {
+			props: {
+				...props,
+				decoded: {
+					...decoded,
+					outputs: [
+						{ address: mockBtcAddress, value: 9_000n },
+						{ address: undefined, data: { text: memo }, value: 0n },
+						{ address: undefined, data: { hex: '5d0300ff01' }, value: 0n }
+					]
+				}
+			}
+		});
+
+		expect(
+			getByText(replacePlaceholders(en.wallet_connect.text.psbt_output_data, { $data: memo }))
+		).toBeInTheDocument();
+		expect(
+			getByText(
+				replacePlaceholders(en.wallet_connect.text.psbt_output_data_hex, { $data: '5d0300ff01' })
+			)
+		).toBeInTheDocument();
+		expect(queryByText(en.wallet_connect.text.psbt_unknown_address)).not.toBeInTheDocument();
+		expect(getByRole('button', { name: en.core.text.approve })).toBeInTheDocument();
+	});
+
+	it('only offers to reject a request with an output it cannot name, and says why', () => {
+		const { getByRole, getByText, queryByRole, queryByText } = render(
+			BtcWalletConnectSignPsbtReview,
+			{
+				props: {
+					...props,
+					decoded: {
+						...decoded,
+						outputs: [{ address: undefined, value: 9_000n }],
+						undescribed: true
+					}
+				}
+			}
+		);
+
+		expect(getByText(en.wallet_connect.error.btc_psbt_output_undescribed)).toBeInTheDocument();
+		expect(queryByText(en.wallet_connect.text.psbt_outputs)).not.toBeInTheDocument();
 		expect(queryByRole('button', { name: en.core.text.approve })).not.toBeInTheDocument();
 		expect(getByRole('button', { name: en.core.text.reject })).toBeInTheDocument();
 	});
