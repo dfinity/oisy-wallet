@@ -237,6 +237,31 @@ const instructionAt = ({
 	return instruction;
 };
 
+// `Swap::Whirlpool { a_to_b: true }`, a step of a kind whose swap the transaction fixes.
+const WHIRLPOOL_SWAP = [17, 1];
+
+// The SOL → USDC fixture's route data with `swaps` as its route plan, each step taking its whole
+// input (10_000 bps) from index 0 to index 1.
+const routeWithPlan = (swaps: number[][]): Uint8Array => {
+	const route = instructionAt({
+		instructions: instructionsOf(mockLifiSolSolToUsdc),
+		programAddress: JUPITER
+	});
+
+	assertNonNullish(route.data);
+
+	const length = new Uint8Array(4);
+
+	new DataView(length.buffer).setUint32(0, swaps.length, true);
+
+	return new Uint8Array([
+		// The discriminator and the arguments before the route plan.
+		...route.data.slice(0, 30),
+		...length,
+		...swaps.flatMap((swap) => [...swap, 16, 39, 0, 1])
+	]);
+};
+
 describe('lifi-sol-transaction.utils', () => {
 	const WHIRLPOOL = 'whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc';
 
@@ -309,10 +334,64 @@ describe('lifi-sol-transaction.utils', () => {
 
 			assertNonNullish(route.data);
 
-			expect(decodeJupiterRoute(route.data.slice(0, 34))).toEqual(
-				expect.objectContaining({ inAmount: 99_750_000n })
-			);
 			expect(decodeJupiterRoute(route.data.slice(0, 33))).toBeUndefined();
+		});
+
+		it('should not decode a route plan cut short or followed by more data', () => {
+			const route = instructionAt({
+				instructions: instructionsOf(mockLifiSolSolToUsdc),
+				programAddress: JUPITER
+			});
+
+			assertNonNullish(route.data);
+
+			expect(decodeJupiterRoute(route.data.slice(0, 34))).toBeUndefined();
+			expect(decodeJupiterRoute(route.data.slice(0, -1))).toBeUndefined();
+			expect(decodeJupiterRoute(new Uint8Array([...route.data, 0]))).toBeUndefined();
+		});
+
+		it.each([
+			{ kind: 'WhirlpoolSwapV2 without remaining accounts', swap: [47, 1, 0] },
+			{ kind: 'WhirlpoolSwapV2 with remaining accounts', swap: [47, 0, 1, 2, 0, 0, 0, 0, 3, 6, 2] },
+			{ kind: 'MeteoraDlmmSwapV2', swap: [75, 1, 0, 0, 0, 0, 2] },
+			{ kind: 'DefiTuna', swap: [103, 1, 0] },
+			{ kind: 'JupiterRfqV2', swap: [120, 1, 3, 0, 0, 0, 9, 9, 9] },
+			{ kind: 'PerenaStarV2TrancheWithdrawFromExternal', swap: [183, 1, 1, 4] },
+			{ kind: 'MeteoraDlmmPro', swap: [210, 0, 0, 0, 0] }
+		])('should read a $kind step, whose arguments vary in size', ({ swap }) => {
+			expect(decodeJupiterRoute(routeWithPlan([swap, WHIRLPOOL_SWAP]))?.routePlanLength).toBe(2);
+		});
+
+		it('should not decode a route plan with a step that picks its swap when the transaction runs', () => {
+			// DynamicV1 { candidate_swaps: [WhirlpoolV2 { a_to_b: true, None }, Whirlpool { a_to_b: true }],
+			// best_position: None }.
+			const dynamicV1 = [111, 2, 0, 0, 0, 10, 1, 0, 5, 1, 0];
+			// DynamicV2 { candidate_swaps: [{ Whirlpool { a_to_b: true }, bps: 10_000 }],
+			// max_split_quote_calls: 1, max_split_candidates: 1 }.
+			const dynamicV2 = [146, 1, 0, 0, 0, 5, 1, 16, 39, 0, 0, 1, 1];
+
+			expect(decodeJupiterRoute(routeWithPlan([WHIRLPOOL_SWAP]))).toBeDefined();
+			expect(decodeJupiterRoute(routeWithPlan([dynamicV1, WHIRLPOOL_SWAP]))).toBeUndefined();
+			expect(decodeJupiterRoute(routeWithPlan([WHIRLPOOL_SWAP, dynamicV2]))).toBeUndefined();
+		});
+
+		// A mainnet route_v2 of 2026-12-21 whose one step is a DynamicV2 of four candidates.
+		it('should not decode a mainnet route through a step that picks its swap', () => {
+			expect(
+				decodeJupiterRoute(
+					getBase16Encoder().encode(
+						'bb64facc31c4af14fb21870401000000abbf0b0f0000000016000a0000000100000092040000001910270000150100000000190000000017c0a457dc84c38520bc0f00000c000100000000000c0410270001'
+					)
+				)
+			).toBeUndefined();
+		});
+
+		it('should not decode a step of a kind the program does not list', () => {
+			expect(decodeJupiterRoute(routeWithPlan([[230]]))).toBeUndefined();
+		});
+
+		it('should not decode a step whose arguments the data cannot hold', () => {
+			expect(decodeJupiterRoute(routeWithPlan([[120, 1, 255, 255, 255, 255]]))).toBeUndefined();
 		});
 	});
 
@@ -1500,6 +1579,24 @@ describe('lifi-sol-transaction.utils', () => {
 				await expectRejected({
 					fixture: mockLifiSolSolToUsdc,
 					instructions: replaceAt({ instructions, index, instruction: route })
+				});
+			});
+
+			it('should refuse a route with a step that picks its swap when the transaction runs', async () => {
+				const instructions = instructionsOf(mockLifiSolSolToUsdc);
+				const index = indexOf({ instructions, programAddress: JUPITER });
+				const route = instructionAt({ instructions, programAddress: JUPITER });
+				const withPlan = (swaps: number[][]) =>
+					replaceAt({ instructions, index, instruction: { ...route, data: routeWithPlan(swaps) } });
+
+				await expect(
+					assertWith({ fixture: mockLifiSolSolToUsdc, instructions: withPlan([WHIRLPOOL_SWAP]) })
+				).resolves.toEqual(expect.objectContaining({ routePlanLength: 1 }));
+
+				await expectRejected({
+					fixture: mockLifiSolSolToUsdc,
+					// DynamicV1 { candidate_swaps: [Whirlpool { a_to_b: true }], best_position: None }.
+					instructions: withPlan([[111, 1, 0, 0, 0, 5, 1, 0]])
 				});
 			});
 
