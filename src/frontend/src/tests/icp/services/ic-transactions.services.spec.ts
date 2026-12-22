@@ -577,6 +577,36 @@ describe('ic-transactions.services', () => {
 					])
 				);
 			});
+
+			it('should keep a transaction the query listed that another load certified in between', async () => {
+				let resolveCertified: (
+					response: IcpIndexDid.GetAccountIdentifierTransactionsResponse
+				) => void = () => {};
+
+				vi.mocked(getTransactionsIcp).mockImplementation(({ certified }) =>
+					certified
+						? new Promise((resolve) => (resolveCertified = resolve))
+						: Promise.resolve(toIndexResponse([...mockTransactions, queryOnlyTransaction]))
+				);
+
+				// Resolves once the query has loaded the page.
+				await loadNextIcTransactions(mockParams);
+
+				const certifiedElsewhere = {
+					data: { ...queryOnlyTransaction, type: 'receive' as const },
+					certified: true
+				};
+				icTransactionsStore.prepend({ tokenId: mockToken.id, transactions: [certifiedElsewhere] });
+
+				resolveCertified(mockIcpIndexResponse);
+
+				await vi.waitFor(() =>
+					expect(get(icTransactionsStore)?.[mockToken.id]).toStrictEqual([
+						certifiedElsewhere,
+						...mockCertifiedPage
+					])
+				);
+			});
 		});
 
 		it('should not save transactions if the response is empty', async () => {

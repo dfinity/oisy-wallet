@@ -114,9 +114,9 @@ const loadNextPageRequest = async <R>({
  *
  * The query is answered by a single node, the update call by the subnet as a whole, so the certified
  * page stands for the whole page: a row only the query listed is removed, and a row it lists
- * differently is replaced. So is any row not certified yet that the page lists. The page takes the
- * place of the first row it replaces, so the list keeps its order when another page was added
- * since the query.
+ * differently is replaced. So is any row not certified yet that the page lists. A row another
+ * certified answer confirmed in the meantime is kept. The page takes the place of the first row it
+ * replaces, so the list keeps its order when another page was added since the query.
  */
 const replaceWithCertifiedPage = ({
 	tokenId,
@@ -130,7 +130,7 @@ const replaceWithCertifiedPage = ({
 	const certifiedIds = new Set(transactions.map(({ data: { id } }) => id));
 
 	const isReplaced = ({ data: { id }, certified }: IcCertifiedTransaction): boolean =>
-		queryTransactionIds.includes(id) || (!certified && certifiedIds.has(id));
+		!certified && (queryTransactionIds.includes(id) || certifiedIds.has(id));
 
 	const stored = get(icTransactionsStore)?.[tokenId] ?? [];
 
