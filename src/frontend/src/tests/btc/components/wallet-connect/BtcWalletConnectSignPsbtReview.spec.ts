@@ -12,7 +12,8 @@ describe('BtcWalletConnectSignPsbtReview', () => {
 		fee: 1_000n,
 		broadcast: false,
 		ambiguous: false,
-		unverified: false
+		unverified: false,
+		undescribed: false
 	};
 
 	const props = {

@@ -31,7 +31,7 @@ import { assertNonNullish, toNullable } from '@dfinity/utils';
 import type { BitcoinDid } from '@icp-sdk/canisters/ckbtc';
 import { signAsync as signSecp256k1Async } from '@noble/secp256k1';
 import type { WalletKitTypes } from '@reown/walletkit';
-import { networks, payments, Psbt, Transaction } from 'bitcoinjs-lib';
+import { script as btcScript, networks, opcodes, payments, Psbt, Transaction } from 'bitcoinjs-lib';
 import type { MockInstance } from 'vitest';
 
 const BIP122_MAINNET_CHAIN_ID = 'bip122:000000000019d6689c085ae165831e93';
@@ -387,6 +387,7 @@ describe('btc wallet-connect.services', () => {
 		expect(decoded.broadcast).toBeFalsy();
 		expect(decoded.ambiguous).toBeFalsy();
 		expect(decoded.unverified).toBeFalsy();
+		expect(decoded.undescribed).toBeFalsy();
 	});
 
 	describe('Taproot', () => {
@@ -446,6 +447,74 @@ describe('btc wallet-connect.services', () => {
 				{ address: taprootAddress, value: 50_000n, signedByWallet: false }
 			]);
 			expect(decoded.unverified).toBeFalsy();
+		});
+	});
+
+	describe('outputs without an address', () => {
+		const decodeWithOutput = (script: Buffer): ReturnType<typeof decodePsbt> => {
+			const psbt = new Psbt({ network });
+			psbt.addInput({
+				hash: FIRST_TXID,
+				index: 0,
+				witnessUtxo: { script: walletScript as Buffer, value: 100_000 }
+			});
+			psbt.addOutput({ script: walletScript as Buffer, value: 98_000 });
+			psbt.addOutput({ script, value: 0 });
+
+			return decodePsbt({
+				request: buildRequest({ psbt: psbt.toBase64(), broadcast: false }),
+				address: walletAddress,
+				walletUtxos: [walletUtxo({ txid: FIRST_TXID, value: 100_000n })]
+			});
+		};
+
+		it('shows the text an OP_RETURN output carries', () => {
+			const memo = '=:ETH.ETH:0x1234567890abcdef1234567890abcdef12345678';
+
+			const decoded = decodeWithOutput(
+				btcScript.compile([opcodes.OP_RETURN, Buffer.from(memo, 'ascii')])
+			);
+
+			expect(decoded.outputs[1]).toEqual({ address: undefined, data: { text: memo }, value: 0n });
+			expect(decoded.undescribed).toBeFalsy();
+		});
+
+		it('shows the data of an OP_RETURN output in hex when it is not one push of text', () => {
+			const decoded = decodeWithOutput(
+				btcScript.compile([opcodes.OP_RETURN, opcodes.OP_13, Buffer.from([0x00, 0xff, 0x01])])
+			);
+
+			expect(decoded.outputs[1]).toEqual({
+				address: undefined,
+				data: { hex: '5d0300ff01' },
+				value: 0n
+			});
+			expect(decoded.undescribed).toBeFalsy();
+		});
+
+		it('shows text that only holds hex digits as text', () => {
+			const decoded = decodeWithOutput(
+				btcScript.compile([opcodes.OP_RETURN, Buffer.from('deadbeef', 'ascii')])
+			);
+
+			expect(decoded.outputs[1].data).toEqual({ text: 'deadbeef' });
+		});
+
+		it('shows the data of an OP_RETURN output in hex when its push is not printable text', () => {
+			const decoded = decodeWithOutput(
+				btcScript.compile([opcodes.OP_RETURN, Buffer.from('payout\u202eto', 'utf8')])
+			);
+
+			expect(decoded.outputs[1].data).toEqual({
+				hex: `0b${Buffer.from('payout\u202eto', 'utf8').toString('hex')}`
+			});
+		});
+
+		it('flags an output that pays a bare public key as undescribed', () => {
+			const decoded = decodeWithOutput(btcScript.compile([pubkey, opcodes.OP_CHECKSIG]));
+
+			expect(decoded.outputs[1]).toEqual({ address: undefined, value: 0n });
+			expect(decoded.undescribed).toBeTruthy();
 		});
 	});
 
@@ -1160,6 +1229,51 @@ describe('btc wallet-connect.services', () => {
 			expect(result).toEqual({ success: true });
 			expect(mockListener.rejectRequest).not.toHaveBeenCalled();
 			expect(signerApi.signBtcPrehash).toHaveBeenCalledOnce();
+		});
+
+		it('rejects a request with an output the review cannot name without signing', async () => {
+			const { address: mainnetAddress, output: ownScript } = payments.p2wpkh({
+				pubkey: signerPubkey,
+				network: networks.bitcoin
+			});
+
+			const psbt = new Psbt({ network: networks.bitcoin });
+			psbt.addInput({
+				hash: FIRST_TXID,
+				index: 0,
+				witnessUtxo: { script: ownScript as Buffer, value: 100_000 }
+			});
+			psbt.addOutput({
+				script: btcScript.compile([signerPubkey, opcodes.OP_CHECKSIG]),
+				value: 90_000
+			});
+
+			const result = await signPsbt({
+				listener: mockListener,
+				request: buildSignRequest({
+					chainId: mainnetChainId,
+					params: { psbt: psbt.toBase64(), broadcast: false }
+				}),
+				address: mainnetAddress,
+				modalNext,
+				progress,
+				identity: mockIdentity
+			});
+
+			expect(result).toEqual({ success: false });
+
+			expect(mockListener.rejectRequest).toHaveBeenCalledExactlyOnceWith({
+				id: 456,
+				topic: 'sign-topic',
+				error: UNEXPECTED_ERROR
+			});
+
+			expect(mockListener.approveRequest).not.toHaveBeenCalled();
+			expect(signerApi.signBtcPrehash).not.toHaveBeenCalled();
+
+			expect(spyToastsError).toHaveBeenCalledWith({
+				msg: { text: en.wallet_connect.error.btc_psbt_output_undescribed }
+			});
 		});
 
 		it('signs a request whose witnessUtxo and nonWitnessUtxo state the same previous output', async () => {
