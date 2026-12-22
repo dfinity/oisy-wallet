@@ -117,9 +117,12 @@ Public update / query handlers should declare the right guard:
 | Query that must not run as an update          | `called_as_query`                    | same                              |
 
 Anyone can call a `#[query]` as an update: it then runs on every node, the
-canister pays for it, and its heap writes are discarded. Give a public query
-whose work is heavy, or that relies on a heap cache, the `called_as_query`
-guard (as `http_request` has).
+canister pays for it, and its heap writes are discarded. Give every query that
+is never read certified the `called_as_query` guard and put it in
+`QUERY_ONLY_METHODS` (see Ingress inspection), as `get_personal_notes` and
+`http_request` are. A query the wallet reads certified is called as an update
+on purpose, so it cannot have the guard: bound its work per call instead
+(`get_contacts_page`).
 
 Apply with `#[update(guard = "caller_is_X")]` /
 `#[query(guard = "caller_is_X")]`. New guards live in
@@ -185,6 +188,10 @@ runs before that at no cost to the canister. It refuses, by the rules in
 
 - the anonymous principal, except on `ANONYMOUS_METHODS`, the endpoints
   without a guard;
+- every message to `QUERY_ONLY_METHODS`, queries that are only read as
+  queries: inspection runs only for update calls. Each of them also has the
+  `called_as_query` guard, for the calls from other canisters, and a unit
+  test in `lib.rs` checks that it does;
 - an argument above `MAX_INGRESS_ARG_BYTES` (160 KiB), on any method.
 
 An endpoint without a guard goes into `ANONYMOUS_METHODS`. An endpoint whose
