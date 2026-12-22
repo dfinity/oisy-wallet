@@ -40,9 +40,10 @@ const idbEthTransactionsStore = idbTransactionsStore(`${ETHEREUM_NETWORK_SYMBOL.
 // starts over once. v2 brought the ICP top-up label (records before carry none and not the memo it
 // is read from), v3 renamed it `transaction.label.top_up`, v4 keys each history by the Ledger and
 // Index canister it was loaded from instead of the token symbol, so no record saved under a symbol
-// is read again. The old databases go at the next sign-out, with every other `oisy-` database
-// (`deleteIdbAllOisyRelated`).
-const idbIcTransactionsStore = idbTransactionsStore(`${ICP_NETWORK_SYMBOL.toLowerCase()}-v4`);
+// is read again. v5 holds only records a certified answer confirmed, so every record is read back
+// as certified; records saved before can include rows only a single node stated. The old databases
+// go at the next sign-out, with every other `oisy-` database (`deleteIdbAllOisyRelated`).
+const idbIcTransactionsStore = idbTransactionsStore(`${ICP_NETWORK_SYMBOL.toLowerCase()}-v5`);
 const idbSolTransactionsStore = idbTransactionsStore(SOLANA_MAINNET_NETWORK_SYMBOL.toLowerCase());
 
 const toKey = ({ principal, tokenId, networkId }: GetIdbTransactionsParams): IDBValidKey[] => [
@@ -143,14 +144,27 @@ export const setIdbEthTransactions = (
 
 export const setIdbIcTransactions = ({
 	tokens,
+	transactionsStoreData,
 	...params
-}: SetIdbTransactionsParams<IcCertifiedTransactionsData>): Promise<void> =>
-	setIdbTransactionsStore({
+}: SetIdbTransactionsParams<IcCertifiedTransactionsData>): Promise<void> => {
+	const icTokens = tokens.filter(isTokenIc);
+
+	return setIdbTransactionsStore({
 		...params,
-		tokens: tokens.filter(isTokenIc),
+		tokens: icTokens,
+		transactionsStoreData: nonNullish(transactionsStoreData)
+			? icTokens.reduce<NonNullable<IcCertifiedTransactionsData>>(
+					(acc, { id }) => ({
+						...acc,
+						[id]: transactionsStoreData[id]?.filter(({ certified }) => certified)
+					}),
+					{}
+				)
+			: transactionsStoreData,
 		idbTransactionsStore: idbIcTransactionsStore,
 		toTokenKey: toIcTokenKey
 	});
+};
 
 export const setIdbSolTransactions = (
 	params: SetIdbTransactionsParams<SolCertifiedTransactionsData>

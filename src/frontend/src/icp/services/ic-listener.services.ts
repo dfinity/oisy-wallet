@@ -63,5 +63,6 @@ export const syncWalletFromCache = ({
 		...params,
 		getIdbTransactions: (idbParams) =>
 			getIdbIcTransactions({ ...idbParams, ledgerCanisterId, indexCanisterId }),
-		transactionsStore: icTransactionsStore
+		transactionsStore: icTransactionsStore,
+		cachesCertifiedOnly: true
 	});
