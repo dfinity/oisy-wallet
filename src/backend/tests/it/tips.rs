@@ -11,6 +11,7 @@
 use std::{cell::RefCell, collections::HashMap, time::Duration};
 
 use candid::{decode_one, encode_args, encode_one, CandidType, Nat, Principal};
+use ic_ed25519::PrivateKey;
 use ic_vetkeys::TransportSecretKey;
 use pocket_ic::common::rest::RawMessageId;
 use pretty_assertions::assert_eq;
@@ -59,6 +60,25 @@ fn spender_subaccount(tip_id: &str) -> [u8; 32] {
 
 fn claim_code_hash(claim_code: &str) -> ByteBuf {
     ByteBuf::from(Sha256::digest(claim_code.as_bytes()).to_vec())
+}
+
+/// A claim key of the test's own, one per tip.
+fn claim_key(tip_id: &str) -> PrivateKey {
+    PrivateKey::deserialize_raw_32(&Sha256::digest(format!("claim-key-{tip_id}")).into())
+}
+
+/// A claim signed for `claimer`, built here **independently** of the canister:
+/// the domain, the tip id with its length, then the claimer's principal.
+fn signed_claim(key: &PrivateKey, tip_id: &str, claimer: Principal) -> TipClaimRequest {
+    let mut message = b"oisy-tip-claim".to_vec();
+    message.push(u8::try_from(tip_id.len()).unwrap());
+    message.extend_from_slice(tip_id.as_bytes());
+    message.extend_from_slice(claimer.as_slice());
+    TipClaimRequest {
+        tip_id: tip_id.to_string(),
+        claim_code: String::new(),
+        claim_signature: Some(ByteBuf::from(key.sign_message(&message).to_vec())),
+    }
 }
 
 struct TipEnv {
@@ -124,6 +144,17 @@ impl TipEnv {
         amount: u64,
         expires_at_ns: u64,
     ) -> Result<(), TipError> {
+        self.create_with_key(tip_id, claim_code, amount, expires_at_ns, None)
+    }
+
+    fn create_with_key(
+        &self,
+        tip_id: &str,
+        claim_code: &str,
+        amount: u64,
+        expires_at_ns: u64,
+        claim_public_key: Option<ByteBuf>,
+    ) -> Result<(), TipError> {
         self.pic_setup
             .update::<Result<(), TipError>>(
                 self.sender,
@@ -136,6 +167,7 @@ impl TipEnv {
                     message: Some("thanks for the help".to_string()),
                     claim_code_hash: claim_code_hash(claim_code),
                     ii_delegation_chain: self.chain_of(self.sender),
+                    claim_public_key,
                 },
             )
             .expect("create_tip should reach the handler")
@@ -152,6 +184,45 @@ impl TipEnv {
         expires_at_ns
     }
 
+    /// Approve and create a tip claimed with a key, as the wallet does: the
+    /// returned key stands in for the one the wallet derives from the link.
+    fn reserve_keyed(&self, tip_id: &str, claim_code: &str, amount: u64) -> PrivateKey {
+        let key = claim_key(tip_id);
+        let expires_at_ns = now_ns(&self.pic_setup) + ONE_HOUR_NS;
+        self.approve(tip_id, amount + TRANSFER_FEE, Some(expires_at_ns));
+        assert_eq!(
+            self.create_with_key(
+                tip_id,
+                claim_code,
+                amount,
+                expires_at_ns,
+                Some(ByteBuf::from(key.public_key().serialize_raw().to_vec())),
+            ),
+            Ok(())
+        );
+        key
+    }
+
+    fn claim_with(
+        &self,
+        caller: Principal,
+        request: &TipClaimRequest,
+    ) -> Result<TipClaim, TipError> {
+        self.pic_setup
+            .update::<Result<TipClaim, TipError>>(caller, "claim_tip", request.clone())
+            .expect("claim_tip should reach the handler")
+    }
+
+    fn details_with(
+        &self,
+        caller: Principal,
+        request: &TipClaimRequest,
+    ) -> Result<TipDetails, TipError> {
+        self.pic_setup
+            .query::<Result<TipDetails, TipError>>(caller, "get_tip_details", request.clone())
+            .expect("get_tip_details should reach the handler")
+    }
+
     fn claim(
         &self,
         claimer: Principal,
@@ -165,6 +236,7 @@ impl TipEnv {
                 TipClaimRequest {
                     tip_id: tip_id.to_string(),
                     claim_code: claim_code.to_string(),
+                    claim_signature: None,
                 },
             )
             .expect("claim_tip should reach the handler")
@@ -181,6 +253,7 @@ impl TipEnv {
                 encode_one(TipClaimRequest {
                     tip_id: tip_id.to_string(),
                     claim_code: claim_code.to_string(),
+                    claim_signature: None,
                 })
                 .unwrap(),
             )
@@ -206,6 +279,7 @@ impl TipEnv {
                 TipClaimRequest {
                     tip_id: tip_id.to_string(),
                     claim_code: claim_code.to_string(),
+                    claim_signature: None,
                 },
             )
             .expect("get_tip_details should reach the handler")
@@ -252,6 +326,7 @@ impl TipEnv {
                     message: None,
                     claim_code_hash: claim_code_hash(tip_id),
                     ii_delegation_chain: self.chain_of(sender),
+                    claim_public_key: None,
                 })
                 .unwrap(),
             )
@@ -319,6 +394,7 @@ impl TipEnv {
                     message: None,
                     claim_code_hash: claim_code_hash(tip_id),
                     ii_delegation_chain: self.chain_of(self.sender),
+                    claim_public_key: None,
                 },
             )
             .expect("create_tip should reach the handler")
@@ -393,6 +469,11 @@ fn a_tip_pays_a_brand_new_principal_exactly_once_and_takes_no_custody() {
         .expect("an anonymous reader can see a live tip");
     assert_eq!(preview.amount, Nat::from(TIP_AMOUNT));
     assert_eq!(preview.ledger_canister_id, env.ledger);
+    assert_eq!(
+        preview.claim_by_signature,
+        Some(false),
+        "a tip created without a claim key is claimed with its code"
+    );
 
     // A claimer who has never used OISY — no user profile at all — is exactly
     // who this feature is for.
@@ -453,6 +534,79 @@ fn a_tip_pays_a_brand_new_principal_exactly_once_and_takes_no_custody() {
             .is_err_and(|e| e.contains("This method can only be called as a query.")),
         "History is read as a query only, got: {as_update:?}"
     );
+}
+
+#[test]
+fn a_tip_with_a_claim_key_pays_only_the_principal_its_signature_names() {
+    let env = setup_tips();
+    let tip_id = "tip-keyed";
+    let code = "claim-code-keyed";
+    let key = env.reserve_keyed(tip_id, code, TIP_AMOUNT);
+
+    let preview = env
+        .public_tip(Principal::anonymous(), tip_id)
+        .expect("an anonymous reader can see a live tip");
+    assert_eq!(preview.claim_by_signature, Some(true));
+
+    let claimer = Principal::self_authenticating("keyed-claimer");
+    let request = signed_claim(&key, tip_id, claimer);
+    let someone_else = Principal::self_authenticating("someone-else");
+    let with_the_code = TipClaimRequest {
+        tip_id: tip_id.to_string(),
+        claim_code: code.to_string(),
+        claim_signature: None,
+    };
+
+    // What the claimer sends is of no use to anyone else: the same signature from
+    // another principal, and the code itself, are both refused like a wrong code.
+    for (caller, request) in [
+        (someone_else, &request),
+        (someone_else, &with_the_code),
+        (claimer, &with_the_code),
+    ] {
+        assert_eq!(env.details_with(caller, request), Err(TipError::NotFound));
+        assert_eq!(env.claim_with(caller, request), Err(TipError::NotFound));
+    }
+    assert_eq!(env.balance(someone_else), Nat::from(0u64));
+
+    let details = env
+        .details_with(claimer, &request)
+        .expect("the claimer sees the review with its own signature");
+    assert_eq!(details.message, Some("thanks for the help".to_string()));
+
+    let claim = env
+        .claim_with(claimer, &request)
+        .expect("the claimer's signature claims the tip");
+    assert_eq!(claim.amount, Nat::from(TIP_AMOUNT));
+    assert_eq!(env.balance(claimer), Nat::from(TIP_AMOUNT));
+
+    let mine = env.my_tips(env.sender);
+    assert_eq!(mine[0].status, TipStatus::Claimed);
+    assert_eq!(mine[0].claimed_by, Some(claimer));
+}
+
+#[test]
+fn a_claim_key_that_is_not_a_proper_key_is_refused_at_creation() {
+    let env = setup_tips();
+    let expires_at_ns = now_ns(&env.pic_setup) + ONE_HOUR_NS;
+    let mut neutral_point = vec![0u8; 32];
+    neutral_point[0] = 1;
+
+    for (tip_id, key) in [
+        ("tip-short-key", vec![7u8; 31]),
+        ("tip-neutral-key", neutral_point),
+    ] {
+        assert_eq!(
+            env.create_with_key(
+                tip_id,
+                "claim-code",
+                TIP_AMOUNT,
+                expires_at_ns,
+                Some(ByteBuf::from(key)),
+            ),
+            Err(TipError::InvalidClaimCodeHash)
+        );
+    }
 }
 
 #[test]
@@ -635,6 +789,7 @@ fn a_payout_with_no_answer_does_not_count_toward_ending_a_tip() {
     let request = encode_one(TipClaimRequest {
         tip_id: tip_id.to_string(),
         claim_code: code.to_string(),
+        claim_signature: None,
     })
     .expect("the claim request encodes");
     let claim = env
@@ -700,6 +855,7 @@ fn failed_retries_of_a_payout_with_no_answer_do_not_end_the_tip() {
             encode_one(TipClaimRequest {
                 tip_id: tip_id.to_string(),
                 claim_code: code.to_string(),
+                claim_signature: None,
             })
             .unwrap(),
         )
@@ -779,6 +935,7 @@ fn only_the_sender_can_cancel_and_only_a_principal_can_claim() {
                 TipClaimRequest {
                     tip_id: tip_id.to_string(),
                     claim_code: code.to_string(),
+                    claim_signature: None,
                 },
             )
             .is_err(),
@@ -852,6 +1009,7 @@ fn an_amount_no_allowance_can_cover_is_refused_before_any_ledger_call() {
                 message: None,
                 claim_code_hash: claim_code_hash("code-too-wide"),
                 ii_delegation_chain: env.chain_of(env.sender),
+                claim_public_key: None,
             },
         )
         .expect("create_tip should reach the handler");
@@ -1204,6 +1362,7 @@ fn wrong_codes_from_many_principals_leave_the_claim_open() {
                     encode_one(TipClaimRequest {
                         tip_id: tip_id.to_string(),
                         claim_code: format!("wrong-code-{i}"),
+                        claim_signature: None,
                     })
                     .unwrap(),
                 )
@@ -1484,6 +1643,7 @@ fn a_tip_survives_an_upgrade_and_pays_once() {
             encode_one(TipClaimRequest {
                 tip_id: tip_id.to_string(),
                 claim_code: claim_code.to_string(),
+                claim_signature: None,
             })
             .unwrap(),
         )
@@ -1645,6 +1805,7 @@ fn a_claim_whose_answer_was_lost_is_paid_not_refused_when_it_is_retried() {
             encode_one(TipClaimRequest {
                 tip_id: tip_id.to_string(),
                 claim_code: code.to_string(),
+                claim_signature: None,
             })
             .unwrap(),
         )
@@ -1747,6 +1908,7 @@ fn a_payout_past_its_deadline_holds_the_claim_and_pays_exactly_once() {
     let request = encode_one(TipClaimRequest {
         tip_id: tip_id.to_string(),
         claim_code: claim_code.to_string(),
+        claim_signature: None,
     })
     .expect("the claim request encodes");
     let claim = env
@@ -1843,6 +2005,7 @@ fn an_unanswered_payout_passes_to_its_own_claimer_and_nobody_else() {
     let request = encode_one(TipClaimRequest {
         tip_id: tip_id.to_string(),
         claim_code: claim_code.to_string(),
+        claim_signature: None,
     })
     .expect("the claim request encodes");
     let claim = env
@@ -1941,6 +2104,7 @@ fn a_failed_retry_keeps_an_unanswered_payout_with_its_claimer() {
     let request = encode_one(TipClaimRequest {
         tip_id: tip_id.to_string(),
         claim_code: claim_code.to_string(),
+        claim_signature: None,
     })
     .expect("the claim request encodes");
     let claim = env
@@ -2029,6 +2193,7 @@ fn a_payout_with_no_answer_that_landed_ends_its_tip_when_retried_past_the_ledger
     let request = encode_one(TipClaimRequest {
         tip_id: tip_id.to_string(),
         claim_code: claim_code.to_string(),
+        claim_signature: None,
     })
     .expect("the claim request encodes");
     let claim = env
@@ -2212,20 +2377,7 @@ fn ledger_calls_open_at_once_are_capped_for_creates_and_claims_together() {
     let listed_creates: Vec<RawMessageId> = (0..=places_per_ledger)
         .map(|i| env.submit_create_on(listed, env.sender, &format!("tip-cap-listed-{i}")))
         .collect();
-    let claim = env
-        .pic_setup
-        .pic
-        .submit_call(
-            env.pic_setup.canister_id(),
-            claimer,
-            "claim_tip",
-            encode_one(TipClaimRequest {
-                tip_id: tip_id.to_string(),
-                claim_code: claim_code.to_string(),
-            })
-            .unwrap(),
-        )
-        .expect("claim_tip should be accepted");
+    let claim = env.submit_claim(claimer, tip_id, claim_code);
 
     let mut turned_away = Vec::new();
     for (sender, message) in creates {
@@ -2576,6 +2728,7 @@ fn a_tip_is_created_only_with_an_internet_identity_session() {
         message: None,
         claim_code_hash: claim_code_hash(tip_id),
         ii_delegation_chain: chain,
+        claim_public_key: None,
     };
     let create = |caller: Principal, request: CreateTipRequest| -> Result<(), TipError> {
         env.pic_setup
