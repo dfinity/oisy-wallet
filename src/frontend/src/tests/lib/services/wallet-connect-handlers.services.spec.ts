@@ -210,7 +210,7 @@ describe('wallet-connect-handlers.services', () => {
 			expect(openSign).toHaveBeenCalledOnce();
 		});
 
-		it('should open the review once the user has answered the connection review', async () => {
+		it('should not replace the connection review while the answer is in progress', async () => {
 			scannerStepStore.set(WizardStepsScanner.WALLET_CONNECT_REVIEW);
 			busy.start();
 
@@ -218,7 +218,8 @@ describe('wallet-connect-handlers.services', () => {
 
 			await onSessionRequest({ listener, sessionRequest });
 
-			expect(openSign).toHaveBeenCalledOnce();
+			expect(openSign).not.toHaveBeenCalled();
+			expect(get(modalUniversalScannerOpen)).toBeTruthy();
 		});
 
 		it('should not replace a payment in progress while busy', async () => {

@@ -22,7 +22,6 @@ import {
 	btcAddressTestnet
 } from '$lib/derived/address.derived';
 import { authIdentity } from '$lib/derived/auth.derived';
-import { isBusy } from '$lib/derived/busy.derived';
 import {
 	modalUniversalScannerOpen,
 	modalWalletConnect,
@@ -87,13 +86,7 @@ const scannerReviewInProgress = (): boolean => {
 
 	const step = get(scannerStepStore);
 
-	if (isNullish(step) || SCANNER_STEPS_WITHOUT_REVIEW.includes(step)) {
-		return false;
-	}
-
-	// Once the user has answered the connection review, the dApp may send its first request before
-	// the review has closed. It opens as it would once the review is gone.
-	return !(step === WizardStepsScanner.WALLET_CONNECT_REVIEW && get(isBusy));
+	return nonNullish(step) && !SCANNER_STEPS_WITHOUT_REVIEW.includes(step);
 };
 
 export const onSessionRequest = async ({
