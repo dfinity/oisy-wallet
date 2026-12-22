@@ -10,7 +10,9 @@ use shared::types::{
 use crate::{
     personal_notes::share::service,
     utils::{
-        guards::{called_as_query, caller_is_not_anonymous, caller_is_registered_user},
+        guards::{
+            argument_fits, called_as_query, caller_is_not_anonymous, caller_is_registered_user,
+        },
         rate_limiter::{self, CREATE_PERSONAL_NOTE_SHARE_RATE_LIMITER},
     },
 };
@@ -49,7 +51,7 @@ pub fn create_personal_note_share(
 /// # Errors
 /// Errors are enumerated by `PersonalNoteShareError` (`NotFound` for expired,
 /// unknown, or single-use).
-#[query]
+#[query(guard = "argument_fits")]
 #[must_use]
 pub fn get_personal_note_share(token: String) -> GetPersonalNoteShareResult {
     service::get_personal_note_share(token).into()
@@ -65,7 +67,7 @@ pub fn get_personal_note_share(token: String) -> GetPersonalNoteShareResult {
 /// # Errors
 /// Errors are enumerated by `PersonalNoteShareError` (`NotFound` for expired,
 /// unknown, already-consumed, or reusable).
-#[update]
+#[update(guard = "argument_fits")]
 #[must_use]
 pub fn consume_personal_note_share(token: String) -> ConsumePersonalNoteShareResult {
     service::consume_personal_note_share(token).into()

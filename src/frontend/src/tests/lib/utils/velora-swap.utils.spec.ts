@@ -10,6 +10,7 @@ import {
 } from '$lib/utils/velora-swap.utils';
 import type { DeltaAuctionOrder, DeltaRoute, TransactionParams } from '@velora-dex/sdk';
 import { Interface } from 'ethers/abi';
+import { concat, dataSlice, toBeHex, zeroPadValue } from 'ethers/utils';
 
 const WALLET = '0x5a52e96bacdabb82fd05763e25335261b270efcb';
 const OTHER = '0x1111111111111111111111111111111111111111';
@@ -26,6 +27,22 @@ const DELTA_CAP_SURPLUS = 1n << 9n;
 const AUGUSTUS_CAP_SURPLUS = 1n << 92n;
 
 const augustus = new Interface(VELORA_AUGUSTUS_SELL_ABI);
+
+// `UniswapV3Utils`: a 96-byte entry per pool, `token0` with the top bit set when the pool sells it,
+// then `token1` and the fee.
+const uniswapV3Pools = (...swaps: { tokenIn: string; tokenOut: string }[]): string =>
+	concat(
+		swaps.map(({ tokenIn, tokenOut }) => {
+			const sellsToken0 = BigInt(tokenIn) < BigInt(tokenOut);
+			const [token0, token1] = sellsToken0 ? [tokenIn, tokenOut] : [tokenOut, tokenIn];
+
+			return concat([
+				toBeHex((sellsToken0 ? 1n << 255n : ZERO) | BigInt(token0), 32),
+				zeroPadValue(token1, 32),
+				toBeHex(500n, 32)
+			]);
+		})
+	);
 
 const balancerVault = new Interface([
 	'function swap(tuple(bytes32 poolId, uint8 kind, address assetIn, address assetOut, uint256 amount, bytes userData) singleSwap, tuple(address sender, bool fromInternalBalance, address recipient, bool toInternalBalance) funds, uint256 limit, uint256 deadline)',
@@ -456,6 +473,18 @@ describe('velora-swap.utils', () => {
 					])
 			},
 			{
+				name: 'swapExactAmountInOnUniswapV3',
+				encode: ({ data, fee = AUGUSTUS_CAP_SURPLUS }: Sale) =>
+					augustus.encodeFunctionData('swapExactAmountInOnUniswapV3', [
+						{
+							...data,
+							pools: uniswapV3Pools({ tokenIn: data.srcToken, tokenOut: data.destToken })
+						},
+						fee,
+						'0x'
+					])
+			},
+			{
 				name: 'swapExactAmountInOnCurveV1',
 				encode: ({ data, fee = AUGUSTUS_CAP_SURPLUS }: Sale) =>
 					augustus.encodeFunctionData('swapExactAmountInOnCurveV1', [
@@ -692,6 +721,160 @@ describe('velora-swap.utils', () => {
 				expect(() =>
 					assertVeloraMarketTransaction(withData(encode({ vaultCall: '0x12345678' })))
 				).toThrow('not one Augustus reads');
+			});
+		});
+
+		describe('swapExactAmountInOnUniswapV3', () => {
+			const WBTC = '0x2260fac5e5542a773aa44fbcfedf7c193bc2c599';
+
+			const encode = ({
+				pools,
+				srcToken = USDC,
+				destToken = WETH
+			}: {
+				pools: string;
+				srcToken?: string;
+				destToken?: string;
+			}): string =>
+				augustus.encodeFunctionData('swapExactAmountInOnUniswapV3', [
+					{ ...swapData, srcToken, destToken, pools },
+					AUGUSTUS_CAP_SURPLUS,
+					'0x'
+				]);
+
+			it('accepts pools that swap the source token for the destination token in several steps', () => {
+				expect(() =>
+					assertVeloraMarketTransaction(
+						withData(
+							encode({
+								pools: uniswapV3Pools(
+									{ tokenIn: USDC, tokenOut: DAI },
+									{ tokenIn: DAI, tokenOut: WETH }
+								)
+							})
+						)
+					)
+				).not.toThrow();
+			});
+
+			it('accepts native ETH sold or bought through the wrapped coin, which Augustus handles itself', () => {
+				const selling = {
+					...withData(
+						encode({
+							srcToken: SWAP_ETH_TOKEN_PLACEHOLDER,
+							destToken: USDC,
+							pools: uniswapV3Pools({ tokenIn: WETH, tokenOut: USDC })
+						})
+					),
+					srcToken: SWAP_ETH_TOKEN_PLACEHOLDER,
+					destToken: USDC,
+					isNativeSource: true
+				};
+
+				expect(() =>
+					assertVeloraMarketTransaction({
+						...selling,
+						transaction: { ...selling.transaction, value: `${amount}` }
+					})
+				).not.toThrow();
+
+				expect(() =>
+					assertVeloraMarketTransaction({
+						...withData(
+							encode({
+								destToken: SWAP_ETH_TOKEN_PLACEHOLDER,
+								pools: uniswapV3Pools({ tokenIn: USDC, tokenOut: WETH })
+							})
+						),
+						destToken: SWAP_ETH_TOKEN_PLACEHOLDER
+					})
+				).not.toThrow();
+			});
+
+			// Transactions Velora built on 2026-12-21 for `oisy.com` on Ethereum at 1%, both through the
+			// USDC/WETH pool: 0.01 ETH to USDC, and 20 USDC to ETH.
+			it.each([
+				{
+					case: 'selling native ETH',
+					srcToken: SWAP_ETH_TOKEN_PLACEHOLDER,
+					destToken: USDC,
+					isNativeSource: true,
+					amount: 10000000000000000n,
+					minimum: 14609368n,
+					quotedAmount: 14756938n,
+					value: '10000000000000000',
+					data: '0x876a02f60000000000000000000000000000000000000000000000000000000000000060000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000001e0000000000000000000000000eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee000000000000000000000000a0b86991c6218b36c1d19d4a2e9eb0ce3606eb48000000000000000000000000000000000000000000000000002386f26fc100000000000000000000000000000000000000000000000000000000000000deebd80000000000000000000000000000000000000000000000000000000000e12c4a81e08da5664e42f29b0b85d8b93f624300000000000000000000000001971d70000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000000060000000000000000000000000a0b86991c6218b36c1d19d4a2e9eb0ce3606eb48000000000000000000000000c02aaa39b223fe8d0a0e5c4f27ead9083c756cc200000000000000000000000000000000000000000000000000000000000000640000000000000000000000000000000000000000000000000000000000000000'
+				},
+				{
+					case: 'buying native ETH',
+					srcToken: USDC,
+					destToken: SWAP_ETH_TOKEN_PLACEHOLDER,
+					isNativeSource: false,
+					amount: 20000000n,
+					minimum: 13414435064026198n,
+					quotedAmount: 13549934408107271n,
+					value: '0',
+					data: '0x876a02f60000000000000000000000000000000000000000000000000000000000000060000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000001e0000000000000000000000000a0b86991c6218b36c1d19d4a2e9eb0ce3606eb48000000000000000000000000eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee0000000000000000000000000000000000000000000000000000000001312d00000000000000000000000000000000000000000000000000002fa85b8cda945600000000000000000000000000000000000000000000000000302397f32005077bdb774d6e9e427b840431ca8beff57200000000000000000000000001971d70000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000000060800000000000000000000000a0b86991c6218b36c1d19d4a2e9eb0ce3606eb48000000000000000000000000c02aaa39b223fe8d0a0e5c4f27ead9083c756cc200000000000000000000000000000000000000000000000000000000000000640000000000000000000000000000000000000000000000000000000000000000'
+				}
+			])('accepts the transaction Velora built $case', ({ case: _, value, data, ...sale }) => {
+				expect(() =>
+					assertVeloraMarketTransaction({
+						...params,
+						...sale,
+						transaction: { ...veloraTransaction, value, data }
+					})
+				).not.toThrow();
+			});
+
+			it.each([
+				{
+					case: 'start from another token than the source token',
+					pools: uniswapV3Pools(
+						{ tokenIn: WBTC, tokenOut: OTHER },
+						{ tokenIn: OTHER, tokenOut: WETH }
+					)
+				},
+				{
+					case: 'end in another token than the destination token',
+					pools: uniswapV3Pools({ tokenIn: USDC, tokenOut: DAI })
+				},
+				{
+					case: 'do not connect',
+					pools: uniswapV3Pools(
+						{ tokenIn: USDC, tokenOut: DAI },
+						{ tokenIn: OTHER, tokenOut: WETH }
+					)
+				}
+			])('refuses pools that $case', ({ pools }) => {
+				expect(() => assertVeloraMarketTransaction(withData(encode({ pools })))).toThrow(
+					"the Uniswap V3 pools do not swap the transaction's tokens"
+				);
+			});
+
+			const pool = uniswapV3Pools({ tokenIn: USDC, tokenOut: WETH });
+
+			it.each([
+				{ case: 'no pool', pools: '0x' },
+				{ case: 'a cut entry', pools: dataSlice(pool, 0, 95) },
+				{
+					case: 'more than an address beside the direction',
+					pools: concat([
+						toBeHex(BigInt(dataSlice(pool, 0, 32)) | (1n << 160n), 32),
+						dataSlice(pool, 32)
+					])
+				},
+				{
+					case: 'more than an address in the second token',
+					pools: concat([
+						dataSlice(pool, 0, 32),
+						toBeHex(BigInt(dataSlice(pool, 32, 64)) | (1n << 160n), 32),
+						dataSlice(pool, 64)
+					])
+				}
+			])('refuses $case as pools it cannot read', ({ pools }) => {
+				expect(() => assertVeloraMarketTransaction(withData(encode({ pools })))).toThrow(
+					'the Uniswap V3 pools cannot be read'
+				);
 			});
 		});
 

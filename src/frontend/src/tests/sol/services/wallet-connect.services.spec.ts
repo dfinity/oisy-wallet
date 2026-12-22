@@ -106,6 +106,8 @@ import {
 	pipe,
 	setTransactionMessageFeePayer,
 	setTransactionMessageLifetimeUsingBlockhash,
+	setTransactionMessageLifetimeUsingDurableNonce,
+	type Nonce,
 	type Rpc,
 	type SolanaRpcApi
 } from '@solana/kit';
@@ -395,6 +397,44 @@ describe('wallet-connect.services', () => {
 		// A send goes out with the wallet as its fee payer, which a message naming another payer was
 		// not reviewed with. The review refuses to send such a message, so the decode says which
 		// messages those are.
+		// A message with a durable nonce stays valid until the nonce moves on, which the review asks the
+		// user about.
+		describe('the lifetime', () => {
+			const base64EncodedTransactionMessage = 'mockBase64Transaction';
+			const networkId = SOLANA_MAINNET_NETWORK_ID;
+
+			it('should say when the message has a durable nonce', async () => {
+				vi.spyOn(solTransactionsUtils, 'parseSolBase64TransactionMessage').mockResolvedValue(
+					setTransactionMessageLifetimeUsingDurableNonce(
+						{
+							nonce: 'GfnhkAa2fCpm2tqJpEfkaZHBkqbzvVA3RjaqEkkNnUQb' as Nonce,
+							nonceAccountAddress: address(mockSolAddress2),
+							nonceAuthorityAddress: address(mockSolAddress3)
+						},
+						mockSolParsedTransactionMessage
+					)
+				);
+
+				const result = await decode({
+					base64EncodedTransactionMessage,
+					networkId,
+					address: mockSolAddress
+				});
+
+				expect(result.durableNonce).toBeTruthy();
+			});
+
+			it('should say nothing when the message has a recent blockhash', async () => {
+				const result = await decode({
+					base64EncodedTransactionMessage,
+					networkId,
+					address: mockSolAddress
+				});
+
+				expect(result).not.toHaveProperty('durableNonce');
+			});
+		});
+
 		describe('the fee payer', () => {
 			const base64EncodedTransactionMessage = 'mockBase64Transaction';
 			const networkId = SOLANA_MAINNET_NETWORK_ID;
@@ -1469,6 +1509,7 @@ describe('wallet-connect.services', () => {
 			simulationRan: true,
 			closesPayOthers: false,
 			unreadProgramsAcknowledged: true,
+			durableNonceAcknowledged: true,
 			rentExemptMinimum: mockRentExemptMinimum,
 			opensAccountBeyondRent: false,
 			keepsBatchWhole: false,
@@ -1498,6 +1539,7 @@ describe('wallet-connect.services', () => {
 				simulationRan: true,
 				closesPayOthers: false,
 				unreadProgramsAcknowledged: true,
+				durableNonceAcknowledged: true,
 				rentExemptMinimum: mockRentExemptMinimum,
 				opensAccountBeyondRent: false,
 				keepsBatchWhole: false,
@@ -1703,6 +1745,7 @@ describe('wallet-connect.services', () => {
 				simulationRan: true,
 				closesPayOthers: false,
 				unreadProgramsAcknowledged: true,
+				durableNonceAcknowledged: true,
 				rentExemptMinimum: mockRentExemptMinimum,
 				opensAccountBeyondRent: false,
 				keepsBatchWhole: false,
@@ -2321,6 +2364,38 @@ describe('wallet-connect.services', () => {
 			// would refuse the swap.
 			it('should sign when every close pays the user', async () => {
 				const result = await sign({ ...mockParams, closesPayOthers: false });
+
+				expect(result).toEqual(expect.objectContaining({ success: true }));
+
+				expect(spyToastsError).not.toHaveBeenCalled();
+				expect(mockListener.approveRequest).toHaveBeenCalledOnce();
+			});
+		});
+
+		describe('with a message whose lifetime is a durable nonce', () => {
+			it('should refuse to sign when the review did not confirm it', async () => {
+				const result = await sign({ ...mockParams, durableNonceAcknowledged: false });
+
+				expect(result).toEqual({ success: false });
+
+				expect(spyToastsError).toHaveBeenCalledWith({
+					msg: { text: en.wallet_connect.error.durable_nonce_unconfirmed }
+				});
+
+				expect(mockParams.modalNext).not.toHaveBeenCalled();
+				expect(executeSign).not.toHaveBeenCalled();
+				expect(sendSignedTransaction).not.toHaveBeenCalled();
+				expect(mockListener.approveRequest).not.toHaveBeenCalled();
+
+				expect(mockListener.rejectRequest).toHaveBeenCalledExactlyOnceWith({
+					topic: mockRequest.topic,
+					id: mockRequest.id,
+					error: UNEXPECTED_ERROR
+				});
+			});
+
+			it('should sign once the review confirmed it', async () => {
+				const result = await sign({ ...mockParams, durableNonceAcknowledged: true });
 
 				expect(result).toEqual(expect.objectContaining({ success: true }));
 

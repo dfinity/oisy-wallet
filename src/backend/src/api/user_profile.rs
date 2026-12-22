@@ -25,7 +25,7 @@ use crate::{
     user_profile::{model::UserProfileModel, service},
     utils::{
         guards::{
-            called_as_query, caller_is_controller, caller_is_not_anonymous,
+            argument_fits, called_as_query, caller_is_controller, caller_is_not_anonymous,
             caller_is_registered_user,
         },
         rate_limiter::{
@@ -365,7 +365,7 @@ pub fn create_user_profile() -> CreateUserProfileResult {
 ///
 /// Exposed as an unauthenticated query so the landing page can display an info banner before the
 /// user signs in.
-#[query]
+#[query(guard = "argument_fits")]
 #[must_use]
 pub fn new_user_signups_allowed() -> bool {
     state::read_new_user_signups_allowed()
