@@ -533,7 +533,10 @@ describe('ic-transactions.services', () => {
 			});
 
 			it('should replace a stored transaction that is not certified yet', async () => {
-				const uncertifiedTransaction = { data: firstTransaction, certified: false };
+				const uncertifiedTransaction = {
+					data: { ...firstTransaction, type: 'receive' as const },
+					certified: false
+				};
 				icTransactionsStore.append({
 					tokenId: mockToken.id,
 					transactions: [uncertifiedTransaction]
