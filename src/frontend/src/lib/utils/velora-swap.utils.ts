@@ -18,7 +18,7 @@ import { areAddressesEqual } from '$lib/utils/address.utils';
 import { isNullish, nonNullish } from '@dfinity/utils';
 import type { DeltaAuctionOrder, DeltaRoute, TransactionParams } from '@velora-dex/sdk';
 import { Interface, type Result } from 'ethers/abi';
-import { dataSlice, toBeHex, toBigInt } from 'ethers/utils';
+import { dataLength, dataSlice, toBeHex, toBigInt } from 'ethers/utils';
 
 const BASIS_POINTS = 10_000n;
 
@@ -253,6 +253,69 @@ const balancerV2Tokens = (vaultCall: string): Pick<VeloraMarketSale, 'srcToken' 
 	throw veloraRejectedError('the Balancer V2 call is not one Augustus reads');
 };
 
+// `UniswapV3Utils`: each pool is a 96-byte entry, `token0` with this bit set when the pool sells it,
+// then `token1` and the fee.
+const UNISWAP_V3_POOL_BYTES = 96;
+const UNISWAP_V3_SELLS_TOKEN0 = 1n << 255n;
+
+const uniswapV3Swap = (pool: string): { tokenIn: string; tokenOut: string } => {
+	const head = toBigInt(dataSlice(pool, 0, 32));
+	const token0 = head & ~UNISWAP_V3_SELLS_TOKEN0;
+	const token1 = toBigInt(dataSlice(pool, 32, 64));
+
+	if (token0 > ADDRESS_MASK || token1 > ADDRESS_MASK) {
+		throw veloraRejectedError('the Uniswap V3 pools cannot be read');
+	}
+
+	const [tokenIn, tokenOut] =
+		(head & UNISWAP_V3_SELLS_TOKEN0) === ZERO ? [token1, token0] : [token0, token1];
+
+	return { tokenIn: toBeHex(tokenIn, 20), tokenOut: toBeHex(tokenOut, 20) };
+};
+
+// Augustus takes the first pool's input token from the caller and pays out what the last pool
+// buys; it reads the swap data's tokens only to tell native ETH, which it wraps or unwraps itself,
+// paying the first pool out of its own balance. So the pools have to swap the swap data's tokens.
+const assertUniswapV3Pools = ({
+	pools,
+	srcToken,
+	destToken
+}: {
+	pools: string;
+	srcToken: string;
+	destToken: string;
+}) => {
+	const length = dataLength(pools);
+
+	if (length === 0 || length % UNISWAP_V3_POOL_BYTES !== 0) {
+		throw veloraRejectedError('the Uniswap V3 pools cannot be read');
+	}
+
+	const isNative = (token: string): boolean =>
+		isSameAddress({ actual: token, expected: SWAP_ETH_TOKEN_PLACEHOLDER });
+
+	let held = srcToken;
+
+	for (let offset = 0; offset < length; offset += UNISWAP_V3_POOL_BYTES) {
+		const { tokenIn, tokenOut } = uniswapV3Swap(
+			dataSlice(pools, offset, offset + UNISWAP_V3_POOL_BYTES)
+		);
+
+		if (
+			!(offset === 0 && isNative(srcToken)) &&
+			!isSameAddress({ actual: tokenIn, expected: held })
+		) {
+			throw veloraRejectedError("the Uniswap V3 pools do not swap the transaction's tokens");
+		}
+
+		held = tokenOut;
+	}
+
+	if (!isNative(destToken) && !isSameAddress({ actual: held, expected: destToken })) {
+		throw veloraRejectedError("the Uniswap V3 pools do not swap the transaction's tokens");
+	}
+};
+
 const toMarketSale = ({ name, args }: { name: string; args: Result }): VeloraMarketSale => {
 	if (name === 'swapExactAmountInOnBalancerV2') {
 		const [balancerData, partnerAndFee, , vaultCall] = args;
@@ -307,8 +370,12 @@ const toMarketSale = ({ name, args }: { name: string; args: Result }): VeloraMar
 
 	// The generic route takes the executor first; every other route starts with its swap data.
 	const [swapData, partnerAndFee] = name === 'swapExactAmountIn' ? args.slice(1) : args;
-	const { srcToken, destToken, fromAmount, toAmount, quotedAmount, beneficiary } =
+	const { srcToken, destToken, fromAmount, toAmount, quotedAmount, beneficiary, pools } =
 		swapData.toObject();
+
+	if (name === 'swapExactAmountInOnUniswapV3') {
+		assertUniswapV3Pools({ pools, srcToken, destToken });
+	}
 
 	return { srcToken, destToken, fromAmount, toAmount, beneficiary, partnerAndFee, quotedAmount };
 };

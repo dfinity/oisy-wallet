@@ -170,23 +170,23 @@ fn module(methods: &[(&str, Answer)]) -> Vec<u8> {
     module
 }
 
-fn section(module: &mut Vec<u8>, id: u8, body: &[u8]) {
+pub(super) fn section(module: &mut Vec<u8>, id: u8, body: &[u8]) {
     module.push(id);
     uleb(len(body), module);
     module.extend_from_slice(body);
 }
 
-fn name(out: &mut Vec<u8>, name: &str) {
+pub(super) fn name(out: &mut Vec<u8>, name: &str) {
     uleb(len(name.as_bytes()), out);
     out.extend_from_slice(name.as_bytes());
 }
 
-fn len<T>(items: &[T]) -> u32 {
+pub(super) fn len<T>(items: &[T]) -> u32 {
     u32::try_from(items.len()).expect("the module stays far below 4 GiB")
 }
 
 /// Unsigned LEB128, for sizes, counts and indices.
-fn uleb(mut value: u32, out: &mut Vec<u8>) {
+pub(super) fn uleb(mut value: u32, out: &mut Vec<u8>) {
     loop {
         let byte = u8::try_from(value & 0x7f).expect("seven bits fit in a byte");
         value >>= 7;
@@ -201,7 +201,7 @@ fn uleb(mut value: u32, out: &mut Vec<u8>) {
 /// Signed LEB128, for the operand of `i32.const`. Only ever given values that
 /// are non-negative as an `i32`, so the last byte only has to keep its sign
 /// bit clear.
-fn sleb(mut value: u32, out: &mut Vec<u8>) {
+pub(super) fn sleb(mut value: u32, out: &mut Vec<u8>) {
     loop {
         let byte = u8::try_from(value & 0x7f).expect("seven bits fit in a byte");
         value >>= 7;

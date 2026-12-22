@@ -11,11 +11,13 @@
 //! It does not check whether the caller is a registered user. Inspection may run on a node that
 //! has not yet applied the latest updates, so it would refuse some calls a user makes right after
 //! signing up. The guards stay as they are: inspection runs on one node only, and never for calls
-//! from other canisters.
+//! from other canisters. So every guard checks the argument size again with [`arg_fits`], before
+//! the argument is decoded.
 
 use candid::Principal;
 
-/// The largest Candid argument, in bytes, that a method accepts over ingress.
+/// The largest Candid argument, in bytes, that a method accepts, whether it comes over ingress or
+/// from another canister.
 ///
 /// It is above the largest valid request but a batch: an `update_contact` with a 100 KiB image, a
 /// 100-character name and 40 labelled addresses encodes to about 132 KB when every character takes
@@ -26,7 +28,7 @@ use candid::Principal;
 pub const MAX_INGRESS_ARG_BYTES: usize = 160 * 1024;
 
 /// The methods that accept the anonymous principal over ingress: the endpoints without a caller
-/// guard.
+/// guard, whose only guard checks the argument size.
 pub const ANONYMOUS_METHODS: [&str; 6] = [
     "consume_personal_note_share",
     "exchange_rate_enabled",
@@ -36,19 +38,25 @@ pub const ANONYMOUS_METHODS: [&str; 6] = [
     "new_user_signups_allowed",
 ];
 
+/// Whether a Candid argument of `arg_bytes` bytes is within [`MAX_INGRESS_ARG_BYTES`].
+#[must_use]
+pub fn arg_fits(arg_bytes: usize) -> bool {
+    arg_bytes <= MAX_INGRESS_ARG_BYTES
+}
+
 /// Whether the backend accepts an ingress message that calls `method` as `caller` with a Candid
 /// argument of `arg_bytes` bytes.
 #[must_use]
 pub fn accepts_ingress(method: &str, caller: Principal, arg_bytes: usize) -> bool {
     let caller_accepted = caller != Principal::anonymous() || ANONYMOUS_METHODS.contains(&method);
-    caller_accepted && arg_bytes <= MAX_INGRESS_ARG_BYTES
+    caller_accepted && arg_fits(arg_bytes)
 }
 
 #[cfg(test)]
 mod tests {
     use candid::Principal;
 
-    use super::{accepts_ingress, ANONYMOUS_METHODS, MAX_INGRESS_ARG_BYTES};
+    use super::{accepts_ingress, arg_fits, ANONYMOUS_METHODS, MAX_INGRESS_ARG_BYTES};
 
     fn user() -> Principal {
         Principal::from_slice(&[1; 29])
@@ -78,6 +86,13 @@ mod tests {
                 "{method} has no caller guard, so it should accept the anonymous principal."
             );
         }
+    }
+
+    #[test]
+    fn an_argument_fits_up_to_the_cap() {
+        assert!(arg_fits(0));
+        assert!(arg_fits(MAX_INGRESS_ARG_BYTES));
+        assert!(!arg_fits(MAX_INGRESS_ARG_BYTES + 1));
     }
 
     #[test]

@@ -13,7 +13,9 @@ use crate::{
     delegation,
     tips::{icrc2, secrets, service},
     utils::{
-        guards::{called_as_query, caller_is_not_anonymous, caller_is_registered_user},
+        guards::{
+            argument_fits, called_as_query, caller_is_not_anonymous, caller_is_registered_user,
+        },
         rate_limiter::{
             self, SharedPool, TieredRateLimiter, VerifiedCallRefusal, CANCEL_TIP_RATE_LIMITER,
             CLAIM_TIP_RATE_LIMITER, CREATE_TIP_RATE_LIMITER, GET_TIP_ENCRYPTED_VETKEY_RATE_LIMITER,
@@ -75,7 +77,7 @@ pub async fn create_tip(request: CreateTipRequest) -> CreateTipResult {
 /// # Errors
 /// `TipError::NotFound` for anything not currently claimable — unknown,
 /// expired, cancelled and already-claimed are indistinguishable.
-#[query]
+#[query(guard = "argument_fits")]
 #[must_use]
 pub fn get_tip(tip_id: String) -> GetTipResult {
     service::get_tip(tip_id).into()
