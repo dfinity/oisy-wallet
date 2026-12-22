@@ -9,6 +9,7 @@ import {
 } from '$lib/stores/wallet-connect.store';
 import type { WalletConnectListener } from '$lib/types/wallet-connect';
 import en from '$tests/mocks/i18n.mock';
+import { walletConnectApproveHold } from '$tests/utils/wallet-connect-approve-hold.test-utils';
 import type { WalletKitTypes } from '@reown/walletkit';
 import { render, within } from '@testing-library/svelte';
 import type { Verify } from '@walletconnect/types';
@@ -114,6 +115,44 @@ describe('WalletConnectReview', () => {
 			await tick();
 
 			expect(approveSession).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('holding Approve', () => {
+		const holdMs = 1_000;
+
+		beforeEach(() => {
+			vi.useFakeTimers();
+
+			walletConnectApproveHold.ms = holdMs;
+		});
+
+		afterEach(() => {
+			vi.useRealTimers();
+		});
+
+		it('holds Approve again when a new proposal replaces the one on screen', async () => {
+			walletConnectProposalStore.set(proposal({ validation: 'VALID', isScam: false }));
+
+			const { getByRole } = render(WalletConnectReview);
+
+			await vi.advanceTimersByTimeAsync(holdMs);
+			await tick();
+
+			expect(getByRole('button', { name: en.core.text.approve })).toBeEnabled();
+
+			walletConnectProposalStore.set({
+				...proposal({ validation: 'VALID', isScam: false }),
+				id: 2
+			});
+			await tick();
+
+			expect(getByRole('button', { name: en.core.text.approve })).toBeDisabled();
+
+			await vi.advanceTimersByTimeAsync(holdMs);
+			await tick();
+
+			expect(getByRole('button', { name: en.core.text.approve })).toBeEnabled();
 		});
 	});
 
