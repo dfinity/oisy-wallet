@@ -42,7 +42,9 @@ export const mockLifiBtcLayerswapQuote: LiFiStep = {
 		tool: 'layerswap',
 		fromAmount: '1000000',
 		toAmount: '354330530000000000',
-		toAmountMin: '352558870000000000',
+		// LI.FI stated 352558870000000000, cut to 8 decimals and so just below the amount less the
+		// 0.5 % slippage asked for, which OISY now refuses: raised to that exact minimum.
+		toAmountMin: '352558877350000000',
 		approvalAddress: 'bc1qz8p3w089t3tq3uvqmzhgdh5vuzm7gxr45xjppj',
 		executionDuration: 1963,
 		feeCosts: [
@@ -160,7 +162,7 @@ export const mockLifiBtcLayerswapQuote: LiFiStep = {
 				tool: 'layerswap',
 				fromAmount: '997500',
 				toAmount: '354330530000000000',
-				toAmountMin: '352558870000000000',
+				toAmountMin: '352558877350000000',
 				approvalAddress: 'bc1qz8p3w089t3tq3uvqmzhgdh5vuzm7gxr45xjppj',
 				executionDuration: 1963,
 				feeCosts: [],
