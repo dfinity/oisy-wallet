@@ -511,14 +511,15 @@ describe('idb-transactions.api', () => {
 			);
 		});
 
-		it('should set only the certified transactions', async () => {
-			const [notCertified, ...certified] = mockIcTransactions;
+		it('should set nothing while the newest transactions are not certified', async () => {
+			const [newest, next, ...older] = mockIcTransactions;
 
 			icTransactionsStore.set({
 				tokenId: mockToken4.id,
 				transactions: [
-					{ data: notCertified, certified: false },
-					...certified.map((data) => ({ data, certified: true }))
+					{ data: newest, certified: false },
+					{ data: next, certified: false },
+					...older.map((data) => ({ data, certified: true }))
 				]
 			});
 
@@ -530,7 +531,7 @@ describe('idb-transactions.api', () => {
 
 			expect(idbKeyval.set).toHaveBeenCalledExactlyOnceWith(
 				expect.any(Array),
-				certified,
+				[],
 				expect.any(Object)
 			);
 		});

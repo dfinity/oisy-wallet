@@ -146,21 +146,14 @@ export const setIdbEthTransactions = (
 	setIdbTransactionsStore({ ...params, idbTransactionsStore: idbEthTransactionsStore });
 
 /**
- * The history after a reload goes on below the oldest saved transaction, so the saved ones must not
- * skip a page whose certified answer is missing: they stop at the first transaction not certified
- * below a certified one. The ones at the top not certified yet are left out, as the worker loads the
- * newest page again after a reload.
+ * The history after a reload goes on below the oldest saved transaction, and the worker loads only
+ * the newest page again, so the saved ones must not skip any transaction whose certified answer is
+ * missing: they run from the newest down to the first one not certified.
  */
 const toCertifiedRange = (transactions: IcCertifiedTransaction[]): IcCertifiedTransaction[] => {
-	const start = transactions.findIndex(({ certified }) => certified);
+	const end = transactions.findIndex(({ certified }) => !certified);
 
-	if (start === -1) {
-		return [];
-	}
-
-	const end = transactions.findIndex(({ certified }, index) => index > start && !certified);
-
-	return transactions.slice(start, end === -1 ? undefined : end);
+	return end === -1 ? transactions : transactions.slice(0, end);
 };
 
 export const setIdbIcTransactions = ({
