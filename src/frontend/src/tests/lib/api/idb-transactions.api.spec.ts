@@ -535,6 +535,31 @@ describe('idb-transactions.api', () => {
 			);
 		});
 
+		it('should stop at a page that is not certified below certified transactions', async () => {
+			const [newest, notCertified, ...older] = mockIcTransactions;
+
+			icTransactionsStore.set({
+				tokenId: mockToken4.id,
+				transactions: [
+					{ data: newest, certified: true },
+					{ data: notCertified, certified: false },
+					...older.map((data) => ({ data, certified: true }))
+				]
+			});
+
+			await setIdbIcTransactions({
+				identity: mockIdentity,
+				tokens: [mockToken4],
+				transactionsStoreData: get(icTransactionsStore)
+			});
+
+			expect(idbKeyval.set).toHaveBeenCalledExactlyOnceWith(
+				expect.any(Array),
+				[newest],
+				expect.any(Object)
+			);
+		});
+
 		it('should set an empty history when no transaction is certified yet', async () => {
 			icTransactionsStore.set({
 				tokenId: mockToken4.id,

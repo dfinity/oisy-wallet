@@ -6,7 +6,10 @@ import { ETHEREUM_NETWORK_SYMBOL } from '$env/networks/networks.eth.env';
 import { ICP_NETWORK_SYMBOL } from '$env/networks/networks.icp.env';
 import { SOLANA_MAINNET_NETWORK_SYMBOL } from '$env/networks/networks.sol.env';
 import type { EthCertifiedTransactionsData } from '$eth/stores/eth-transactions.store';
-import type { IcCertifiedTransactionsData } from '$icp/stores/ic-transactions.store';
+import type {
+	IcCertifiedTransaction,
+	IcCertifiedTransactionsData
+} from '$icp/stores/ic-transactions.store';
 import type { IcToken } from '$icp/types/ic-token';
 import type { IcTransactionUi } from '$icp/types/ic-transaction';
 import { isTokenIc } from '$icp/utils/icrc.utils';
@@ -142,6 +145,24 @@ export const setIdbEthTransactions = (
 ): Promise<void> =>
 	setIdbTransactionsStore({ ...params, idbTransactionsStore: idbEthTransactionsStore });
 
+/**
+ * The history after a reload goes on below the oldest saved transaction, so the saved ones must not
+ * skip a page whose certified answer is missing: they stop at the first transaction not certified
+ * below a certified one. The ones at the top not certified yet are left out, as the worker loads the
+ * newest page again after a reload.
+ */
+const toCertifiedRange = (transactions: IcCertifiedTransaction[]): IcCertifiedTransaction[] => {
+	const start = transactions.findIndex(({ certified }) => certified);
+
+	if (start === -1) {
+		return [];
+	}
+
+	const end = transactions.findIndex(({ certified }, index) => index > start && !certified);
+
+	return transactions.slice(start, end === -1 ? undefined : end);
+};
+
 export const setIdbIcTransactions = ({
 	tokens,
 	transactionsStoreData,
@@ -153,13 +174,14 @@ export const setIdbIcTransactions = ({
 		...params,
 		tokens: icTokens,
 		transactionsStoreData: nonNullish(transactionsStoreData)
-			? icTokens.reduce<NonNullable<IcCertifiedTransactionsData>>(
-					(acc, { id }) => ({
+			? icTokens.reduce<NonNullable<IcCertifiedTransactionsData>>((acc, { id }) => {
+					const transactions = transactionsStoreData[id];
+
+					return {
 						...acc,
-						[id]: transactionsStoreData[id]?.filter(({ certified }) => certified)
-					}),
-					{}
-				)
+						[id]: nonNullish(transactions) ? toCertifiedRange(transactions) : transactions
+					};
+				}, {})
 			: transactionsStoreData,
 		idbTransactionsStore: idbIcTransactionsStore,
 		toTokenKey: toIcTokenKey
