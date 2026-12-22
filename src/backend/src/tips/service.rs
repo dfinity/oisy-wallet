@@ -24,9 +24,9 @@ use super::{
         self, Account, AllowanceArgs, LedgerCallSlot, TransferFromArgs, TransferFromCallError,
     },
     model::{
-        claim_code_matches, new_tip_exceeds_cap, spender_subaccount, stored_block_index,
-        validate_amount, validate_amount_width, validate_claim_code_hash, validate_expiry,
-        validate_message, validate_tip_id, TipRecord, TipState,
+        new_tip_exceeds_cap, spender_subaccount, stored_block_index, validate_amount,
+        validate_amount_width, validate_claim_code_hash, validate_claim_public_key,
+        validate_expiry, validate_message, validate_tip_id, TipRecord, TipState,
     },
     secrets,
 };
@@ -199,6 +199,7 @@ fn tip_spender(tip_id: &str) -> Account {
 pub async fn create_tip(request: CreateTipRequest) -> Result<(), TipError> {
     validate_tip_id(&request.tip_id)?;
     validate_claim_code_hash(&request.claim_code_hash)?;
+    validate_claim_public_key(request.claim_public_key.as_deref().map(Vec::as_slice))?;
     validate_message(request.message.as_deref())?;
     validate_amount_width(&request.amount)?;
     let now = time();
@@ -309,6 +310,7 @@ pub async fn create_tip(request: CreateTipRequest) -> Result<(), TipError> {
                 last_claim_failure: None,
                 payout_created_at_ns: None,
                 failed_payouts: None,
+                claim_public_key: request.claim_public_key,
             },
         );
         Ok(())
@@ -350,8 +352,8 @@ pub fn get_tip(tip_id: String) -> Result<PublicTip, TipError> {
 pub fn get_tip_details(request: TipClaimRequest) -> Result<TipDetails, TipError> {
     validate_tip_id(&request.tip_id)?;
     let now = time();
-    let record = read_tip(&TipId(request.tip_id)).ok_or(TipError::NotFound)?;
-    if !claim_code_matches(&record.claim_code_hash, request.claim_code) {
+    let record = read_tip(&TipId(request.tip_id.clone())).ok_or(TipError::NotFound)?;
+    if !record.accepts_claim(msg_caller(), request) {
         return Err(TipError::NotFound);
     }
     if !record.is_claimable(now) && !record.has_claim_in_flight(now) {
@@ -403,7 +405,7 @@ pub fn get_tip_details(request: TipClaimRequest) -> Result<TipDetails, TipError>
 /// # Errors
 /// Errors are enumerated by [`TipError`].
 pub async fn claim_tip(request: TipClaimRequest) -> Result<TipClaim, TipError> {
-    let TipClaimRequest { tip_id, claim_code } = request;
+    let tip_id = request.tip_id.clone();
     validate_tip_id(&tip_id)?;
     let claimer = msg_caller();
     let now = time();
@@ -422,7 +424,7 @@ pub async fn claim_tip(request: TipClaimRequest) -> Result<TipClaim, TipError> {
         if !record.is_claimable_by(claimer, now) {
             return Err(TipError::NotFound);
         }
-        if !claim_code_matches(&record.claim_code_hash, claim_code) {
+        if !record.accepts_claim(claimer, request) {
             return Err(TipError::NotFound);
         }
 
@@ -891,6 +893,7 @@ mod tests {
             last_claim_failure: None,
             payout_created_at_ns: None,
             failed_payouts: None,
+            claim_public_key: None,
         }
     }
 

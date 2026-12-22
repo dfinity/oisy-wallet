@@ -173,6 +173,12 @@ pub struct CreateTipRequest {
     /// The sender's Internet Identity delegation chain, checked before the
     /// limit shared by all senders. Controllers need none.
     pub ii_delegation_chain: Option<IIDelegationChain>,
+    /// Raw Ed25519 public key of the key pair the wallet derives from the claim
+    /// code. A tip created with one is claimed with that key's signature over the
+    /// tip id and the claimer's principal, never with the code itself, so what a
+    /// claim sends is of use to that claimer only. `None` checks claims against
+    /// `claim_code_hash` instead.
+    pub claim_public_key: Option<ByteBuf>,
 }
 
 /// Identifies a tip **and** proves the caller holds its link.
@@ -185,9 +191,14 @@ pub struct CreateTipRequest {
 #[derive(CandidType, Deserialize, Clone, Debug, Eq, PartialEq)]
 pub struct TipClaimRequest {
     pub tip_id: String,
-    /// The plaintext code from the link fragment. Only ever compared against the
-    /// stored hash; never persisted, never returned.
+    /// The plaintext code from the link fragment, for a tip created without a
+    /// claim public key. Only ever compared against the stored hash; never
+    /// persisted, never returned. Empty when `claim_signature` is given.
     pub claim_code: String,
+    /// For a tip created with a claim public key: that key's signature over the
+    /// tip id and the caller's principal. It shows the caller holds the link, and
+    /// holds for this caller only.
+    pub claim_signature: Option<ByteBuf>,
 }
 
 /// What an **anonymous** reader of a tip link sees. Deliberately excludes the
@@ -198,6 +209,11 @@ pub struct PublicTip {
     pub ledger_canister_id: Principal,
     pub amount: Nat,
     pub expires_at_ns: u64,
+    /// Whether a claim carries `claim_signature` rather than the code. The wallet
+    /// reads this in a certified call, as it does for anything that decides what
+    /// it sends. `Option` so the wallet also reads the answer of a backend
+    /// without it.
+    pub claim_by_signature: Option<bool>,
 }
 
 /// What an authenticated claimer sees before claiming: the preview plus the
@@ -314,7 +330,8 @@ pub struct SetTipSecretRequest {
 pub enum TipError {
     /// The `tip_id` is empty or exceeds [`MAX_TIP_ID_BYTES`].
     InvalidTipId,
-    /// The `claim_code_hash` is not exactly [`TIP_CLAIM_CODE_HASH_BYTES`] long.
+    /// The `claim_code_hash` is not exactly [`TIP_CLAIM_CODE_HASH_BYTES`] long,
+    /// or the `claim_public_key` is not a canonical Ed25519 key of prime order.
     InvalidClaimCodeHash,
     /// `message` exceeds [`MAX_TIP_MESSAGE_CHARS`] characters.
     MessageTooLong,

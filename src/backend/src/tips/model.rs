@@ -2,12 +2,13 @@
 //! here — see `service.rs` for orchestration.
 
 use candid::{CandidType, Deserialize, Nat, Principal};
+use ic_ed25519::PublicKey;
 use serde_bytes::ByteBuf;
 use sha2::{Digest, Sha256};
 use shared::types::tip::{
-    MyTip, PublicTip, TipClaimFailure, TipClaimFailureReason, TipDetails, TipError, TipStatus,
-    MAX_FAILED_TIP_PAYOUTS, MAX_TIPS_PER_USER, MAX_TIP_AMOUNT_BITS, MAX_TIP_EXPIRY_NS,
-    MAX_TIP_ID_BYTES, MAX_TIP_MESSAGE_CHARS, TIP_CLAIM_CODE_HASH_BYTES,
+    MyTip, PublicTip, TipClaimFailure, TipClaimFailureReason, TipClaimRequest, TipDetails,
+    TipError, TipStatus, MAX_FAILED_TIP_PAYOUTS, MAX_TIPS_PER_USER, MAX_TIP_AMOUNT_BITS,
+    MAX_TIP_EXPIRY_NS, MAX_TIP_ID_BYTES, MAX_TIP_MESSAGE_CHARS, TIP_CLAIM_CODE_HASH_BYTES,
     TIP_CLAIM_IN_FLIGHT_TIMEOUT_NS, TIP_PAYOUT_DEDUP_WINDOW_NS,
 };
 
@@ -85,6 +86,10 @@ pub struct TipRecord {
     /// holds only the latest. `Option` so records already in stable memory keep
     /// decoding; `None` reads as no refusal yet.
     pub failed_payouts: Option<u8>,
+    /// The raw Ed25519 key a claim's signature is checked against, for a tip
+    /// created with one ([`TipRecord::accepts_claim`]). `Option` so records
+    /// already in stable memory keep decoding; `None` checks the code instead.
+    pub claim_public_key: Option<ByteBuf>,
 }
 
 impl TipRecord {
@@ -285,6 +290,22 @@ impl TipRecord {
             ledger_canister_id: self.ledger_canister_id,
             amount: self.amount.clone(),
             expires_at_ns: self.expires_at_ns,
+            claim_by_signature: Some(self.claim_public_key.is_some()),
+        }
+    }
+
+    /// Whether a claim from `claimer` holds this tip's link. A tip created with a
+    /// claim key takes only that key's signature for `claimer`, never the code: a
+    /// code sent for it gets the same answer as a wrong one. A tip without a key
+    /// takes only its code.
+    ///
+    /// Takes the request **by value**, as [`claim_code_matches`] takes the code.
+    pub fn accepts_claim(&self, claimer: Principal, request: TipClaimRequest) -> bool {
+        match &self.claim_public_key {
+            Some(public_key) => request.claim_signature.is_some_and(|signature| {
+                claim_signature_matches(public_key, &request.tip_id, claimer, &signature)
+            }),
+            None => claim_code_matches(&self.claim_code_hash, request.claim_code),
         }
     }
 
@@ -351,6 +372,65 @@ pub fn claim_code_matches(stored_hash: &[u8], submitted_code: String) -> bool {
         .zip(submitted.iter())
         .fold(0u8, |acc, (a, b)| acc | (a ^ b))
         == 0
+}
+
+/// Prefix of every message a claim key signs, so that its signature cannot pass
+/// for one over anything else.
+const CLAIM_SIGNATURE_DOMAIN: &[u8] = b"oisy-tip-claim";
+
+/// What a claim signs: the tip and the principal it claims for. The tip id
+/// carries its length, so no other id and principal give the same bytes. `None`
+/// for an id too long to carry it, which [`validate_tip_id`] refuses anyway.
+pub fn claim_message(tip_id: &str, claimer: Principal) -> Option<Vec<u8>> {
+    let tip_id = tip_id.as_bytes();
+    let tip_id_length = u8::try_from(tip_id.len()).ok()?;
+    let claimer = claimer.as_slice();
+    let mut message =
+        Vec::with_capacity(CLAIM_SIGNATURE_DOMAIN.len() + 1 + tip_id.len() + claimer.len());
+    message.extend_from_slice(CLAIM_SIGNATURE_DOMAIN);
+    message.push(tip_id_length);
+    message.extend_from_slice(tip_id);
+    message.extend_from_slice(claimer);
+    Some(message)
+}
+
+/// Whether `signature` is the claim key's signature over [`claim_message`] for
+/// this tip and `claimer`. Made by anyone else, or for another principal, it is
+/// not.
+pub fn claim_signature_matches(
+    public_key: &[u8],
+    tip_id: &str,
+    claimer: Principal,
+    signature: &[u8],
+) -> bool {
+    let Ok(public_key) = PublicKey::deserialize_raw(public_key) else {
+        return false;
+    };
+    claim_message(tip_id, claimer)
+        .is_some_and(|message| public_key.verify_signature(&message, signature).is_ok())
+}
+
+/// The canonical encoding of the neutral point, the one key of small order that is also
+/// torsion-free.
+const NEUTRAL_POINT: [u8; 32] = {
+    let mut point = [0u8; 32];
+    point[0] = 1;
+    point
+};
+
+/// A claim key, when given, has to be a canonical Ed25519 key of prime order:
+/// with a key of small order, signatures could be made without its private key.
+/// Torsion-free leaves only the neutral point of small order, refused by itself.
+pub fn validate_claim_public_key(public_key: Option<&[u8]>) -> Result<(), TipError> {
+    let Some(public_key) = public_key else {
+        return Ok(());
+    };
+    match PublicKey::deserialize_raw(public_key) {
+        Ok(key) if key.is_canonical() && key.is_torsion_free() && public_key != NEUTRAL_POINT => {
+            Ok(())
+        }
+        _ => Err(TipError::InvalidClaimCodeHash),
+    }
 }
 
 pub fn validate_tip_id(tip_id: &str) -> Result<(), TipError> {
@@ -448,6 +528,7 @@ mod tests {
             last_claim_failure: None,
             payout_created_at_ns: None,
             failed_payouts: None,
+            claim_public_key: None,
         }
     }
 
@@ -571,6 +652,160 @@ mod tests {
             &stored[..31],
             "the-real-code".to_string()
         ));
+    }
+
+    /// The claim key of the fixed vector below: its raw 32-byte private key.
+    const VECTOR_PRIVATE_KEY: [u8; 32] = [7u8; 32];
+    const VECTOR_TIP_ID: &str = "AbCdEfGhIjKlMnOpQrStUv";
+    /// `ea4a…`: the public key of [`VECTOR_PRIVATE_KEY`].
+    const VECTOR_PUBLIC_KEY: &str =
+        "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c";
+    /// Ed25519 signatures are deterministic, so the wallet's spec pins the same bytes for the
+    /// same key, tip and principal: the two sides sign and check one message.
+    const VECTOR_SIGNATURE: &str = "e11db74d71642283b022081ed690ad4c053ac899815bd8baaf65950f9e0cbc92\
+                                    4409bb89e78b3cde50bf7c1525dae2349d28846faca2f1f9ac1189ff44d29705";
+
+    fn vector_claimer() -> Principal {
+        Principal::from_slice(&[0xab; 29])
+    }
+
+    fn vector_key() -> ic_ed25519::PrivateKey {
+        ic_ed25519::PrivateKey::deserialize_raw_32(&VECTOR_PRIVATE_KEY)
+    }
+
+    fn sign_claim(tip_id: &str, claimer: Principal) -> Vec<u8> {
+        vector_key()
+            .sign_message(&claim_message(tip_id, claimer).unwrap())
+            .to_vec()
+    }
+
+    fn keyed_record() -> TipRecord {
+        TipRecord {
+            claim_public_key: Some(ByteBuf::from(
+                vector_key().public_key().serialize_raw().to_vec(),
+            )),
+            ..record(TipState::Reserved, 100)
+        }
+    }
+
+    fn claim_request(
+        tip_id: &str,
+        claim_code: String,
+        signature: Option<&[u8]>,
+    ) -> TipClaimRequest {
+        TipClaimRequest {
+            tip_id: tip_id.to_string(),
+            claim_code,
+            claim_signature: signature.map(|signature| ByteBuf::from(signature.to_vec())),
+        }
+    }
+
+    #[test]
+    fn the_claim_message_and_its_signature_match_the_wallet_vector() {
+        let message = claim_message(VECTOR_TIP_ID, vector_claimer()).unwrap();
+        assert_eq!(&message[..14], b"oisy-tip-claim");
+        assert_eq!(message[14], 22, "the tip id carries its length");
+        assert_eq!(&message[15..37], VECTOR_TIP_ID.as_bytes());
+        assert_eq!(&message[37..], &[0xab; 29]);
+
+        assert_eq!(
+            hex::encode(vector_key().public_key().serialize_raw()),
+            VECTOR_PUBLIC_KEY
+        );
+        assert_eq!(
+            hex::encode(sign_claim(VECTOR_TIP_ID, vector_claimer())),
+            VECTOR_SIGNATURE.replace(char::is_whitespace, "")
+        );
+    }
+
+    #[test]
+    fn a_tip_with_a_claim_key_takes_its_signature_for_that_claimer_only() {
+        let tip = keyed_record();
+        let claimer = vector_claimer();
+        let signature = sign_claim(VECTOR_TIP_ID, claimer);
+
+        assert!(tip.accepts_claim(
+            claimer,
+            claim_request(VECTOR_TIP_ID, String::new(), Some(&signature))
+        ));
+        assert!(
+            !tip.accepts_claim(
+                principal(2),
+                claim_request(VECTOR_TIP_ID, String::new(), Some(&signature))
+            ),
+            "another principal sending the same signature is refused"
+        );
+        assert!(
+            !tip.accepts_claim(
+                claimer,
+                claim_request("another-tip", String::new(), Some(&signature))
+            ),
+            "a signature for one tip does not open another"
+        );
+        assert!(
+            !tip.accepts_claim(
+                claimer,
+                claim_request(VECTOR_TIP_ID, "code".to_string(), None)
+            ),
+            "the right code without a signature is refused"
+        );
+        assert!(!tip.accepts_claim(
+            claimer,
+            claim_request(VECTOR_TIP_ID, String::new(), Some(&[0u8; 64]))
+        ));
+        assert!(!tip.accepts_claim(
+            claimer,
+            claim_request(VECTOR_TIP_ID, String::new(), Some(&signature[..63]))
+        ));
+        assert_eq!(tip.to_public().claim_by_signature, Some(true));
+    }
+
+    #[test]
+    fn a_tip_without_a_claim_key_takes_its_code_only() {
+        let tip = record(TipState::Reserved, 100);
+        let claimer = vector_claimer();
+        let signature = sign_claim(VECTOR_TIP_ID, claimer);
+
+        assert!(tip.accepts_claim(
+            claimer,
+            claim_request(VECTOR_TIP_ID, "code".to_string(), None)
+        ));
+        assert!(!tip.accepts_claim(
+            claimer,
+            claim_request(VECTOR_TIP_ID, "wrong".to_string(), None)
+        ));
+        assert!(
+            !tip.accepts_claim(
+                claimer,
+                claim_request(VECTOR_TIP_ID, String::new(), Some(&signature))
+            ),
+            "a signature does not stand in for the code of a tip without a key"
+        );
+        assert_eq!(tip.to_public().claim_by_signature, Some(false));
+    }
+
+    #[test]
+    fn a_claim_key_has_to_be_a_canonical_key_of_prime_order() {
+        assert_eq!(validate_claim_public_key(None), Ok(()));
+        let key = vector_key().public_key().serialize_raw();
+        assert_eq!(validate_claim_public_key(Some(&key)), Ok(()));
+        assert_eq!(
+            validate_claim_public_key(Some(&key[..31])),
+            Err(TipError::InvalidClaimCodeHash)
+        );
+        // The neutral point: a signature for it can be made without any private key.
+        assert_eq!(
+            validate_claim_public_key(Some(&NEUTRAL_POINT)),
+            Err(TipError::InvalidClaimCodeHash)
+        );
+        // A point of order 2, which is not torsion-free.
+        let mut order_two = [0xffu8; 32];
+        order_two[0] = 0xec;
+        order_two[31] = 0x7f;
+        assert_eq!(
+            validate_claim_public_key(Some(&order_two)),
+            Err(TipError::InvalidClaimCodeHash)
+        );
     }
 
     #[test]
@@ -1177,6 +1412,56 @@ mod tests {
         let reread: TipRecord = candid::decode_one(&candid::encode_one(&released).unwrap())
             .expect("a counted row decodes");
         assert_eq!(reread.failed_payouts, Some(1));
+    }
+
+    /// The shape every stored row has before claim keys exist. It must keep
+    /// decoding, as a tip claimed with its code.
+    #[derive(CandidType, Deserialize)]
+    struct RecordBeforeTheClaimKey {
+        sender: Principal,
+        ledger_canister_id: Principal,
+        amount: Nat,
+        expires_at_ns: u64,
+        created_at_ns: u64,
+        message: Option<String>,
+        claim_code_hash: ByteBuf,
+        state: TipState,
+        terminal_at_ns: Option<u64>,
+        last_claim_failure: Option<TipClaimFailure>,
+        payout_created_at_ns: Option<u64>,
+        failed_payouts: Option<u8>,
+    }
+
+    #[test]
+    fn a_row_written_before_the_claim_key_still_decodes_and_takes_its_code() {
+        let old = RecordBeforeTheClaimKey {
+            sender: principal(1),
+            ledger_canister_id: principal(9),
+            amount: Nat::from(1_000u64),
+            expires_at_ns: 100,
+            created_at_ns: 7,
+            message: None,
+            claim_code_hash: ByteBuf::from(sha256(b"code").to_vec()),
+            state: TipState::Reserved,
+            terminal_at_ns: None,
+            last_claim_failure: None,
+            payout_created_at_ns: None,
+            failed_payouts: Some(1),
+        };
+
+        let decoded: TipRecord =
+            candid::decode_one(&candid::encode_one(&old).unwrap()).expect("an old row decodes");
+        assert_eq!(decoded.claim_public_key, None);
+        assert_eq!(decoded.failed_payouts, Some(1));
+        assert!(decoded.accepts_claim(
+            principal(2),
+            claim_request("tip-1", "code".to_string(), None)
+        ));
+
+        let keyed = keyed_record();
+        let reread: TipRecord = candid::decode_one(&candid::encode_one(&keyed).unwrap())
+            .expect("a row with a claim key decodes");
+        assert_eq!(reread.claim_public_key, keyed.claim_public_key);
     }
 
     #[test]
