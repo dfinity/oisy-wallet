@@ -1,7 +1,8 @@
 import { getAccountData } from '$sol/api/solana.api';
 import {
 	ANCHOR_IDL_ACCOUNT_HEADER_LENGTH,
-	ANCHOR_IDL_MAX_COMPRESSED_LENGTH
+	ANCHOR_IDL_MAX_COMPRESSED_LENGTH,
+	SOLANA_SIMULATION_TIMEOUT_MILLISECONDS
 } from '$sol/constants/sol.constants';
 import { loadSolProgramNames } from '$sol/services/sol-program-name.services';
 import { solProgramNameStore } from '$sol/stores/sol-program-name.store';
@@ -196,6 +197,65 @@ describe('sol-program-name.services', () => {
 			await expect(loadSolProgramNames({ instructions: [], network })).resolves.toStrictEqual([]);
 
 			expect(getAccountData).not.toHaveBeenCalled();
+		});
+
+		describe('when a read does not answer', () => {
+			// Settled at the end of each test, so the read under way does not carry into the next one.
+			let answer: ((data: undefined) => void) | undefined;
+
+			const unanswered = (): Promise<undefined> =>
+				new Promise((resolve) => {
+					answer = resolve;
+				});
+
+			beforeEach(() => {
+				vi.useFakeTimers();
+			});
+
+			afterEach(async () => {
+				answer?.(undefined);
+
+				await vi.advanceTimersByTimeAsync(0);
+
+				vi.useRealTimers();
+			});
+
+			it('should leave the program unnamed once the simulation timeout has passed', async () => {
+				vi.mocked(getAccountData).mockImplementation(unanswered);
+
+				let settled = false;
+
+				const names = loadSolProgramNames({ instructions: [route], network }).finally(() => {
+					settled = true;
+				});
+
+				await vi.advanceTimersByTimeAsync(SOLANA_SIMULATION_TIMEOUT_MILLISECONDS - 1);
+
+				expect(settled).toBeFalsy();
+
+				await vi.advanceTimersByTimeAsync(1);
+
+				await expect(names).resolves.toStrictEqual([route]);
+
+				expect(get(solProgramNameStore)[network]).toStrictEqual({});
+			});
+
+			it('should still name the programs that answered in time', async () => {
+				vi.mocked(findSolProgramIdlAddress).mockImplementation(({ programAddress }) =>
+					Promise.resolve(programAddress === mockSolAddress ? mockSolAddress2 : mockSolAddress3)
+				);
+				vi.mocked(getAccountData).mockImplementation(({ address }) =>
+					address === mockSolAddress2 ? Promise.resolve(new Uint8Array([1, 2, 3])) : unanswered()
+				);
+
+				const unread: SolInstructionSummary = { kind: 'unknown', program: mockSolAddress4 };
+
+				const names = loadSolProgramNames({ instructions: [route, unread], network });
+
+				await vi.advanceTimersByTimeAsync(SOLANA_SIMULATION_TIMEOUT_MILLISECONDS);
+
+				await expect(names).resolves.toStrictEqual([{ ...route, programName: 'jupiter' }, unread]);
+			});
 		});
 	});
 });

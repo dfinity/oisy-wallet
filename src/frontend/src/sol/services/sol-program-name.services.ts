@@ -1,8 +1,10 @@
 import { consoleWarn } from '$lib/utils/console.utils';
+import { withDeadline } from '$lib/utils/timeout.utils';
 import { getAccountData } from '$sol/api/solana.api';
 import {
 	ANCHOR_IDL_ACCOUNT_HEADER_LENGTH,
-	ANCHOR_IDL_MAX_COMPRESSED_LENGTH
+	ANCHOR_IDL_MAX_COMPRESSED_LENGTH,
+	SOLANA_SIMULATION_TIMEOUT_MILLISECONDS
 } from '$sol/constants/sol.constants';
 import { solProgramNameStore } from '$sol/stores/sol-program-name.store';
 import type { SolAddress } from '$sol/types/address';
@@ -108,8 +110,17 @@ export const loadSolProgramNames = async ({
 	const missing = [...new Set(programAddresses)].filter((address) => !(address in known));
 
 	if (missing.length > 0) {
+		// A name is a label the review can do without, so it waits for the names no longer than it
+		// waits for the simulation. A read that has not answered by then leaves its program unnamed in
+		// this review, as a failed one does.
 		const names = await Promise.all(
-			missing.map((programAddress) => readName({ programAddress, network }))
+			missing.map((programAddress) =>
+				withDeadline({
+					operation: readName({ programAddress, network }),
+					fallback: undefined,
+					milliseconds: SOLANA_SIMULATION_TIMEOUT_MILLISECONDS
+				})
+			)
 		);
 
 		solProgramNameStore.set({
