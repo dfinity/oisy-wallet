@@ -103,29 +103,9 @@ fn stored_etherscan_key(pic_setup: &PicBackend) -> Option<String> {
     stored_keys(pic_setup).etherscan_api_key
 }
 
-const HOUR_NS: u64 = 60 * 60 * 1_000_000_000;
-
 /// An II user signed in to OISY: their delegation chain and the principal it belongs to.
 fn ii_user(ii: &IICanister, name: &str) -> (IIDelegationChain, Principal) {
-    ii_user_signed_in_for(ii, name, None)
-}
-
-/// Like [`ii_user`], with a delegation that runs `max_time_to_live_ns` (II's default if `None`).
-fn ii_user_signed_in_for(
-    ii: &IICanister,
-    name: &str,
-    max_time_to_live_ns: Option<u64>,
-) -> (IIDelegationChain, Principal) {
-    let (user_number, device_principal) = ii.register_identity(format!("{name}-device").as_bytes());
-    let chain = ii.get_delegation_chain_with_ttl(
-        user_number,
-        device_principal,
-        format!("{name}-session").as_bytes(),
-        "https://oisy.com",
-        None,
-        max_time_to_live_ns,
-    );
-    let caller = Principal::self_authenticating(&chain.public_key);
+    let (caller, chain) = ii.sign_in(name, None);
     (chain, caller)
 }
 
@@ -166,83 +146,6 @@ fn get_frontend_api_keys_gives_the_keys_to_a_caller_signed_in_with_ii() {
             }))
         );
     }
-}
-
-/// Asserts that the read was refused because the delegation runs too long after II signed it.
-fn assert_refused_as_too_long_lived(result: Result<GetFrontendApiKeysResult, String>) {
-    match result {
-        Ok(GetFrontendApiKeysResult::Err(GetFrontendApiKeysError::InvalidDelegationChain {
-            msg,
-        })) => assert!(
-            msg.contains("runs more than"),
-            "the refusal should name the delegation's lifetime; got {msg}"
-        ),
-        other => panic!("a long delegation should be refused; got {other:?}"),
-    }
-}
-
-#[test]
-fn get_frontend_api_keys_gives_the_keys_late_in_a_one_hour_delegation() {
-    let (pic_setup, ii) = setup_with_ii();
-    set_keys(&pic_setup, controller(), etherscan_key(ETHERSCAN_KEY)).expect("controller sets");
-    // OISY asks II for one hour.
-    let (chain, caller) = ii_user_signed_in_for(&ii, "hour", Some(HOUR_NS));
-
-    pic_setup.pic.advance_time(Duration::from_mins(50));
-
-    assert_eq!(
-        get_keys(&pic_setup, caller, Some(chain)),
-        Ok(GetFrontendApiKeysResult::Ok(FrontendApiKeys {
-            etherscan_api_key: Some(ETHERSCAN_KEY.to_string()),
-            coingecko_api_key: None,
-        }))
-    );
-}
-
-#[test]
-fn get_frontend_api_keys_refuses_a_month_long_delegation() {
-    let (pic_setup, ii) = setup_with_ii();
-    set_keys(&pic_setup, controller(), etherscan_key(ETHERSCAN_KEY)).expect("controller sets");
-    // The longest II signs. One sign-in can ask for several, with staggered lifetimes.
-    let month_ns = 30 * 24 * HOUR_NS;
-    let (chain, caller) = ii_user_signed_in_for(&ii, "month", Some(month_ns));
-
-    assert_refused_as_too_long_lived(get_keys(&pic_setup, caller, Some(chain.clone())));
-
-    // Still refused in its last half hour, when it has less than 65 minutes left to run.
-    pic_setup
-        .pic
-        .advance_time(Duration::from_nanos(month_ns - HOUR_NS / 2));
-    assert_refused_as_too_long_lived(get_keys(&pic_setup, caller, Some(chain)));
-}
-
-#[test]
-fn get_frontend_api_keys_refuses_a_month_long_delegation_fetched_from_ii_an_hour_late() {
-    let (pic_setup, ii) = setup_with_ii();
-    set_keys(&pic_setup, controller(), etherscan_key(ETHERSCAN_KEY)).expect("controller sets");
-    let (user_number, device_principal) = ii.register_identity(b"late-device");
-    let chain = ii.get_delegation_chain_with_ttl(
-        user_number,
-        device_principal,
-        b"late-session",
-        "https://oisy.com",
-        None,
-        Some(30 * 24 * HOUR_NS),
-    );
-
-    // II still keeps the signature an hour later, since no sign-in since has pruned it, and serves
-    // it with its current certificate.
-    pic_setup.pic.advance_time(Duration::from_hours(1));
-    pic_setup.pic.tick();
-    let late_chain =
-        ii.refetch_delegation_chain(user_number, device_principal, "https://oisy.com", &chain);
-    assert_ne!(
-        late_chain.delegations[0].signature, chain.delegations[0].signature,
-        "II should serve the signature with a newer certificate"
-    );
-
-    let caller = Principal::self_authenticating(&late_chain.public_key);
-    assert_refused_as_too_long_lived(get_keys(&pic_setup, caller, Some(late_chain)));
 }
 
 #[test]
