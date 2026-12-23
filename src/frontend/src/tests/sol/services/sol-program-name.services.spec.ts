@@ -1,4 +1,8 @@
 import { getAccountData } from '$sol/api/solana.api';
+import {
+	ANCHOR_IDL_ACCOUNT_HEADER_LENGTH,
+	ANCHOR_IDL_MAX_COMPRESSED_LENGTH
+} from '$sol/constants/sol.constants';
 import { loadSolProgramNames } from '$sol/services/sol-program-name.services';
 import { solProgramNameStore } from '$sol/stores/sol-program-name.store';
 import type { SolInstructionSummary } from '$sol/types/sol-instruction-summary';
@@ -50,7 +54,11 @@ describe('sol-program-name.services', () => {
 			});
 			expect(getAccountData).toHaveBeenCalledExactlyOnceWith({
 				address: mockSolAddress2,
-				network
+				network,
+				dataSlice: {
+					offset: 0,
+					length: ANCHOR_IDL_ACCOUNT_HEADER_LENGTH + ANCHOR_IDL_MAX_COMPRESSED_LENGTH
+				}
 			});
 		});
 

@@ -1,5 +1,9 @@
 import { consoleWarn } from '$lib/utils/console.utils';
 import { getAccountData } from '$sol/api/solana.api';
+import {
+	ANCHOR_IDL_ACCOUNT_HEADER_LENGTH,
+	ANCHOR_IDL_MAX_COMPRESSED_LENGTH
+} from '$sol/constants/sol.constants';
 import { solProgramNameStore } from '$sol/stores/sol-program-name.store';
 import type { SolAddress } from '$sol/types/address';
 import type { SolanaNetworkType } from '$sol/types/network';
@@ -21,7 +25,15 @@ const loadName = async ({
 }): Promise<string> => {
 	const idlAddress = await findSolProgramIdlAddress({ programAddress });
 
-	const data = await getAccountData({ address: idlAddress, network });
+	// No further than the longest IDL that is read at all: one past it names nothing either way.
+	const data = await getAccountData({
+		address: idlAddress,
+		network,
+		dataSlice: {
+			offset: 0,
+			length: ANCHOR_IDL_ACCOUNT_HEADER_LENGTH + ANCHOR_IDL_MAX_COMPRESSED_LENGTH
+		}
+	});
 
 	if (isNullish(data)) {
 		return '';
