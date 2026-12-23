@@ -96,15 +96,17 @@ export interface RecentlyToppedUpCanister {
  * its newest top-up. Nothing is stored: what is not loaded is not listed.
  *
  * Only certified transactions count: a top-up picked here goes to the listed canister, so the
- * list rests on the subnet's answer, never on a single node's.
+ * list rests on the subnet's answer, never on a single node's. Only the user's own top-ups
+ * count too: one an approved spender made (`withdraw_from`) names a canister the spender chose.
  */
 export const getRecentlyToppedUpCanisters = (
 	transactions: IcCertifiedTransaction[]
 ): RecentlyToppedUpCanister[] => {
 	const newest = transactions.reduce<Record<string, RecentlyToppedUpCanister>>(
-		(acc, { data: { typeLabel, to, value, timestamp }, certified }) => {
+		(acc, { data: { typeLabel, to, value, timestamp, burnSpender }, certified }) => {
 			if (
 				!certified ||
+				nonNullish(burnSpender) ||
 				typeLabel !== 'transaction.label.top_up' ||
 				isNullish(to) ||
 				Array.isArray(to)

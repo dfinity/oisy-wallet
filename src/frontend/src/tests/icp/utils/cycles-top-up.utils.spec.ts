@@ -250,6 +250,18 @@ describe('cycles-top-up.utils', () => {
 			).toEqual([{ canisterId: canister, value: 1n, timestamp: 100n }]);
 		});
 
+		it('should leave out a top-up an approved spender made', () => {
+			expect(
+				getRecentlyToppedUpCanisters([
+					certified(topUp({ id: '1', to: canister, value: 1n, timestamp: 100n })),
+					certified({
+						...topUp({ id: '2', to: otherCanister, value: 2n, timestamp: 200n }),
+						burnSpender: mockPrincipalText
+					})
+				])
+			).toEqual([{ canisterId: canister, value: 1n, timestamp: 100n }]);
+		});
+
 		it('should not take a newer uncertified top-up of a listed canister', () => {
 			expect(
 				getRecentlyToppedUpCanisters([
