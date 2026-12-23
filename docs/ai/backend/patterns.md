@@ -142,6 +142,18 @@ from other canisters skip it. The tests in
 [`lib.rs`](../../../src/backend/src/lib.rs) read the endpoint attributes and
 the guards and fail when an endpoint or a guard leaves the check out.
 
+## Internet Identity check — the caller's key, not II's signature
+
+An endpoint that needs an Internet Identity session takes the caller's
+`IIDelegationChain` and calls `delegation::require_caller_ii_delegation`
+(controllers pass without one). The check reads only the key at the root of
+the chain: it must hash to the caller and be a canister-signature key of the
+II canister. The IC checked every signature along the chain that signed the
+call before the call reached the canister, so the canister does not check
+II's signature again: doing so would show nothing more. The check shows that
+the caller signed in with II, not on which origin (one II anchor gets a
+principal per origin).
+
 ## Rate limits — a shared tier only behind the Internet Identity check
 
 Rate-limit every update per caller, in
