@@ -215,6 +215,28 @@ describe('mapIcTransaction', () => {
 		});
 	});
 
+	describe('ICRC burns', () => {
+		it('should flag a burn that an approved spender made', () => {
+			const result = mapIcTransaction({
+				transaction: createMockIcrcBurnTransaction({ spender: mockPrincipal }),
+				token: icrcToken,
+				identity: mockIdentity
+			});
+
+			expect(result.burnSpender).toBe(mockPrincipalText);
+		});
+
+		it('should not flag a burn the account owner made', () => {
+			const result = mapIcTransaction({
+				transaction: createMockIcrcBurnTransaction(),
+				token: icrcToken,
+				identity: mockIdentity
+			});
+
+			expect(result.burnSpender).toBeUndefined();
+		});
+	});
+
 	describe('ICRC approvals', () => {
 		it('should name the spender and leave its link to the details window', () => {
 			const transfer = createMockIcrcTransferTransaction();

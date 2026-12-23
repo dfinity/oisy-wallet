@@ -80,8 +80,14 @@ export const createMockIcrcMintTransaction = ({
 export const createMockIcrcBurnTransaction = ({
 	id = 300n,
 	amount = 75_000n,
-	memo
-}: { id?: bigint; amount?: bigint; memo?: Uint8Array } = {}): IcrcTransaction => ({
+	memo,
+	spender
+}: {
+	id?: bigint;
+	amount?: bigint;
+	memo?: Uint8Array;
+	spender?: Principal;
+} = {}): IcrcTransaction => ({
 	id,
 	transaction: {
 		kind: 'burn',
@@ -92,7 +98,7 @@ export const createMockIcrcBurnTransaction = ({
 				created_at_time: toNullable(mockTimestamp),
 				from: { owner: mockPrincipal, subaccount: [] },
 				memo: memo ? [memo] : [],
-				spender: []
+				spender: toNullable(nonNullish(spender) ? { owner: spender, subaccount: [] } : undefined)
 			}
 		],
 		mint: [],
