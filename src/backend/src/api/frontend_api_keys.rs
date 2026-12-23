@@ -1,8 +1,5 @@
 use candid::Principal;
-use ic_cdk::{
-    api::{msg_caller, time},
-    query, update,
-};
+use ic_cdk::{api::msg_caller, query, update};
 use shared::types::{
     frontend_api_keys::{
         FrontendApiKeys, GetFrontendApiKeysError, GetFrontendApiKeysRequest,
@@ -46,7 +43,7 @@ pub fn get_frontend_api_keys(request: GetFrontendApiKeysRequest) -> GetFrontendA
         ii_delegation_chain,
     } = request;
     if let Err(msg) =
-        delegation::require_caller_ii_delegation(ii_delegation_chain.as_ref(), msg_caller(), time())
+        delegation::require_caller_ii_delegation(ii_delegation_chain.as_ref(), msg_caller())
     {
         return GetFrontendApiKeysResult::Err(GetFrontendApiKeysError::InvalidDelegationChain {
             msg,

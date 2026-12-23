@@ -1,8 +1,5 @@
 use candid::Nat;
-use ic_cdk::{
-    api::{is_controller, msg_caller, time},
-    update,
-};
+use ic_cdk::{api::msg_caller, update};
 use shared::types::{
     pow::AllowSigningStatus,
     result_types::{AllowSigningResult, GetAllowedCyclesResult},
@@ -92,20 +89,11 @@ pub async fn allow_signing(request: Option<AllowSigningRequest>) -> AllowSigning
             .with(rate_limiter::RateLimiter::check_caller)
             .map_err(AllowSigningError::RateLimitedByGuard)?;
 
-        let principal = msg_caller();
-        let now_ns = time();
-
-        let (ii_canister_ids, root_key, guard_enabled) = delegation::read_ii_verification_config();
-        delegation::require_ii_delegation(
+        delegation::require_caller_ii_delegation(
             request
                 .as_ref()
                 .and_then(|r| r.ii_delegation_chain.as_ref()),
-            is_controller(&principal),
-            principal,
-            &ii_canister_ids,
-            &root_key,
-            now_ns,
-            guard_enabled,
+            msg_caller(),
         )
         .map_err(|msg| AllowSigningError::InvalidDelegationChain { msg })?;
 

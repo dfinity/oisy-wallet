@@ -1,12 +1,10 @@
 //! Integration tests for the frontend API keys: who may read them, who may replace them, and that
 //! a request the canister must not store is refused before anything changes.
 
-use std::time::Duration;
-
 use candid::Principal;
-use pretty_assertions::{assert_eq, assert_ne};
+use pretty_assertions::assert_eq;
 use shared::types::{
-    delegation::IIDelegationChain,
+    delegation::{Delegation, IIDelegationChain, SignedDelegation},
     frontend_api_keys::{
         FrontendApiKeys, GetFrontendApiKeysError, GetFrontendApiKeysRequest,
         SetFrontendApiKeyRotatorsRequest, SetFrontendApiKeysError, SetFrontendApiKeysRequest,
@@ -136,7 +134,7 @@ fn get_frontend_api_keys_gives_the_keys_to_a_caller_signed_in_with_ii() {
     set_keys(&pic_setup, controller(), etherscan_key(ETHERSCAN_KEY)).expect("controller sets");
     let (chain, caller) = ii_user(&ii, "reader");
 
-    // The second read finds the chain already checked; both must give the key.
+    // Every read with the session's chain gives the key.
     for _ in 0..2 {
         assert_eq!(
             get_keys(&pic_setup, caller, Some(chain.clone())),
@@ -536,7 +534,7 @@ fn frontend_api_keys_and_rotators_survive_an_upgrade() {
 }
 
 // -------------------------------------------------------------------------------------------------
-// - The cache of checked delegation chains, which every endpoint that requires one shares
+// - The Internet Identity check, which every endpoint that requires one shares
 // -------------------------------------------------------------------------------------------------
 
 /// The cycles the backend spends on one read of the keys with `chain`, which must succeed.
@@ -550,7 +548,61 @@ fn cycles_of_a_read(pic_setup: &PicBackend, caller: Principal, chain: &IIDelegat
     before - pic_setup.pic.cycle_balance(pic_setup.canister_id)
 }
 
-fn assert_refused_as_invalid_chain(result: &Result<GetFrontendApiKeysResult, String>, why: &str) {
+/// The check reads the key at the root of the caller's chain and leaves II's signature to the IC,
+/// which checked it before the call arrived. So every read costs little: a session's first one, a
+/// user's sixth session, and a copy of a chain with other signature bytes alike.
+#[test]
+fn every_read_with_an_ii_chain_costs_little() {
+    let (pic_setup, ii) = setup_with_ii();
+    // Otherwise the cycles of the start-up work can land in a read measured below.
+    pic_setup.wait_for_startup_work();
+
+    let (user_number, device_principal) = ii.register_identity(b"many-sessions-device");
+    let chains: Vec<IIDelegationChain> = (0..6)
+        .map(|i| {
+            ii.get_delegation_chain(
+                user_number,
+                device_principal,
+                format!("many-sessions-{i}").as_bytes(),
+                "https://oisy.com",
+                None,
+            )
+        })
+        .collect();
+    let caller = Principal::self_authenticating(&chains[0].public_key);
+
+    let mut other_signature = chains[0].clone();
+    other_signature.delegations[0].signature.push(0);
+
+    for (i, chain) in chains.iter().chain([&other_signature]).enumerate() {
+        let spent = cycles_of_a_read(&pic_setup, caller, chain);
+        assert!(spent < 100_000_000, "read {i} should cost little: {spent}");
+    }
+}
+
+#[test]
+fn get_frontend_api_keys_refuses_a_key_pair_the_caller_made() {
+    let pic_setup = setup();
+    // An Ed25519 key, as a script makes one, with a chain rooted in it.
+    let mut public_key = vec![
+        0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00,
+    ];
+    public_key.extend_from_slice(&[7u8; 32]);
+    let caller = Principal::self_authenticating(&public_key);
+    let chain = IIDelegationChain {
+        public_key,
+        delegations: vec![SignedDelegation {
+            delegation: Delegation {
+                pubkey: b"script-session".to_vec(),
+                expiration: u64::MAX,
+                targets: None,
+            },
+            signature: vec![1u8; 64],
+        }],
+    };
+
+    let result = get_keys(&pic_setup, caller, Some(chain));
+
     assert!(
         matches!(
             result,
@@ -558,94 +610,6 @@ fn assert_refused_as_invalid_chain(result: &Result<GetFrontendApiKeysResult, Str
                 GetFrontendApiKeysError::InvalidDelegationChain { .. }
             ))
         ),
-        "{why}; got {result:?}"
-    );
-}
-
-/// Verifying Internet Identity's canister signature costs about 1.15B cycles. The backend checks a
-/// session's chain once and remembers it until it expires.
-#[test]
-fn a_sessions_delegation_chain_is_checked_once() {
-    let (pic_setup, ii) = setup_with_ii();
-    // Otherwise the cycles of the start-up work can land in a read measured below.
-    pic_setup.wait_for_startup_work();
-    let (chain, caller) = ii_user(&ii, "checked-once");
-
-    let first = cycles_of_a_read(&pic_setup, caller, &chain);
-    let second = cycles_of_a_read(&pic_setup, caller, &chain);
-
-    assert!(
-        first > 1_000_000_000,
-        "the first read checks the signature: {first}"
-    );
-    assert!(
-        second < 100_000_000,
-        "a later read with the same chain skips it: {second}"
-    );
-}
-
-/// A user signed in on two devices has one principal but a chain per session. Both stay
-/// remembered, so reads that alternate between the sessions skip the check too.
-#[test]
-fn each_of_a_users_sessions_is_checked_once() {
-    let (pic_setup, ii) = setup_with_ii();
-    // Otherwise the cycles of the start-up work can land in a read measured below.
-    pic_setup.wait_for_startup_work();
-
-    let (user_number, device_principal) = ii.register_identity(b"two-sessions-device");
-    let session = |session_pubkey: &[u8]| {
-        ii.get_delegation_chain(
-            user_number,
-            device_principal,
-            session_pubkey,
-            "https://oisy.com",
-            None,
-        )
-    };
-    let laptop = session(b"two-sessions-laptop");
-    let phone = session(b"two-sessions-phone");
-
-    let caller = Principal::self_authenticating(&laptop.public_key);
-    assert_eq!(caller, Principal::self_authenticating(&phone.public_key));
-    assert_ne!(laptop, phone);
-
-    // Each session's first read checks its chain.
-    cycles_of_a_read(&pic_setup, caller, &laptop);
-    cycles_of_a_read(&pic_setup, caller, &phone);
-
-    for (i, chain) in [&laptop, &phone, &laptop].into_iter().enumerate() {
-        let spent = cycles_of_a_read(&pic_setup, caller, chain);
-        assert!(
-            spent < 100_000_000,
-            "read {i} alternating between the sessions skips the check: {spent}"
-        );
-    }
-}
-
-#[test]
-fn a_changed_or_expired_delegation_chain_is_checked_again() {
-    let (pic_setup, ii) = setup_with_ii();
-    // Otherwise the cycles of the start-up work can land in a read measured below.
-    pic_setup.wait_for_startup_work();
-    let (chain, caller) = ii_user(&ii, "checked-again");
-    cycles_of_a_read(&pic_setup, caller, &chain);
-
-    // An earlier expiration keeps the delegation short enough, but II never signed it.
-    let mut changed = chain.clone();
-    changed.delegations[0].delegation.expiration -= 1;
-    assert_refused_as_invalid_chain(
-        &get_keys(&pic_setup, caller, Some(changed)),
-        "a changed chain is checked again",
-    );
-
-    let expiration_ns = chain.delegations[0].delegation.expiration;
-    let now_ns = pic_setup.pic.get_time().as_nanos_since_unix_epoch();
-    pic_setup
-        .pic
-        .advance_time(Duration::from_nanos(expiration_ns - now_ns + 1));
-
-    assert_refused_as_invalid_chain(
-        &get_keys(&pic_setup, caller, Some(chain)),
-        "an expired chain is refused though it passed before",
+        "a key that is not II's should be refused; got {result:?}"
     );
 }
