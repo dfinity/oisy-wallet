@@ -47,8 +47,13 @@
 			return address ?? $i18n.wallet_connect.text.psbt_unknown_address;
 		}
 
+		// The app writes the text, at any length and with any spacing. A run of spaces is shown as one,
+		// so the text cannot lay itself out as lines of its own, and the template gives the data at
+		// most three lines, so the outputs, total and fee below it stay in view.
 		return 'text' in data
-			? replacePlaceholders($i18n.wallet_connect.text.psbt_output_data, { $data: data.text })
+			? replacePlaceholders($i18n.wallet_connect.text.psbt_output_data, {
+					$data: data.text.replace(/ {2,}/g, ' ')
+				})
 			: replacePlaceholders($i18n.wallet_connect.text.psbt_output_data_hex, { $data: data.hex });
 	};
 </script>
@@ -104,7 +109,7 @@
 		<ul class="mb-4 list-none p-0">
 			{#each decoded.outputs as output, index (index)}
 				<li class="mb-1 break-all">
-					<output class="whitespace-pre-wrap">{outputRecipient(output)}</output>
+					<output class:line-clamp-3={nonNullish(output.data)}>{outputRecipient(output)}</output>
 					— {formatBtc(output.value)}
 				</li>
 			{/each}
