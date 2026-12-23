@@ -1,4 +1,5 @@
 import { ICP_TOKEN } from '$env/tokens/tokens.icp.env';
+import type { IcCertifiedTransaction } from '$icp/stores/ic-transactions.store';
 import type { IcTransactionUi } from '$icp/types/ic-transaction';
 import {
 	estimateCyclesTopUpCycles,
@@ -197,12 +198,17 @@ describe('cycles-top-up.utils', () => {
 			status: 'executed'
 		});
 
+		const certified = (data: IcTransactionUi): IcCertifiedTransaction => ({
+			data,
+			certified: true
+		});
+
 		it('should list each canister once, with its newest top-up, newest first', () => {
 			expect(
 				getRecentlyToppedUpCanisters([
-					topUp({ id: '1', to: canister, value: 1n, timestamp: 100n }),
-					topUp({ id: '2', to: otherCanister, value: 2n, timestamp: 200n }),
-					topUp({ id: '3', to: canister, value: 3n, timestamp: 300n })
+					certified(topUp({ id: '1', to: canister, value: 1n, timestamp: 100n })),
+					certified(topUp({ id: '2', to: otherCanister, value: 2n, timestamp: 200n })),
+					certified(topUp({ id: '3', to: canister, value: 3n, timestamp: 300n }))
 				])
 			).toEqual([
 				{ canisterId: canister, value: 3n, timestamp: 300n },
@@ -213,8 +219,8 @@ describe('cycles-top-up.utils', () => {
 		it('should keep the dated top-up over one without a time', () => {
 			expect(
 				getRecentlyToppedUpCanisters([
-					topUp({ id: '1', to: canister, value: 1n, timestamp: 100n }),
-					topUp({ id: '2', to: canister, value: 2n })
+					certified(topUp({ id: '1', to: canister, value: 1n, timestamp: 100n })),
+					certified(topUp({ id: '2', to: canister, value: 2n }))
 				])
 			).toEqual([{ canisterId: canister, value: 1n, timestamp: 100n }]);
 		});
@@ -222,14 +228,38 @@ describe('cycles-top-up.utils', () => {
 		it('should leave out everything that is not a top-up', () => {
 			expect(
 				getRecentlyToppedUpCanisters([
-					{ ...topUp({ id: '1', to: canister, value: 1n }), typeLabel: undefined },
-					{
+					certified({ ...topUp({ id: '1', to: canister, value: 1n }), typeLabel: undefined }),
+					certified({
 						...topUp({ id: '2', to: canister, value: 1n }),
 						typeLabel: 'transaction.label.top_up_refund'
-					},
-					{ ...topUp({ id: '3', to: canister, value: 1n }), to: undefined }
+					}),
+					certified({ ...topUp({ id: '3', to: canister, value: 1n }), to: undefined })
 				])
 			).toEqual([]);
+		});
+
+		it('should list only certified top-ups', () => {
+			expect(
+				getRecentlyToppedUpCanisters([
+					certified(topUp({ id: '1', to: canister, value: 1n, timestamp: 100n })),
+					{
+						data: topUp({ id: '2', to: otherCanister, value: 2n, timestamp: 200n }),
+						certified: false
+					}
+				])
+			).toEqual([{ canisterId: canister, value: 1n, timestamp: 100n }]);
+		});
+
+		it('should not take a newer uncertified top-up of a listed canister', () => {
+			expect(
+				getRecentlyToppedUpCanisters([
+					certified(topUp({ id: '1', to: canister, value: 1n, timestamp: 100n })),
+					{
+						data: topUp({ id: '2', to: canister, value: 2n, timestamp: 200n }),
+						certified: false
+					}
+				])
+			).toEqual([{ canisterId: canister, value: 1n, timestamp: 100n }]);
 		});
 	});
 

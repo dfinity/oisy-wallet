@@ -1,4 +1,5 @@
 import { CYCLES_LEDGER_DECIMALS, CYCLES_TOP_UP_REFUND_FEES } from '$icp/constants/cmc.constants';
+import type { IcCertifiedTransaction } from '$icp/stores/ic-transactions.store';
 import type { IcToken } from '$icp/types/ic-token';
 import type { IcTransactionUi } from '$icp/types/ic-transaction';
 import { isTokenIcp } from '$icp/utils/icrc.utils';
@@ -93,13 +94,21 @@ export interface RecentlyToppedUpCanister {
 /**
  * The canisters the loaded TCYCLES history shows top-ups to, newest first, each once, with
  * its newest top-up. Nothing is stored: what is not loaded is not listed.
+ *
+ * Only certified transactions count: a top-up picked here goes to the listed canister, so the
+ * list rests on the subnet's answer, never on a single node's.
  */
 export const getRecentlyToppedUpCanisters = (
-	transactions: IcTransactionUi[]
+	transactions: IcCertifiedTransaction[]
 ): RecentlyToppedUpCanister[] => {
 	const newest = transactions.reduce<Record<string, RecentlyToppedUpCanister>>(
-		(acc, { typeLabel, to, value, timestamp }) => {
-			if (typeLabel !== 'transaction.label.top_up' || isNullish(to) || Array.isArray(to)) {
+		(acc, { data: { typeLabel, to, value, timestamp }, certified }) => {
+			if (
+				!certified ||
+				typeLabel !== 'transaction.label.top_up' ||
+				isNullish(to) ||
+				Array.isArray(to)
+			) {
 				return acc;
 			}
 
