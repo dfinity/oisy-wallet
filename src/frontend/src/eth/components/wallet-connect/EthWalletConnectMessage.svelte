@@ -447,7 +447,8 @@
 
 			<div class="mb-4 flex flex-col gap-0.5 font-normal">
 				{#if nonNullish(domainName)}
-					<span data-tid="wallet-connect-domain-name">{domainName}</span>
+					<!-- The name can be any length: one line keeps the summary under it in view. -->
+					<span class="truncate" data-tid="wallet-connect-domain-name">{domainName}</span>
 				{/if}
 
 				{#if nonNullish(verifyingContract)}

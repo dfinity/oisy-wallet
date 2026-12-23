@@ -233,6 +233,7 @@ describe('EthWalletConnectMessage', () => {
 		expect(getByText(en.wallet_connect.text.interacting_with)).toBeInTheDocument();
 
 		expect(getByTestId('wallet-connect-domain-name')).toHaveTextContent('Permit2');
+		expect(getByTestId('wallet-connect-domain-name')).toHaveClass('truncate');
 
 		expect(getByTestId('wallet-connect-verifying-contract')).toHaveTextContent(
 			shortenWithMiddleEllipsis({ text: '0x000000000022d473030f116ddee9f6b43ac78ba3' })
