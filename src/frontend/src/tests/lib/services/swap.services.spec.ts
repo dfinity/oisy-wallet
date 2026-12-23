@@ -10,6 +10,7 @@ import { VELORA_AUGUSTUS_ADDRESSES, VELORA_DELTA_ADDRESSES } from '$env/rest/vel
 import { BTC_MAINNET_TOKEN, BTC_REGTEST_TOKEN } from '$env/tokens/tokens.btc.env';
 import { ETHEREUM_TOKEN } from '$env/tokens/tokens.eth.env';
 import { XRP_TOKEN } from '$env/tokens/tokens.xrp.env';
+import { PERMIT_DEADLINE_SECONDS } from '$eth/constants/eip2612.constants';
 import {
 	VELORA_AUGUSTUS_SELL_ABI,
 	VELORA_DELTA_ORDER_TYPES
@@ -2387,6 +2388,9 @@ describe('swap.services', () => {
 
 		const mockDeltaContractAddress = VELORA_DELTA_ADDRESSES[ETHEREUM_NETWORK.id];
 
+		// The clock is pinned so that the deadline the wallet asks for on either path is this one.
+		const mockDeadline = 1234567890;
+
 		// The order the server builds from the mock quote at the default 0.5% slippage: the origin
 		// output (900000000) less the slippage, paid to the owner through a zero beneficiary.
 		const mockDeltaOrder = (order: Partial<DeltaAuctionOrder> = {}): DeltaAuctionOrder => ({
@@ -2397,7 +2401,7 @@ describe('swap.services', () => {
 			srcAmount: `${mockParsedSwapAmount}`,
 			destAmount: '895500000',
 			expectedAmount: '900000000',
-			deadline: 1234567890,
+			deadline: mockDeadline,
 			kind: 0,
 			nonce: '1',
 			permit: '0x',
@@ -2442,6 +2446,9 @@ describe('swap.services', () => {
 		beforeEach(() => {
 			vi.clearAllMocks();
 
+			vi.useFakeTimers({ toFake: ['Date'] });
+			vi.setSystemTime((mockDeadline - PERMIT_DEADLINE_SECONDS) * 1000);
+
 			mockDeltaContractGetDeltaOrderById = vi.fn();
 			mockDeltaContractPostDeltaOrder = vi.fn();
 			mockDeltaContractBuildDeltaOrder = vi.fn();
@@ -2474,9 +2481,13 @@ describe('swap.services', () => {
 
 			vi.mocked(createPermit).mockResolvedValue({
 				nonce: '0',
-				deadline: 1234567890,
+				deadline: mockDeadline,
 				encodedPermit: '0xpermitdata'
 			});
+		});
+
+		afterEach(() => {
+			vi.useRealTimers();
 		});
 
 		it('should execute delta swap successfully when isGasless is false', async () => {
@@ -2556,7 +2567,7 @@ describe('swap.services', () => {
 			const [[buildParams]] = mockDeltaContractBuildDeltaOrder.mock.calls;
 
 			expect(buildParams).toMatchObject({
-				deadline: 1234567890,
+				deadline: mockDeadline,
 				permit: '0xpermitdata'
 			});
 			expect(buildParams).not.toHaveProperty('nonce');
@@ -2909,6 +2920,17 @@ describe('swap.services', () => {
 				);
 			});
 
+			it('asks for an approved order that expires when a permit would', async () => {
+				await fetchVeloraDeltaSwap(params);
+
+				expect(mockDeltaContractBuildDeltaOrder).toHaveBeenCalledExactlyOnceWith(
+					expect.objectContaining({ deadline: mockDeadline })
+				);
+				expect(mockDeltaContractPostDeltaOrder).toHaveBeenCalledExactlyOnceWith(
+					expect.objectContaining({ order: expect.objectContaining({ deadline: mockDeadline }) })
+				);
+			});
+
 			it('hashes the checked order with the pinned domain and the Delta order types', async () => {
 				await fetchVeloraDeltaSwap(params);
 
@@ -2955,7 +2977,14 @@ describe('swap.services', () => {
 				{ case: 'sells another amount', order: { srcAmount: '1' } },
 				{ case: 'carries a permit OISY did not sign', order: { permit: '0xpermitdata' } },
 				// The mock quote names a 0.25% partner fee; the order may still carry none.
-				{ case: 'takes the partner fee the quote names', order: { partnerAndFee: `${512n | 25n}` } }
+				{
+					case: 'takes the partner fee the quote names',
+					order: { partnerAndFee: `${512n | 25n}` }
+				},
+				{
+					case: 'stays fillable 30 days longer than asked',
+					order: { deadline: mockDeadline + 30 * 24 * 60 * 60 }
+				}
 			])('refuses to sign an order that $case', async ({ order }) => {
 				mockDeltaContractBuildDeltaOrder.mockResolvedValue(mockBuiltDeltaOrder(order));
 
@@ -2973,6 +3002,19 @@ describe('swap.services', () => {
 				);
 
 				expect(signPrehash).not.toHaveBeenCalled();
+			});
+
+			it('refuses to sign a gasless order that outlives its permit', async () => {
+				mockDeltaContractBuildDeltaOrder.mockResolvedValue(
+					mockBuiltDeltaOrder({ permit: '0xpermitdata', deadline: mockDeadline + 1 })
+				);
+
+				await expect(fetchVeloraDeltaSwap({ ...params, isGasless: true })).rejects.toThrow(
+					'Velora swap rejected: the order expires at another time'
+				);
+
+				expect(signPrehash).not.toHaveBeenCalled();
+				expect(mockDeltaContractPostDeltaOrder).not.toHaveBeenCalled();
 			});
 		});
 	});

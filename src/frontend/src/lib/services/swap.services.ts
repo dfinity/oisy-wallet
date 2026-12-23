@@ -10,6 +10,7 @@ import type {
 } from '$declarations/backend/backend.did';
 import type { SwapAmountsReply } from '$declarations/kong_backend/kong_backend.did';
 import { VELORA_AUGUSTUS_ADDRESSES, VELORA_DELTA_ADDRESSES } from '$env/rest/velora.env';
+import { PERMIT_DEADLINE_SECONDS } from '$eth/constants/eip2612.constants';
 import {
 	VELORA_DELTA_EIP712_DOMAIN,
 	VELORA_DELTA_ORDER_TYPES
@@ -2116,6 +2117,7 @@ export const fetchVeloraDeltaSwap = async ({
 
 	let builtOrder;
 	let permit = '0x';
+	let deadline: number;
 
 	const slippageBasisPoints = slippagePercentToBasisPoints(slippageValue);
 
@@ -2132,7 +2134,7 @@ export const fetchVeloraDeltaSwap = async ({
 	if (isGasless) {
 		progress(ProgressStepsSwap.APPROVE);
 
-		const { deadline, encodedPermit } = await createPermit({
+		const { deadline: permitDeadline, encodedPermit } = await createPermit({
 			token: sourceToken,
 			userAddress,
 			spender: deltaContract,
@@ -2141,6 +2143,7 @@ export const fetchVeloraDeltaSwap = async ({
 		});
 
 		permit = encodedPermit;
+		deadline = permitDeadline;
 
 		progress(ProgressStepsSwap.SWAP);
 
@@ -2171,7 +2174,14 @@ export const fetchVeloraDeltaSwap = async ({
 
 		progress(ProgressStepsSwap.SWAP);
 
-		builtOrder = await sdk.delta.buildDeltaOrder(deltaOrderBaseParams);
+		// Left unset, the server would choose how long the signed order stays fillable; it gets the
+		// lifetime a permit has, counted from now, after the approval.
+		deadline = Math.floor(Date.now() / 1000) + PERMIT_DEADLINE_SECONDS;
+
+		builtOrder = await sdk.delta.buildDeltaOrder({
+			...deltaOrderBaseParams,
+			deadline
+		});
 	}
 
 	// The server derives the signed on-chain minimum (`destAmount`) from the route and the
@@ -2194,7 +2204,8 @@ export const fetchVeloraDeltaSwap = async ({
 		route: swapDetails.route,
 		wallet: userAddress,
 		amount: parsedSwapAmount,
-		permit
+		permit,
+		deadline
 	});
 
 	// Hashed with OISY's own domain and types: the API's would let it choose what is signed.
