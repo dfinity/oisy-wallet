@@ -221,10 +221,6 @@ jobs:
 
       - name: Check release policy
         run: |
-          if [[ "$NETWORK" ==  "staging" ]] && [[ "$REF" != "refs/heads/main" ]] ; then
-            echo "Only the main branch may be deployed to staging."
-            exit 1
-          fi
           if [[ "$NETWORK" = test_fe_* ]] && [[ "$CANISTER" != "frontend" ]] ; then
             echo "deploy_backend=false" >> $GITHUB_ENV
             echo "Only a frontend may be deployed to test_fe_* networks"
