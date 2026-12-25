@@ -1,6 +1,7 @@
 use ic_cdk::{query, update};
 use serde_bytes::ByteBuf;
 use shared::types::{
+    delegation::IIDelegationChain,
     result_types::{
         CancelTipResult, ClaimTipResult, CreateTipResult, GetMyTipsResult, GetTipDetailsResult,
         GetTipResult, GetTipSecretResult, SetTipSecretResult, TipVetkeyResult,
@@ -9,12 +10,15 @@ use shared::types::{
 };
 
 use crate::{
-    tips::{secrets, service},
+    delegation,
+    tips::{icrc2, secrets, service},
     utils::{
-        guards::{caller_is_not_anonymous, caller_is_registered_user},
+        guards::{
+            argument_fits, called_as_query, caller_is_not_anonymous, caller_is_registered_user,
+        },
         rate_limiter::{
-            self, TieredRateLimiter, CANCEL_TIP_RATE_LIMITER, CLAIM_TIP_RATE_LIMITER,
-            CREATE_TIP_RATE_LIMITER, GET_TIP_ENCRYPTED_VETKEY_RATE_LIMITER,
+            self, SharedPool, TieredRateLimiter, VerifiedCallRefusal, CANCEL_TIP_RATE_LIMITER,
+            CLAIM_TIP_RATE_LIMITER, CREATE_TIP_RATE_LIMITER, GET_TIP_ENCRYPTED_VETKEY_RATE_LIMITER,
             GET_TIP_VETKEY_PUBLIC_KEY_RATE_LIMITER, SET_TIP_SECRET_RATE_LIMITER,
         },
     },
@@ -26,16 +30,34 @@ use crate::{
 /// No tokens move here, and none are held: the amount stays in the caller's
 /// account until someone claims it, and lapses in place if nobody does.
 ///
+/// The caller's own rate-limit tiers come first, then the Internet Identity check
+/// on the request's `ii_delegation_chain` (controllers need none), then the
+/// tiers shared by all senders.
+///
 /// # Errors
 /// Errors are enumerated by `TipError` (e.g. `Uncovered` when the allowance does
 /// not cover the amount plus its fee, or the amount is wider than any allowance
 /// can be, `TooManyTips`, `AmountTooSmall`, `InvalidExpiry`, `DuplicateTipId`,
-/// `RateLimited`).
+/// `RateLimited`, `InvalidDelegationChain`).
 #[update(guard = "caller_is_registered_user")]
 #[must_use]
 pub async fn create_tip(request: CreateTipRequest) -> CreateTipResult {
-    if let Err(e) = CREATE_TIP_RATE_LIMITER.with(TieredRateLimiter::check_caller) {
-        return CreateTipResult::Err(TipError::RateLimited(e));
+    // Creates on the ledgers the backend lists have a shared budget of their own.
+    let pool = if icrc2::is_listed_tip_ledger(&request.ledger_canister_id) {
+        SharedPool::ListedLedgers
+    } else {
+        SharedPool::Common
+    };
+    if let Err(refusal) = CREATE_TIP_RATE_LIMITER.with(|limiter| {
+        limiter.check_caller_verified_in(pool, |caller, now_ns| {
+            delegation::require_caller_ii_delegation(
+                request.ii_delegation_chain.as_ref(),
+                caller,
+                now_ns,
+            )
+        })
+    }) {
+        return CreateTipResult::Err(tip_refusal(refusal));
     }
     service::create_tip(request).await.into()
 }
@@ -55,7 +77,7 @@ pub async fn create_tip(request: CreateTipRequest) -> CreateTipResult {
 /// # Errors
 /// `TipError::NotFound` for anything not currently claimable — unknown,
 /// expired, cancelled and already-claimed are indistinguishable.
-#[query]
+#[query(guard = "argument_fits")]
 #[must_use]
 pub fn get_tip(tip_id: String) -> GetTipResult {
     service::get_tip(tip_id).into()
@@ -121,9 +143,12 @@ pub fn cancel_tip(tip_id: String) -> CancelTipResult {
 /// a no-op on the non-certified query path. The row cap is what bounds the work
 /// here, and a caller can only ever read their own tips.
 ///
+/// Refuses update calls (see [`called_as_query`]): the app reads it as a query
+/// only.
+///
 /// # Errors
 /// Errors are enumerated by `TipError`.
-#[query(guard = "caller_is_registered_user")]
+#[query(guard = "called_as_query", guard = "caller_is_registered_user")]
 #[must_use]
 pub fn get_my_tips() -> GetMyTipsResult {
     service::get_my_tips().into()
@@ -138,7 +163,7 @@ pub fn get_my_tips() -> GetMyTipsResult {
 ///
 /// # Errors
 /// Errors are enumerated by `TipError` (`RateLimited`, `InvalidTipId`,
-/// `SecretCiphertextTooLarge`, `InternalError`).
+/// `SecretCiphertextTooLarge`, `NotFound`, `NotYourTip`, `InternalError`).
 #[update(guard = "caller_is_registered_user")]
 #[must_use]
 pub fn set_tip_secret(request: SetTipSecretRequest) -> SetTipSecretResult {
@@ -169,15 +194,34 @@ pub fn get_tip_secret(tip_id: String) -> GetTipSecretResult {
 /// Derives the caller's vetKey for the tip-secrets store, secured to a
 /// browser-supplied transport public key.
 ///
+/// The caller's own rate-limit tiers come first, then the Internet Identity check
+/// on `ii_delegation_chain` (controllers need none), then the tiers shared by all
+/// callers.
+///
 /// # Errors
-/// Errors are enumerated by `TipError` (`RateLimited`, `InternalError`).
+/// Errors are enumerated by `TipError` (`RateLimited`, `InvalidDelegationChain`,
+/// `InternalError`).
 #[update(guard = "caller_is_registered_user")]
 #[must_use]
-pub async fn get_tip_encrypted_vetkey(transport_key: ByteBuf) -> TipVetkeyResult {
-    if let Err(e) = GET_TIP_ENCRYPTED_VETKEY_RATE_LIMITER.with(TieredRateLimiter::check_caller) {
-        return TipVetkeyResult::Err(TipError::RateLimited(e));
+pub async fn get_tip_encrypted_vetkey(
+    transport_key: ByteBuf,
+    ii_delegation_chain: Option<IIDelegationChain>,
+) -> TipVetkeyResult {
+    if let Err(refusal) = GET_TIP_ENCRYPTED_VETKEY_RATE_LIMITER.with(move |limiter| {
+        limiter.check_caller_verified(move |caller, now_ns| {
+            delegation::require_caller_ii_delegation(ii_delegation_chain.as_ref(), caller, now_ns)
+        })
+    }) {
+        return TipVetkeyResult::Err(tip_refusal(refusal));
     }
     secrets::get_encrypted_vetkey(transport_key).await.into()
+}
+
+fn tip_refusal(refusal: VerifiedCallRefusal) -> TipError {
+    match refusal {
+        VerifiedCallRefusal::RateLimited(e) => TipError::RateLimited(e),
+        VerifiedCallRefusal::Unverified(msg) => TipError::InvalidDelegationChain { msg },
+    }
 }
 
 /// The vetKey verification key for the tip-secrets store. Identical for every

@@ -25,6 +25,7 @@ use crate::utils::{
     pocketic::{
         controller, pic_canister::PicCanisterTrait, setup, setup_with_ii,
         setup_with_ii_and_cycles_ledger, setup_with_production_config, BackendBuilder, PicBackend,
+        REFUSED_BY_INSPECTION,
     },
 };
 
@@ -101,6 +102,23 @@ fn signer_allowance(pic_setup: &PicBackend, user: Principal) -> Allowance {
 fn now_ns(pic_setup: &PicBackend) -> u64 {
     pic_setup.pic.get_time().as_nanos_since_unix_epoch()
 }
+
+/// Signs in a new II identity named after `name`, creates its profile and has
+/// `allow_signing` grant it a signing allowance.
+fn sign_in_with_allowance(
+    pic_setup: &PicBackend,
+    ii: &crate::utils::ii::IICanister,
+    name: &str,
+) -> Principal {
+    let (caller, chain) = ii.sign_in(name, None);
+    call_create_user_profile(pic_setup, caller).expect("create user profile");
+    call_allow_signing_with_delegation(pic_setup, caller, Some(chain))
+        .expect("allow_signing should succeed");
+    caller
+}
+
+/// A session long enough to outlast the one-day `allow_signing` window.
+const TWO_DAYS_NS: u64 = 2 * 24 * 60 * 60 * 1_000_000_000;
 
 /// Registers a new II identity and returns the caller principal together with
 /// a valid delegation chain ready for `call_allow_signing_with_delegation`.
@@ -201,9 +219,9 @@ fn test_get_allowed_cycles_requires_authenticated_user() {
         (),
     );
 
-    assert_eq!(
-        response,
-        Err("Update call error. RejectionCode: CanisterReject, Error: Update call error. RejectionCode: CanisterReject, Error: Anonymous caller not authorized.".to_string())
+    assert!(
+        response.is_err_and(|err| err.contains(REFUSED_BY_INSPECTION)),
+        "Message inspection should refuse the anonymous caller"
     );
 }
 
@@ -247,7 +265,7 @@ fn test_get_allowed_cycles_returns_correct_amount() {
 
     assert!(result.is_ok());
     let response = result.unwrap();
-    assert_eq!(response.allowed_cycles, Nat::from(2_917_000_000_000_u64));
+    assert_eq!(response.allowed_cycles, Nat::from(500_000_000_000_u64));
 }
 
 #[test]
@@ -458,7 +476,6 @@ fn test_signer_fee_pull_fails_when_patron_drained_and_recovers_after_topup() {
         pic_setup.pic.tick();
     }
 
-    let spender_subaccount = principal_to_subaccount(&user);
     let patron = ClAccount {
         owner: backend_id,
         subaccount: None,
@@ -481,34 +498,36 @@ fn test_signer_fee_pull_fails_when_patron_drained_and_recovers_after_topup() {
         decode_one(&reply).expect("decode balance")
     };
 
-    // The signer pulls `amount` from the shared patron account — the exact path
-    // the chain-fusion signer takes to charge a signing fee.
-    let signer_pull = |amount: Nat| -> std::result::Result<Nat, TransferFromError> {
-        let args = TransferFromArgs {
-            to: signer_account.clone(),
-            fee: None,
-            spender_subaccount: Some(spender_subaccount.clone()),
-            from: patron.clone(),
-            memo: None,
-            created_at_time: None,
-            amount,
+    // The signer pulls `amount` from the shared patron account on `spender`'s
+    // behalf — the exact path the chain-fusion signer takes to charge a signing fee.
+    let signer_pull =
+        |spender: &Principal, amount: Nat| -> std::result::Result<Nat, TransferFromError> {
+            let args = TransferFromArgs {
+                to: signer_account.clone(),
+                fee: None,
+                spender_subaccount: Some(principal_to_subaccount(spender)),
+                from: patron.clone(),
+                memo: None,
+                created_at_time: None,
+                amount,
+            };
+            let reply = pic_setup
+                .pic
+                .update_call(
+                    cycles_ledger_id,
+                    signer,
+                    "icrc2_transfer_from",
+                    encode_one(args).unwrap(),
+                )
+                .expect("icrc2_transfer_from ingress");
+            decode_one(&reply).expect("decode transfer_from result")
         };
-        let reply = pic_setup
-            .pic
-            .update_call(
-                cycles_ledger_id,
-                signer,
-                "icrc2_transfer_from",
-                encode_one(args).unwrap(),
-            )
-            .expect("icrc2_transfer_from ingress");
-        decode_one(&reply).expect("decode transfer_from result")
-    };
 
-    // One signing operation's worth of cycles (LEDGER_FEE + SIGNER_FEE), and the
-    // ledger transfer fee.
+    // About one signing operation's worth of cycles, the ledger transfer fee, and
+    // the allowance `allow_signing` grants each user.
     let op_fee = Nat::from(81_000_000_000u64);
     let ledger_fee = Nat::from(1_000_000_000u64);
+    let allowance = Nat::from(500_000_000_000u64);
 
     // The top-up funded the shared pool, so a signing-fee pull succeeds.
     let funded = balance_of(&patron);
@@ -516,17 +535,29 @@ fn test_signer_fee_pull_fails_when_patron_drained_and_recovers_after_topup() {
         funded > op_fee,
         "patron pool should be funded by the housekeeping top-up (got {funded})"
     );
-    signer_pull(op_fee.clone()).expect("signing-fee pull should succeed while funded");
+    signer_pull(&user, op_fee.clone()).expect("signing-fee pull should succeed while funded");
 
-    // Drain the shared pool to (near) zero, simulating heavy signing load.
-    let remaining = balance_of(&patron);
-    signer_pull(remaining - ledger_fee.clone()).expect("drain pull should succeed");
+    // Empty the shared pool to (near) zero, simulating heavy signing load. Each
+    // user's allowance caps what the signer may pull on that user's behalf, so
+    // the pool empties through the allowances of several users.
+    let mut spenders = 0;
+    while balance_of(&patron) > op_fee {
+        assert!(spenders < 10, "the pool should empty within 10 allowances");
+        let spender =
+            sign_in_with_allowance(&pic_setup, &ii, &format!("patron-spender-{spenders}"));
+        let amount = std::cmp::min(
+            balance_of(&patron) - ledger_fee.clone(),
+            allowance.clone() - ledger_fee.clone(),
+        );
+        signer_pull(&spender, amount).expect("pull should succeed");
+        spenders += 1;
+    }
 
     // Now the pool is empty: the next signing-fee pull fails with the exact
     // error users saw in production.
     let drained = balance_of(&patron);
     assert!(drained < op_fee, "pool should be drained (got {drained})");
-    match signer_pull(op_fee.clone()) {
+    match signer_pull(&user, op_fee.clone()) {
         Err(TransferFromError::InsufficientFunds { balance }) => {
             assert_eq!(balance, drained, "error should report the drained balance");
         }
@@ -548,7 +579,7 @@ fn test_signer_fee_pull_fails_when_patron_drained_and_recovers_after_topup() {
         refilled > op_fee,
         "housekeeping top-up should refill the pool (got {refilled})"
     );
-    signer_pull(op_fee).expect("signing-fee pull should succeed after top-up");
+    signer_pull(&user, op_fee).expect("signing-fee pull should succeed after top-up");
 }
 
 /// `allow_signing` is the only path to a cycles allowance — creating a user profile grants
@@ -575,11 +606,11 @@ fn test_allow_signing_requires_ii_delegation() {
 // - Rate-limit integration tests for allow_signing
 // -------------------------------------------------------------------------------------------------
 
-/// Calling `allow_signing` more than 3 times within an hour must return
+/// Calling `allow_signing` more than 2 times within a day must return
 /// `AllowSigningError::RateLimited` with the expected payload fields.
 ///
 /// Note: `create_user_profile` has no signer side effects, so the full budget
-/// of 3 entries is available to the explicit calls below.
+/// of 2 entries is available to the explicit calls below.
 #[test]
 fn test_allow_signing_rate_limited_after_exceeding_limit() {
     let (pic_setup, ii) = setup_with_ii();
@@ -587,8 +618,8 @@ fn test_allow_signing_rate_limited_after_exceeding_limit() {
 
     call_create_user_profile(&pic_setup, caller).expect("Failed to create user profile");
 
-    // 3 explicit calls should still be within the business limit.
-    for i in 0..3 {
+    // 2 explicit calls should still be within the business limit.
+    for i in 0..2 {
         let result = call_allow_signing_with_delegation(&pic_setup, caller, Some(chain.clone()));
         assert!(
             !matches!(result, Err(AllowSigningError::RateLimited(_))),
@@ -596,7 +627,7 @@ fn test_allow_signing_rate_limited_after_exceeding_limit() {
         );
     }
 
-    // The next call exceeds 3 total and must be rate-limited by the business limiter.
+    // The next call exceeds 2 total and must be rate-limited by the business limiter.
     let result = call_allow_signing_with_delegation(&pic_setup, caller, Some(chain.clone()));
     match result {
         Err(AllowSigningError::RateLimited(RateLimitError {
@@ -604,11 +635,11 @@ fn test_allow_signing_rate_limited_after_exceeding_limit() {
             window_ns,
             caller: err_caller,
         })) => {
-            assert_eq!(max_calls, 3, "rate limit should allow 3 calls");
+            assert_eq!(max_calls, 2, "rate limit should allow 2 calls");
             assert_eq!(
                 window_ns,
-                60 * 60 * 1_000_000_000,
-                "rate limit window should be one hour"
+                24 * 60 * 60 * 1_000_000_000,
+                "rate limit window should be one day"
             );
             assert_eq!(err_caller, caller, "error should reference the caller");
         }
@@ -627,8 +658,8 @@ fn test_allow_signing_rate_limit_is_per_caller() {
     call_create_user_profile(&pic_setup, caller_a).expect("profile A");
     call_create_user_profile(&pic_setup, caller_b).expect("profile B");
 
-    // Exhaust caller_a's 3 entries, then confirm the next is blocked.
-    for _ in 0..3 {
+    // Exhaust caller_a's 2 entries, then confirm the next is blocked.
+    for _ in 0..2 {
         let _ = call_allow_signing_with_delegation(&pic_setup, caller_a, Some(chain_a.clone()));
     }
     assert!(
@@ -658,23 +689,23 @@ fn test_allow_signing_skips_rate_limit_when_allowance_sufficient() {
 
     call_create_user_profile(&pic_setup, caller).expect("Failed to create user profile");
 
-    // Establish the allowance above SUFFICIENT_CYCLES_THRESHOLD (~1.458 T cycles). This consumes
-    // the first of the 3 rate-limit entries; the remaining calls below must short-circuit before
-    // the limiter is consulted, so they never exhaust the other two.
+    // Establish the allowance above SUFFICIENT_CYCLES_THRESHOLD (0.25 T cycles). This consumes
+    // the first of the 2 rate-limit entries; the remaining calls below must short-circuit before
+    // the limiter is consulted, so they never exhaust the other one.
     call_allow_signing_with_delegation(&pic_setup, caller, Some(chain.clone()))
         .expect("allow_signing should succeed");
 
     // Confirm the allowance is indeed above threshold.
     let allowance =
         call_get_allowed_cycles(&pic_setup, caller).expect("get_allowed_cycles should succeed");
-    let expected = Nat::from(2_917_000_000_000_u64);
+    let expected = Nat::from(500_000_000_000_u64);
     assert_eq!(
         allowance.allowed_cycles, expected,
         "unexpected allowance after allow_signing; expected {expected}, got {}",
         allowance.allowed_cycles
     );
 
-    // Call allow_signing well beyond the 3-call rate limit.
+    // Call allow_signing well beyond the 2-call rate limit.
     // None of these should be rate-limited because the allowance check
     // short-circuits before the rate limiter is consulted.
     for i in 0..6 {
@@ -707,7 +738,7 @@ fn test_allow_signing_grants_an_allowance_that_expires_after_one_day() {
 
     assert_eq!(response.status, AllowSigningStatus::Executed);
     let allowance = signer_allowance(&pic_setup, caller);
-    assert_eq!(allowance.allowance, Nat::from(2_917_000_000_000_u64));
+    assert_eq!(allowance.allowance, Nat::from(500_000_000_000_u64));
     let expires_at = allowance.expires_at.expect("the allowance should expire");
     assert!(
         (before_ns + DAY_NS..=after_ns + DAY_NS).contains(&expires_at),
@@ -771,10 +802,7 @@ fn test_allow_signing_renews_an_allowance_that_expires_within_an_hour() {
         .expect("allow_signing should succeed");
     assert_eq!(renewed.status, AllowSigningStatus::Executed);
     let renewed_allowance = signer_allowance(&pic_setup, caller);
-    assert_eq!(
-        renewed_allowance.allowance,
-        Nat::from(2_917_000_000_000_u64)
-    );
+    assert_eq!(renewed_allowance.allowance, Nat::from(500_000_000_000_u64));
     assert!(
         renewed_allowance
             .expires_at
@@ -784,17 +812,18 @@ fn test_allow_signing_renews_an_allowance_that_expires_within_an_hour() {
     );
 }
 
-/// After the one-hour window elapses, the same principal should be able to
+/// After the one-day window elapses, the same principal should be able to
 /// call `allow_signing` again without being rate-limited.
 #[test]
 fn test_allow_signing_rate_limit_resets_after_window() {
     let (pic_setup, ii) = setup_with_ii();
-    let (caller, chain) = register_ii_caller(&ii, b"rate-limit-window-device");
+    // The session outlasts the window, so the call after it still carries a valid chain.
+    let (caller, chain) = ii.sign_in("rate-limit-window", Some(TWO_DAYS_NS));
 
     call_create_user_profile(&pic_setup, caller).expect("Failed to create user profile");
 
-    // Use all 3 entries, then confirm the next is blocked.
-    for _ in 0..3 {
+    // Use both entries, then confirm the next is blocked.
+    for _ in 0..2 {
         let _ = call_allow_signing_with_delegation(&pic_setup, caller, Some(chain.clone()));
     }
     assert!(
@@ -805,8 +834,10 @@ fn test_allow_signing_rate_limit_resets_after_window() {
         "should be rate-limited before window elapses"
     );
 
-    // Advance time past the one-hour window.
-    pic_setup.pic.advance_time(Duration::from_secs(60 * 60 + 1));
+    // Advance time past the one-day window.
+    pic_setup
+        .pic
+        .advance_time(Duration::from_secs(24 * 60 * 60 + 1));
     for _ in 0..5 {
         pic_setup.pic.tick();
     }
@@ -814,7 +845,11 @@ fn test_allow_signing_rate_limit_resets_after_window() {
     // The next call should pass the rate-limit check again.
     let result = call_allow_signing_with_delegation(&pic_setup, caller, Some(chain.clone()));
     assert!(
-        !matches!(result, Err(AllowSigningError::RateLimited(_))),
+        !matches!(
+            result,
+            Err(AllowSigningError::RateLimited(_)
+                | AllowSigningError::InvalidDelegationChain { .. })
+        ),
         "should not be rate-limited after window elapses: {result:?}"
     );
 }
@@ -823,7 +858,7 @@ fn test_allow_signing_rate_limit_resets_after_window() {
 // - Guard rate-limit integration tests for allow_signing
 // -------------------------------------------------------------------------------------------------
 
-/// When the business limiter (3/hour) fires, the guard (10/min) should not
+/// When the business limiter (2/day) fires, the guard (10/min) should not
 /// interfere: the error must be `RateLimited`, not `RateLimitedByGuard`.
 ///
 /// The guard is checked first in code, but since it is more permissive for
@@ -836,12 +871,12 @@ fn test_allow_signing_guard_does_not_interfere_with_business_limiter() {
 
     call_create_user_profile(&pic_setup, caller).expect("Failed to create user profile");
 
-    // Exhaust the business limiter (3 explicit entries).
-    for _ in 0..3 {
+    // Exhaust the business limiter (2 explicit entries).
+    for _ in 0..2 {
         let _ = call_allow_signing_with_delegation(&pic_setup, caller, Some(chain.clone()));
     }
 
-    // The 4th call must hit the business limiter, NOT the guard.
+    // The 3rd call must hit the business limiter, NOT the guard.
     let result = call_allow_signing_with_delegation(&pic_setup, caller, Some(chain.clone()));
     assert!(
         matches!(result, Err(AllowSigningError::RateLimited(_))),
@@ -849,17 +884,18 @@ fn test_allow_signing_guard_does_not_interfere_with_business_limiter() {
     );
 }
 
-/// After the business limiter window (1 hour) elapses, the guard entries have
+/// After the business limiter window (1 day) elapses, the guard entries have
 /// long expired (1-minute window), so neither limiter blocks the caller.
 #[test]
 fn test_allow_signing_guard_resets_independently_of_business_limiter() {
     let (pic_setup, ii) = setup_with_ii();
-    let (caller, chain) = register_ii_caller(&ii, b"guard-resets-device");
+    // The session outlasts the window, so the call after it still carries a valid chain.
+    let (caller, chain) = ii.sign_in("guard-resets", Some(TWO_DAYS_NS));
 
     call_create_user_profile(&pic_setup, caller).expect("Failed to create user profile");
 
     // Exhaust the business limiter.
-    for _ in 0..3 {
+    for _ in 0..2 {
         let _ = call_allow_signing_with_delegation(&pic_setup, caller, Some(chain.clone()));
     }
     assert!(
@@ -870,9 +906,11 @@ fn test_allow_signing_guard_resets_independently_of_business_limiter() {
         "should be rate-limited"
     );
 
-    // Advance past both windows (> 1 hour covers both the 1-min guard and
-    // the 1-hour business window).
-    pic_setup.pic.advance_time(Duration::from_secs(60 * 60 + 1));
+    // Advance past both windows (> 1 day covers both the 1-min guard and
+    // the 1-day business window).
+    pic_setup
+        .pic
+        .advance_time(Duration::from_secs(24 * 60 * 60 + 1));
     for _ in 0..5 {
         pic_setup.pic.tick();
     }
@@ -882,7 +920,9 @@ fn test_allow_signing_guard_resets_independently_of_business_limiter() {
     assert!(
         !matches!(
             result,
-            Err(AllowSigningError::RateLimited(_) | AllowSigningError::RateLimitedByGuard(_))
+            Err(AllowSigningError::RateLimited(_)
+                | AllowSigningError::RateLimitedByGuard(_)
+                | AllowSigningError::InvalidDelegationChain { .. })
         ),
         "should not be rate-limited after both windows elapse: {result:?}"
     );

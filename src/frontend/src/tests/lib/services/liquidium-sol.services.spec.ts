@@ -7,7 +7,7 @@ import { minterInfo } from '$icp/api/cksol-minter.api';
 import { transactionFee } from '$icp/api/icrc-ledger.api';
 import { ProgressStepsSendSol } from '$lib/enums/progress-steps';
 import {
-	getLiquidiumSolNativeOutflowMinimum,
+	getLiquidiumSolNativeOutflow,
 	sendLiquidiumSol
 } from '$lib/services/liquidium-sol.services';
 import {
@@ -35,8 +35,9 @@ vi.mock(import('$sol/utils/sol-error.utils'), async (importOriginal) => ({
 }));
 
 describe('liquidium-sol.services', () => {
-	describe('getLiquidiumSolNativeOutflowMinimum', () => {
-		// Mainnet today: a 0.002 SOL minimum withdrawal and a 500-lamport ckSOL ledger fee.
+	describe('getLiquidiumSolNativeOutflow', () => {
+		// Mainnet today: a 0.002 SOL minimum withdrawal, a 0.001 SOL withdrawal fee and a 500-lamport
+		// ckSOL ledger fee.
 		beforeEach(() => {
 			vi.clearAllMocks();
 
@@ -55,12 +56,15 @@ describe('liquidium-sol.services', () => {
 			vi.mocked(transactionFee).mockResolvedValue(500n);
 		});
 
-		it("is the minter's minimum withdrawal plus two ckSOL ledger fees", async () => {
-			await expect(getLiquidiumSolNativeOutflowMinimum()).resolves.toBe(2_001_000n);
+		it("sizes the minimum and the fee from the minter's values plus two ckSOL ledger fees", async () => {
+			await expect(getLiquidiumSolNativeOutflow()).resolves.toEqual({
+				minimum: 2_001_000n,
+				fee: 1_001_000n
+			});
 		});
 
 		it('reads the ckSOL minter and ledger uncertified', async () => {
-			await getLiquidiumSolNativeOutflowMinimum();
+			await getLiquidiumSolNativeOutflow();
 
 			expect(minterInfo).toHaveBeenCalledExactlyOnceWith(
 				expect.objectContaining({
@@ -80,7 +84,7 @@ describe('liquidium-sol.services', () => {
 			const err = new Error('minter unreachable');
 			vi.mocked(minterInfo).mockRejectedValue(err);
 
-			await expect(getLiquidiumSolNativeOutflowMinimum()).rejects.toBe(err);
+			await expect(getLiquidiumSolNativeOutflow()).rejects.toBe(err);
 		});
 	});
 

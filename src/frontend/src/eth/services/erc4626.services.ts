@@ -26,26 +26,21 @@ import { signTransaction } from '$lib/api/signer.api';
 import { ZERO } from '$lib/constants/app.constants';
 import { DEFAULT_TOKEN_TAGS } from '$lib/constants/token-tag.constants';
 import { ProgressStepsStake, ProgressStepsUnstake } from '$lib/enums/progress-steps';
+import { isCustomTokensRefreshSuperseded } from '$lib/services/custom-tokens-refresh.services';
 import { loadNetworkCustomTokens } from '$lib/services/custom-tokens.services';
 import { saveCustomTokens } from '$lib/services/save-custom-tokens.services';
 import { i18n } from '$lib/stores/i18n.store';
 import { toastsError } from '$lib/stores/toasts.store';
-import type { LoadCustomTokenParams } from '$lib/types/custom-token';
+import type { LoadCustomTokenParams, ProcessCustomTokenParams } from '$lib/types/custom-token';
 import type { NullishIdentity } from '$lib/types/identity';
 import type { NetworkId } from '$lib/types/network';
 import type { RequiredTransactionFeeData } from '$lib/types/transaction';
 import type { Vault } from '$lib/types/vaults';
 import { consoleError } from '$lib/utils/console.utils';
-import { parseCustomTokenId } from '$lib/utils/custom-token.utils';
+import { isSameCustomTokenList, parseCustomTokenId } from '$lib/utils/custom-token.utils';
 import { getCodebaseTokenIconPath } from '$lib/utils/tokens.utils';
 import { waitAndTriggerWallet } from '$lib/utils/wallet.utils';
-import {
-	assertNonNullish,
-	fromNullable,
-	isNullish,
-	nonNullish,
-	queryAndUpdate
-} from '@dfinity/utils';
+import { assertNonNullish, fromNullable, isNullish, nonNullish } from '@dfinity/utils';
 import { Interface } from 'ethers/abi';
 import { get } from 'svelte/store';
 
@@ -61,29 +56,9 @@ export const isInterfaceErc4626 = async ({
 	return await isInterfaceErc4626(address);
 };
 
-export const loadErc4626Tokens = async ({
-	identity
-}: {
-	identity: NullishIdentity;
-}): Promise<void> => {
-	loadDefaultErc4626Tokens();
-	await loadCustomErc4626Tokens({ identity, useCache: true });
-};
-
 export const loadDefaultErc4626Tokens = (): void => {
 	erc4626DefaultTokensStore.set(ERC4626_TOKENS);
 };
-
-export const loadCustomErc4626Tokens = ({
-	identity,
-	useCache = false
-}: Omit<LoadCustomTokenParams, 'certified'>): Promise<void> =>
-	queryAndUpdate<Erc4626CustomToken[]>({
-		request: (params) => loadCustomTokensWithMetadata({ ...params, useCache }),
-		onLoad: loadCustomTokenData,
-		onUpdateError,
-		identity
-	});
 
 const loadCustomTokensWithMetadata = async ({
 	tokens,
@@ -524,25 +499,49 @@ export const redeemErc4626 = async ({
 
 // ERC4626 metadata is fetched from Infura and doesn't depend on the IC certified flag.
 // On the certified round we reuse the query round's response to skip redundant HTTP calls.
-let lastCustomTokensResponse: Erc4626CustomToken[] | undefined;
+// Only for the list it was built from: the query round's list can be the cached one.
+let lastCustomTokensResponse:
+	{ tokens: ProcessCustomTokenParams['tokens']; response: Erc4626CustomToken[] } | undefined;
 
 export const processCustomTokens = async ({
 	certified,
+	reuseQueryResponse = true,
 	...rest
-}: LoadCustomTokenParams): Promise<void> => {
+}: ProcessCustomTokenParams): Promise<void> => {
 	try {
-		if (certified && nonNullish(lastCustomTokensResponse)) {
-			loadCustomTokenData({ response: lastCustomTokensResponse, certified });
+		if (
+			reuseQueryResponse &&
+			certified &&
+			nonNullish(lastCustomTokensResponse) &&
+			isSameCustomTokenList({ a: lastCustomTokensResponse.tokens, b: rest.tokens })
+		) {
+			if (!isCustomTokensRefreshSuperseded(rest.refresh)) {
+				loadCustomTokenData({ response: lastCustomTokensResponse.response, certified });
+			}
 
 			return;
 		}
 
 		const response = await loadCustomTokensWithMetadata({ ...rest, certified });
-		lastCustomTokensResponse = response;
+
+		// A superseded run leaves the kept response, like the store, to the newest refresh.
+		if (isCustomTokensRefreshSuperseded(rest.refresh)) {
+			return;
+		}
+
+		if (reuseQueryResponse) {
+			lastCustomTokensResponse = { tokens: rest.tokens, response };
+		}
 
 		loadCustomTokenData({ response, certified });
 	} catch (err: unknown) {
-		lastCustomTokensResponse = undefined;
+		if (isCustomTokensRefreshSuperseded(rest.refresh)) {
+			return;
+		}
+
+		if (reuseQueryResponse) {
+			lastCustomTokensResponse = undefined;
+		}
 
 		if (certified) {
 			onUpdateError({ error: err });

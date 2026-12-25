@@ -19,6 +19,7 @@ import { USDC_TOKEN as ARBITRUM_USDC_TOKEN } from '$env/tokens/tokens-evm/tokens
 import { ARBITRUM_ETH_TOKEN } from '$env/tokens/tokens-evm/tokens-arbitrum/tokens.eth.env';
 import { CBBTC_TOKEN } from '$env/tokens/tokens-evm/tokens-base/tokens-erc20/tokens.cbbtc.env';
 import { USDC_TOKEN as BASE_USDC_TOKEN } from '$env/tokens/tokens-evm/tokens-base/tokens-erc20/tokens.usdc.env';
+import { BAUTOPILOT_USDC_TOKEN } from '$env/tokens/tokens-evm/tokens-base/tokens-erc4626/tokens.bautopilot_usdc.env';
 import { BASE_ETH_TOKEN } from '$env/tokens/tokens-evm/tokens-base/tokens.eth.env';
 import { USDC_TOKEN as BSC_USDC_TOKEN } from '$env/tokens/tokens-evm/tokens-bsc/tokens-bep20/tokens.usdc.env';
 import { USDC_TOKEN as POLYGON_USDC_TOKEN } from '$env/tokens/tokens-evm/tokens-polygon/tokens-erc20/tokens.usdc.env';
@@ -46,6 +47,7 @@ import type {
 	SwapSupportedTokensData,
 	SwapSupportedTokensInfo
 } from '$lib/stores/swap-supported-tokens.store';
+import type { NearIntentsToken } from '$lib/types/near-intents';
 import type { Network } from '$lib/types/network';
 import {
 	SwapErrorCodes,
@@ -83,6 +85,7 @@ import {
 	getSwapSlippageInvalidValue,
 	getSwapSlippageStatus,
 	getWithdrawableToken,
+	isNearIntentsAssetOfToken,
 	isSwapError,
 	keepSwapSlippage,
 	mapIcpSwapResult,
@@ -1089,15 +1092,9 @@ describe('swap utils', () => {
 		});
 
 		it('should find a native token by symbol', () => {
-			const token: Erc20Token = {
-				...mockValidErc20Token,
-				symbol: 'ETH',
-				address: '0x0000000000000000000000000000000000000000'
-			};
-
 			const result = findNearIntentsAsset({
 				tokens: mockNearIntentsTokens,
-				token,
+				token: ETHEREUM_TOKEN,
 				blockchain: 'eth'
 			});
 
@@ -1177,6 +1174,204 @@ describe('swap utils', () => {
 			});
 
 			expect(result).toStrictEqual(mockNearIntentsTokens[4]);
+		});
+
+		describe('asset id bound to the token', () => {
+			const baseUsdc: NearIntentsToken = {
+				assetId: 'nep141:base-0x833589fcd6edb6e08f4c7c32d4f71b54bda02913.omft.near',
+				decimals: 6,
+				blockchain: 'base',
+				symbol: 'USDC',
+				price: 1.0,
+				priceUpdatedAt: '2026-12-21T00:00:00.000Z',
+				contractAddress: '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913'
+			};
+
+			it('should find an ERC-20 token by the id that names its chain and contract', () => {
+				expect(
+					findNearIntentsAsset({ tokens: [baseUsdc], token: BASE_USDC_TOKEN, blockchain: 'base' })
+				).toStrictEqual(baseUsdc);
+			});
+
+			it.each([
+				{
+					description: 'the same token on another chain',
+					assetId: 'nep141:arb-0xaf88d065e77c8cc2239327c5edb3a432268e5831.omft.near'
+				},
+				{
+					description: 'another token on the same chain',
+					assetId: 'nep141:base-0x4200000000000000000000000000000000000006.omft.near'
+				},
+				{
+					description: 'the native coin of the same chain',
+					assetId: 'nep141:base.omft.near'
+				},
+				{
+					description: 'another token in the 1cs_v1 form',
+					assetId: '1cs_v1:base:erc20:0x4200000000000000000000000000000000000006'
+				}
+			])('should not find an ERC-20 token whose entry names $description', ({ assetId }) => {
+				expect(
+					findNearIntentsAsset({
+						tokens: [{ ...baseUsdc, assetId }],
+						token: BASE_USDC_TOKEN,
+						blockchain: 'base'
+					})
+				).toBeUndefined();
+			});
+
+			it('should skip an entry naming another asset and take the next one bound to the token', () => {
+				const other = {
+					...baseUsdc,
+					assetId: 'nep141:base-0x4200000000000000000000000000000000000006.omft.near'
+				};
+
+				expect(
+					findNearIntentsAsset({
+						tokens: [other, baseUsdc],
+						token: BASE_USDC_TOKEN,
+						blockchain: 'base'
+					})
+				).toStrictEqual(baseUsdc);
+			});
+
+			it('should not find an ERC-20 token through a native entry with the same symbol', () => {
+				expect(
+					findNearIntentsAsset({
+						tokens: [{ ...baseUsdc, contractAddress: null, assetId: 'nep141:base.omft.near' }],
+						token: BASE_USDC_TOKEN,
+						blockchain: 'base'
+					})
+				).toBeUndefined();
+			});
+
+			it('should not find an ERC-4626 vault share through a native entry with its symbol', () => {
+				expect(
+					findNearIntentsAsset({
+						tokens: [
+							{
+								...baseUsdc,
+								symbol: BAUTOPILOT_USDC_TOKEN.symbol,
+								contractAddress: null,
+								assetId: 'nep141:base.omft.near'
+							}
+						],
+						token: BAUTOPILOT_USDC_TOKEN,
+						blockchain: 'base'
+					})
+				).toBeUndefined();
+			});
+
+			it('should not find a native token whose entry names the native coin of another chain', () => {
+				expect(
+					findNearIntentsAsset({
+						tokens: [{ ...mockNearIntentsTokens[7], assetId: 'nep141:eth.omft.near' }],
+						token: ROBINHOOD_ETH_TOKEN,
+						blockchain: 'hood'
+					})
+				).toBeUndefined();
+			});
+
+			it('should find a BNB Chain token by its id, which names the chain bnb', () => {
+				const bscUsdc: NearIntentsToken = {
+					...baseUsdc,
+					blockchain: 'bsc',
+					assetId: 'nep141:bnb-0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d.omdep.near',
+					contractAddress: '0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d'
+				};
+
+				expect(
+					findNearIntentsAsset({ tokens: [bscUsdc], token: BSC_USDC_TOKEN, blockchain: 'bsc' })
+				).toStrictEqual(bscUsdc);
+			});
+
+			it('should find a BNB Chain token by the older id the wallet keeps as its alias', () => {
+				const bscUsdc: NearIntentsToken = {
+					...baseUsdc,
+					blockchain: 'bsc',
+					assetId: 'nep245:v2_1.omni.hot.tg:56_2w93GqMcEmQFDru84j3HZZWt557r',
+					contractAddress: '0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d'
+				};
+
+				expect(
+					findNearIntentsAsset({ tokens: [bscUsdc], token: BSC_USDC_TOKEN, blockchain: 'bsc' })
+				).toStrictEqual(bscUsdc);
+			});
+
+			it('should find an SPL token by its id in the 1cs_v1 form', () => {
+				const solUsdc: NearIntentsToken = {
+					...mockNearIntentsTokens[5],
+					assetId: `1cs_v1:sol:spl:${USDC_TOKEN.address}`
+				};
+
+				expect(
+					findNearIntentsAsset({ tokens: [solUsdc], token: USDC_TOKEN, blockchain: 'sol' })
+				).toStrictEqual(solUsdc);
+			});
+
+			it('should not find an SPL token whose entry names the hashed id of another mint', () => {
+				expect(
+					findNearIntentsAsset({
+						tokens: [
+							{
+								...mockNearIntentsTokens[5],
+								assetId: 'nep141:sol-c800a4bd850783ccb82c2b2c7e84175443606352.omft.near'
+							}
+						],
+						token: USDC_TOKEN,
+						blockchain: 'sol'
+					})
+				).toBeUndefined();
+			});
+
+			it('should not find an SPL token whose mint differs only in case', () => {
+				expect(
+					findNearIntentsAsset({
+						tokens: [
+							{
+								...mockNearIntentsTokens[5],
+								assetId: `1cs_v1:sol:spl:${USDC_TOKEN.address.toLowerCase()}`
+							}
+						],
+						token: USDC_TOKEN,
+						blockchain: 'sol'
+					})
+				).toBeUndefined();
+			});
+		});
+	});
+
+	describe('isNearIntentsAssetOfToken', () => {
+		it('should ignore the case of an EVM contract in the id', () => {
+			expect(
+				isNearIntentsAssetOfToken({
+					assetId: 'nep141:base-0x833589FCD6EDB6E08F4C7C32D4F71B54BDA02913.omft.near',
+					token: BASE_USDC_TOKEN,
+					blockchain: 'base'
+				})
+			).toBeTruthy();
+		});
+
+		it.each([
+			{ token: BTC_MAINNET_TOKEN, blockchain: 'btc', assetId: 'nep141:btc.omft.near' },
+			{ token: BTC_MAINNET_TOKEN, blockchain: 'btc', assetId: '1cs_v1:btc:native:coin' },
+			{ token: SOLANA_TOKEN, blockchain: 'sol', assetId: 'nep141:sol.omft.near' },
+			{ token: ARBITRUM_ETH_TOKEN, blockchain: 'arb', assetId: 'nep141:arb.omft.near' }
+		])(
+			'should bind the native coin of $blockchain to $assetId',
+			({ token, blockchain, assetId }) => {
+				expect(isNearIntentsAssetOfToken({ assetId, token, blockchain })).toBeTruthy();
+			}
+		);
+
+		it('should bind nothing on a blockchain it has no chain name for', () => {
+			expect(
+				isNearIntentsAssetOfToken({
+					assetId: 'nep141:op-0x0b2c639c533813f4aa9d7837caf62653d097ff85.omft.near',
+					token: BASE_USDC_TOKEN,
+					blockchain: 'op'
+				})
+			).toBeFalsy();
 		});
 	});
 
@@ -1261,6 +1456,23 @@ describe('swap utils', () => {
 				nearTokens: mockNearIntentsTokens,
 				sourceToken,
 				destinationToken: unknownDest
+			});
+
+			expect(result).toBeUndefined();
+		});
+
+		it('should resolve nothing when the list names another asset for the destination token', () => {
+			const result = resolveNearIntentsSwapAssets({
+				nearTokens: mockNearIntentsTokens.map((token, index) =>
+					index === 2
+						? {
+								...token,
+								assetId: 'nep141:eth-0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48.omft.near'
+							}
+						: token
+				),
+				sourceToken,
+				destinationToken
 			});
 
 			expect(result).toBeUndefined();

@@ -2,7 +2,7 @@
 pub mod pic_canister;
 use std::{env, fs::read, ops::RangeBounds, sync::Arc, time::Duration};
 
-use candid::{encode_one, CandidType, Nat, Principal};
+use candid::{encode_args, encode_one, CandidType, Nat, Principal};
 use ic_cdk_bitcoin_canister::Network as BitcoinNetwork;
 use ic_cycles_ledger_client::{InitArgs, LedgerArgs};
 pub use pic_canister::PicCanisterTrait;
@@ -42,7 +42,9 @@ const EMPTY_WASM_MODULE: [u8; 8] = [0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x
 
 const BACKEND_WASM: &str = "../../target/wasm32-unknown-unknown/release/backend.wasm";
 const DEFAULT_BITCOIN_WASM: &str = "../../ic-btc-canister.wasm.gz";
-const BITCOIN_CANISTER_ID: &str = "g4xu7-jiaaa-aaaan-aaaaq-cai";
+const DEFAULT_BITCOIN_CANISTER_STUB_WASM: &str =
+    "../../target/wasm32-unknown-unknown/release/bitcoin_canister_stub.wasm";
+pub const BITCOIN_CANISTER_ID: &str = "g4xu7-jiaaa-aaaan-aaaaq-cai";
 const DEFAULT_CYCLES_LEDGER_WASM: &str = "../../cycles-ledger.wasm.gz";
 const CYCLES_LEDGER_CANISTER_ID: &str = "um5iw-rqaaa-aaaaq-qaaba-cai";
 const DEFAULT_CYCLES_LEDGER_CANISTER_ENABLED: &str = "false";
@@ -105,6 +107,8 @@ pub struct BackendBuilder {
     wasm_path: String,
     /// Path to the bitcoin canister wasm file.
     bitcoin_wasm_path: String,
+    /// Argument to pass to the bitcoin canister.
+    bitcoin_arg: Vec<u8>,
     /// Path to the cycles ledger canister wasm file.
     cycles_ledger_wasm_path: String,
     /// Argument to pass to the backend canister.
@@ -120,14 +124,10 @@ pub struct BackendBuilder {
 impl BackendBuilder {
     /// The number of cycles the backend canister is created with.
     ///
-    /// Sized to sit between two limits, both exercised by the cycles-ledger tests:
-    /// - High enough that after the housekeeping top-up donates half the balance to the cycles
-    ///   ledger, the rest still covers the canister's in-flight call reservations. With a 2T budget
-    ///   only ~30B cycles stay liquid once the timers have calls in flight, and the next
-    ///   inter-canister call is rejected with `InsufficientLiquidCycleBalance`.
-    /// - Low enough that half of it stays under the per-user signing allowance
-    ///   (`per_user_cycles_allowance`, ~2.9T), which caps how much the signer can pull from the
-    ///   topped-up patron account.
+    /// High enough that after the housekeeping top-up donates half the balance to the cycles
+    /// ledger, the rest still covers the canister's in-flight call reservations. With a 2T budget
+    /// only ~30B cycles stay liquid once the timers have calls in flight, and the next
+    /// inter-canister call is rejected with `InsufficientLiquidCycleBalance`.
     pub const DEFAULT_CYCLES: u128 = 4_000_000_000_000;
 
     /// The default Wasm file to deploy:
@@ -227,6 +227,7 @@ impl Default for BackendBuilder {
             cycles: Self::DEFAULT_CYCLES,
             wasm_path: Self::default_wasm_path(),
             bitcoin_wasm_path: Self::default_bitcoin_wasm_path(),
+            bitcoin_arg: Self::default_bitcoin_arg(),
             cycles_ledger_wasm_path: Self::default_cycles_ledger_wasm_path(),
             arg: Self::default_arg(),
             controllers: Self::default_controllers(),
@@ -254,6 +255,15 @@ impl BackendBuilder {
     /// Overrides the init argument passed to the backend canister.
     pub fn with_arg(mut self, arg: Vec<u8>) -> Self {
         self.arg = arg;
+        self
+    }
+
+    /// Installs the Bitcoin canister stub (`tests/bitcoin_canister_stub`) at the Bitcoin canister's
+    /// id, in place of the Bitcoin canister, which holds no UTXOs.
+    pub fn with_bitcoin_canister_stub(mut self) -> Self {
+        self.bitcoin_wasm_path = env::var("BITCOIN_CANISTER_STUB_WASM_FILE")
+            .unwrap_or_else(|_| DEFAULT_BITCOIN_CANISTER_STUB_WASM.to_string());
+        self.bitcoin_arg = encode_args(()).unwrap();
         self
     }
 }
@@ -344,7 +354,7 @@ impl BackendBuilder {
         pic.create_canister_with_id(None, None, canister_id)
             .expect("Failed creating bitcoin canister");
         let wasm_bytes = self.bitcoin_wasm_bytes();
-        pic.install_canister(canister_id, wasm_bytes, Self::default_bitcoin_arg(), None);
+        pic.install_canister(canister_id, wasm_bytes, self.bitcoin_arg.clone(), None);
     }
 
     /// Set controllers of the backend canister.
@@ -434,6 +444,10 @@ impl BackendBuilder {
         self
     }
 }
+
+/// Part of the error an update call gets when message inspection refuses it, before the canister
+/// runs. It refuses the anonymous principal on every method that has a caller guard.
+pub const REFUSED_BY_INSPECTION: &str = "Canister rejected the message";
 
 #[inline]
 pub fn controller() -> Principal {
@@ -660,6 +674,19 @@ impl PicCanisterTrait for PicBackend {
     }
 }
 impl PicBackend {
+    /// Lets the work the backend starts on timers at install finish: the first Bitcoin fee update,
+    /// the cycles ledger top-up and the first price refresh. Their calls land within about 10
+    /// rounds, and a larger build lands them a round or two later, so a test that counts cycles or
+    /// needs the price-refresh lock free must not start before.
+    ///
+    /// The backend exposes nothing that says when this work is done, hence a fixed number of
+    /// rounds, twice what it takes today.
+    pub fn wait_for_startup_work(&self) {
+        for _ in 0..20 {
+            self.pic.tick();
+        }
+    }
+
     /// Creates toy users with the given range of principals.
     pub fn create_users<R>(&self, range: R) -> Vec<OisyUser>
     where

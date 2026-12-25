@@ -21,15 +21,26 @@
 	} from '$eth/constants/eth.constants';
 	import { ercFungibleTokens } from '$eth/derived/erc-fungible.derived';
 	import {
+		isErc20ScaledUiAmountFresh,
+		loadErc20ScaledUiAmount
+	} from '$eth/services/erc20-scaled-ui-amount.services';
+	import {
 		loadUnlistedErc20TokenData,
 		type UnlistedErc20TokenData
 	} from '$eth/services/erc20-unlisted.services';
+	import { erc20ScaledUiAmountStore } from '$eth/stores/erc20-scaled-ui-amount.store';
 	import { ETH_FEE_CONTEXT_KEY, type EthFeeContext } from '$eth/stores/eth-fee.store';
 	import type { EthereumNetwork } from '$eth/types/network';
 	import type { WalletConnectEthCall } from '$eth/types/wallet-connect';
+	import { toErc20ScaledUiAmount } from '$eth/utils/erc20-scaled-ui-amount.utils';
 	import { toUnlistedErc20Token, unlistedErc20Name } from '$eth/utils/erc20-unlisted.utils';
+	import { isTokenErc20 } from '$eth/utils/erc20.utils';
 	import { getExplorerUrl } from '$eth/utils/eth.utils';
-	import { decodeErc20AbiData, decodeSetApprovalForAllData } from '$eth/utils/transactions.utils';
+	import {
+		decodeErc20AbiData,
+		decodeSetApprovalForAllData,
+		isMaxUint256
+	} from '$eth/utils/transactions.utils';
 	import { isWalletConnectEthTokenCallWithValue } from '$eth/utils/wallet-connect.utils';
 	import NetworkWithLogo from '$lib/components/networks/NetworkWithLogo.svelte';
 	import SendData from '$lib/components/send/SendData.svelte';
@@ -52,6 +63,7 @@
 	import { i18n } from '$lib/stores/i18n.store';
 	import { SEND_CONTEXT_KEY, type SendContext } from '$lib/stores/send.store';
 	import type { Network } from '$lib/types/network';
+	import type { TokenId } from '$lib/types/token';
 	import { areAddressesEqual } from '$lib/utils/address.utils';
 	import { maxBigInt } from '$lib/utils/bigint.utils';
 	import { formatToken } from '$lib/utils/format.utils';
@@ -378,7 +390,120 @@
 		`${getExplorerUrl({ network: sourceNetworkProp })}/token/${destination}`
 	);
 
-	let amountDisplay = $derived(erc20 ? decodedErc20Data?.value : (ckDeposit?.amount ?? amount));
+	// The ERC-20 tokens the summary states an amount of. One with a scaled UI amount is stated in its
+	// scaled terms, as its balance is: one not read yet is read now, and one that cannot be read
+	// cannot be stated. A token OISY does not list is read with the rest of its data.
+	let statedErc20Tokens = $derived(
+		[
+			listedToken,
+			swap?.paid.token,
+			swap?.received.token,
+			...(swap?.fees ?? []).map(({ token }) => token),
+			swap?.approval?.token
+		]
+			.filter(nonNullish)
+			.filter(isTokenErc20)
+	);
+
+	// The tokens read again on opening: one no balance load reads, as one not enabled, keeps the
+	// multiplier it was once read with. Not stated until that read is in.
+	let scaledUiAmountsReading = $state<TokenId[]>([]);
+
+	let scaledUiAmountsUnread = $derived(
+		statedErc20Tokens.some(
+			({ id }) => $erc20ScaledUiAmountStore[id] === undefined || scaledUiAmountsReading.includes(id)
+		)
+	);
+
+	let scaledUiAmountsFailed = $state(false);
+
+	// The review's read of each token while it is pending: the effect reruns at every read the store
+	// takes, and a rerun awaits the pending read rather than starting another. Settled, it is gone, so
+	// a later rerun reads a token again after a failure. Not reactive: its settling must not rerun the
+	// effect, or a failed read would be retried at once, again and again.
+	const pendingScaledUiAmountReads: Partial<Record<TokenId, Promise<bigint | undefined>>> = {};
+
+	const readScaledUiAmount = (token: (typeof statedErc20Tokens)[number]) => {
+		const pending = pendingScaledUiAmountReads[token.id];
+
+		if (nonNullish(pending)) {
+			return pending;
+		}
+
+		const read = loadErc20ScaledUiAmount({ token }).finally(() => {
+			pendingScaledUiAmountReads[token.id] = undefined;
+		});
+
+		pendingScaledUiAmountReads[token.id] = read;
+
+		return read;
+	};
+
+	// Not read yet, or a multiplier read longer ago than a balance load would read it again.
+	const needsScaledUiAmountRead = ({ id }: (typeof statedErc20Tokens)[number]): boolean => {
+		const held = $erc20ScaledUiAmountStore[id];
+
+		return held === undefined || (held !== null && !isErc20ScaledUiAmountFresh({ tokenId: id }));
+	};
+
+	$effect(() => {
+		const unread = statedErc20Tokens.filter(needsScaledUiAmountRead);
+
+		// Every read the store takes notifies it, also one finding the same multiplier: a read that
+		// succeeds, this review's own or a balance load's, ends here.
+		if (unread.length === 0) {
+			scaledUiAmountsFailed = false;
+			scaledUiAmountsReading = [];
+			return;
+		}
+
+		scaledUiAmountsReading = unread.map(({ id }) => id);
+
+		let current = true;
+
+		Promise.all(unread.map(readScaledUiAmount))
+			.then(() => {
+				// A read slower than the refresh interval stores a multiplier already too old: its store
+				// update reran this effect while it was pending, so no later run checks it again.
+				if (current && unread.some(needsScaledUiAmountRead)) {
+					scaledUiAmountsFailed = true;
+				}
+			})
+			.catch(() => {
+				if (current) {
+					scaledUiAmountsFailed = true;
+				}
+			});
+
+		return () => {
+			current = false;
+		};
+	});
+
+	// An approval or allowance increase of the largest amount stays as it is: the summary calls it
+	// unlimited rather than stating a quantity. Of any other call it is a quantity like any other.
+	// Decided on the calldata: a finite approval that scales to the largest amount is a quantity.
+	let unlimitedErc20Approval = $derived(
+		(erc20Approve || allowanceIncrease) && isMaxUint256(decodedErc20Data?.value)
+	);
+
+	let erc20AmountDisplay = $derived.by(() => {
+		const value = decodedErc20Data?.value;
+
+		if (isNullish(value) || unlimitedErc20Approval) {
+			return value;
+		}
+
+		const multiplier = nonNullish(unlistedTokenData)
+			? unlistedTokenData.multiplier
+			: nonNullish(listedToken)
+				? $erc20ScaledUiAmountStore[listedToken.id]
+				: undefined;
+
+		return isNullish(multiplier) ? value : toErc20ScaledUiAmount({ amount: value, multiplier });
+	});
+
+	let amountDisplay = $derived(erc20 ? erc20AmountDisplay : (ckDeposit?.amount ?? amount));
 
 	// A transfer moves tokens to the address encoded in the calldata, not to the
 	// contract the transaction is addressed to. Any other token call is addressed to the token
@@ -390,7 +515,9 @@
 	// Fail closed: without both the token and its decoded calldata, the review cannot state what
 	// the user would actually approve. This covers approve as well as transfer, since an
 	// undecodable approve would otherwise render as a zero-amount interaction and stay approvable.
-	let unverifiableErc20 = $derived(erc20 && (isNullish(decodedErc20Data) || isNullish(token)));
+	let unverifiableErc20 = $derived(
+		(erc20 && (isNullish(decodedErc20Data) || isNullish(token))) || scaledUiAmountsFailed
+	);
 
 	// The summary of a token call states the token amount, so native value sent along with it would
 	// have no line of its own. The request is refused, and the notice states that amount instead.
@@ -586,6 +713,13 @@
 				<LoaderSpinner inline size="small" />
 				<span class="sr-only">{$i18n.init.info.hold_loading}</span>
 			</div>
+		{:else if activeTab === 'summary' && scaledUiAmountsFailed && nonNullish(swap)}
+			{@render fee()}
+		{:else if activeTab === 'summary' && scaledUiAmountsUnread && !scaledUiAmountsFailed}
+			<div class="mb-4" data-tid="wallet-connect-scaled-ui-amount-loading" role="status">
+				<LoaderSpinner inline size="small" />
+				<span class="sr-only">{$i18n.init.info.hold_loading}</span>
+			</div>
 		{:else if activeTab === 'summary' && liquidiumPoolLoading}
 			<div class="mb-4" data-tid="wallet-connect-liquidium-pool-loading" role="status">
 				<LoaderSpinner inline size="small" />
@@ -605,7 +739,7 @@
 				showBalance={!noAmount && !unlistedBalanceUnknown}
 				showNullishAmountLabel={unverifiableErc20}
 				showSigner={false}
-				showUnlimitedAmountLabel={erc20Approve || allowanceIncrease}
+				showUnlimitedAmountLabel={unlimitedErc20Approval}
 				source={$ethAddress ?? ''}
 				{sourceNetwork}
 				{token}
@@ -709,7 +843,8 @@
 				ckEthDepositRefused ||
 				ckEthHelperUnconfirmed ||
 				ckDepositRefused ||
-				liquidiumPoolLoading}
+				liquidiumPoolLoading ||
+				scaledUiAmountsUnread}
 			{onApprove}
 			{onReject}
 		/>

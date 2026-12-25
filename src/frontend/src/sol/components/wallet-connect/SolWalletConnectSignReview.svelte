@@ -11,7 +11,7 @@
 	import WalletConnectData from '$lib/components/wallet-connect/WalletConnectData.svelte';
 	import WalletConnectModalValue from '$lib/components/wallet-connect/WalletConnectModalValue.svelte';
 	import WalletConnectScamWarning from '$lib/components/wallet-connect/WalletConnectScamWarning.svelte';
-	import { ZERO } from '$lib/constants/app.constants';
+	import { MAX_TIMER_DELAY_MILLIS, ZERO } from '$lib/constants/app.constants';
 	import { exchanges } from '$lib/derived/exchange.derived';
 	import { i18n } from '$lib/stores/i18n.store';
 	import type { Token } from '$lib/types/token';
@@ -19,6 +19,7 @@
 	import { formatToken, shortenWithMiddleEllipsis } from '$lib/utils/format.utils';
 	import SolInstructionsList from '$sol/components/transactions/SolInstructionsList.svelte';
 	import SolAddressActions from '$sol/components/wallet-connect/SolAddressActions.svelte';
+	import SolWalletConnectDurableNonce from '$sol/components/wallet-connect/SolWalletConnectDurableNonce.svelte';
 	import SolWalletConnectSimulationPreview from '$sol/components/wallet-connect/SolWalletConnectSimulationPreview.svelte';
 	import SolWalletConnectTransferParties from '$sol/components/wallet-connect/SolWalletConnectTransferParties.svelte';
 	import SolWalletConnectUnreadPrograms from '$sol/components/wallet-connect/SolWalletConnectUnreadPrograms.svelte';
@@ -29,12 +30,23 @@
 		SOLANA_PRIORITIZATION_FEE_WARNING_MULTIPLIER
 	} from '$sol/constants/sol.constants';
 	import { splTokens } from '$sol/derived/spl.derived';
+	import { splScaledUiAmountStore } from '$sol/stores/spl-scaled-ui-amount.store';
 	import { splTokenMetadataStore } from '$sol/stores/spl-token-metadata.store';
 	import type { SolInstructionSummary } from '$sol/types/sol-instruction-summary';
-	import type { SolSimulationPreview, SolUnreadProgram } from '$sol/types/sol-simulation';
+	import type {
+		SolSimulationPreview,
+		SolSimulationResult,
+		SolUnreadProgram
+	} from '$sol/types/sol-simulation';
 	import type { SolTransferParties } from '$sol/types/sol-transaction';
 	import type { SolTransactionSummary } from '$sol/types/sol-transaction-summary';
+	import { mapNetworkIdToNetwork } from '$sol/utils/network.utils';
 	import { solMessageMatchesSimulation } from '$sol/utils/sol-message-summary.utils';
+	import {
+		toDisplayedSolInstructions,
+		toDisplayedSolSimulationPreview,
+		toDisplayedSplAmount
+	} from '$sol/utils/sol-scaled-ui-amount-display.utils';
 	import { solTokenSymbol, solUnknownTokenAddresses } from '$sol/utils/sol-token-name.utils';
 	import {
 		flattenInstructions,
@@ -72,6 +84,9 @@
 		// What a simulation says this message would do to the user's own accounts. Absent whenever
 		// the simulation could not be obtained, in which case the review shows what it always has.
 		preview?: SolSimulationPreview;
+		// The scaled UI amount of each mint the request creates, from the run: the network has no
+		// account of such a mint until the request runs.
+		createdMints?: SolSimulationResult['createdMints'];
 		// What the simulated run does, instruction by instruction. The rent of the accounts it opens
 		// is the only part the fee block reads; rendering the list itself comes separately.
 		instructions?: SolInstructionSummary[];
@@ -106,6 +121,12 @@
 		// to confirm; the confirmation is bound back to the caller, which holds the button on it.
 		unreadPrograms?: SolUnreadProgram[];
 		unreadProgramsAcknowledged?: boolean;
+		// Whether the request asks OISY to sign, without sending it, a message whose lifetime is a
+		// durable nonce: once signed, the application can send it at any time. The review says so and
+		// asks the user to confirm; the confirmation is bound back to the caller, which holds the
+		// button on it.
+		durableNonce?: boolean;
+		durableNonceAcknowledged?: boolean;
 		// WalletConnect's Verify API flags the requesting site as a scam: the review says so and
 		// offers Reject only.
 		flaggedAsScam?: boolean;
@@ -130,6 +151,7 @@
 		decoded = false,
 		unreviewed = false,
 		preview,
+		createdMints,
 		instructions,
 		simulatedInstructions = false,
 		messageSummary,
@@ -140,6 +162,8 @@
 		unreviewedNotDescribed = false,
 		unreadPrograms = [],
 		unreadProgramsAcknowledged = $bindable(false),
+		durableNonce = false,
+		durableNonceAcknowledged = $bindable(false),
 		flaggedAsScam = false,
 		approveDisabled = false,
 		onApprove,
@@ -148,10 +172,13 @@
 
 	let activeTab = $state('summary');
 
-	// The confirmation the unread programs ask for holds the button, and only the button: the notices
-	// read `approveDisabled` as whether the request can be acted on at all, which it can.
+	// The confirmations the unread programs and a durable nonce ask for hold the button, and only the
+	// button: the notices read `approveDisabled` as whether the request can be acted on at all, which
+	// it can.
 	let approveHeld = $derived(
-		approveDisabled || (unreadPrograms.length > 0 && !unreadProgramsAcknowledged)
+		approveDisabled ||
+			(unreadPrograms.length > 0 && !unreadProgramsAcknowledged) ||
+			(durableNonce && !durableNonceAcknowledged)
 	);
 
 	// What the token accounts cost this message: the rent of the ones it opens, less what the ones
@@ -165,6 +192,47 @@
 	let appAccountCost = $derived(solAppAccountCost({ instructions: instructions ?? [] }));
 
 	let feeExchangeRate = $derived($exchanges?.[feeToken.id]?.usd);
+
+	// The amounts of a mint with a scaled UI amount, as the review shows them. Only shown: every check
+	// here and before reads the raw amounts the run states.
+	let solanaNetwork = $derived(mapNetworkIdToNetwork(feeToken.network.id));
+
+	// A scheduled multiplier changes what a created mint's amounts state at its effective time. The
+	// store notifies its readers then, but holds none of these, so the review counts the switches
+	// itself and states the amounts again at each.
+	let createdMintSwitches = $state(0);
+
+	$effect(() => {
+		const now = Date.now();
+
+		const timers = Object.values(createdMints ?? {})
+			.filter(nonNullish)
+			.filter(({ multiplier, newMultiplier }) => newMultiplier !== multiplier)
+			.map(({ newMultiplierEffectiveTimestamp }) => newMultiplierEffectiveTimestamp * 1000 - now)
+			.filter((delay) => delay > 0 && delay <= MAX_TIMER_DELAY_MILLIS)
+			.map((delay) => setTimeout(() => (createdMintSwitches += 1), delay));
+
+		return () => timers.forEach((timer) => clearTimeout(timer));
+	});
+
+	let scaledUiAmounts = $derived.by(() => {
+		// Read for its changes alone: each one states the amounts again.
+		void createdMintSwitches;
+
+		return nonNullish(solanaNetwork)
+			? { ...$splScaledUiAmountStore[solanaNetwork], ...createdMints }
+			: undefined;
+	});
+
+	let displayedPreview = $derived(
+		nonNullish(preview) ? toDisplayedSolSimulationPreview({ preview, scaledUiAmounts }) : undefined
+	);
+
+	let displayedInstructions = $derived(
+		nonNullish(instructions)
+			? toDisplayedSolInstructions({ instructions, scaledUiAmounts })
+			: undefined
+	);
 
 	// Charged for every signature the message requires rather than once per message, so a message a
 	// dApp co-signs pays it twice.
@@ -239,9 +307,11 @@
 							unknownTokenNamedLabel: $i18n.transaction.text.unknown_token_named,
 							nativeSymbol: feeToken.symbol
 						}),
-					amountOf: ({ delta, decimals }) =>
+					amountOf: ({ delta, decimals, tokenAddress }) =>
 						formatToken({
-							value: absBigInt(delta),
+							value: absBigInt(
+								toDisplayedSplAmount({ amount: delta, tokenAddress, scaledUiAmounts })
+							),
 							unitName: decimals ?? feeToken.decimals,
 							displayDecimals: decimals ?? feeToken.decimals
 						})
@@ -337,6 +407,12 @@
 			programs={unreadPrograms}
 			bind:acknowledged={unreadProgramsAcknowledged}
 		/>
+	{/if}
+
+	<!-- Asks something of the user too, on the same terms, and is hidden by a refusal for the same
+	     reason. -->
+	{#if !feePaidByOthers && !ambiguous && !closesPayOthers && !approvalWithoutSimulation && !unreviewedNotDescribed && !flaggedAsScam && durableNonce}
+		<SolWalletConnectDurableNonce bind:acknowledged={durableNonceAcknowledged} />
 	{/if}
 
 	{#if feePaidByOthers}
@@ -461,8 +537,8 @@
 				     from a transaction that moves nothing, which is the most dangerous thing this review
 				     could imply; the label says which of the two this is, and the missing answer is
 				     stated rather than left as a gap. -->
-				{#if nonNullish(preview)}
-					<SolWalletConnectSimulationPreview {feeToken} {preview} />
+				{#if nonNullish(displayedPreview)}
+					<SolWalletConnectSimulationPreview {feeToken} preview={displayedPreview} />
 				{:else if decoded}
 					<WalletConnectModalValue
 						label={simulationObtained
@@ -554,7 +630,7 @@
 			<!-- What the transaction is made of, shown here rather than left to the base64, which nobody
 			     can read. A simulated run reveals the calls made inside other programs, which the
 			     message states none of, so the heading says which of the two this is. -->
-			{#if nonNullish(instructions) && instructions.length > 0}
+			{#if nonNullish(displayedInstructions) && displayedInstructions.length > 0}
 				<WalletConnectModalValue
 					label={simulatedInstructions
 						? $i18n.wallet_connect.text.simulated_instructions
@@ -565,8 +641,8 @@
 					     which an unchecked transfer does not state and the list would otherwise read
 					     raw. -->
 					<SolInstructionsList
-						{instructions}
-						netChanges={preview?.tokenDeltas}
+						instructions={displayedInstructions}
+						netChanges={displayedPreview?.tokenDeltas}
 						{token}
 						userAddress={source}
 					/>

@@ -5,7 +5,7 @@ import { collectionMetadata } from '$icp/api/icrc7.api';
 import {
 	loadCustomTokens,
 	loadDefaultIcrc7Tokens,
-	loadIcrc7Tokens
+	processCustomTokens
 } from '$icp/services/icrc7.services';
 import { icrc7CustomTokensStore } from '$icp/stores/icrc7-custom-tokens.store';
 import { icrc7DefaultTokensStore } from '$icp/stores/icrc7-default-tokens.store';
@@ -19,6 +19,10 @@ import { mockCustomTokensIcrc7 } from '$tests/mocks/custom-tokens.mock';
 import en from '$tests/mocks/i18n.mock';
 import { mockIcrc7CanisterId } from '$tests/mocks/icrc7-tokens.mock';
 import { mockIdentity } from '$tests/mocks/identity.mock';
+import {
+	acceptedCustomTokensRefresh,
+	supersededCustomTokensRefresh
+} from '$tests/utils/custom-tokens-refresh.test-utils';
 import * as idbKeyval from 'idb-keyval';
 import { get } from 'svelte/store';
 
@@ -58,48 +62,6 @@ describe('icrc7.services', () => {
 					id: tokens[index].id
 				});
 			});
-		});
-	});
-
-	describe('loadIcrc7Tokens', () => {
-		beforeEach(() => {
-			vi.clearAllMocks();
-
-			mockAuthStore();
-
-			vi.spyOn(toastsStore, 'toastsError');
-
-			icrc7DefaultTokensStore.reset();
-			icrc7CustomTokensStore.resetAll();
-
-			vi.mocked(listCustomTokens).mockResolvedValue(mockCustomTokensIcrc7);
-			vi.mocked(collectionMetadata).mockResolvedValue(mockMetadataEntries);
-		});
-
-		it('should populate both default and custom stores', async () => {
-			await loadIcrc7Tokens({ identity: mockIdentity });
-
-			const defaultTokens = get(icrc7DefaultTokensStore) ?? [];
-
-			expect(defaultTokens).toHaveLength(ICRC7_BUILTIN_TOKENS.length);
-
-			ICRC7_BUILTIN_TOKENS.forEach((token, index) => {
-				expect(defaultTokens[index]).toEqual({
-					...token,
-					id: defaultTokens[index].id
-				});
-			});
-
-			const customTokens = get(icrc7CustomTokensStore);
-
-			expect(customTokens).toHaveLength(1);
-			expect(customTokens?.[0].data.canisterId).toEqual(mockIcrc7CanisterId);
-		});
-
-		it('should not throw if list custom tokens throws', async () => {
-			vi.mocked(listCustomTokens).mockRejectedValue(new Error('Error loading custom tokens'));
-
-			await expect(loadIcrc7Tokens({ identity: mockIdentity })).resolves.not.toThrow();
 		});
 	});
 
@@ -235,6 +197,143 @@ describe('icrc7.services', () => {
 			await loadCustomTokens({ identity: mockIdentity });
 
 			expect(get(icrc7CustomTokensStore)).toEqual([]);
+		});
+	});
+
+	describe('processCustomTokens', () => {
+		beforeEach(() => {
+			icrc7CustomTokensStore.resetAll();
+
+			vi.clearAllMocks();
+
+			vi.spyOn(toastsStore, 'toastsError');
+		});
+
+		it('should publish the tokens of the newest refresh', async () => {
+			await processCustomTokens({
+				identity: mockIdentity,
+				certified: false,
+				tokens: [],
+				refresh: acceptedCustomTokensRefresh()
+			});
+
+			expect(get(icrc7CustomTokensStore)).toEqual([]);
+		});
+
+		it('should leave the store to a later refresh', async () => {
+			await processCustomTokens({
+				identity: mockIdentity,
+				certified: false,
+				tokens: [],
+				refresh: supersededCustomTokensRefresh()
+			});
+
+			expect(get(icrc7CustomTokensStore)).toBeNull();
+		});
+
+		it('should reset the store and show the error when the newest refresh fails', async () => {
+			vi.mocked(listCustomTokens).mockRejectedValueOnce(new Error('fail'));
+
+			icrc7CustomTokensStore.setAll([]);
+
+			await processCustomTokens({
+				identity: mockIdentity,
+				certified: true,
+				refresh: acceptedCustomTokensRefresh()
+			});
+
+			expect(get(icrc7CustomTokensStore)).toBeNull();
+			expect(toastsError).toHaveBeenCalledOnce();
+		});
+
+		it('should leave the store and the error to a later refresh when it fails', async () => {
+			vi.mocked(listCustomTokens).mockRejectedValueOnce(new Error('fail'));
+
+			icrc7CustomTokensStore.setAll([]);
+
+			await processCustomTokens({
+				identity: mockIdentity,
+				certified: true,
+				refresh: supersededCustomTokensRefresh()
+			});
+
+			expect(get(icrc7CustomTokensStore)).toEqual([]);
+			expect(toastsError).not.toHaveBeenCalled();
+		});
+
+		it('should leave the error of a failed metadata load to a later refresh', async () => {
+			vi.mocked(collectionMetadata).mockRejectedValue(new Error('fail'));
+
+			await processCustomTokens({
+				identity: mockIdentity,
+				certified: true,
+				tokens: mockCustomTokensIcrc7,
+				refresh: supersededCustomTokensRefresh()
+			});
+
+			expect(toastsError).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('loadCustomTokens for a refresh', () => {
+		beforeEach(() => {
+			icrc7CustomTokensStore.resetAll();
+
+			vi.clearAllMocks();
+
+			vi.spyOn(toastsStore, 'toastsError');
+		});
+
+		it('should publish the given tokens for the newest refresh', async () => {
+			await loadCustomTokens({
+				identity: mockIdentity,
+				tokens: [],
+				refresh: acceptedCustomTokensRefresh()
+			});
+
+			expect(get(icrc7CustomTokensStore)).toEqual([]);
+		});
+
+		it('should leave the store to a later refresh', async () => {
+			await loadCustomTokens({
+				identity: mockIdentity,
+				tokens: [],
+				refresh: supersededCustomTokensRefresh()
+			});
+
+			await new Promise((resolve) => setTimeout(resolve, 0));
+
+			expect(get(icrc7CustomTokensStore)).toBeNull();
+		});
+
+		it('should leave the store and the error to a later refresh when the load fails', async () => {
+			vi.mocked(listCustomTokens).mockRejectedValue(new Error('fail'));
+
+			icrc7CustomTokensStore.setAll([]);
+
+			await loadCustomTokens({
+				identity: mockIdentity,
+				refresh: supersededCustomTokensRefresh()
+			});
+
+			await new Promise((resolve) => setTimeout(resolve, 0));
+
+			expect(get(icrc7CustomTokensStore)).toEqual([]);
+			expect(toastsError).not.toHaveBeenCalled();
+		});
+
+		it('should leave the error of a failed metadata load to a later refresh', async () => {
+			vi.mocked(collectionMetadata).mockRejectedValue(new Error('fail'));
+
+			await loadCustomTokens({
+				identity: mockIdentity,
+				tokens: mockCustomTokensIcrc7,
+				refresh: supersededCustomTokensRefresh()
+			});
+
+			await new Promise((resolve) => setTimeout(resolve, 0));
+
+			expect(toastsError).not.toHaveBeenCalled();
 		});
 	});
 });

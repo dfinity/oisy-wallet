@@ -2113,6 +2113,41 @@ describe('sol-instruction-summary.utils', () => {
 			expect(views.find(({ kind }) => kind === 'send')?.tokenAddress).toBe(bonk);
 		});
 
+		// It states no decimals either. To another account of the user's own it moves nothing on
+		// balance, so the decimals the caller read for its mint are all that can scale it.
+		it('should scale an unchecked transfer by the decimals the caller knows for its mint', () => {
+			const [send] = mapSolInstructionSummaries({
+				instructions: [
+					{
+						program: 'spl-token',
+						programId: TOKEN_PROGRAM_ADDRESS,
+						parsed: {
+							type: 'transfer',
+							info: {
+								source: mockAtaAddress,
+								destination: mockAtaAddress2,
+								authority: mockSolAddress,
+								amount: '1000000000'
+							}
+						}
+					}
+				],
+				ownedAddresses: [mockSolAddress, mockAtaAddress, mockAtaAddress2],
+				userAddress: mockSolAddress,
+				addressToToken: { [mockAtaAddress]: mockSplAddress, [mockAtaAddress2]: mockSplAddress },
+				mintDecimals: { [mockSplAddress]: 6 }
+			});
+
+			expect(send).toMatchObject({
+				kind: 'send',
+				amount: 1_000_000_000n,
+				tokenAddress: mockSplAddress,
+				decimals: 6,
+				counterparty: mockAtaAddress2,
+				own: true
+			});
+		});
+
 		// Any other mint keeps its balance as a number in the account, not as the lamports under
 		// it, so a transfer of one moves none.
 		it('should not count a transfer of any other mint as lamports', () => {

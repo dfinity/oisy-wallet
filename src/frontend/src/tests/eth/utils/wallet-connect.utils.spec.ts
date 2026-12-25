@@ -38,9 +38,11 @@ import {
 	getSignParamsMessageTypedDataV4Hash,
 	getWalletConnectEthCkDeposit,
 	getWalletConnectEthCkEthDeposit,
+	hasInvalidSignMessage,
 	hasInvalidTypedData,
 	hasUnreviewableTypedData,
 	isEthSignTypedDataMethod,
+	isLiquidiumAccountMessage,
 	isWalletConnectEthApproval,
 	isWalletConnectEthTokenCallWithValue,
 	toTypedDataDomainChainId,
@@ -61,6 +63,10 @@ import {
 import { mockCkMinterInfo } from '$tests/mocks/ck-minter.mock';
 import { mockPrincipal } from '$tests/mocks/identity.mock';
 import {
+	mockLiquidiumLinkWalletMessage,
+	mockLiquidiumLinkWalletMessageHex
+} from '$tests/mocks/liquidium-message.mock';
+import {
 	encodeUniswapEurcToUsdc,
 	mockUniswapRouter,
 	mockUniswapWallet
@@ -70,6 +76,7 @@ import { encodePrincipalToEthAddress } from '@icp-sdk/canisters/cketh';
 import { Principal } from '@icp-sdk/core/principal';
 import { Interface } from 'ethers/abi';
 import { id, TypedDataEncoder, type TypedDataField } from 'ethers/hash';
+import { hexlify, toUtf8Bytes } from 'ethers/utils';
 
 // The fixtures below state chain 1 in their domain, so the session allowed to sign them is chain 1
 // — bar the Hyperliquid one, which states Arbitrum.
@@ -452,6 +459,68 @@ describe('wallet-connect.utils', () => {
 			expect(caught).toBeInstanceOf(Error);
 			expect(caught).not.toBeInstanceOf(WalletConnectEthTypedDataError);
 		});
+	});
+
+	describe('hasInvalidSignMessage', () => {
+		const ADDRESS = '0x96329840d29ab4ac4A324cA0B01F64EAE7aA7a6a';
+
+		// `eth_sign` takes [address, data] while `personal_sign` takes [data, address].
+		const paramsFor = ({ method, message }: { method: string; message: string }): string[] =>
+			method === SESSION_REQUEST_ETH_SIGN ? [ADDRESS, message] : [message, ADDRESS];
+
+		describe.each([SESSION_REQUEST_PERSONAL_SIGN, SESSION_REQUEST_ETH_SIGN])('%s', (method) => {
+			it.each([
+				{ form: 'lowercase hex', message: '0x48656c6c6f' },
+				{ form: 'uppercase hex digits', message: '0x48656C6C6F' },
+				{ form: 'no bytes at all', message: '0x' }
+			])('is false for a message sent as $form', ({ message }) => {
+				expect(
+					hasInvalidSignMessage({ method, params: paramsFor({ method, message }) })
+				).toBeFalsy();
+			});
+
+			// Each of these the signer would hex-decode, or fail to, while the review shows it as text.
+			it.each([
+				{ form: 'hex without the 0x prefix', message: '48656c6c6f' },
+				{ form: 'plain text', message: 'Hello' },
+				{ form: 'hex of half a byte', message: '0x48656c6c6' },
+				{ form: 'hex with the prefix twice', message: '0x0x48656c6c6f' },
+				{ form: 'an uppercase prefix', message: '0X48656c6c6f' },
+				{ form: 'characters that are not hex', message: '0x48656c6c6g' },
+				{ form: 'typed-data JSON', message: '{"primaryType":"Permit"}' }
+			])('is true for a message sent as $form', ({ message }) => {
+				expect(
+					hasInvalidSignMessage({ method, params: paramsFor({ method, message }) })
+				).toBeTruthy();
+			});
+
+			it('is true when the request carries nothing but addresses', () => {
+				expect(hasInvalidSignMessage({ method, params: [ADDRESS, ADDRESS] })).toBeTruthy();
+			});
+
+			// An array of one `0x` string reads as that string once converted, and is still no message.
+			it('is true for a message param that is not a string', () => {
+				expect(
+					hasInvalidSignMessage({
+						method,
+						params: paramsFor({ method, message: ['0x48656c6c6f'] as unknown as string })
+					})
+				).toBeTruthy();
+			});
+
+			it('is true when the params are not an array', () => {
+				expect(hasInvalidSignMessage({ method, params: {} as unknown as string[] })).toBeTruthy();
+			});
+		});
+
+		it.each([SESSION_REQUEST_ETH_SIGN_V4, SESSION_REQUEST_ETH_SIGN_LEGACY])(
+			'is false for %s, which carries no raw message',
+			(method) => {
+				expect(
+					hasInvalidSignMessage({ method, params: [ADDRESS, '{"primaryType":"Permit"}'] })
+				).toBeFalsy();
+			}
+		);
 	});
 
 	describe('hasInvalidTypedData', () => {
@@ -1476,6 +1545,87 @@ describe('wallet-connect.utils', () => {
 		it('names nothing for a payload that declares no types', () => {
 			expect(getEthTypedDataPrimaryType(JSON.parse('{}'))).toBeUndefined();
 		});
+	});
+
+	describe('isLiquidiumAccountMessage', () => {
+		const ADDRESS = '0x96329840d29ab4ac4A324cA0B01F64EAE7aA7a6a';
+		const hex = (text: string): string => hexlify(toUtf8Bytes(text));
+		const personalSign = (message: string) => ({
+			method: SESSION_REQUEST_PERSONAL_SIGN,
+			params: [message, ADDRESS]
+		});
+
+		it('recognises a Liquidium account instruction sent through personal_sign', () => {
+			expect(
+				isLiquidiumAccountMessage(personalSign(mockLiquidiumLinkWalletMessageHex))
+			).toBeTruthy();
+		});
+
+		it('recognises it sent through eth_sign, which puts the address first', () => {
+			expect(
+				isLiquidiumAccountMessage({
+					method: SESSION_REQUEST_ETH_SIGN,
+					params: [ADDRESS, mockLiquidiumLinkWalletMessageHex]
+				})
+			).toBeTruthy();
+		});
+
+		it.each([
+			'Liquidium: Add Account\n\nAction: Link wallet to account',
+			'Liquidium: Withdraw Assets\n\nAction: Withdraw from pool',
+			'Liquidium: Save Outflow Address',
+			'I want to withdraw assets from pool \n Pool Id: abc'
+		])('recognises %j', (text) => {
+			expect(isLiquidiumAccountMessage(personalSign(hex(text)))).toBeTruthy();
+		});
+
+		// The signer drops every leading `0x` and decodes the rest as hex, whatever the review shows.
+		it.each([
+			{ description: 'without 0x', message: mockLiquidiumLinkWalletMessageHex.slice(2) },
+			{ description: 'with 0x twice', message: `0x${mockLiquidiumLinkWalletMessageHex}` },
+			{
+				description: 'in upper case',
+				message: `0x${mockLiquidiumLinkWalletMessageHex.slice(2).toUpperCase()}`
+			}
+		])('reads the bytes the signer signs for a payload $description', ({ message }) => {
+			expect(isLiquidiumAccountMessage(personalSign(message))).toBeTruthy();
+		});
+
+		it.each([
+			{ description: 'a sign-in message', message: hex('Sign in to example.app\nNonce: 1') },
+			{
+				description: 'a text that names Liquidium later on',
+				message: hex('Welcome. Liquidium: Link Wallet')
+			},
+			{
+				description: 'a text that starts with a space',
+				message: hex(` ${mockLiquidiumLinkWalletMessage}`)
+			},
+			// Not hex, so the signer signs nothing at all.
+			{
+				description: 'the text itself instead of its hex',
+				message: mockLiquidiumLinkWalletMessage
+			},
+			{
+				description: 'an odd number of hex digits',
+				message: `${mockLiquidiumLinkWalletMessageHex}0`
+			},
+			{ description: 'an empty message', message: '0x' }
+		])('does not recognise $description', ({ message }) => {
+			expect(isLiquidiumAccountMessage(personalSign(message))).toBeFalsy();
+		});
+
+		it.each([SESSION_REQUEST_ETH_SIGN_V4, SESSION_REQUEST_ETH_SIGN_LEGACY])(
+			'does not read %s, which signs typed data',
+			(method) => {
+				expect(
+					isLiquidiumAccountMessage({
+						method,
+						params: [ADDRESS, mockLiquidiumLinkWalletMessageHex]
+					})
+				).toBeFalsy();
+			}
+		);
 	});
 
 	describe('hasUnreviewableTypedData', () => {

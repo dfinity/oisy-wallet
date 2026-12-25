@@ -64,7 +64,7 @@ const NEAR_INTENTS_ASSET_ALIASES: readonly (readonly string[])[] = [
 	]
 ];
 
-const nearIntentsAssetAliases = (assetId: string): readonly string[] =>
+export const nearIntentsAssetAliases = (assetId: string): readonly string[] =>
 	NEAR_INTENTS_ASSET_ALIASES.find((group) => group.includes(assetId)) ?? [assetId];
 
 // Copied into an `ArrayBuffer`-backed array: the codec returns a read-only view that

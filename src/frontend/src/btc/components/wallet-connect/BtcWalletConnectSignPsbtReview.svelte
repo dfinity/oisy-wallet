@@ -1,6 +1,9 @@
 <script lang="ts">
 	import { isNullish, nonNullish } from '@dfinity/utils';
-	import type { WalletConnectBtcDecodedPsbt } from '$btc/types/wallet-connect';
+	import type {
+		WalletConnectBtcDecodedPsbt,
+		WalletConnectBtcDecodedPsbtOutput
+	} from '$btc/types/wallet-connect';
 	import { BTC_DECIMALS } from '$env/tokens/tokens.btc.env';
 	import ContentWithToolbar from '$lib/components/ui/ContentWithToolbar.svelte';
 	import LoaderSpinner from '$lib/components/ui/LoaderSpinner.svelte';
@@ -8,6 +11,7 @@
 	import WalletConnectScamWarning from '$lib/components/wallet-connect/WalletConnectScamWarning.svelte';
 	import { i18n } from '$lib/stores/i18n.store';
 	import { formatToken } from '$lib/utils/format.utils';
+	import { replacePlaceholders } from '$lib/utils/i18n.utils';
 
 	interface Props {
 		application: string;
@@ -36,6 +40,16 @@
 
 	const formatBtc = (value: bigint): string =>
 		`${formatToken({ value, unitName: BTC_DECIMALS, displayDecimals: BTC_DECIMALS })} ${$i18n.wallet_connect.text.btc_symbol}`;
+
+	const outputRecipient = ({ address, data }: WalletConnectBtcDecodedPsbtOutput): string => {
+		if (isNullish(data)) {
+			return address ?? $i18n.wallet_connect.text.psbt_unknown_address;
+		}
+
+		return 'text' in data
+			? replacePlaceholders($i18n.wallet_connect.text.psbt_output_data, { $data: data.text })
+			: replacePlaceholders($i18n.wallet_connect.text.psbt_output_data_hex, { $data: data.hex });
+	};
 </script>
 
 <ContentWithToolbar>
@@ -66,6 +80,10 @@
 		<p class="mb-4 font-normal text-error-primary">
 			{$i18n.wallet_connect.error.btc_psbt_input_unverified}
 		</p>
+	{:else if decoded.undescribed}
+		<p class="mb-4 font-normal text-error-primary">
+			{$i18n.wallet_connect.error.btc_psbt_output_undescribed}
+		</p>
 	{:else}
 		<p class="mb-0.5 font-bold">{$i18n.wallet_connect.text.psbt_inputs}</p>
 		<ul class="mb-4 list-none p-0">
@@ -86,7 +104,7 @@
 		<ul class="mb-4 list-none p-0">
 			{#each decoded.outputs as output, index (index)}
 				<li class="mb-1 break-all">
-					<output>{output.address ?? $i18n.wallet_connect.text.psbt_unknown_address}</output>
+					<output class="whitespace-pre-wrap">{outputRecipient(output)}</output>
 					— {formatBtc(output.value)}
 				</li>
 			{/each}
@@ -124,6 +142,7 @@
 				nonNullish(decoded) &&
 				!decoded.ambiguous &&
 				!decoded.unverified &&
+				!decoded.undescribed &&
 				!decoded.broadcast}
 			{onApprove}
 			{onReject}

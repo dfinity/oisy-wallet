@@ -11,8 +11,10 @@ import {
 	isIcrcTokenSupportIcrc3,
 	loadCustomTokens,
 	loadDisabledIcrcTokensBalances,
-	loadDisabledIcrcTokensExchanges
+	loadDisabledIcrcTokensExchanges,
+	processCustomTokens
 } from '$icp/services/icrc.services';
+import { icTransactionsStore } from '$icp/stores/ic-transactions.store';
 import { icrcCustomTokensStore } from '$icp/stores/icrc-custom-tokens.store';
 import * as icrcMetadataUtils from '$icp/utils/icrc-metadata.utils';
 import { BackendCanister } from '$lib/canisters/backend.canister';
@@ -25,6 +27,7 @@ import {
 } from '$lib/enums/plausible';
 import { TokenCategoryTagValue, TokenTagType } from '$lib/enums/token-tag';
 import { trackEvent } from '$lib/services/analytics.services';
+import * as customTokensServices from '$lib/services/custom-tokens.services';
 import * as exchangeServices from '$lib/services/exchange.services';
 import { balancesStore } from '$lib/stores/balances.store';
 import { exchangeStore } from '$lib/stores/exchange.store';
@@ -35,8 +38,13 @@ import { replacePlaceholders } from '$lib/utils/i18n.utils';
 import { parseTokenId } from '$lib/validation/token.validation';
 import { mockEthAddress } from '$tests/mocks/eth.mock';
 import { mockValidIcCkToken } from '$tests/mocks/ic-tokens.mock';
+import { createMockIcTransactionsUi } from '$tests/mocks/ic-transactions.mock';
 import { mockIcrcCustomToken } from '$tests/mocks/icrc-custom-tokens.mock';
 import { mockIdentity, mockPrincipal } from '$tests/mocks/identity.mock';
+import {
+	acceptedCustomTokensRefresh,
+	supersededCustomTokensRefresh
+} from '$tests/utils/custom-tokens-refresh.test-utils';
 import { fromNullable, nonNullish, nowInBigIntNanoSeconds, toNullable } from '@dfinity/utils';
 import {
 	IcrcLedgerCanister,
@@ -174,6 +182,85 @@ describe('icrc.services', () => {
 				backendCanisterMock.listCustomTokens.mockResolvedValue([mockCustomToken]);
 
 				await testLoadCustomTokens({ mockCustomToken, ledgerCanisterId: mockLedgerCanisterId });
+			});
+
+			it('should load the given tokens without loading the list', async () => {
+				await loadCustomTokens({
+					identity: mockIdentity,
+					tokens: [mockCustomToken],
+					onSuccess: mockOnSuccess
+				});
+
+				expect(backendCanisterMock.listCustomTokens).not.toHaveBeenCalled();
+
+				const token = (get(icrcCustomTokensStore) ?? []).find(
+					({ data: { ledgerCanisterId } }) => ledgerCanisterId === mockLedgerCanisterId
+				);
+
+				expect(token?.certified).toBeTruthy();
+				// query + update
+				expect(mockOnSuccess).toHaveBeenCalledTimes(2);
+			});
+
+			it('should give a token reloaded with another index canister a new id, so the transactions loaded from the old one stay apart', async () => {
+				const mockEditedIndexCanisterId = 'bd3sg-teaaa-aaaaa-qaaba-cai';
+
+				const findToken = () =>
+					(get(icrcCustomTokensStore) ?? []).find(
+						({ data: { ledgerCanisterId } }) => ledgerCanisterId === mockLedgerCanisterId
+					)?.data;
+
+				backendCanisterMock.listCustomTokens.mockResolvedValue([mockCustomToken]);
+
+				await loadCustomTokens({ identity: mockIdentity });
+
+				const tokenBefore = findToken();
+
+				assert(nonNullish(tokenBefore));
+
+				icTransactionsStore.set({
+					tokenId: tokenBefore.id,
+					transactions: createMockIcTransactionsUi(2).map((data) => ({ data, certified: true }))
+				});
+
+				backendCanisterMock.listCustomTokens.mockResolvedValue([
+					{
+						...mockCustomToken,
+						token: {
+							Icrc: {
+								index_id: [Principal.fromText(mockEditedIndexCanisterId)],
+								ledger_id: Principal.fromText(mockLedgerCanisterId)
+							}
+						}
+					}
+				]);
+
+				// As the token modal does after saving another index canister: the token is reset once,
+				// when the reloaded list first arrives, so that its wallet worker starts again.
+				let reset = false;
+
+				await loadCustomTokens({
+					identity: mockIdentity,
+					onSuccess: () => {
+						if (reset) {
+							return;
+						}
+
+						reset = true;
+
+						icrcCustomTokensStore.resetByIdentifier(mockLedgerCanisterId);
+					}
+				});
+
+				const tokenAfter = findToken();
+
+				assert(nonNullish(tokenAfter));
+
+				expect(tokenAfter.indexCanisterId).toBe(mockEditedIndexCanisterId);
+				expect(tokenAfter.id).not.toBe(tokenBefore.id);
+				expect(get(icTransactionsStore)?.[tokenAfter.id]).toBeUndefined();
+
+				icTransactionsStore.reset(tokenBefore.id);
 			});
 
 			it('should load custom tokens without index canister', async () => {
@@ -591,6 +678,221 @@ describe('icrc.services', () => {
 
 				expect(mockOnSuccess).not.toHaveBeenCalled();
 			});
+		});
+	});
+
+	describe('processCustomTokens', () => {
+		const ledgerCanisterMock = mock<IcrcLedgerCanister>();
+
+		const mockSavedToken: CustomToken = {
+			token: {
+				Icrc: {
+					index_id: toNullable(),
+					ledger_id: Principal.fromText(mockLedgerCanisterId)
+				}
+			},
+			version: [1n],
+			enabled: true,
+			section: toNullable(),
+			allow_external_content_source: toNullable(),
+			allowed_external_content_source_urls: toNullable()
+		};
+
+		beforeEach(() => {
+			icrcCustomTokensStore.resetAll();
+
+			vi.clearAllMocks();
+
+			vi.spyOn(IcrcLedgerCanister, 'create').mockImplementation(() => ledgerCanisterMock);
+
+			vi.spyOn(toastsStore, 'toastsError');
+			vi.spyOn(toastsStore, 'toastsShow');
+		});
+
+		it('should publish the tokens of the newest refresh', async () => {
+			await processCustomTokens({
+				identity: mockIdentity,
+				certified: false,
+				tokens: [],
+				refresh: acceptedCustomTokensRefresh()
+			});
+
+			expect(get(icrcCustomTokensStore)).toEqual([]);
+		});
+
+		it('should leave the store to a later refresh', async () => {
+			await processCustomTokens({
+				identity: mockIdentity,
+				certified: false,
+				tokens: [],
+				refresh: supersededCustomTokensRefresh()
+			});
+
+			expect(get(icrcCustomTokensStore)).toBeNull();
+		});
+
+		it('should reset the store and show the error when the newest refresh fails', async () => {
+			vi.spyOn(customTokensServices, 'loadNetworkCustomTokens').mockRejectedValueOnce(
+				new Error('fail')
+			);
+
+			icrcCustomTokensStore.setAll([]);
+
+			await processCustomTokens({
+				identity: mockIdentity,
+				certified: true,
+				refresh: acceptedCustomTokensRefresh()
+			});
+
+			expect(get(icrcCustomTokensStore)).toBeNull();
+			expect(toastsStore.toastsError).toHaveBeenCalledOnce();
+		});
+
+		it('should leave the store and the error to a later refresh when it fails', async () => {
+			vi.spyOn(customTokensServices, 'loadNetworkCustomTokens').mockRejectedValueOnce(
+				new Error('fail')
+			);
+
+			icrcCustomTokensStore.setAll([]);
+
+			await processCustomTokens({
+				identity: mockIdentity,
+				certified: true,
+				refresh: supersededCustomTokensRefresh()
+			});
+
+			expect(get(icrcCustomTokensStore)).toEqual([]);
+			expect(toastsStore.toastsError).not.toHaveBeenCalled();
+		});
+
+		it('should keep a token whose metadata fails to load for a superseded refresh, without a warning', async () => {
+			icrcCustomTokensStore.setAll([
+				{
+					data: { ...mockIcrcCustomToken, ledgerCanisterId: mockLedgerCanisterId },
+					certified: true
+				}
+			]);
+
+			ledgerCanisterMock.metadata.mockRejectedValue(new Error('test'));
+
+			await processCustomTokens({
+				identity: mockIdentity,
+				certified: true,
+				tokens: [mockSavedToken],
+				refresh: supersededCustomTokensRefresh()
+			});
+
+			expect(get(icrcCustomTokensStore)).toHaveLength(1);
+			expect(toastsStore.toastsShow).not.toHaveBeenCalled();
+		});
+
+		it('should pass its refresh on when it loads the list itself', async () => {
+			const loadSpy = vi
+				.spyOn(customTokensServices, 'loadNetworkCustomTokens')
+				.mockResolvedValue([]);
+
+			const refresh = supersededCustomTokensRefresh();
+
+			await processCustomTokens({ identity: mockIdentity, certified: true, refresh });
+
+			expect(loadSpy).toHaveBeenCalledExactlyOnceWith({
+				identity: mockIdentity,
+				certified: true,
+				useCache: false,
+				refresh
+			});
+
+			loadSpy.mockRestore();
+		});
+	});
+
+	describe('loadCustomTokens for a refresh', () => {
+		const ledgerCanisterMock = mock<IcrcLedgerCanister>();
+
+		beforeEach(() => {
+			icrcCustomTokensStore.resetAll();
+
+			vi.clearAllMocks();
+
+			vi.spyOn(IcrcLedgerCanister, 'create').mockImplementation(() => ledgerCanisterMock);
+
+			vi.spyOn(toastsStore, 'toastsError');
+			vi.spyOn(toastsStore, 'toastsShow');
+		});
+
+		it('should publish the given tokens for the newest refresh', async () => {
+			await loadCustomTokens({
+				identity: mockIdentity,
+				tokens: [],
+				refresh: acceptedCustomTokensRefresh()
+			});
+
+			expect(get(icrcCustomTokensStore)).toEqual([]);
+		});
+
+		it('should leave the store to a later refresh', async () => {
+			await loadCustomTokens({
+				identity: mockIdentity,
+				tokens: [],
+				refresh: supersededCustomTokensRefresh()
+			});
+
+			await new Promise((resolve) => setTimeout(resolve, 0));
+
+			expect(get(icrcCustomTokensStore)).toBeNull();
+		});
+
+		it('should leave the store and the error to a later refresh when the load fails', async () => {
+			const loadSpy = vi
+				.spyOn(customTokensServices, 'loadNetworkCustomTokens')
+				.mockRejectedValue(new Error('fail'));
+
+			icrcCustomTokensStore.setAll([]);
+
+			await loadCustomTokens({
+				identity: mockIdentity,
+				refresh: supersededCustomTokensRefresh()
+			});
+
+			await new Promise((resolve) => setTimeout(resolve, 0));
+
+			expect(get(icrcCustomTokensStore)).toEqual([]);
+			expect(toastsStore.toastsError).not.toHaveBeenCalled();
+
+			loadSpy.mockRestore();
+		});
+
+		it('should keep a token whose metadata fails to load for a superseded refresh, without a warning', async () => {
+			icrcCustomTokensStore.setAll([
+				{
+					data: { ...mockIcrcCustomToken, ledgerCanisterId: mockLedgerCanisterId },
+					certified: true
+				}
+			]);
+
+			ledgerCanisterMock.metadata.mockRejectedValue(new Error('test'));
+
+			await loadCustomTokens({
+				identity: mockIdentity,
+				tokens: [
+					{
+						token: {
+							Icrc: { index_id: toNullable(), ledger_id: Principal.fromText(mockLedgerCanisterId) }
+						},
+						version: [1n],
+						enabled: true,
+						section: toNullable(),
+						allow_external_content_source: toNullable(),
+						allowed_external_content_source_urls: toNullable()
+					}
+				],
+				refresh: supersededCustomTokensRefresh()
+			});
+
+			await new Promise((resolve) => setTimeout(resolve, 0));
+
+			expect(get(icrcCustomTokensStore)).toHaveLength(1);
+			expect(toastsStore.toastsShow).not.toHaveBeenCalled();
 		});
 	});
 

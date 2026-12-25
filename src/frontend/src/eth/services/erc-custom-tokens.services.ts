@@ -1,12 +1,9 @@
 import type { CustomToken } from '$declarations/backend/backend.did';
 import type { EthereumNetwork } from '$eth/types/network';
-import { saveCustomTokens } from '$lib/services/save-custom-tokens.services';
 import type { SaveCustomErc1155Variant, SaveCustomErc721Variant } from '$lib/types/custom-token';
 import type { OwnedContract } from '$lib/types/nft';
-import type { NonEmptyArray } from '$lib/types/utils';
 import { areAddressesEqual } from '$lib/utils/address.utils';
 import { nonNullish } from '@dfinity/utils';
-import type { Identity } from '@icp-sdk/core/agent';
 
 export const buildNewErcTokens = ({
 	contracts,
@@ -101,27 +98,4 @@ export const buildNewErcTokens = ({
 	);
 
 	return [...erc721Tokens, ...erc1155Tokens];
-};
-
-export const saveErcCustomTokens = async ({
-	contracts,
-	customTokens,
-	network,
-	identity
-}: {
-	contracts: OwnedContract[];
-	customTokens: CustomToken[];
-	network: EthereumNetwork;
-	identity: Identity;
-}) => {
-	const ercTokens = buildNewErcTokens({ contracts, customTokens, network });
-
-	if (ercTokens.length === 0) {
-		return;
-	}
-
-	await saveCustomTokens({
-		tokens: ercTokens as NonEmptyArray<SaveCustomErc721Variant | SaveCustomErc1155Variant>,
-		identity
-	});
 };

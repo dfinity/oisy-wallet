@@ -14,13 +14,14 @@ import {
 	MODAL_TITLE
 } from '$lib/constants/test-ids.constants';
 import { AddressBookSteps } from '$lib/enums/progress-steps';
-import { loadContacts } from '$lib/services/manage-contacts.service';
+import { createContact, loadContacts, updateContact } from '$lib/services/manage-contacts.service';
 import { contactsStore } from '$lib/stores/contacts.store';
 import { modalStore } from '$lib/stores/modal.store';
 import { mockAuthStore } from '$tests/mocks/auth.mock';
 import en from '$tests/mocks/i18n.mock';
 import { mockIdentity } from '$tests/mocks/identity.mock';
 import { mockManageContactsService } from '$tests/mocks/manage-contacts.service.mock';
+import { mockSolAddress } from '$tests/mocks/sol.mock';
 import { fireEvent, render, waitFor } from '@testing-library/svelte';
 
 describe('AddressBookModal', () => {
@@ -350,5 +351,102 @@ describe('AddressBookModal', () => {
 		await fireEvent.click(getByTestId(BUTTON_MODAL_CLOSE));
 
 		expect(onComplete).toHaveBeenCalledOnce();
+	});
+
+	it('should keep the form and update the created contact when saving its address fails', async () => {
+		const onComplete = vi.fn();
+
+		modalStore.openAddressBook({
+			id: Symbol(),
+			data: {
+				entrypoint: { type: AddressBookSteps.SAVE_ADDRESS, address: mockSolAddress, onComplete }
+			}
+		});
+
+		const { getByTestId, getByLabelText } = render(AddressBookModal);
+
+		await fireEvent.click(getByLabelText(en.address.save.create_contact));
+		await fireEvent.input(getByTestId(ADDRESS_BOOK_CONTACT_NAME_INPUT), {
+			target: { value: 'Test Contact' }
+		});
+
+		vi.mocked(updateContact).mockRejectedValueOnce(new Error('Update refused'));
+
+		await fireEvent.click(getByTestId(ADDRESS_BOOK_SAVE_BUTTON));
+
+		await waitFor(() => {
+			expect(updateContact).toHaveBeenCalledOnce();
+			expect(getByTestId(ADDRESS_BOOK_SAVE_BUTTON)).not.toBeDisabled();
+		});
+
+		expect(createContact).toHaveBeenCalledOnce();
+		expect(onComplete).not.toHaveBeenCalled();
+
+		const createdContact = await vi.mocked(createContact).mock.results[0].value;
+
+		await fireEvent.click(getByTestId(ADDRESS_BOOK_SAVE_BUTTON));
+
+		await waitFor(() => {
+			expect(onComplete).toHaveBeenCalledOnce();
+		});
+
+		expect(createContact).toHaveBeenCalledOnce();
+		expect(updateContact).toHaveBeenCalledTimes(2);
+		expect(updateContact).toHaveBeenLastCalledWith(
+			expect.objectContaining({
+				contact: expect.objectContaining({ id: createdContact.id, name: 'Test Contact' })
+			})
+		);
+	});
+
+	it('should create a new contact when the form restarts after saving its address failed', async () => {
+		const onComplete = vi.fn();
+
+		modalStore.openAddressBook({
+			id: Symbol(),
+			data: {
+				entrypoint: { type: AddressBookSteps.SAVE_ADDRESS, address: mockSolAddress, onComplete }
+			}
+		});
+
+		const { getByTestId, getByLabelText } = render(AddressBookModal);
+
+		await fireEvent.click(getByLabelText(en.address.save.create_contact));
+		await fireEvent.input(getByTestId(ADDRESS_BOOK_CONTACT_NAME_INPUT), {
+			target: { value: 'First Contact' }
+		});
+
+		vi.mocked(updateContact).mockRejectedValueOnce(new Error('Update refused'));
+
+		await fireEvent.click(getByTestId(ADDRESS_BOOK_SAVE_BUTTON));
+
+		await waitFor(() => {
+			expect(updateContact).toHaveBeenCalledOnce();
+			expect(getByTestId(ADDRESS_BOOK_CANCEL_BUTTON)).not.toBeDisabled();
+		});
+
+		await fireEvent.click(getByTestId(ADDRESS_BOOK_CANCEL_BUTTON));
+		await fireEvent.click(getByLabelText(en.address.save.create_contact));
+		await fireEvent.input(getByTestId(ADDRESS_BOOK_CONTACT_NAME_INPUT), {
+			target: { value: 'Second Contact' }
+		});
+		await fireEvent.click(getByTestId(ADDRESS_BOOK_SAVE_BUTTON));
+
+		await waitFor(() => {
+			expect(onComplete).toHaveBeenCalledOnce();
+		});
+
+		expect(createContact).toHaveBeenCalledTimes(2);
+		expect(createContact).toHaveBeenLastCalledWith(
+			expect.objectContaining({ name: 'Second Contact' })
+		);
+
+		const secondContact = await vi.mocked(createContact).mock.results[1].value;
+
+		expect(updateContact).toHaveBeenLastCalledWith(
+			expect.objectContaining({
+				contact: expect.objectContaining({ id: secondContact.id, name: 'Second Contact' })
+			})
+		);
 	});
 });

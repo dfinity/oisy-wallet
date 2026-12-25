@@ -63,7 +63,6 @@ import {
 	VELORA_GAS_LIMIT_BUFFER_PERCENT
 } from '$lib/constants/swap.constants';
 import { exchanges } from '$lib/derived/exchange.derived';
-import { fungibleTokens } from '$lib/derived/tokens.derived';
 import {
 	PLAUSIBLE_EVENTS,
 	PLAUSIBLE_EVENT_CONTEXTS,
@@ -100,7 +99,12 @@ import {
 } from '$lib/stores/kong-swap-tokens.store';
 import type { CoingeckoSimpleTokenPriceResponse } from '$lib/types/coingecko';
 import type { SaveCustomTokenWithKey } from '$lib/types/custom-token';
-import { SwapAmountTooLowError, SwapViaIntermediateTokenError } from '$lib/types/errors';
+import {
+	IcpSwapPoolPausedError,
+	OisyTradeMinimumAmountError,
+	SwapAmountTooLowError,
+	SwapViaIntermediateTokenError
+} from '$lib/types/errors';
 import {
 	NEAR_INTENTS_EXTERNAL_REF_KEYS,
 	type NearIntentsQuoteResponse
@@ -178,7 +182,6 @@ import {
 	assertVeloraDeltaOrder,
 	assertVeloraDeltaRoute,
 	assertVeloraMarketTransaction,
-	veloraBridgeableTokenAddresses,
 	veloraMinimumAmount,
 	veloraRejectedError
 } from '$lib/utils/velora-swap.utils';
@@ -709,15 +712,19 @@ const fetchSwapAmountsICP = async ({
 		(acc, provider, index) => {
 			const result = settledResults[index];
 			if (result.status !== 'fulfilled') {
-				trackEvent({
-					name: PLAUSIBLE_EVENTS.SWAP_OFFER,
-					metadata: {
-						...trackEventBaseParams,
-						event_subcontext: provider.key,
-						result_status: 'error',
-						result_error: result.reason.message
-					}
-				});
+				// OISY Trade's minimum is a non-offer that names its amount, not a failure: like any
+				// other non-offer, it is not tracked.
+				if (!(result.reason instanceof OisyTradeMinimumAmountError)) {
+					trackEvent({
+						name: PLAUSIBLE_EVENTS.SWAP_OFFER,
+						metadata: {
+							...trackEventBaseParams,
+							event_subcontext: provider.key,
+							result_status: 'error',
+							result_error: result.reason.message
+						}
+					});
+				}
 
 				return acc;
 			}
@@ -769,6 +776,32 @@ const fetchSwapAmountsICP = async ({
 		},
 		[]
 	);
+
+	// Nothing is offered, but a provider named why: rethrow that, so the form names it instead
+	// of the generic "swap is not offered". Both providers that can name one need ICRC-2 for
+	// the deposit, so neither reason applies to a source without it.
+	if (mappedProvidersResults.length === 0 && isSourceTokenIcrc2) {
+		// OISY Trade would offer from a larger amount: rethrow its minimum, so the form names
+		// that amount. It goes first, because it says a swap is possible.
+		const oisyTradeMinimum = settledResults.find(
+			(result): result is PromiseRejectedResult =>
+				result.status === 'rejected' && result.reason instanceof OisyTradeMinimumAmountError
+		);
+
+		if (nonNullish(oisyTradeMinimum)) {
+			throw oisyTradeMinimum.reason;
+		}
+
+		// ICPSwap would have offered, but its pool for the pair is paused.
+		const icpSwapPoolPaused = settledResults.find(
+			(result): result is PromiseRejectedResult =>
+				result.status === 'rejected' && result.reason instanceof IcpSwapPoolPausedError
+		);
+
+		if (nonNullish(icpSwapPoolPaused)) {
+			throw icpSwapPoolPaused.reason;
+		}
+	}
 
 	return mappedProvidersResults.sort((a, b) =>
 		a.receiveAmount === b.receiveAmount ? 0 : a.receiveAmount > b.receiveAmount ? -1 : 1
@@ -1513,6 +1546,10 @@ export const swapService = {
 	// LI.FI has no ICP side, so no swap from an ICP token can reach this entry.
 	[SwapProvider.LIFI]: () => {
 		throw new Error(get(i18n).swap.error.unexpected);
+	},
+	// Nor has Rift.
+	[SwapProvider.RIFT]: () => {
+		throw new Error(get(i18n).swap.error.unexpected);
 	}
 } satisfies Record<SwapProvider, (params: SwapParams) => Promise<void>>;
 
@@ -2068,19 +2105,12 @@ export const fetchVeloraDeltaSwap = async ({
 		throw veloraRejectedError('no Delta contract is pinned for the network');
 	}
 
-	const destinationChainId = destinationToken.network.chainId;
-
 	assertVeloraDeltaRoute({
 		route: swapDetails.route,
 		sourceTokenAddress: sourceToken.address,
 		sourceChainId: sourceNetwork.chainId,
 		destinationTokenAddress: geSwapEthTokenAddress(destinationToken),
-		destinationChainId,
-		bridgeableTokenAddresses: veloraBridgeableTokenAddresses({
-			tokens: get(fungibleTokens),
-			sourceNetworkId: sourceNetwork.id,
-			destinationToken
-		}),
+		destinationChainId: destinationToken.network.chainId,
 		amount: parsedSwapAmount
 	});
 
@@ -2164,9 +2194,7 @@ export const fetchVeloraDeltaSwap = async ({
 		route: swapDetails.route,
 		wallet: userAddress,
 		amount: parsedSwapAmount,
-		permit,
-		feePercent: swapDetails.partner.feePercent,
-		destinationChainId
+		permit
 	});
 
 	// Hashed with OISY's own domain and types: the API's would let it choose what is signed.
@@ -2279,6 +2307,42 @@ export const fetchVeloraMarketSwap = async ({
 		throw veloraRejectedError('no Augustus is pinned for the network');
 	}
 
+	const srcToken = geSwapEthTokenAddress(sourceToken);
+	const destToken = geSwapEthTokenAddress(destinationToken);
+	const slippageBasisPoints = slippagePercentToBasisPoints(slippageValue);
+
+	// Built and checked before the approval, so that an answer that fails or is refused leaves no
+	// allowance behind. Velora cannot check the allowance or run the transaction yet; the gas
+	// estimate below runs it once the allowance is in place.
+	const txParams = await sdk.swap.buildTx(
+		{
+			srcToken,
+			destToken,
+			srcAmount: swapDetails.srcAmount,
+			slippage: slippageBasisPoints,
+			priceRoute: swapDetails,
+			userAddress,
+			partner: OISY_URL_HOSTNAME
+		},
+		{ ignoreChecks: true }
+	);
+
+	assertVeloraMarketTransaction({
+		transaction: txParams,
+		augustusAddress,
+		sourceChainId: sourceNetwork.chainId,
+		srcToken,
+		destToken,
+		amount: parsedSwapAmount,
+		isNativeSource: isDefaultEthereumToken(sourceToken),
+		minimum: veloraMinimumAmount({
+			amount: BigInt(swapDetails.destAmount),
+			slippageBasisPoints
+		}),
+		quotedAmount: BigInt(swapDetails.destAmount),
+		wallet: userAddress
+	});
+
 	if (isNotDefaultEthereumToken(sourceToken)) {
 		await approveToken({
 			token: sourceToken,
@@ -2305,37 +2369,6 @@ export const fetchVeloraMarketSwap = async ({
 	}
 
 	progress(ProgressStepsSwap.SWAP);
-
-	const srcToken = geSwapEthTokenAddress(sourceToken);
-	const destToken = geSwapEthTokenAddress(destinationToken);
-	const slippageBasisPoints = slippagePercentToBasisPoints(slippageValue);
-
-	const txParams = await sdk.swap.buildTx({
-		srcToken,
-		destToken,
-		srcAmount: swapDetails.srcAmount,
-		slippage: slippageBasisPoints,
-		priceRoute: swapDetails,
-		userAddress,
-		partner: OISY_URL_HOSTNAME
-	});
-
-	assertVeloraMarketTransaction({
-		transaction: txParams,
-		augustusAddress,
-		sourceChainId: sourceNetwork.chainId,
-		srcToken,
-		destToken,
-		amount: parsedSwapAmount,
-		isNativeSource: isDefaultEthereumToken(sourceToken),
-		minimum: veloraMinimumAmount({
-			amount: BigInt(swapDetails.destAmount),
-			slippageBasisPoints
-		}),
-		quotedAmount: BigInt(swapDetails.destAmount),
-		feePercent: swapDetails.partnerFee,
-		wallet: userAddress
-	});
 
 	// Velora's gas limit is unsigned, and a failing estimate is a transaction that would revert.
 	let estimatedGas: bigint;

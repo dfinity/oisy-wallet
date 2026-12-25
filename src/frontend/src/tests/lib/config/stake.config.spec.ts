@@ -2,17 +2,12 @@ import { BAUTOPILOT_USDC_TOKEN } from '$env/tokens/tokens-evm/tokens-base/tokens
 import HarvestStakeWizard from '$eth/components/stake/harvest-autopilot/HarvestStakeWizard.svelte';
 import HarvestUnstakeWizard from '$eth/components/stake/harvest-autopilot/HarvestUnstakeWizard.svelte';
 import {
-	claimStakingRewardWizardSteps,
 	getStakeWizardComponent,
 	getUnstakeWizardComponent,
 	stakeWizardSteps,
 	unstakeWizardSteps
 } from '$lib/config/stake.config';
-import {
-	WizardStepsClaimStakingReward,
-	WizardStepsStake,
-	WizardStepsUnstake
-} from '$lib/enums/wizard-steps';
+import { WizardStepsStake, WizardStepsUnstake } from '$lib/enums/wizard-steps';
 import en from '$tests/mocks/i18n.mock';
 import { mockValidIcrcToken } from '$tests/mocks/ic-tokens.mock';
 
@@ -61,27 +56,6 @@ describe('stake.config', () => {
 				},
 				{
 					name: WizardStepsUnstake.UNSTAKING,
-					title: en.stake.text.executing_transaction
-				}
-			]);
-		});
-	});
-
-	describe('claimStakingRewardWizardSteps', () => {
-		const mockParams = {
-			i18n: en
-		};
-
-		it('should return the correct steps with expected text and state', () => {
-			const steps = claimStakingRewardWizardSteps(mockParams);
-
-			expect(steps).toStrictEqual([
-				{
-					name: WizardStepsClaimStakingReward.REVIEW,
-					title: en.stake.text.claim_rewards
-				},
-				{
-					name: WizardStepsClaimStakingReward.CLAIMING,
 					title: en.stake.text.executing_transaction
 				}
 			]);

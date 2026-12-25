@@ -1,13 +1,29 @@
-import { syncWallet } from '$icp/services/ic-listener.services';
+import { ICP_TOKEN } from '$env/tokens/tokens.icp.env';
+import { syncWallet, syncWalletFromCache } from '$icp/services/ic-listener.services';
 import { icTransactionsStatusStore } from '$icp/stores/ic-transactions-status.store';
 import { icTransactionsStore } from '$icp/stores/ic-transactions.store';
+import { getIdbBalances } from '$lib/api/idb-balances.api';
+import { getIdbIcTransactions } from '$lib/api/idb-transactions.api';
 import { balancesStore } from '$lib/stores/balances.store';
 import type { PostMessageDataResponseWallet } from '$lib/types/post-message';
 import type { TokenId } from '$lib/types/token';
 import { parseTokenId } from '$lib/validation/token.validation';
+import { mockAuthStore } from '$tests/mocks/auth.mock';
+import { createMockIcTransactionsUi } from '$tests/mocks/ic-transactions.mock';
+import { mockPrincipal } from '$tests/mocks/identity.mock';
 import { createCertifiedIcTransactionUiMock } from '$tests/utils/transactions-stores.test-utils';
 import { jsonReplacer } from '@dfinity/utils';
 import { get } from 'svelte/store';
+
+vi.mock(import('$lib/api/idb-transactions.api'), async (importOriginal) => ({
+	...(await importOriginal()),
+	getIdbIcTransactions: vi.fn()
+}));
+
+vi.mock(import('$lib/api/idb-balances.api'), async (importOriginal) => ({
+	...(await importOriginal()),
+	getIdbBalances: vi.fn()
+}));
 
 describe('ic-listener', () => {
 	describe('syncWallet', () => {
@@ -248,6 +264,56 @@ describe('ic-listener', () => {
 				syncWallet({ data: mockPostMessageUnavailable, tokenId });
 
 				expect(get(icTransactionsStore)?.[tokenId]).toEqual(mockCertifiedTransactions);
+			});
+		});
+	});
+
+	describe('syncWalletFromCache', () => {
+		const { id: tokenId, ledgerCanisterId, indexCanisterId, network } = ICP_TOKEN;
+
+		const mockCachedTransactions = createMockIcTransactionsUi(2);
+
+		beforeEach(() => {
+			vi.clearAllMocks();
+
+			mockAuthStore();
+
+			icTransactionsStore.reset(tokenId);
+
+			vi.mocked(getIdbIcTransactions).mockResolvedValue(mockCachedTransactions);
+			vi.mocked(getIdbBalances).mockResolvedValue(undefined);
+		});
+
+		it('should read the cache of the Ledger and Index canister the token loads its history from', async () => {
+			await syncWalletFromCache({
+				tokenId,
+				networkId: network.id,
+				ledgerCanisterId,
+				indexCanisterId
+			});
+
+			expect(getIdbIcTransactions).toHaveBeenCalledExactlyOnceWith({
+				principal: mockPrincipal,
+				tokenId,
+				networkId: network.id,
+				ledgerCanisterId,
+				indexCanisterId
+			});
+
+			expect(get(icTransactionsStore)?.[tokenId]).toEqual(
+				mockCachedTransactions.map((data) => ({ data, certified: true }))
+			);
+		});
+
+		it('should read the cache of the Ledger canister alone for a token without an Index canister', async () => {
+			await syncWalletFromCache({ tokenId, networkId: network.id, ledgerCanisterId });
+
+			expect(getIdbIcTransactions).toHaveBeenCalledExactlyOnceWith({
+				principal: mockPrincipal,
+				tokenId,
+				networkId: network.id,
+				ledgerCanisterId,
+				indexCanisterId: undefined
 			});
 		});
 	});

@@ -76,7 +76,7 @@ describe('decodeUrn', () => {
 					destination: '0x9C2242a0B71FD84661Fd4bC56b75c90Fac6d10FC',
 					ethereumChainId: '1',
 					prefix: 'ethereum',
-					value: 1000
+					value: '1000'
 				});
 			});
 
@@ -91,13 +91,29 @@ describe('decodeUrn', () => {
 					urn: `ethereum:${validAddress}@1?value=1000000000000000000`
 				});
 
-				expect(result?.value).toBe(1000000000000000000);
+				expect(result?.value).toBe('1000000000000000000');
+			});
+
+			it('should keep every digit of a value beyond the exact range of a JavaScript number', () => {
+				const result = decodeQrCodeUrn({
+					urn: `ethereum:${validAddress}@1?value=123456789123456789`
+				});
+
+				expect(result?.value).toBe('123456789123456789');
+			});
+
+			it('should keep every digit of an ERC-20 uint256', () => {
+				const result = decodeQrCodeUrn({
+					urn: `ethereum:${validAddress}@1/transfer?address=${validAddress}&uint256=123456789123456789`
+				});
+
+				expect(result?.uint256).toBe('123456789123456789');
 			});
 
 			it('should parse URI with zero value', () => {
 				const result = decodeQrCodeUrn({ urn: `ethereum:${validAddress}@1?value=0` });
 
-				expect(result?.value).toBe(0);
+				expect(result?.value).toBe('0');
 			});
 
 			it('should parse URI with chainId zero', () => {
@@ -121,7 +137,7 @@ describe('decodeUrn', () => {
 				expect(result).toEqual({
 					destination: '0x9C2242a0B71FD84661Fd4bC56b75c90Fac6d10FC',
 					prefix: 'ethereum',
-					value: 1000
+					value: '1000'
 				});
 			});
 
@@ -201,6 +217,46 @@ describe('decodeUrn', () => {
 
 				expect(result).toBeUndefined();
 			});
+
+			it.each(['-1', '0x10', '1,5', '1e', 'Infinity'])(
+				'should return undefined for the value %s',
+				(value) => {
+					const result = decodeQrCodeUrn({ urn: `ethereum:${validAddress}@1?value=${value}` });
+
+					expect(result).toBeUndefined();
+				}
+			);
+
+			it('should return undefined for a non-numeric uint256', () => {
+				const result = decodeQrCodeUrn({
+					urn: `ethereum:${validAddress}@1/transfer?address=${validAddress}&uint256=abc`
+				});
+
+				expect(result).toBeUndefined();
+			});
+
+			it('should keep a value written with an exponent', () => {
+				const result = decodeQrCodeUrn({ urn: `ethereum:${validAddress}@1?value=2.014e18` });
+
+				expect(result?.value).toBe('2.014e18');
+			});
+
+			it.each(['%2B1000000', '+1000000'])(
+				'should keep a value written with a leading plus sign as %s',
+				(value) => {
+					const result = decodeQrCodeUrn({ urn: `ethereum:${validAddress}@1?value=${value}` });
+
+					expect(result?.value).toBe('+1000000');
+				}
+			);
+
+			it('should keep a uint256 written with an unescaped leading plus sign', () => {
+				const result = decodeQrCodeUrn({
+					urn: `ethereum:${validAddress}@1/transfer?address=${validAddress}&uint256=+1000000`
+				});
+
+				expect(result?.uint256).toBe('+1000000');
+			});
 		});
 
 		describe('edge cases', () => {
@@ -209,7 +265,7 @@ describe('decodeUrn', () => {
 
 				expect(result?.destination).toBe(validAddress);
 				expect(result?.ethereumChainId).toBe('1');
-				expect(result?.value).toBe(1000);
+				expect(result?.value).toBe('1000');
 			});
 
 			it('should handle URI with value as first parameter', () => {
@@ -217,7 +273,7 @@ describe('decodeUrn', () => {
 					urn: `ethereum:${validAddress}@1?value=1000&other=param`
 				});
 
-				expect(result?.value).toBe(1000);
+				expect(result?.value).toBe('1000');
 			});
 
 			it('should handle URI with very large chainId', () => {
@@ -235,7 +291,7 @@ describe('decodeUrn', () => {
 			it('should handle URI with value having leading zeros', () => {
 				const result = decodeQrCodeUrn({ urn: `ethereum:${validAddress}@1?value=00100` });
 
-				expect(result?.value).toBe(100);
+				expect(result?.value).toBe('00100');
 			});
 		});
 

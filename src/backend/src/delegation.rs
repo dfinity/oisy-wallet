@@ -4,6 +4,7 @@ use candid::Principal;
 use ic_canister_sig_creation::{
     delegation_signature_msg, CanisterSigPublicKey, DELEGATION_SIG_DOMAIN,
 };
+use ic_cdk::api::is_controller;
 use ic_signature_verification::verify_canister_sig;
 use sha2::{Digest, Sha256};
 use shared::types::delegation::IIDelegationChain;
@@ -31,9 +32,9 @@ struct VerifiedChain {
 thread_local! {
     /// The chains each caller passed [`require_ii_delegation`] with, up to
     /// [`MAX_VERIFIED_CHAINS_PER_CALLER`]. Verifying Internet Identity's canister signature costs
-    /// about 1.15B cycles, far more than the calls it guards: a `btc_get_balance` costs the backend
-    /// about 54M, and the wallet reads it every 30 seconds. A session sends the same chain on every
-    /// call, so it pays for the signature once.
+    /// about 1.15B cycles, far more than the calls it guards, such as the wallet's polling of
+    /// `btc_get_pending_transactions`. A session sends the same chain on every call, so it pays for
+    /// the signature once.
     ///
     /// Heap rather than stable memory on purpose: the II config only changes at install or
     /// upgrade, which clear it, and a cleared cache only costs each caller one check again.
@@ -54,7 +55,7 @@ thread_local! {
 /// production enforces the same II delegation check as staging and local.
 pub(crate) fn read_ii_verification_config() -> (Vec<Principal>, Vec<u8>, bool) {
     read_config(|config| {
-        let ii_ids = config.ii_canister_id.map(|id| vec![id]).unwrap_or_default();
+        let ii_ids = config.ii_canister_id.map_or_default(|id| vec![id]);
         let root_key = config
             .ic_root_key_raw
             .clone()
@@ -118,6 +119,26 @@ pub fn require_ii_delegation(
     }
 
     Ok(())
+}
+
+/// [`require_ii_delegation`] for `caller` with this canister's II configuration, controllers
+/// let through.
+pub fn require_caller_ii_delegation(
+    chain: Option<&IIDelegationChain>,
+    caller: Principal,
+    now_ns: u64,
+) -> Result<(), String> {
+    let (ii_canister_ids, root_key, guard_enabled) = read_ii_verification_config();
+
+    require_ii_delegation(
+        chain,
+        is_controller(&caller),
+        caller,
+        &ii_canister_ids,
+        &root_key,
+        now_ns,
+        guard_enabled,
+    )
 }
 
 /// SHA-256 over everything the check depends on besides the caller and the time: the whole chain,

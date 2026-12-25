@@ -17,6 +17,7 @@ import {
 	NEAR_INTENTS_XRP_SWAP_ENABLED
 } from '$env/rest/near-intents.env';
 import { ONESEC_SWAP_ENABLED } from '$env/rest/onesec.env';
+import { RIFT_EVM_NATIVE_ASSETS, RIFT_SWAP_ENABLED } from '$env/rest/rift.env';
 import { ICRC_CK_TOKENS, PUBLIC_ICRC_TOKENS } from '$env/tokens/tokens-icrc/tokens.icrc.ck.env';
 import {
 	OISY_TRADE_LEARN_MORE_URL,
@@ -26,6 +27,7 @@ import { MOTION_EASE_OUT_CSS } from '$lib/constants/transition.constants';
 import type { NetworkId } from '$lib/types/network';
 import { SwapProvider, type ChainFusionPair, type SwapProvidersConfig } from '$lib/types/swap';
 import { toChainFusionPairs } from '$lib/utils/chain-fusion-swap.utils';
+import { nonNullish } from '@dfinity/utils';
 
 export const SWAP_SLIPPAGE_PRESET_VALUES = [0.5, 1.5, 3];
 export const [_, SWAP_DEFAULT_SLIPPAGE_VALUE] = SWAP_SLIPPAGE_PRESET_VALUES;
@@ -39,6 +41,11 @@ export const SWAP_VALUE_DIFFERENCE_WARNING_VALUE = -1;
 export const SWAP_VALUE_DIFFERENCE_ERROR_VALUE = -5;
 
 export const ICP_SWAP_POOL_FEE = 3000n;
+
+// An ICPSwap pool answers `quote` with this in withdraw-only mode, where it takes no swaps
+// (observed 2026-12-15). The pool interface OISY pins has no `getMode`, so this text is how a
+// quote tells that mode apart from a failure.
+export const ICP_SWAP_POOL_WITHDRAW_ONLY_ERROR = 'Pool is in withdraw-only mode';
 
 // In-flight balance queries during a Help pool scan. The candidate count is the pools whose both
 // legs the user has enabled: 89 with only the tokens OISY ships, and up to the whole factory table
@@ -147,6 +154,27 @@ export const LIFI_STATUS_TIMEOUT_MS = 10_000;
 // The deadline of the Relay status lookup the BTC payout binding makes before signing.
 export const RELAY_STATUS_TIMEOUT_MS = 10_000;
 
+// Rift allows a keyless client one request per second and documents no higher rate for a key, so
+// every request (quotes, orders and status reads alike) starts at least this long after the last.
+export const RIFT_MIN_REQUEST_INTERVAL_MS = 1_000;
+
+// How long Rift is left alone after a 429 that carries no usable `Retry-After`.
+export const RIFT_DEFAULT_RETRY_AFTER_MS = 5_000;
+
+// The deadline of a single Rift request, once the limiter has let it start. The poller reads its rows
+// one after another, and the next round waits for this one, so a stalled request would stall every
+// other Rift row.
+export const RIFT_REQUEST_TIMEOUT_MS = 10_000;
+
+// Rift is re-quoted at most this often for unchanged inputs, as LI.FI is, rather than on every
+// periodic tick: the whole session shares one request per second with the active-transaction poller.
+export const RIFT_QUOTE_REFRESH_INTERVAL_MS = 30_000;
+
+// Rift orders read per round, least recently read first, with at most one round a tick. Every request
+// starts at least a second after the last, so polling never takes all of Rift's budget of one request
+// a second.
+export const RIFT_MAX_ORDER_READS_PER_TICK = 3;
+
 // LI.FI's recommended `/status` cadence: every 10 s for the first minute after the row is created,
 // every 30 s until 10 minutes, then every minute.
 export const LIFI_STATUS_POLL_CADENCE: { maxAgeMillis: number; intervalMillis: number }[] = [
@@ -174,6 +202,62 @@ export const NEAR_INTENTS_BLOCKCHAIN_MAP: Record<NetworkId, string> = {
 	[SOLANA_MAINNET_NETWORK_ID]: 'sol',
 	[BTC_MAINNET_NETWORK_ID]: 'btc',
 	[XRP_MAINNET_NETWORK_ID]: 'xrp'
+};
+
+// The chain name 1Click's asset ids carry, keyed by the blockchain codes above: only BNB Chain is
+// named differently there (`nep141:bnb-0x….omdep.near`).
+export const NEAR_INTENTS_ASSET_ID_CHAINS: Record<string, string> = {
+	eth: 'eth',
+	arb: 'arb',
+	base: 'base',
+	bsc: 'bnb',
+	pol: 'pol',
+	hood: 'hood',
+	sol: 'sol',
+	btc: 'btc',
+	xrp: 'xrp'
+};
+
+// Solana tokens whose 1Click id names the mint only through a hash, so the id cannot be derived
+// from the mint; keyed by mint, as 1Click listed them on 2026-12-22. Source: 1Click's token list
+// (`GET https://1click.chaindefuser.com/v0/tokens`), each entry with `blockchain: "sol"`, the mint
+// as `contractAddress` and an `assetId` of the form `nep141:sol-<hash>`. A Solana token missing
+// here and without a `1cs_v1:sol:spl:<mint>` id gets no NEAR Intents offer.
+export const NEAR_INTENTS_SOLANA_ASSET_IDS: Record<string, string> = {
+	EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm:
+		'nep141:sol-b9c68f94ec8fd160137af8cdfe5e61cd68e2afba.omft.near', // $WIF
+	ukHH6c7mMyiWCf1b9pnWe25TSpkDDt3H5pQZgZ74J82:
+		'nep141:sol-57d087fd8c460f612f8701f5499ad8b2eec5ab68.omft.near', // BOME
+	'6p6xgHyF7AeE6TZkSmFsko444wqoP15icUSqi2jfGiPN':
+		'nep141:sol-c58e6539c2f2e097c251f8edf11f9c03e581f8d4.omft.near', // TRUMP
+	'2zMMhcVQEXDtdE6vsFS7S7D5oUodfJHE8vd1gnBouauv':
+		'nep141:sol-0xaad74c68eecfc9f8c5bdcea614f6167048c795ef.omdep.near', // PENGU
+	USD1ttGY1N17NEEHLmELoaybftRBUSErhqYiQzvEmuB:
+		'nep141:sol-0x936420c6ae310eb29511d139991654f922456fbe.omdep.near', // USD1
+	Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB:
+		'nep141:sol-c800a4bd850783ccb82c2b2c7e84175443606352.omft.near', // USDT
+	CtzPWv73Sn1dMGVU3ZtLv9yWSyUAanBni19YWDaznnkn:
+		'nep141:sol-91914f13d3b54f8126a2824d71632d4b078d7403.omft.near', // xBTC
+	EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v:
+		'nep141:sol-5ce3bf3a31af18be40ba30f721101b4341690186.omft.near', // USDC
+	'2Dyzu65QA9zdX1UeE7Gx71k7fiwyUK6sZdrvJ7auq5wm':
+		'nep141:sol-df27d7abcc1c656d4ac3b1399bbfbba1994e6d8c.omft.near', // TURBO
+	AXCp86262ZPfpcV9bmtmtnzmJSL5sD99mCVJD4GR9vS:
+		'nep141:sol-1f00bb36e75cfc8e1274c1507cc3054f5b3f3ce1.omft.near', // PUBLIC
+	J3NKxxXZcnNiMjKw9hYb2K4LUxgwB6t1FtPtQVsv3KFr:
+		'nep141:sol-c634d063ceff771aff0c972ec396fd915a6bbd0e.omft.near', // SPX
+	'3tMdx4g4grCgqHjELqALfTPnZnG1BLwsPntD3tGREgvp':
+		'nep141:sol-2dc7b64e5dd3c717fc85abaf51cdcd4b18687f09.omft.near', // sUSDC
+	'5EBsGgVTubrd7ShJgE89k6nC2bnLzqGCjXb2ejrhtdBK':
+		'nep141:sol-0xa69aa1bcb03a369e338156a8718ad60271145803.omdep.near', // kV-gtSOLb
+	FUAfBo2jgks6gB4Z4LfZkqSZgzNucisEHqnNebaRxM1P:
+		'nep141:sol-d600e625449a4d9380eaf5e3265e54c90d34e260.omft.near', // MELANIA
+	EJZJpNa4tDZ3kYdcRZgaAtaKm3fLJ5akmyPkCaKmfWvd:
+		'nep141:sol-bb27241c87aa401cc963c360c175dd7ca7035873.omft.near', // LOUD
+	'6UtY9iTZMQQ5QZVrbzFnNaJntV7oySm9k97mvwnuZcxr':
+		'nep141:sol-0x4629c2e57ccb57f0a21e04f5b5449ef251932cec.omdep.near', // NEARKAT
+	'415bGhU9GtBPPnbtz9csVfcEvFSkVMWJKxQQYAggCUBQ':
+		'nep141:sol-0xa1f9a1925e2dd108b1abc3248a567e69fa7ae4e8.omdep.near' // wNEARKAT
 };
 
 export const NEAR_INTENTS_QUOTE_DEADLINE_MS = 3 * 60 * 1000;
@@ -215,16 +299,7 @@ export const swapProvidersDetails: Partial<Record<SwapProvider, SwapProvidersCon
 				}
 			}
 		: {}),
-	...(ONESEC_SWAP_ENABLED
-		? {
-				[SwapProvider.ONE_SEC]: {
-					website: 'https://1sec.to/',
-					name: '1Sec',
-					logo: '/images/dapps/onesec-logo.svg'
-				}
-			}
-		: {}),
-	// Unconditional, unlike the flag-gated entries above: `ActiveUserTransactionItem`
+	// Unconditional, unlike the flag-gated entry above: `ActiveUserTransactionItem`
 	// resolves a row's provider name through this map, and an AUT row outlives a flag
 	// rollback — a gated entry would leave historical rows nameless. `website` is the
 	// docs page rather than an external venue, because this is the one in-house
@@ -240,6 +315,19 @@ export const swapProvidersDetails: Partial<Record<SwapProvider, SwapProvidersCon
 		website: 'https://li.fi',
 		name: 'LI.FI',
 		logo: '/images/dapps/lifi-logo.svg'
+	},
+	// Unconditional for the same reason as OISY Trade: a 1Sec active-transaction row outlives its
+	// swaps being switched off, and `ActiveUserTransactionItem` names it through this map.
+	[SwapProvider.ONE_SEC]: {
+		website: 'https://1sec.to/',
+		name: '1Sec',
+		logo: '/images/dapps/onesec-logo.svg'
+	},
+	// Unconditional for the same reason as LI.FI.
+	[SwapProvider.RIFT]: {
+		website: 'https://rift.trade',
+		name: 'Rift',
+		logo: '/images/dapps/rift-logo.webp'
 	}
 };
 
@@ -290,6 +378,11 @@ const NEAR_INTENTS_XRP_NETWORK_IDS: NetworkId[] = NEAR_INTENTS_XRP_SWAP_ENABLED
 	? [XRP_MAINNET_NETWORK_ID]
 	: [];
 
+// Rift bridges BTC mainnet to and from the EVM networks it is asked about.
+const RIFT_EVM_NETWORK_IDS: NetworkId[] = RIFT_SWAP_ENABLED
+	? SUPPORTED_CROSS_SWAP_EVM_NETWORK_IDS.filter((id) => nonNullish(RIFT_EVM_NATIVE_ASSETS[id]))
+	: [];
+
 const ICP_PAIRED_EVM_NETWORK_IDS: NetworkId[] = [
 	...new Set<NetworkId>([
 		...(ONESEC_SWAP_ENABLED ? ONESEC_EVM_NETWORK_IDS : []),
@@ -300,7 +393,10 @@ const ICP_PAIRED_EVM_NETWORK_IDS: NetworkId[] = [
 const withIcpIfPaired = (networkId: NetworkId): NetworkId[] => [
 	...(ICP_PAIRED_EVM_NETWORK_IDS.includes(networkId) ? [ICP_NETWORK_ID] : []),
 	...SUPPORTED_CROSS_SWAP_NETWORK_IDS,
-	...NEAR_INTENTS_BTC_NETWORK_IDS,
+	...new Set<NetworkId>([
+		...NEAR_INTENTS_BTC_NETWORK_IDS,
+		...(RIFT_EVM_NETWORK_IDS.includes(networkId) ? [BTC_MAINNET_NETWORK_ID] : [])
+	]),
 	...NEAR_INTENTS_XRP_NETWORK_IDS
 ];
 
@@ -313,9 +409,12 @@ export const SUPPORTED_CROSS_SWAP_NETWORKS: Record<NetworkId, NetworkId[]> = {
 	],
 	[BTC_MAINNET_NETWORK_ID]: [
 		...(CHAIN_FUSION_BTC_NETWORK_IDS.length > 0 ? [ICP_NETWORK_ID] : []),
-		...(NEAR_INTENTS_BTC_SWAP_ENABLED
-			? [...SUPPORTED_CROSS_SWAP_NETWORK_IDS, ...NEAR_INTENTS_XRP_NETWORK_IDS]
-			: [])
+		...new Set<NetworkId>([
+			...(NEAR_INTENTS_BTC_SWAP_ENABLED
+				? [...SUPPORTED_CROSS_SWAP_NETWORK_IDS, ...NEAR_INTENTS_XRP_NETWORK_IDS]
+				: []),
+			...RIFT_EVM_NETWORK_IDS
+		])
 	],
 	[ETHEREUM_NETWORK_ID]: withIcpIfPaired(ETHEREUM_NETWORK_ID),
 	[ARBITRUM_MAINNET_NETWORK_ID]: withIcpIfPaired(ARBITRUM_MAINNET_NETWORK_ID),
