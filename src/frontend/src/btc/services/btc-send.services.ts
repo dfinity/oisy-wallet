@@ -20,7 +20,11 @@ import { calculateFeeSatoshis, extractUtxoOutpoints } from '$btc/utils/btc-utxos
 import type { SendBtcResponse, SignBtcResponse } from '$declarations/signer/signer.did';
 import { BTC_SEND_VIA_BACKEND_ENABLED } from '$env/btc.env';
 import { getPendingTransactionUtxoOutpoints, txidStringToUint8Array } from '$icp/utils/btc.utils';
-import { addPendingBtcTransaction, broadcastBtcTransaction } from '$lib/api/backend.api';
+import {
+	addPendingBtcTransaction,
+	allowSigning,
+	broadcastBtcTransaction
+} from '$lib/api/backend.api';
 import { sendBtc as sendBtcApi, signBtc as signBtcApi } from '$lib/api/signer.api';
 import { BtcBroadcastTransactionCanisterError } from '$lib/canisters/errors';
 import { ZERO } from '$lib/constants/app.constants';
@@ -416,6 +420,18 @@ const runAfterBroadcast = async (step: () => unknown): Promise<void> => {
 	}
 };
 
+// The signer charges the send to the approval the backend grants at sign-in, which balance polls
+// and other signatures spend in the meantime. `allow_signing` approves afresh only below its
+// threshold, which a send of `BTC_SEND_MAX_INPUTS` inputs always fits in.
+const renewSigningAllowance = async (identity: Identity): Promise<void> => {
+	try {
+		await allowSigning({ identity, iiDelegationChain: extractIIDelegationChain(identity) });
+	} catch (err: unknown) {
+		// The send still runs: the signer's payment check decides whether what is left covers it.
+		consoleError(err);
+	}
+};
+
 const sendBtcViaSigner = async ({
 	utxosFee,
 	network,
@@ -426,6 +442,8 @@ const sendBtcViaSigner = async ({
 	beforeBroadcast: _beforeBroadcast,
 	...rest
 }: SendBtcParams): Promise<string> => {
+	await renewSigningAllowance(identity);
+
 	const { txid } = await send({ onProgress, utxosFee, network, identity, ...rest });
 
 	// Best-effort by contract: the bookkeeping below protects this flow's own
