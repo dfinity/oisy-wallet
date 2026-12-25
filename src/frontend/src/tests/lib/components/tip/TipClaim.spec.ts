@@ -68,7 +68,8 @@ describe('TipClaim', () => {
 		vi.spyOn(tipServices, 'loadTipPreview').mockResolvedValue({
 			amount: 500_000n,
 			ledger_canister_id: ledgerCanisterId,
-			expires_at_ns: 1_800_000_000_000_000_000n
+			expires_at_ns: 1_800_000_000_000_000_000n,
+			claim_by_signature: [true]
 		});
 
 	const claimButton = (container: HTMLElement) =>
@@ -214,7 +215,8 @@ describe('TipClaim', () => {
 			vi.spyOn(tipServices, 'loadTipPreview').mockResolvedValue({
 				amount: 500_000n,
 				ledger_canister_id: ledgerCanisterId,
-				expires_at_ns: 1_800_000_000_000_000_000n
+				expires_at_ns: 1_800_000_000_000_000_000n,
+				claim_by_signature: [true]
 			});
 			mockAuthStore(null);
 
@@ -345,7 +347,8 @@ describe('TipClaim', () => {
 				vi.spyOn(tipServices, 'loadTipPreview').mockResolvedValue({
 					amount: 500_000n,
 					ledger_canister_id: ledger,
-					expires_at_ns: 1_800_000_000_000_000_000n
+					expires_at_ns: 1_800_000_000_000_000_000n,
+					claim_by_signature: [true]
 				});
 				mockAuthStore(null);
 
@@ -421,7 +424,8 @@ describe('TipClaim', () => {
 				vi.spyOn(tipServices, 'loadTipPreview').mockResolvedValue({
 					amount: 500_000n,
 					ledger_canister_id: unlistedLedger,
-					expires_at_ns: 1_800_000_000_000_000_000n
+					expires_at_ns: 1_800_000_000_000_000_000n,
+					claim_by_signature: [true]
 				});
 				mockAuthStore(null);
 

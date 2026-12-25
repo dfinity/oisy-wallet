@@ -2270,7 +2270,8 @@ describe('backend.canister', () => {
 			expires_at_ns: 1_000_000n,
 			message: toNullable<string>(),
 			claim_code_hash: new Uint8Array(32),
-			ii_delegation_chain: mockIIDelegationChain
+			ii_delegation_chain: mockIIDelegationChain,
+			claim_public_key: toNullable(new Uint8Array(32).fill(1))
 		};
 
 		it('should send the request with the delegation chain', async () => {

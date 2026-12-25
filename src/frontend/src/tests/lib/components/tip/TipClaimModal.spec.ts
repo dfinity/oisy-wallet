@@ -16,6 +16,7 @@ import { i18n } from '$lib/stores/i18n.store';
 import { modalStore } from '$lib/stores/modal.store';
 import * as toastsStore from '$lib/stores/toasts.store';
 import { userProfileCreated, userProfileStore } from '$lib/stores/user-profile.store';
+import type { TipClaimProof } from '$lib/types/tip';
 import * as consoleUtils from '$lib/utils/console.utils';
 import { replacePlaceholders } from '$lib/utils/i18n.utils';
 import * as tipUtils from '$lib/utils/tip.utils';
@@ -23,6 +24,7 @@ import { mockAuthStore } from '$tests/mocks/auth.mock';
 import { mockCustomTokens } from '$tests/mocks/custom-tokens.mock';
 import { mockIndexCanisterId } from '$tests/mocks/ic-tokens.mock';
 import { mockIcrcCustomToken } from '$tests/mocks/icrc-custom-tokens.mock';
+import { mockIdentity } from '$tests/mocks/identity.mock';
 import { mockUserProfile } from '$tests/mocks/user-profile.mock';
 import { IcrcMetadataResponseEntries } from '@icp-sdk/canisters/ledger/icrc';
 import { Principal } from '@icp-sdk/core/principal';
@@ -87,12 +89,18 @@ describe('TipClaimModal', () => {
 	const ledgerCanisterId = Principal.fromText('mxzaz-hqaaa-aaaar-qaada-cai');
 	const message = 'thanks for the help';
 
+	// What the review was read with, which the claim has to send as well.
+	const proof: TipClaimProof = { claim_code: '', claim_signature: [new Uint8Array(64).fill(3)] };
+
 	const mockDetailsFor = (ledger: Principal) =>
 		vi.spyOn(tipServices, 'loadTipDetails').mockResolvedValue({
-			amount: 500_000n,
-			expires_at_ns: 1_800_000_000_000_000_000n,
-			message: [message],
-			ledger_canister_id: ledger
+			details: {
+				amount: 500_000n,
+				expires_at_ns: 1_800_000_000_000_000_000n,
+				message: [message],
+				ledger_canister_id: ledger
+			},
+			proof
 		});
 
 	const mockClaimFor = (ledger: Principal) =>
@@ -156,7 +164,11 @@ describe('TipClaimModal', () => {
 
 		render(TipClaimModal, { props: { pending } });
 
-		await waitFor(() => expect(claimSpy).toHaveBeenCalledWith(expect.objectContaining(pending)));
+		await waitFor(() =>
+			expect(claimSpy).toHaveBeenCalledWith(
+				expect.objectContaining({ tipId: pending.tipId, proof })
+			)
+		);
 	});
 
 	it('confirms with the amount the ledger moved, the message and a completed status', async () => {
@@ -191,6 +203,26 @@ describe('TipClaimModal', () => {
 		// Never both: an element carrying an `aria-label` and an `aria-labelledby`
 		// leaves which one wins up to the screen reader.
 		expect(dialog).not.toHaveAttribute('aria-labelledby');
+	});
+
+	it('claims with the proof the review was read with', async () => {
+		const detailsSpy = mockDetails();
+		const claimSpy = mockClaim();
+
+		const { getByText } = render(TipClaimModal, { props: { pending } });
+
+		await waitFor(() => expect(getByText(/Received!/)).toBeInTheDocument());
+
+		expect(detailsSpy).toHaveBeenCalledExactlyOnceWith({
+			identity: mockIdentity,
+			tipId: pending.tipId,
+			claimCode: pending.claimCode
+		});
+		expect(claimSpy).toHaveBeenCalledExactlyOnceWith({
+			identity: mockIdentity,
+			tipId: pending.tipId,
+			proof
+		});
 	});
 
 	it('cannot be dismissed while the payout is in flight', async () => {
