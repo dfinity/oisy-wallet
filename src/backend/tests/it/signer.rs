@@ -2,9 +2,12 @@
 
 use std::time::Duration;
 
-use candid::{Nat, Principal};
+use candid::{decode_one, encode_one, Nat, Principal};
+use ic_cycles_ledger_client::{Account, Allowance, AllowanceArgs};
 use pretty_assertions::assert_eq;
+use serde_bytes::ByteBuf;
 use shared::types::{
+    pow::AllowSigningStatus,
     signer::{
         topup::{
             TopUpCyclesLedgerError, TopUpCyclesLedgerRequest, TopUpCyclesLedgerResult,
@@ -65,11 +68,39 @@ pub fn call_allow_signing_with_delegation(
 
 /// Mirrors `signer::service::principal2account`: the signer's allowance is
 /// keyed by the user's principal encoded as a ledger subaccount.
-fn principal_to_subaccount(principal: &Principal) -> serde_bytes::ByteBuf {
+fn principal_to_subaccount(principal: &Principal) -> ByteBuf {
     let hex_str =
         ic_ledger_types::AccountIdentifier::new(principal, &ic_ledger_types::Subaccount([0u8; 32]))
             .to_hex();
-    serde_bytes::ByteBuf::from(hex::decode(hex_str).expect("valid account hex"))
+    ByteBuf::from(hex::decode(hex_str).expect("valid account hex"))
+}
+
+/// Reads the allowance the backend granted the signer for `user`, straight from the cycles ledger.
+fn signer_allowance(pic_setup: &PicBackend, user: Principal) -> Allowance {
+    let args = AllowanceArgs {
+        account: Account {
+            owner: pic_setup.canister_id,
+            subaccount: None,
+        },
+        spender: Account {
+            owner: Principal::from_text(crate::utils::mock::SIGNER_CANISTER_ID).expect("signer id"),
+            subaccount: Some(principal_to_subaccount(&user)),
+        },
+    };
+    let reply = pic_setup
+        .pic
+        .query_call(
+            Principal::from_text("um5iw-rqaaa-aaaaq-qaaba-cai").expect("cycles ledger id"),
+            user,
+            "icrc2_allowance",
+            encode_one(args).expect("encode allowance args"),
+        )
+        .expect("icrc2_allowance query");
+    decode_one(&reply).expect("decode allowance")
+}
+
+fn now_ns(pic_setup: &PicBackend) -> u64 {
+    pic_setup.pic.get_time().as_nanos_since_unix_epoch()
 }
 
 /// Signs in a new II identity named after `name`, creates its profile and has
@@ -412,6 +443,80 @@ fn test_housekeeping_timer_deposits_into_cycles_ledger() {
     );
 }
 
+/// The top-up keeps the frozen reserve plus a margin in the canister, here the 5T minimum: with
+/// the balance below that it sends nothing, and above it it sends at most half of the excess.
+#[test]
+fn test_top_up_keeps_a_margin_over_the_frozen_reserve() {
+    const T: u128 = 1_000_000_000_000;
+    let pic_setup = setup_with_cycles_ledger();
+    let zero = Nat::from(0u32);
+    let backend_id = pic_setup.canister_id;
+    let caller = controller();
+    // Let the start-up housekeeping top-up settle first.
+    for _ in 0..20 {
+        pic_setup.pic.tick();
+    }
+    let status = || {
+        pic_setup
+            .pic
+            .canister_status(backend_id, Some(caller))
+            .expect("canister_status should succeed")
+    };
+    let kept_reserve = |status: &pocket_ic::CanisterStatusResult| -> Nat {
+        let reserve = status.settings.freezing_threshold.clone()
+            * status.idle_cycles_burned_per_day.clone()
+            / Nat::from(86_400u32);
+        let margin = (reserve.clone() / Nat::from(5u32)).max(Nat::from(5 * T));
+        reserve + margin
+    };
+    let top_up = || match pic_setup
+        .update::<TopUpCyclesLedgerResult>(caller, "top_up_cycles_ledger", ())
+        .expect("top_up_cycles_ledger should be callable")
+    {
+        TopUpCyclesLedgerResult::Ok(response) => response.topped_up,
+        TopUpCyclesLedgerResult::Err(err) => panic!("top-up failed: {err:?}"),
+    };
+
+    // A freezing threshold that puts the frozen reserve 2.5T below the balance: clear of the
+    // freeze line, where the backend's own calls to the cycles ledger already fail, but less than
+    // the 5T margin the top-up keeps above the reserve.
+    let before = status();
+    assert!(
+        before.idle_cycles_burned_per_day > zero,
+        "the backend should burn cycles while idle"
+    );
+    let freezing_threshold = (before.cycles.clone() - Nat::from(5 * T / 2)) * Nat::from(86_400u32)
+        / before.idle_cycles_burned_per_day.clone();
+    pic_setup
+        .pic
+        .update_canister_settings(
+            backend_id,
+            Some(caller),
+            pocket_ic::CanisterSettings {
+                freezing_threshold: Some(freezing_threshold),
+                ..Default::default()
+            },
+        )
+        .expect("setting the freezing threshold should succeed");
+
+    assert_eq!(
+        top_up(),
+        zero,
+        "nothing may be sent while the balance is below the reserve plus the margin"
+    );
+
+    // Cycles added above the reserve plus the margin: at most half of what is above it is sent.
+    pic_setup.pic.add_cycles(backend_id, 4 * T);
+    let funded = status();
+    let max_send = (funded.cycles.clone() - kept_reserve(&funded)) / Nat::from(2u32);
+    let sent = top_up();
+    assert!(
+        sent > zero && sent <= max_send,
+        "expected a deposit of at most half the cycles above the reserve plus the margin \
+         ({max_send}), got {sent}"
+    );
+}
+
 /// Faithfully reproduces the production send outage.
 ///
 /// BTC / EVM / SOL sends are signed by the chain-fusion signer, which charges
@@ -684,6 +789,104 @@ fn test_allow_signing_skips_rate_limit_when_allowance_sufficient() {
             "call {i} should not be rate-limited when allowance is sufficient: {result:?}",
         );
     }
+}
+
+// -------------------------------------------------------------------------------------------------
+// - Expiry of the allowance granted by allow_signing
+// -------------------------------------------------------------------------------------------------
+
+const MINUTE_NS: u64 = 60 * 1_000_000_000;
+const HOUR_NS: u64 = 60 * MINUTE_NS;
+const DAY_NS: u64 = 24 * HOUR_NS;
+
+#[test]
+fn test_allow_signing_grants_an_allowance_that_expires_after_one_day() {
+    let (pic_setup, ii) = setup_with_ii_and_cycles_ledger();
+    let (caller, chain) = register_ii_caller(&ii, b"allowance-expiry-device");
+    call_create_user_profile(&pic_setup, caller).expect("Failed to create user profile");
+
+    let before_ns = now_ns(&pic_setup);
+    let response = call_allow_signing_with_delegation(&pic_setup, caller, Some(chain))
+        .expect("allow_signing should succeed");
+    let after_ns = now_ns(&pic_setup);
+
+    assert_eq!(response.status, AllowSigningStatus::Executed);
+    let allowance = signer_allowance(&pic_setup, caller);
+    assert_eq!(allowance.allowance, Nat::from(1_000_000_000_000_u64));
+    let expires_at = allowance.expires_at.expect("the allowance should expire");
+    assert!(
+        (before_ns + DAY_NS..=after_ns + DAY_NS).contains(&expires_at),
+        "expected expiry one day after the grant, got {expires_at} for a grant between {before_ns} \
+         and {after_ns}"
+    );
+
+    // Once expired, the allowance is worth nothing to the signer.
+    pic_setup
+        .pic
+        .advance_time(Duration::from_nanos(expires_at - now_ns(&pic_setup) + 1));
+    pic_setup.pic.tick();
+    assert_eq!(
+        signer_allowance(&pic_setup, caller).allowance,
+        Nat::from(0u64)
+    );
+}
+
+/// An allowance is kept while it has at least an hour left, the longest frontend session, and
+/// renewed for another day once it has less.
+#[test]
+fn test_allow_signing_renews_an_allowance_that_expires_within_an_hour() {
+    let (pic_setup, ii) = setup_with_ii_and_cycles_ledger();
+    let (user_number, device_principal) = ii.register_identity(b"allowance-renewal-device");
+    // A delegation lasts less than the hours this test skips, so each call gets a fresh one.
+    let fresh_chain = || {
+        ii.get_delegation_chain(
+            user_number,
+            device_principal,
+            b"allowance-renewal-session",
+            "https://oisy.com",
+            None,
+        )
+    };
+    let caller = Principal::self_authenticating(&fresh_chain().public_key);
+    call_create_user_profile(&pic_setup, caller).expect("Failed to create user profile");
+
+    let first = call_allow_signing_with_delegation(&pic_setup, caller, Some(fresh_chain()))
+        .expect("allow_signing should succeed");
+    assert_eq!(first.status, AllowSigningStatus::Executed);
+    let first_expires_at = signer_allowance(&pic_setup, caller)
+        .expires_at
+        .expect("the allowance should expire");
+
+    // A little more than an hour left: the allowance is kept.
+    pic_setup.pic.advance_time(Duration::from_nanos(
+        first_expires_at - now_ns(&pic_setup) - HOUR_NS - 5 * MINUTE_NS,
+    ));
+    let kept = call_allow_signing_with_delegation(&pic_setup, caller, Some(fresh_chain()))
+        .expect("allow_signing should succeed");
+    assert_eq!(kept.status, AllowSigningStatus::Skipped);
+    assert_eq!(
+        signer_allowance(&pic_setup, caller).expires_at,
+        Some(first_expires_at)
+    );
+
+    // Less than an hour left: a new allowance is granted for another day.
+    pic_setup.pic.advance_time(Duration::from_mins(10));
+    let before_ns = now_ns(&pic_setup);
+    let renewed = call_allow_signing_with_delegation(&pic_setup, caller, Some(fresh_chain()))
+        .expect("allow_signing should succeed");
+    assert_eq!(renewed.status, AllowSigningStatus::Executed);
+    let renewed_allowance = signer_allowance(&pic_setup, caller);
+    assert_eq!(
+        renewed_allowance.allowance,
+        Nat::from(1_000_000_000_000_u64)
+    );
+    assert!(
+        renewed_allowance
+            .expires_at
+            .is_some_and(|expires_at| expires_at >= before_ns + DAY_NS),
+        "expected a new one-day expiry, got {:?}",
+        renewed_allowance.expires_at
+    );
 }
 
 /// After the one-day window elapses, the same principal should be able to
