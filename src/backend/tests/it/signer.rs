@@ -270,7 +270,7 @@ fn test_get_allowed_cycles_returns_correct_amount() {
 
     assert!(result.is_ok());
     let response = result.unwrap();
-    assert_eq!(response.allowed_cycles, Nat::from(500_000_000_000_u64));
+    assert_eq!(response.allowed_cycles, Nat::from(1_000_000_000_000_u64));
 }
 
 #[test]
@@ -524,7 +524,7 @@ fn test_signer_fee_pull_fails_when_patron_drained_and_recovers_after_topup() {
     // the allowance `allow_signing` grants each user.
     let op_fee = Nat::from(81_000_000_000u64);
     let ledger_fee = Nat::from(1_000_000_000u64);
-    let allowance = Nat::from(500_000_000_000u64);
+    let allowance = Nat::from(1_000_000_000_000u64);
 
     // The top-up funded the shared pool, so a signing-fee pull succeeds.
     let funded = balance_of(&patron);
@@ -773,7 +773,7 @@ fn test_allow_signing_skips_rate_limit_when_allowance_sufficient() {
 
     call_create_user_profile(&pic_setup, caller).expect("Failed to create user profile");
 
-    // Establish the allowance above SUFFICIENT_CYCLES_THRESHOLD (0.25 T cycles). This consumes
+    // Establish the allowance above SUFFICIENT_CYCLES_THRESHOLD (0.5 T cycles). This consumes
     // the first of the 2 rate-limit entries; the remaining calls below must short-circuit before
     // the limiter is consulted, so they never exhaust the other one.
     call_allow_signing_with_delegation(&pic_setup, caller, Some(chain.clone()))
@@ -782,7 +782,7 @@ fn test_allow_signing_skips_rate_limit_when_allowance_sufficient() {
     // Confirm the allowance is indeed above threshold.
     let allowance =
         call_get_allowed_cycles(&pic_setup, caller).expect("get_allowed_cycles should succeed");
-    let expected = Nat::from(500_000_000_000_u64);
+    let expected = Nat::from(1_000_000_000_000_u64);
     assert_eq!(
         allowance.allowed_cycles, expected,
         "unexpected allowance after allow_signing; expected {expected}, got {}",
@@ -822,7 +822,7 @@ fn test_allow_signing_grants_an_allowance_that_expires_after_one_day() {
 
     assert_eq!(response.status, AllowSigningStatus::Executed);
     let allowance = signer_allowance(&pic_setup, caller);
-    assert_eq!(allowance.allowance, Nat::from(500_000_000_000_u64));
+    assert_eq!(allowance.allowance, Nat::from(1_000_000_000_000_u64));
     let expires_at = allowance.expires_at.expect("the allowance should expire");
     assert!(
         (before_ns + DAY_NS..=after_ns + DAY_NS).contains(&expires_at),
@@ -886,7 +886,10 @@ fn test_allow_signing_renews_an_allowance_that_expires_within_an_hour() {
         .expect("allow_signing should succeed");
     assert_eq!(renewed.status, AllowSigningStatus::Executed);
     let renewed_allowance = signer_allowance(&pic_setup, caller);
-    assert_eq!(renewed_allowance.allowance, Nat::from(500_000_000_000_u64));
+    assert_eq!(
+        renewed_allowance.allowance,
+        Nat::from(1_000_000_000_000_u64)
+    );
     assert!(
         renewed_allowance
             .expires_at

@@ -74,10 +74,15 @@ describe('BtcSendTokenWizard', () => {
 	const mockSignerApi = () =>
 		vi.spyOn(signerApi, 'sendBtc').mockResolvedValue({ txid: transactionId });
 
-	const mockBackendApi = () =>
-		vi
+	const mockBackendApi = () => {
+		vi.spyOn(backendApi, 'allowSigning').mockResolvedValue({
+			response: { status: { Skipped: null }, allowed_cycles: 1_000_000_000_000n }
+		});
+
+		return vi
 			.spyOn(backendApi, 'addPendingBtcTransaction')
 			.mockResolvedValue(pendingBtcTransactionResponse);
+	};
 
 	const mockAddressesStore = () =>
 		vi
@@ -140,6 +145,9 @@ describe('BtcSendTokenWizard', () => {
 
 		await clickSendButton(container);
 
+		// The send renews the signing allowance before it reaches the signer.
+		await vi.waitFor(() => expect(btcSendApiSpy).toHaveBeenCalledOnce());
+
 		expect(btcSendApiSpy).toHaveBeenCalledExactlyOnceWith({
 			identity: mockIdentity,
 			network: mapToSignerBitcoinNetwork({ network: BTC_MAINNET_TOKEN.network.env }),
@@ -152,7 +160,10 @@ describe('BtcSendTokenWizard', () => {
 				}
 			]
 		});
-		expect(addPendingTransactionApiSpy).toHaveResolvedWith(pendingBtcTransactionResponse);
+
+		await vi.waitFor(() =>
+			expect(addPendingTransactionApiSpy).toHaveResolvedWith(pendingBtcTransactionResponse)
+		);
 	});
 
 	// The loader prices again once an input of its selection leaves the list, which a read of the
