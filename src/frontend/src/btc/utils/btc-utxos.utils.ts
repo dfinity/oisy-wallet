@@ -5,7 +5,6 @@ import {
 import { allUtxosStore } from '$btc/stores/all-utxos.store';
 import { btcPendingSentTransactionsStore } from '$btc/stores/btc-pending-sent-transactions.store';
 import { feeRatePercentilesStore } from '$btc/stores/fee-rate-percentiles.store';
-import { BTC_SEND_VIA_BACKEND_ENABLED } from '$env/btc.env';
 import { outpointToKey } from '$icp/utils/btc.utils';
 import { ZERO } from '$lib/constants/app.constants';
 import { isNullish } from '@dfinity/utils';
@@ -20,12 +19,10 @@ export interface UtxoSelectionResult {
 }
 
 /**
- * The most inputs a send may spend: with `BTC_SEND_VIA_BACKEND_ENABLED`, `BTC_SEND_MAX_INPUTS`, so
- * the selection and Max never offer a send whose signing can outrun its approval. `undefined`
- * otherwise.
+ * The most inputs a send may spend, `BTC_SEND_MAX_INPUTS`, through the signer or through the
+ * backend alike, so the selection and Max never offer a send whose signing can outrun its approval.
  */
-export const btcSendMaxInputs = (): number | undefined =>
-	BTC_SEND_VIA_BACKEND_ENABLED ? BTC_SEND_MAX_INPUTS : undefined;
+export const btcSendMaxInputs = (): number => BTC_SEND_MAX_INPUTS;
 
 /**
  * Extracts outpoint keys (txid + vout) from an array of UTXOs.

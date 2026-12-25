@@ -37,13 +37,14 @@ export const BTC_CHANGE_DUST_THRESHOLD_SATOSHIS = 1_000n;
 // known.
 export const BTC_LARGEST_OUTPUT_VSIZE = 43;
 
-// The most inputs a send through the backend spends. Each input is one `btc_sign_prehash`, which
-// the signer charges at 37B plus the 1B ledger fee against the per-user approval the backend grants
-// at login. `allow_signing` tops that approval up only below 1.458T (`SUFFICIENT_CYCLES_THRESHOLD`
-// in `src/backend/src/signer/service.rs`), so a send of 38 inputs (1.444T) fits in what a login
-// leaves, and signing does not run out halfway, after spending cycles on a transaction it never
-// broadcasts. The backend's own limit, `MAX_BROADCAST_TX_INPUTS`, is 100.
-export const BTC_SEND_MAX_INPUTS = 38;
+// The most inputs a send spends. Its signing is paid from the per-user approval the backend grants
+// at login: through the signer, `btc_caller_send` costs 95B plus 37B per input and 1B per output;
+// through the backend, each input is one `btc_sign_prehash` at 37B plus the 1B ledger fee.
+// `allow_signing` tops that approval up only below 0.5T (`SUFFICIENT_CYCLES_THRESHOLD` in
+// `src/backend/src/signer/service.rs`), so a send of 10 inputs (under 0.5T either way) fits in what
+// a login leaves, and signing does not run out halfway. The backend's own limit,
+// `MAX_BROADCAST_TX_INPUTS`, is 100.
+export const BTC_SEND_MAX_INPUTS = 10;
 
 // The most UTXOs a BTC flow loads straight from the Bitcoin canister (without
 // `BTC_SEND_VIA_BACKEND_ENABLED`). The canister lists an address's UTXOs newest first, 1,000 a page;
