@@ -17,9 +17,9 @@ thread_local! {
     pub(crate) static ALLOW_SIGNING_GUARD_LIMITER: RateLimiter =
         RateLimiter::new(10, 60 * 1_000_000_000);
 
-    /// Rate-limits `allow_signing`: max 3 calls per caller per hour.
+    /// Rate-limits `allow_signing`'s approvals: max 2 per caller per day.
     pub(crate) static ALLOW_SIGNING_RATE_LIMITER: RateLimiter =
-        RateLimiter::new(3, 60 * 60 * 1_000_000_000);
+        RateLimiter::new(2, 24 * 60 * 60 * 1_000_000_000);
 
     /// Rate-limits `get_allowed_cycles`: max 10 calls per caller per minute.
     pub(crate) static GET_ALLOWED_CYCLES_RATE_LIMITER: RateLimiter =

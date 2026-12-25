@@ -80,10 +80,15 @@ describe('BtcConvertTokenWizard', () => {
 	};
 	const mockSignerApi = () =>
 		vi.spyOn(signerApi, 'sendBtc').mockResolvedValue({ txid: transactionId });
-	const mockBackendApi = () =>
-		vi
+	const mockBackendApi = () => {
+		vi.spyOn(backendApi, 'allowSigning').mockResolvedValue({
+			response: { status: { Skipped: null }, allowed_cycles: 1_000_000_000_000n }
+		});
+
+		return vi
 			.spyOn(backendApi, 'addPendingBtcTransaction')
 			.mockResolvedValue(pendingBtcTransactionResponse);
+	};
 	const mockBtcAddressStore = (address: string | undefined = mockBtcAddress) => {
 		btcAddressStore.set({
 			id: ICP_TOKEN.id,
@@ -152,6 +157,9 @@ describe('BtcConvertTokenWizard', () => {
 
 		await clickConvertButton(container);
 
+		// The send renews the signing allowance before it reaches the signer.
+		await vi.waitFor(() => expect(btcSendApiSpy).toHaveBeenCalledOnce());
+
 		expect(btcSendApiSpy).toHaveBeenCalledExactlyOnceWith({
 			identity: mockIdentity,
 			network: mapToSignerBitcoinNetwork({ network: BTC_MAINNET_TOKEN.network.env }),
@@ -164,7 +172,10 @@ describe('BtcConvertTokenWizard', () => {
 				}
 			]
 		});
-		expect(addPendingTransactionApiSpy).toHaveResolvedWith(pendingBtcTransactionResponse);
+
+		await vi.waitFor(() =>
+			expect(addPendingTransactionApiSpy).toHaveResolvedWith(pendingBtcTransactionResponse)
+		);
 	});
 
 	// Convert prices the deposit's output as the largest one, as the Chain Fusion swap does: its fee
