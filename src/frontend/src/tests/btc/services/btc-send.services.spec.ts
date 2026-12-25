@@ -3,6 +3,7 @@ import {
 	handleBtcValidationError,
 	sendBtc,
 	sendBtcScriptOutputs,
+	signBtc,
 	validateBtcSend,
 	type SendBtcParams,
 	type SendBtcScriptOutputsParams
@@ -132,6 +133,50 @@ describe('btc-send.services', () => {
 				msg: { text: get(i18n).send.error.unexpected },
 				err
 			});
+		});
+	});
+
+	describe('signBtc', () => {
+		const signParams = {
+			utxosFee: mockUtxosFee,
+			network: 'mainnet' as const,
+			identity: mockIdentity,
+			satoshisAmount: 1_000n,
+			destination: 'address'
+		};
+		const signed = { txid, signed_transaction_hex: 'hex' };
+
+		let allowSigningSpy: MockInstance;
+
+		beforeEach(() => {
+			vi.clearAllMocks();
+
+			allowSigningSpy = vi.spyOn(backendAPI, 'allowSigning').mockResolvedValue({
+				response: { status: { Skipped: null }, allowed_cycles: 1_000_000_000_000n }
+			});
+		});
+
+		it('should renew the signing allowance before the signer signs', async () => {
+			const signBtcApiSpy = vi.spyOn(signerAPI, 'signBtc').mockResolvedValue(signed);
+
+			await expect(signBtc(signParams)).resolves.toEqual(signed);
+
+			expect(allowSigningSpy).toHaveBeenCalledExactlyOnceWith({
+				identity: mockIdentity,
+				iiDelegationChain: []
+			});
+			expect(allowSigningSpy.mock.invocationCallOrder[0]).toBeLessThan(
+				signBtcApiSpy.mock.invocationCallOrder[0]
+			);
+		});
+
+		it('should still sign when renewing the signing allowance fails', async () => {
+			allowSigningSpy.mockRejectedValue(error);
+			const signBtcApiSpy = vi.spyOn(signerAPI, 'signBtc').mockResolvedValue(signed);
+
+			await expect(signBtc(signParams)).resolves.toEqual(signed);
+
+			expect(signBtcApiSpy).toHaveBeenCalledOnce();
 		});
 	});
 
