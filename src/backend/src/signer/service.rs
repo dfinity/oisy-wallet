@@ -3,14 +3,17 @@ use std::cell::RefCell;
 
 use bitcoin::{Address, CompressedPublicKey, Network};
 use candid::{Nat, Principal};
-use ic_cdk::{api::msg_caller, call::Call};
+use ic_cdk::{
+    api::{msg_caller, time},
+    call::Call,
+};
 use ic_cdk_bitcoin_canister::Network as BitcoinNetwork;
 use ic_cdk_management_canister::{
     canister_status, ecdsa_public_key, schnorr_public_key, CanisterStatusArgs, EcdsaCurve,
     EcdsaKeyId, EcdsaPublicKeyArgs, SchnorrAlgorithm, SchnorrKeyId, SchnorrPublicKeyArgs,
 };
 use ic_cycles_ledger_client::{
-    Account, AllowanceArgs, ApproveArgs, CyclesLedgerService, DepositArgs, DepositResult,
+    Account, Allowance, AllowanceArgs, ApproveArgs, CyclesLedgerService, DepositArgs, DepositResult,
 };
 use ic_ledger_types::Subaccount;
 use serde_bytes::ByteBuf;
@@ -36,7 +39,8 @@ const LEDGER_FEE: u64 = 1_000_000_000u64;
 /// (<https://github.com/dfinity/chain-fusion-signer/blob/main/src/signer/api/src/methods.rs>) this
 /// covers about 26 signatures, more than a typical day of wallet use. `allow_signing` grants at
 /// most `ALLOW_SIGNING_RATE_LIMITER`'s number of approvals per user and day, bounding the
-/// newly granted allowance. Unused allowance does not expire and can carry over into later days.
+/// newly granted allowance. Unused allowance expires one day after it is granted
+/// ([`ALLOWANCE_VALIDITY_NS`]), so it carries over into the next day at most.
 const PER_USER_CYCLES_ALLOWANCE: u64 = 1_000_000_000_000;
 
 /// Minimum cycles allowance below which a new approve is warranted: half of
@@ -54,6 +58,14 @@ const PER_USER_CYCLES_ALLOWANCE: u64 = 1_000_000_000_000;
 /// input and 1B per output, from the same allowance.
 const SUFFICIENT_CYCLES_THRESHOLD: u64 = PER_USER_CYCLES_ALLOWANCE / 2;
 
+/// How long an allowance granted by `allow_signing` stays valid.
+const ALLOWANCE_VALIDITY_NS: u64 = 24 * 60 * 60 * 1_000_000_000;
+
+/// The validity an allowance must have left for `allow_signing` to keep it instead of granting a
+/// new one. One hour is the longest frontend session (`AUTH_MAX_TIME_TO_LIVE`), and the frontend
+/// calls `allow_signing` when a session starts, so a kept allowance outlasts that session.
+const ALLOWANCE_MIN_REMAINING_VALIDITY_NS: u64 = 60 * 60 * 1_000_000_000;
+
 /// Retrieves the amount of cycles that the signer canister is allowed to spend
 /// on behalf of the current canister.
 ///
@@ -69,6 +81,14 @@ const SUFFICIENT_CYCLES_THRESHOLD: u64 = PER_USER_CYCLES_ALLOWANCE / 2;
 /// # Errors
 /// - `FailedToContactCyclesLedger`: If the call to the cycles ledger canister failed
 pub async fn get_allowed_cycles() -> Result<Nat, GetAllowedCyclesError> {
+    get_allowance().await.map(|allowance| allowance.allowance)
+}
+
+/// Retrieves the caller's allowance (amount and expiry) from the cycles ledger.
+///
+/// # Errors
+/// - `FailedToContactCyclesLedger`: If the call to the cycles ledger canister failed
+async fn get_allowance() -> Result<Allowance, GetAllowedCyclesError> {
     let cycles_ledger: Principal = *CYCLES_LEDGER;
     let signer: Principal = *SIGNER;
     let caller = msg_caller();
@@ -91,20 +111,30 @@ pub async fn get_allowed_cycles() -> Result<Nat, GetAllowedCyclesError> {
         .await
         .map_err(|_| GetAllowedCyclesError::FailedToContactCyclesLedger)?;
 
-    Ok(allowance.allowance)
+    Ok(allowance)
 }
 
 /// Returns `Some(allowance)` when the caller's current cycles allowance is
-/// at or above [`SUFFICIENT_CYCLES_THRESHOLD`], meaning a new `icrc_2_approve`
+/// at or above [`SUFFICIENT_CYCLES_THRESHOLD`] and stays valid for at least
+/// [`ALLOWANCE_MIN_REMAINING_VALIDITY_NS`], meaning a new `icrc_2_approve`
 /// is unnecessary.
 ///
-/// Returns `None` when the allowance is below threshold **or** when the
-/// cycles ledger cannot be contacted (conservative fallback).
+/// Returns `None` when the allowance is below threshold, has no expiry, expires
+/// sooner, **or** when the cycles ledger cannot be contacted (conservative fallback).
 pub async fn has_sufficient_allowance() -> Option<Nat> {
-    match get_allowed_cycles().await {
-        Ok(current) if current >= SUFFICIENT_CYCLES_THRESHOLD => Some(current),
+    match get_allowance().await {
+        Ok(allowance) if is_sufficient_allowance(&allowance, time()) => Some(allowance.allowance),
         _ => None,
     }
+}
+
+/// An allowance without an expiry dates from before `approve_signing` set one, so it is replaced
+/// too.
+fn is_sufficient_allowance(allowance: &Allowance, now_ns: u64) -> bool {
+    allowance.allowance >= SUFFICIENT_CYCLES_THRESHOLD
+        && allowance.expires_at.is_some_and(|expires_at| {
+            expires_at >= now_ns.saturating_add(ALLOWANCE_MIN_REMAINING_VALIDITY_NS)
+        })
 }
 
 /// Unconditionally creates a new `icrc_2_approve` for signing operations,
@@ -132,7 +162,7 @@ pub async fn approve_signing() -> Result<(), AllowSigningError> {
             amount,
             created_at_time: None,
             expected_allowance: None,
-            expires_at: None,
+            expires_at: Some(time().saturating_add(ALLOWANCE_VALIDITY_NS)),
             fee: None,
             from_subaccount: None,
             memo: None,
@@ -667,9 +697,10 @@ mod tests {
 
     use super::{
         cycles_to_send, derive_cfs_ecdsa_pubkey, derive_cfs_ed25519_pubkey,
-        eth_address_from_ecdsa_pubkey, frozen_reserve_cycles, kept_reserve_cycles,
-        principal_to_account_identifier_hex, sol_address_from_ed25519_pubkey, LEDGER_FEE,
-        SCHEMA_BTC, SCHEMA_ETH,
+        eth_address_from_ecdsa_pubkey, frozen_reserve_cycles, is_sufficient_allowance,
+        kept_reserve_cycles, principal_to_account_identifier_hex, sol_address_from_ed25519_pubkey,
+        Allowance, ALLOWANCE_MIN_REMAINING_VALIDITY_NS, ALLOWANCE_VALIDITY_NS, LEDGER_FEE,
+        PER_USER_CYCLES_ALLOWANCE, SCHEMA_BTC, SCHEMA_ETH, SUFFICIENT_CYCLES_THRESHOLD,
     };
 
     /// 1 trillion cycles (1T), the unit the examples are written in.
@@ -958,5 +989,56 @@ mod tests {
         // 40T + 10T surplus, 50% → 5T sent, reserve fully retained.
         let to_send = to_send_with_empty_ledger(50 * T, 40 * T, 50);
         assert_eq!(to_send, Nat::from(5u128 * T));
+    }
+
+    const NOW_NS: u64 = 1_000 * 24 * 60 * 60 * 1_000_000_000;
+
+    fn allowance(amount: u64, expires_at: Option<u64>) -> Allowance {
+        Allowance {
+            allowance: Nat::from(amount),
+            expires_at,
+        }
+    }
+
+    #[test]
+    fn allowance_is_kept_when_enough_and_valid_for_the_minimum_time() {
+        let fresh = allowance(
+            PER_USER_CYCLES_ALLOWANCE,
+            Some(NOW_NS + ALLOWANCE_VALIDITY_NS),
+        );
+        let at_the_minimum = allowance(
+            SUFFICIENT_CYCLES_THRESHOLD,
+            Some(NOW_NS + ALLOWANCE_MIN_REMAINING_VALIDITY_NS),
+        );
+
+        assert!(is_sufficient_allowance(&fresh, NOW_NS));
+        assert!(is_sufficient_allowance(&at_the_minimum, NOW_NS));
+    }
+
+    #[test]
+    fn allowance_is_renewed_when_below_the_threshold() {
+        let low = allowance(
+            SUFFICIENT_CYCLES_THRESHOLD - 1,
+            Some(NOW_NS + ALLOWANCE_VALIDITY_NS),
+        );
+
+        assert!(!is_sufficient_allowance(&low, NOW_NS));
+    }
+
+    #[test]
+    fn allowance_is_renewed_when_it_expires_within_the_minimum_time() {
+        let expiring = allowance(
+            PER_USER_CYCLES_ALLOWANCE,
+            Some(NOW_NS + ALLOWANCE_MIN_REMAINING_VALIDITY_NS - 1),
+        );
+
+        assert!(!is_sufficient_allowance(&expiring, NOW_NS));
+    }
+
+    #[test]
+    fn allowance_without_expiry_is_renewed() {
+        let without_expiry = allowance(PER_USER_CYCLES_ALLOWANCE, None);
+
+        assert!(!is_sufficient_allowance(&without_expiry, NOW_NS));
     }
 }
