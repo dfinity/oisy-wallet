@@ -472,31 +472,45 @@ fn frozen_reserve_cycles(freezing_threshold_secs: &Nat, idle_cycles_burned_per_d
         / Nat::from(SECONDS_PER_DAY)
 }
 
+/// The part of the frozen reserve, in percent, that the top-up never sends to the cycles ledger.
+///
+/// Above 100% so the canister keeps a margin over its freeze line, and so that controllers can add
+/// cycles without the hourly top-up moving them to the cycles ledger: raising the canister's
+/// `freezing_threshold` until 120% of the reserve covers its balance keeps those cycles in the
+/// canister, which still runs, since it freezes only below 100%.
+const TOP_UP_KEPT_RESERVE_PERCENT: u32 = 120;
+
+/// The cycles the top-up leaves in the canister: [`TOP_UP_KEPT_RESERVE_PERCENT`] of its frozen
+/// reserve.
+fn kept_reserve_cycles(frozen_reserve: &Nat) -> Nat {
+    frozen_reserve.clone() * Nat::from(TOP_UP_KEPT_RESERVE_PERCENT) / Nat::from(100u32)
+}
+
 /// How many cycles to send to the cycles ledger: what brings `ledger_balance` up to `target` once
 /// the ledger has taken its deposit fee, but at most `percentage`% of the backend's balance
-/// available *above* the frozen reserve.
+/// available *above* the reserve it keeps (`kept_reserve`, see [`kept_reserve_cycles`]).
 ///
 /// Filling only the gap keeps each deposit small however many cycles the backend holds; the
 /// percentage only limits what a backend low on cycles gives away.
 ///
 /// Returns zero when the ledger balance is already at or above `target`, when the canister is at or
-/// below its frozen reserve — a canister must never spend into the reserve, so in that case it
-/// sends nothing at all — or when the amount would not exceed the fee, a deposit the ledger
-/// rejects.  Because the result is at most `backend_cycles - frozen_reserve`, the canister always
-/// retains at least `frozen_reserve`.
+/// below the reserve it keeps — a canister must never spend into it, so in that case it sends
+/// nothing at all — or when the amount would not exceed the fee, a deposit the ledger rejects.
+/// Because the result is at most `backend_cycles - kept_reserve`, the canister always retains at
+/// least `kept_reserve`.
 fn cycles_to_send(
     ledger_balance: &Nat,
     target: &Nat,
     backend_cycles: &Nat,
-    frozen_reserve: &Nat,
+    kept_reserve: &Nat,
     percentage: u8,
 ) -> Nat {
-    if ledger_balance >= target || backend_cycles <= frozen_reserve {
+    if ledger_balance >= target || backend_cycles <= kept_reserve {
         return Nat::from(0u32);
     }
     let fee = Nat::from(LEDGER_FEE);
     let gap_to_target = target.clone() + fee.clone() - ledger_balance.clone();
-    let available_above_reserve = backend_cycles.clone() - frozen_reserve.clone();
+    let available_above_reserve = backend_cycles.clone() - kept_reserve.clone();
     let limit = available_above_reserve * Nat::from(percentage) / Nat::from(100u32);
     let to_send = gap_to_target.min(limit);
     if to_send <= fee {
@@ -575,21 +589,21 @@ pub async fn top_up_cycles_ledger(request: TopUpCyclesLedgerRequest) -> TopUpCyc
             Ok(status) => status,
             Err(err) => return TopUpCyclesLedgerResult::Err(err),
         };
-        let frozen_reserve = frozen_reserve_cycles(
+        let kept_reserve = kept_reserve_cycles(&frozen_reserve_cycles(
             &status.settings.freezing_threshold,
             &status.idle_cycles_burned_per_day,
-        );
+        ));
 
         // Decide how many cycles to keep and how many to send to the cycles ledger.
         let to_send = cycles_to_send(
             &ledger_balance,
             &request.target(),
             &backend_cycles,
-            &frozen_reserve,
+            &kept_reserve,
             request.percentage(),
         );
 
-        // Nothing safe to send (at or below the frozen reserve), or too little to cover the ledger
+        // Nothing safe to send (at or below the kept reserve), or too little to cover the ledger
         // fee: skip the deposit entirely rather than making a call the ledger would reject.
         let zero = Nat::from(0u32);
         if to_send == zero {
@@ -657,8 +671,9 @@ mod tests {
 
     use super::{
         cycles_to_send, derive_cfs_ecdsa_pubkey, derive_cfs_ed25519_pubkey,
-        eth_address_from_ecdsa_pubkey, frozen_reserve_cycles, principal_to_account_identifier_hex,
-        sol_address_from_ed25519_pubkey, LEDGER_FEE, SCHEMA_BTC, SCHEMA_ETH,
+        eth_address_from_ecdsa_pubkey, frozen_reserve_cycles, kept_reserve_cycles,
+        principal_to_account_identifier_hex, sol_address_from_ed25519_pubkey, LEDGER_FEE,
+        SCHEMA_BTC, SCHEMA_ETH,
     };
 
     /// 1 trillion cycles (1T), the unit the examples are written in.
@@ -799,6 +814,16 @@ mod tests {
         // 30-day threshold at a burn rate of 2T/day → 60T reserve.
         let reserve = frozen_reserve_cycles(&Nat::from(30u32 * 86_400), &Nat::from(2u128 * T));
         assert_eq!(reserve, Nat::from(60u128 * T));
+    }
+
+    #[test]
+    fn kept_reserve_is_120_percent_of_the_frozen_reserve() {
+        // A 60T frozen reserve → 72T kept.
+        assert_eq!(
+            kept_reserve_cycles(&Nat::from(60u128 * T)),
+            Nat::from(72u128 * T)
+        );
+        assert_eq!(kept_reserve_cycles(&Nat::from(0u32)), Nat::from(0u32));
     }
 
     #[test]

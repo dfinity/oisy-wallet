@@ -71,7 +71,7 @@ pub mod topup {
         /// If the cycles ledger account balance is below this threshold, top it up.
         pub threshold: Option<Nat>,
         /// The most to send to the cycles ledger, as a percentage of the backend canister's cycles
-        /// above its frozen reserve.
+        /// above 120% of its frozen reserve.
         pub percentage: Option<u8>,
     }
     impl TopUpCyclesLedgerRequest {
@@ -125,7 +125,7 @@ pub mod topup {
     /// threshold is the smallest top-up, so a small gap keeps each deposit small.
     pub const DEFAULT_CYCLES_LEDGER_TOP_UP_TARGET: u128 = 70_000_000_000_000; // 70T
     /// The most a top-up sends by default, as a percentage of the backend canister's cycles above
-    /// its frozen reserve.
+    /// 120% of its frozen reserve.
     pub const DEFAULT_CYCLES_LEDGER_TOP_UP_PERCENTAGE: u8 = 50;
     /// The minimum sensible percentage to send to the cycles ledger.
     /// - Note: With 0% the backend canister would never top up the cycles ledger.
