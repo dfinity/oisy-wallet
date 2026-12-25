@@ -332,7 +332,7 @@ describe('btc-utxos.service', () => {
 			});
 		});
 
-		it('should refuse, with the flag on, an amount that needs more inputs than the cap', () => {
+		it('should refuse, with the flag off or on, an amount that needs more inputs than the cap', () => {
 			const utxos: CkBtcMinterDid.Utxo[] = Array.from(
 				{ length: BTC_SEND_MAX_INPUTS + 1 },
 				(_, i) => ({
@@ -353,7 +353,9 @@ describe('btc-utxos.service', () => {
 						1n
 				) / 100_000_000;
 
-			expect(prepareBtcSend({ ...defaultParams, allUtxos: utxos, amount }).error).toBeUndefined();
+			expect(prepareBtcSend({ ...defaultParams, allUtxos: utxos, amount }).error).toBe(
+				BtcPrepareSendError.InsufficientBalanceForFee
+			);
 
 			btcSendViaBackend.enabled = true;
 

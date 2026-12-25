@@ -68,10 +68,15 @@ describe('AiAssistantReviewSendBtcToken', () => {
 		vi.spyOn(signerApi, 'sendBtc').mockResolvedValue({ txid: transactionId });
 	const mockPrepareBtcSendApi = () =>
 		vi.spyOn(btcUtxosApi, 'prepareBtcSend').mockReturnValue(mockUtxosFee);
-	const mockBackendApi = () =>
-		vi
+	const mockBackendApi = () => {
+		vi.spyOn(backendApi, 'allowSigning').mockResolvedValue({
+			response: { status: { Skipped: null }, allowed_cycles: 1_000_000_000_000n }
+		});
+
+		return vi
 			.spyOn(backendApi, 'addPendingBtcTransaction')
 			.mockResolvedValue(pendingBtcTransactionResponse);
+	};
 	const mockValidateBtcSend = () =>
 		vi.spyOn(btcSendServices, 'validateBtcSend').mockResolvedValue();
 	const mockBtcAddressStore = (address: string | undefined = mockBtcAddress) => {
