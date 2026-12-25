@@ -30,40 +30,25 @@ use crate::state::read_config;
 ///
 /// <https://github.com/dfinity/cycles-ledger/blob/1de0e55c6d4fba4bde3e81547e5726df92b881dc/cycles-ledger/src/config.rs#L6>
 const LEDGER_FEE: u64 = 1_000_000_000u64;
-/// Typical signer fee in cycles.  Unstable and subject to change.
-/// Note:
-/// - The endpoint prices can be seen here: <https://github.com/dfinity/chain-fusion-signer/blob/main/src/signer/canister/src/lib.rs>
-/// - At the time of writing, the endpoint prices in the chain fusion signer repo are placeholders.
-///   Initial measurements indicate that a typical real fee will be about 80T.
-/// - PAPI is likely to offer an endpoint returning a pricelist in future, so we can periodically
-///   check the price and adjust this value.
-const SIGNER_FEE: u64 = 80_000_000_000;
-/// A reasonable number of signing operations per user per login.
+/// Cycles the signer may spend on one user's behalf per approval: 0.5T.
 ///
-/// Projected uses:
-/// - Getting Ethereum address (1x per login)
-/// - Getting Bitcoin address (1x per login)
-/// - Signing operations (10x per login)
-///
-/// Margin of error: 3x (given  that the signer fee is subject to change in the next few days and
-/// weeks)
-const SIGNING_OPS_PER_LOGIN: u64 = 36;
-const fn per_user_cycles_allowance() -> u64 {
-    // Creating the allowance costs 1 ledger fee.
-    // Every usage costs 1 ledger fee + 1 signer fee.
-    LEDGER_FEE + (LEDGER_FEE + SIGNER_FEE) * SIGNING_OPS_PER_LOGIN
-}
+/// At the chain fusion signer's price of 37B per signature
+/// (<https://github.com/dfinity/chain-fusion-signer/blob/main/src/signer/api/src/methods.rs>) this
+/// covers about 13 signatures, more than a typical day of wallet use. `allow_signing` grants at
+/// most `ALLOW_SIGNING_RATE_LIMITER`'s number of approvals per user and day, so this amount times
+/// that number bounds what one user can spend in a day.
+const PER_USER_CYCLES_ALLOWANCE: u64 = 500_000_000_000;
 
-/// Minimum cycles allowance below which a new approve is warranted.
+/// Minimum cycles allowance below which a new approve is warranted: half of
+/// [`PER_USER_CYCLES_ALLOWANCE`].
 ///
 /// If the caller already has at least this many cycles, the `allow_signing`
 /// endpoint skips the `icrc_2_approve` call.  This avoids:
 /// - Unnecessary inter-canister calls when the user still has plenty of cycles.
 /// - Accidentally **reducing** an existing higher allowance, since `icrc_2_approve` *sets* (not
 ///   adds) the value.
-///
-/// Set to roughly 18 signing operations worth of cycles.
-const SUFFICIENT_CYCLES_THRESHOLD: u64 = (LEDGER_FEE + SIGNER_FEE) * 18;
+/// - Spending one of the user's daily approvals on every sign-in.
+const SUFFICIENT_CYCLES_THRESHOLD: u64 = PER_USER_CYCLES_ALLOWANCE / 2;
 
 /// Retrieves the amount of cycles that the signer canister is allowed to spend
 /// on behalf of the current canister.
@@ -132,7 +117,7 @@ pub async fn approve_signing() -> Result<(), AllowSigningError> {
     let signer: Principal = *SIGNER;
     let caller = msg_caller();
 
-    let amount = Nat::from(per_user_cycles_allowance());
+    let amount = Nat::from(PER_USER_CYCLES_ALLOWANCE);
 
     CyclesLedgerService(cycles_ledger)
         .icrc_2_approve(&ApproveArgs {
