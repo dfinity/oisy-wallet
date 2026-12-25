@@ -738,7 +738,7 @@ fn test_allow_signing_grants_an_allowance_that_expires_after_one_day() {
 
     assert_eq!(response.status, AllowSigningStatus::Executed);
     let allowance = signer_allowance(&pic_setup, caller);
-    assert_eq!(allowance.allowance, Nat::from(500_000_000_000_u64));
+    assert_eq!(allowance.allowance, Nat::from(1_000_000_000_000_u64));
     let expires_at = allowance.expires_at.expect("the allowance should expire");
     assert!(
         (before_ns + DAY_NS..=after_ns + DAY_NS).contains(&expires_at),
@@ -802,7 +802,10 @@ fn test_allow_signing_renews_an_allowance_that_expires_within_an_hour() {
         .expect("allow_signing should succeed");
     assert_eq!(renewed.status, AllowSigningStatus::Executed);
     let renewed_allowance = signer_allowance(&pic_setup, caller);
-    assert_eq!(renewed_allowance.allowance, Nat::from(500_000_000_000_u64));
+    assert_eq!(
+        renewed_allowance.allowance,
+        Nat::from(1_000_000_000_000_u64)
+    );
     assert!(
         renewed_allowance
             .expires_at
