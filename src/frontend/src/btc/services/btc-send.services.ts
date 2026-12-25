@@ -291,6 +291,18 @@ export const validateBtcSend = async ({
 	// }
 };
 
+// The signer charges a BTC signature to the approval the backend grants at sign-in, which balance polls
+// and other signatures spend in the meantime. `allow_signing` approves afresh only below its
+// threshold, which signing `BTC_SEND_MAX_INPUTS` inputs always fits in.
+const renewSigningAllowance = async (identity: Identity): Promise<void> => {
+	try {
+		await allowSigning({ identity, iiDelegationChain: extractIIDelegationChain(identity) });
+	} catch (err: unknown) {
+		// The signing still runs: the signer's payment check decides whether what is left covers it.
+		consoleError(err);
+	}
+};
+
 export const signBtc = async ({
 	utxosFee,
 	network,
@@ -298,6 +310,8 @@ export const signBtc = async ({
 	satoshisAmount,
 	destination
 }: SignBtcParams): Promise<SignBtcResponse> => {
+	await renewSigningAllowance(identity);
+
 	const signerBitcoinNetwork = mapToSignerBitcoinNetwork({ network });
 
 	return await signBtcApi({
@@ -416,18 +430,6 @@ const runAfterBroadcast = async (step: () => unknown): Promise<void> => {
 	try {
 		await step();
 	} catch (err: unknown) {
-		consoleError(err);
-	}
-};
-
-// The signer charges the send to the approval the backend grants at sign-in, which balance polls
-// and other signatures spend in the meantime. `allow_signing` approves afresh only below its
-// threshold, which a send of `BTC_SEND_MAX_INPUTS` inputs always fits in.
-const renewSigningAllowance = async (identity: Identity): Promise<void> => {
-	try {
-		await allowSigning({ identity, iiDelegationChain: extractIIDelegationChain(identity) });
-	} catch (err: unknown) {
-		// The send still runs: the signer's payment check decides whether what is left covers it.
 		consoleError(err);
 	}
 };
