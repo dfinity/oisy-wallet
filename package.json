@@ -109,7 +109,7 @@
 		"ripple-address-codec": "^5.0.1",
 		"ripple-binary-codec": "^2.11.0",
 		"svelte-confetti": "^2.3.2",
-		"viem": "^2.57.14",
+		"viem": "^2.58.4",
 		"zod": "^4.6.7"
 	},
 	"devDependencies": {
