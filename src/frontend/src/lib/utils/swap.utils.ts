@@ -1,3 +1,4 @@
+import { isBitcoinToken } from '$btc/utils/token.utils';
 import type {
 	ICTokenReply,
 	SwapAmountsReply,
@@ -7,12 +8,15 @@ import type {
 import type { ErcFungibleToken } from '$eth/types/erc-fungible';
 import { isTokenErc20 } from '$eth/utils/erc20.utils';
 import { isDefaultEthereumToken } from '$eth/utils/eth.utils';
+import { isTokenEthereumNative } from '$eth/utils/native-token.utils';
 import type { IcToken } from '$icp/types/ic-token';
 import type { IcTokenToggleable } from '$icp/types/ic-token-toggleable';
 import { isIcToken } from '$icp/validation/ic-token.validation';
 import { ZERO } from '$lib/constants/app.constants';
 import {
+	NEAR_INTENTS_ASSET_ID_CHAINS,
 	NEAR_INTENTS_BLOCKCHAIN_MAP,
+	NEAR_INTENTS_SOLANA_ASSET_IDS,
 	SUPPORTED_CROSS_SWAP_NETWORKS,
 	SWAP_DEFAULT_SLIPPAGE_VALUE,
 	SWAP_ETH_TOKEN_PLACEHOLDER,
@@ -57,6 +61,7 @@ import { usdValue } from '$lib/utils/exchange.utils';
 import { formatToken } from '$lib/utils/format.utils';
 import { formatList, replacePlaceholders } from '$lib/utils/i18n.utils';
 import { isNullishOrEmpty } from '$lib/utils/input.utils';
+import { nearIntentsAssetAliases } from '$lib/utils/near-intents-quote.utils';
 import { filterTokensForSelectedNetwork, isNetworkIdICP } from '$lib/utils/network.utils';
 import { loadSwapSlippage, saveSwapSlippage } from '$lib/utils/swap-slippage-storage.utils';
 import { filterSwapTokens, networksWithSupport } from '$lib/utils/swap-tokens-filter.utils';
@@ -64,6 +69,8 @@ import { isTokenToggleable } from '$lib/utils/token-toggleable.utils';
 import { getTokenDisplaySymbol, mapTokenUi } from '$lib/utils/token.utils';
 import { findToken, sortTokens } from '$lib/utils/tokens.utils';
 import { isTokenSpl } from '$sol/utils/spl.utils';
+import { isTokenSolanaNative } from '$sol/utils/token.utils';
+import { isTokenXrpNative } from '$xrp/utils/token.utils';
 import { isNullish, nonNullish } from '@dfinity/utils';
 import type { OptimalRate } from '@velora-dex/sdk';
 
@@ -319,6 +326,84 @@ export const mapNearIntentsQuoteResult = (quote: NearIntentsQuoteResponse): Swap
 export const resolveNearIntentsBlockchain = (networkId: NetworkId): string | undefined =>
 	NEAR_INTENTS_BLOCKCHAIN_MAP[networkId];
 
+// The ids 1Click may name the token by: chain and contract (`nep141:base-0x….omft.near`,
+// `1cs_v1:bsc:bep20:0x…`), the chain alone for its native coin (`nep141:eth.omft.near`), or for
+// some Solana tokens a hash of the mint, kept in the wallet because it cannot be derived.
+const nearIntentsAssetIdsOfToken = ({
+	token,
+	blockchain
+}: {
+	token: Token;
+	blockchain: string;
+}): string[] => {
+	const chain = NEAR_INTENTS_ASSET_ID_CHAINS[blockchain];
+
+	if (isNullish(chain)) {
+		return [];
+	}
+
+	if (isTokenErc20(token)) {
+		const address = token.address.toLowerCase();
+
+		return [
+			`nep141:${chain}-${address}.omft.near`,
+			`nep141:${chain}-${address}.omdep.near`,
+			`1cs_v1:${blockchain}:erc20:${address}`,
+			`1cs_v1:${blockchain}:bep20:${address}`
+		];
+	}
+
+	if (isTokenSpl(token)) {
+		const hashedId = NEAR_INTENTS_SOLANA_ASSET_IDS[token.address];
+
+		return [
+			`1cs_v1:${blockchain}:spl:${token.address}`,
+			...(nonNullish(hashedId) ? [hashedId] : [])
+		];
+	}
+
+	// Only a native coin is named by its chain alone; any other standard (an ERC-4626 vault share,
+	// for example) gets no id.
+	if (
+		!isTokenEthereumNative(token) &&
+		!isTokenSolanaNative(token) &&
+		!isBitcoinToken(token) &&
+		!isTokenXrpNative(token)
+	) {
+		return [];
+	}
+
+	return [
+		`nep141:${chain}.omft.near`,
+		`nep141:${chain}.omdep.near`,
+		`1cs_v1:${blockchain}:native:coin`
+	];
+};
+
+/**
+ * Whether a 1Click asset id names this token on this blockchain.
+ *
+ * The quote's signature and echoed request cover the ids the wallet sends, so each id is tied
+ * to the token the user picked before it is sent. An id the wallet keeps as an alias of a bound
+ * one counts as bound.
+ */
+export const isNearIntentsAssetOfToken = ({
+	assetId,
+	token,
+	blockchain
+}: {
+	assetId: string;
+	token: Token;
+	blockchain: string;
+}): boolean => {
+	const ids = nearIntentsAssetIdsOfToken({ token, blockchain });
+
+	// EVM contracts are hex, so their case carries no meaning; Solana mints are case-sensitive.
+	const normalize = (id: string): string => (isTokenErc20(token) ? id.toLowerCase() : id);
+
+	return nearIntentsAssetAliases(assetId).some((id) => ids.includes(normalize(id)));
+};
+
 export const findNearIntentsAsset = ({
 	tokens,
 	token,
@@ -340,7 +425,8 @@ export const findNearIntentsAsset = ({
 							address2: token.address,
 							networkId: token.network.id
 						})
-					: false)
+					: false) &&
+			isNearIntentsAssetOfToken({ assetId: t.assetId, token, blockchain })
 	);
 
 export const resolveNearIntentsSwapAssets = ({

@@ -11,6 +11,7 @@ import { IC_CKSOL_LEDGER_CANISTER_ID } from '$env/tokens/tokens-icrc/tokens.icrc
 import { BTC_MAINNET_TOKEN } from '$env/tokens/tokens.btc.env';
 import { ETHEREUM_TOKEN } from '$env/tokens/tokens.eth.env';
 import { ICP_TOKEN } from '$env/tokens/tokens.icp.env';
+import { SOLANA_TOKEN } from '$env/tokens/tokens.sol.env';
 import { ACTIVE_USER_TRANSACTIONS_POLL_INTERVAL_MILLIS } from '$lib/constants/app.constants';
 import type { OptionCanisterIdText } from '$lib/types/canister';
 import type { Token } from '$lib/types/token';
@@ -18,9 +19,21 @@ import type { Token } from '$lib/types/token';
 // Provider id for the earning-provider registry.
 export const LIQUIDIUM_PROVIDER_ID = 'liquidium';
 
+// Id of the carousel card with Liquidium's best top rate; a closed card stays hidden by this id.
+export const LIQUIDIUM_TOP_RATE_CAROUSEL_SLIDE_ID = 'liquidium-top-rate';
+
+// How long the carousel waits for Liquidium's rates before it shows without the Liquidium card.
+export const LIQUIDIUM_TOP_RATE_CAROUSEL_WAIT_MILLIS = 3_000;
+
 // Partner id the Liquidium SDK attributes OISY's API requests and inflows/outflows to. Liquidium
 // allowlists it on their side, so it must stay exactly this value.
 export const LIQUIDIUM_PARTNER_ID = 'oisy';
+
+// Liquidium's lending canister (profiles and pools) and the canister that gives a pool account its
+// Ethereum deposit address. The Liquidium client gets them too, so OISY's own certified reads and the
+// client's reads always reach the same canisters.
+export const LIQUIDIUM_LENDING_CANISTER_ID = 'hyk4r-jqaaa-aaaar-qb4ca-cai';
+export const LIQUIDIUM_ETH_DEPOSIT_CANISTER_ID = 'z5jz7-nyaaa-aaaar-qb6pq-cai';
 
 // Advertised v1 asset set, for the Earn-card Networks/Assets icon rows only (a static
 // marketing summary, distinct from the live per-market display token which is resolved
@@ -30,7 +43,18 @@ export const LIQUIDIUM_ADVERTISED_TOKENS: Token[] = [
 	ETHEREUM_TOKEN,
 	USDC_TOKEN,
 	USDT_TOKEN,
-	ICP_TOKEN
+	ICP_TOKEN,
+	SOLANA_TOKEN
+];
+
+// How the account instructions Liquidium takes as signed text messages begin: creating an account,
+// linking or unlinking a wallet, setting a payout address, borrowing and withdrawing
+// (`Liquidium: …`), and withdrawing a recovery balance. Liquidium checks a signature against the
+// text it builds from the request, so a signature over a text that begins any other way is of no
+// use to it.
+export const LIQUIDIUM_ACCOUNT_MESSAGE_PREFIXES: readonly string[] = [
+	'Liquidium:',
+	'I want to withdraw assets from pool'
 ];
 
 // Pool assets OISY offers rails for. Other pools Liquidium lists stay out of the Markets list and
@@ -41,6 +65,16 @@ export const LIQUIDIUM_SUPPORTED_ASSETS: string[] = ['BTC', 'ETH', 'ICP', 'USDC'
 // minter, paying the ckSOL ledger fee this many times on the way. Liquidium refuses one below the
 // minter's minimum withdrawal plus these fees.
 export const LIQUIDIUM_SOL_NATIVE_OUTFLOW_LEDGER_FEES = 2n;
+
+// A native ETH borrow or withdraw leaves the pool as ckETH and reaches Ethereum through the ckETH
+// minter, paying the ckETH ledger fee this many times on the way, and the pool's first move can
+// lose one more wei. The minter refuses less than its minimum withdrawal, leaving the payout stuck
+// in the pool, so the forms ask for at least the minimum plus these costs.
+export const LIQUIDIUM_ETH_NATIVE_OUTFLOW_LEDGER_FEES = 2n;
+
+// The native ETH minimum is rounded up to this many wei (0.000001 ETH), so it reads as 0.005005 ETH
+// rather than 0.005004000000000001 ETH.
+export const LIQUIDIUM_ETH_NATIVE_OUTFLOW_MINIMUM_STEP = 1_000_000_000_000n;
 
 // Display order for the Markets list and the withdraw/repay pickers, applied as a stable sort on
 // top of the order Liquidium returns (see `orderLiquidiumRails`). Primary key: the lending pool,

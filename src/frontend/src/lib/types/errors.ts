@@ -81,6 +81,27 @@ export class SwapViaIntermediateTokenError extends Error {
 }
 
 /**
+ * The ICPSwap pool for the pair takes no swaps. Either it is paused, and still answers quotes but
+ * refuses deposits and swaps, or it is in withdraw-only mode, and refuses quotes too.
+ */
+export class IcpSwapPoolPausedError extends Error {
+	constructor() {
+		super('The ICPSwap pool for this pair is paused');
+	}
+}
+
+/**
+ * OISY Trade has no offer for the amount, but would have one from `minAmount` up, in the source
+ * token's smallest units: a minimum that the book's current prices and the pair's lot size set,
+ * rather than the pair alone.
+ */
+export class OisyTradeMinimumAmountError extends Error {
+	constructor(readonly minAmount: bigint) {
+		super('The amount is below the OISY Trade minimum at current prices');
+	}
+}
+
+/**
  * A LI.FI quote failed OISY's own checks: it names a target or spender other than the pinned
  * Diamond, or echoes a request other than the one sent. LI.FI quotes are unsigned, so such a quote
  * is never shown nor acted on.
@@ -160,6 +181,51 @@ export class LifiSolFeeChangedError extends Error {
 export class VeloraSwapRejectedError extends Error {}
 
 /**
+ * Rift answered a request with an error status. `status` lets callers tell a missing route (422) or
+ * an expired quote (410) apart from a failure; the message is Rift's own text, which is never shown or
+ * reported as is.
+ */
+export class RiftApiError extends Error {
+	readonly status: number;
+
+	constructor({ status, message }: { status: number; message: string }) {
+		super(`Rift request failed (${status}): ${message}`);
+
+		this.status = status;
+	}
+}
+
+/**
+ * Rift answered with a body that is not the one its API describes, or not in the `raw` format OISY
+ * asked for. Rift's answers are unsigned, so such an answer is never acted on.
+ */
+export class RiftInvalidResponseError extends Error {}
+
+/**
+ * A quote request was still waiting for its turn under Rift's rate limit when a newer one replaced it:
+ * only the latest inputs are worth quoting. Nothing was sent to Rift.
+ */
+export class RiftRequestSupersededError extends Error {}
+
+/**
+ * Why a Rift swap stopped before its deposit was broadcast: `quoteExpired` when the reviewed quote
+ * expired, `orderRefused` when Rift refused the order or it could not be read again right before the
+ * broadcast, `orderUnverified` when the order does not match the review, and `orderInFlight` when the
+ * order already has a row or a deposit.
+ */
+export type RiftSwapRefusal = 'quoteExpired' | 'orderRefused' | 'orderUnverified' | 'orderInFlight';
+
+export class RiftSwapRefusedError extends Error {
+	readonly reason: RiftSwapRefusal;
+
+	constructor(reason: RiftSwapRefusal, options?: ErrorOptions) {
+		super(`Rift swap refused before its deposit: ${reason}`, options);
+
+		this.reason = reason;
+	}
+}
+
+/**
  * Why a SOL → ckSOL conversion stopped at the minter's `watch_deposit_address`, before any SOL was
  * sent: `inFlight` when a deposit of the account is already in flight, `changed` when the deposit
  * address, the minimum or the fee is not the one the offer was priced with, `quarantined` when an
@@ -198,3 +264,15 @@ export class LiquidiumSolBlockhashExpiredError extends Error {
 		super(`The blockhash ${blockhash} of the SOL transfer is no longer valid`);
 	}
 }
+
+/**
+ * OISY could not confirm with certified reads where a Liquidium supply or repayment goes, so nothing
+ * was sent. The message is the translated text the toast shows; the reason goes to the logs.
+ */
+export class LiquidiumDestinationNotConfirmedError extends Error {}
+
+/**
+ * The Liquidium profile of the user's Ethereum address has other wallets as well, so a supply or a
+ * repayment was not sent to it. The message is the translated text the toast shows.
+ */
+export class LiquidiumProfileWithOtherWalletsError extends Error {}

@@ -149,7 +149,8 @@
 	);
 </script>
 
-<div bind:this={root}>
+<!-- `contents` keeps the list's parts in the modal's column, so the list scrolls and Back stays at the bottom. -->
+<div bind:this={root} class="contents">
 	<ModalTokensList
 		networks={availableNetworks}
 		{onFiltersChange}

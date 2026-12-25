@@ -8,6 +8,7 @@ import { ETHEREUM_NETWORK, ETHEREUM_NETWORK_ID } from '$env/networks/networks.et
 import { SOLANA_MAINNET_NETWORK_ID } from '$env/networks/networks.sol.env';
 import { XRP_MAINNET_NETWORK_ID } from '$env/networks/networks.xrp.env';
 import { BTC_MAINNET_TOKEN } from '$env/tokens/tokens.btc.env';
+import { isErc20ScaledUiAmountToken } from '$eth/services/erc20-scaled-ui-amount.services';
 import type { Erc20Token } from '$eth/types/erc20';
 import {
 	NEAR_INTENTS_BTC_QUOTE_DEADLINE_MS,
@@ -31,6 +32,9 @@ import {
 import { nativeSwapTokenIdentifier } from '$lib/utils/swap-tokens-filter.utils';
 import { mapNearIntentsQuoteResult } from '$lib/utils/swap.utils';
 import { parseNetworkId } from '$lib/validation/network.validation';
+import { TOKEN_2022_PROGRAM_ADDRESS } from '$sol/constants/sol.constants';
+import { splScaledUiAmountStore } from '$sol/stores/spl-scaled-ui-amount.store';
+import { SolanaNetworks } from '$sol/types/network';
 import type { SplToken } from '$sol/types/spl';
 import { mockBtcAddress } from '$tests/mocks/btc.mock';
 import { mockValidErc20Token } from '$tests/mocks/erc20-tokens.mock';
@@ -43,6 +47,11 @@ import {
 import { mockSolAddress } from '$tests/mocks/sol.mock';
 import { mockValidSplToken } from '$tests/mocks/spl-tokens.mock';
 
+vi.mock('$eth/services/erc20-scaled-ui-amount.services', async (importOriginal) => ({
+	...(await importOriginal()),
+	isErc20ScaledUiAmountToken: vi.fn()
+}));
+
 vi.mock('$env/rest/near-intents.env', () => ({
 	NEAR_INTENTS_SWAP_ENABLED: true,
 	NEAR_INTENTS_BTC_SWAP_ENABLED: true,
@@ -52,7 +61,8 @@ vi.mock('$env/rest/near-intents.env', () => ({
 
 // The real implementation is covered against a captured 1Click response in
 // near-intents-quote.utils.spec.ts; here the quotes are fixtures with no genuine signature.
-vi.mock('$lib/utils/near-intents-quote.utils', () => ({
+vi.mock('$lib/utils/near-intents-quote.utils', async (importOriginal) => ({
+	...(await importOriginal()),
 	verifyNearIntentsQuoteSignature: vi.fn(),
 	findNearIntentsQuoteRequestMismatch: vi.fn(),
 	isNearIntentsQuoteExpired: vi.fn()
@@ -81,6 +91,7 @@ describe('near-intents.services', () => {
 		vi.mocked(verifyNearIntentsQuoteSignature).mockResolvedValue(true);
 		vi.mocked(findNearIntentsQuoteRequestMismatch).mockReturnValue(undefined);
 		vi.mocked(isNearIntentsQuoteExpired).mockReturnValue(false);
+		vi.mocked(isErc20ScaledUiAmountToken).mockResolvedValue(false);
 
 		clearNearIntentsTokensCache();
 	});
@@ -199,6 +210,29 @@ describe('near-intents.services', () => {
 			expect(onProviderParticipating).not.toHaveBeenCalled();
 			expect(nearIntentsApi.fetchNearIntentsQuote).not.toHaveBeenCalled();
 		});
+
+		it.each(['source', 'destination'])(
+			'should give no offer when the %s is an ERC-20 with a scaled UI amount',
+			async (side) => {
+				const scaledToken = side === 'source' ? sourceToken : destinationToken;
+
+				vi.mocked(isErc20ScaledUiAmountToken).mockImplementation((token) =>
+					Promise.resolve(token === scaledToken)
+				);
+
+				await expect(
+					fetchNearIntentsSwapQuote({
+						sourceToken,
+						destinationToken,
+						amount: 1_000_000n,
+						userAddress: mockEthAddress,
+						slippage
+					})
+				).resolves.toBeUndefined();
+
+				expect(nearIntentsApi.fetchNearIntentsQuote).not.toHaveBeenCalled();
+			}
+		);
 
 		it('should reject a quote whose signature does not verify', async () => {
 			vi.mocked(nearIntentsApi.fetchNearIntentsQuote).mockResolvedValue(
@@ -413,6 +447,37 @@ describe('near-intents.services', () => {
 			expect(result).toBeUndefined();
 		});
 
+		it.each([
+			{
+				side: 'source',
+				index: 0,
+				assetId: 'nep141:eth-0x2260fac5e5542a773aa44fbcfedf7c193bc2c599.omft.near'
+			},
+			{
+				side: 'destination',
+				index: 2,
+				assetId: 'nep141:eth-0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48.omft.near'
+			}
+		])(
+			'should request no quote when the token list names another asset for the $side token',
+			async ({ index, assetId }) => {
+				vi.mocked(nearIntentsApi.fetchNearIntentsTokens).mockResolvedValue(
+					mockNearIntentsTokens.map((token, i) => (i === index ? { ...token, assetId } : token))
+				);
+
+				const result = await fetchNearIntentsSwapQuote({
+					sourceToken,
+					destinationToken,
+					amount: 1_000_000n,
+					userAddress: mockEthAddress,
+					slippage
+				});
+
+				expect(result).toBeUndefined();
+				expect(nearIntentsApi.fetchNearIntentsQuote).not.toHaveBeenCalled();
+			}
+		);
+
 		describe('quote deadline per origin chain', () => {
 			const now = new Date('2026-03-16T00:00:00.000Z');
 
@@ -520,6 +585,39 @@ describe('near-intents.services', () => {
 				});
 			});
 
+			it('should give no offer for a source with a scaled UI amount, which it would not convert', async () => {
+				splScaledUiAmountStore.set({
+					network: SolanaNetworks.mainnet,
+					reads: {
+						[solSourceToken.address]: {
+							config: {
+								multiplier: 1,
+								newMultiplier: 10,
+								newMultiplierEffectiveTimestamp: 0,
+								decimals: solSourceToken.decimals
+							},
+							slot: 1n
+						}
+					}
+				});
+
+				const scaledSourceToken: SplToken = {
+					...solSourceToken,
+					owner: TOKEN_2022_PROGRAM_ADDRESS
+				};
+
+				const result = await fetchNearIntentsSwapQuote({
+					sourceToken: scaledSourceToken,
+					destinationToken: evmDestinationToken,
+					amount: 1_000_000n,
+					userAddress: mockSolAddress,
+					slippage
+				});
+
+				expect(result).toBeUndefined();
+				expect(nearIntentsApi.fetchNearIntentsQuote).not.toHaveBeenCalled();
+			});
+
 			it('should return undefined when userAddress is nullish', async () => {
 				const result = await fetchNearIntentsSwapQuote({
 					sourceToken: solSourceToken,
@@ -565,7 +663,7 @@ describe('near-intents.services', () => {
 
 				expect(nearIntentsApi.fetchNearIntentsQuote).toHaveBeenCalledWith(
 					expect.objectContaining({
-						originAsset: 'nep141:sol-EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v.omft.near',
+						originAsset: 'nep141:sol-5ce3bf3a31af18be40ba30f721101b4341690186.omft.near',
 						destinationAsset: 'nep141:eth-0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48.omft.near',
 						recipient: mockSolAddress,
 						refundTo: mockSolAddress

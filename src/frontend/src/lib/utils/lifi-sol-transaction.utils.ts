@@ -7,6 +7,7 @@ import {
 	ANCHOR_EVENT_IX_TAG,
 	JUPITER_ROUTE_V2_DISCRIMINATOR,
 	JUPITER_SHARED_ACCOUNTS_ROUTE_V2_DISCRIMINATOR,
+	JUPITER_SWAP_ARGUMENTS_LENGTHS,
 	JUPITER_SWAPS_EVENT_DISCRIMINATOR,
 	JUPITER_V6_PROGRAM,
 	LIFI_SOLANA_FEE_PROGRAM,
@@ -47,16 +48,23 @@ import {
 	type ExtensionArgs
 } from '@solana-program/token-2022';
 import {
+	addDecoderSizePrefix,
 	getAddressDecoder,
 	getArrayDecoder,
 	getBase16Decoder,
 	getBase58Encoder,
+	getBooleanDecoder,
+	getBytesDecoder,
+	getOptionDecoder,
 	getStructDecoder,
+	getTupleDecoder,
 	getU16Decoder,
 	getU32Decoder,
 	getU64Decoder,
+	getU8Decoder,
 	isSignerRole,
 	isWritableRole,
+	type Decoder,
 	type ReadonlyUint8Array
 } from '@solana/kit';
 
@@ -125,12 +133,112 @@ const jupiterRouteArgumentsDecoder = getStructDecoder([
 	['slippageBps', getU16Decoder()],
 	['platformFeeBps', getU16Decoder()],
 	['positiveSlippageBps', getU16Decoder()],
-	// The route plan's length prefix: its steps themselves are not decoded.
+	// The route plan's length prefix: its steps follow, read by `jupiterRoutePlanEnd`.
 	['routePlanLength', getU32Decoder()]
 ]);
 
 // The arguments above, the route plan's length prefix last.
 const JUPITER_ROUTE_ARGUMENTS_MIN_LENGTH = 26;
+
+// What follows the swap in each step of a route plan: its share in basis points (`u16`), then the
+// index of its input and of its output (`u8` each).
+const JUPITER_ROUTE_STEP_TAIL_LENGTH = 4;
+
+// `RemainingAccountsInfo { slices: Vec<RemainingAccountsSlice { accounts_type: u8, length: u8 }> }`.
+const jupiterRemainingAccountsInfoDecoder = getArrayDecoder(
+	getTupleDecoder([getU8Decoder(), getU8Decoder()])
+);
+
+// `a_to_b: bool, remaining_accounts_info: Option<RemainingAccountsInfo>`.
+const jupiterDirectedSwapArgumentsDecoder = getTupleDecoder([
+	getBooleanDecoder(),
+	getOptionDecoder(jupiterRemainingAccountsInfoDecoder)
+]);
+
+/**
+ * The kinds of swap in a Jupiter route plan whose arguments vary in size, by their index in the
+ * program's `Swap` enum, with how to read them (on-chain IDL, 2026-12-21). The size of every other
+ * kind's arguments is in `JUPITER_SWAP_ARGUMENTS_LENGTHS`.
+ */
+const JUPITER_VARIABLE_SWAP_ARGUMENTS: Partial<Record<number, Decoder<unknown>>> = {
+	47: jupiterDirectedSwapArgumentsDecoder, // WhirlpoolSwapV2
+	75: jupiterRemainingAccountsInfoDecoder, // MeteoraDlmmSwapV2
+	103: jupiterDirectedSwapArgumentsDecoder, // DefiTuna
+	// JupiterRfqV2: `side: Side` (an enum without data), `fill_data: bytes`.
+	120: getTupleDecoder([getU8Decoder(), addDecoderSizePrefix(getBytesDecoder(), getU32Decoder())]),
+	// PerenaStarV2TrancheWithdrawFromExternal: `kind: PerenaTrancheKind` (an enum without data),
+	// `external_liquidity_source: Option<u8>`.
+	183: getTupleDecoder([getU8Decoder(), getOptionDecoder(getU8Decoder())]),
+	210: jupiterRemainingAccountsInfoDecoder // MeteoraDlmmPro
+};
+
+// Where the arguments of a swap of `kind` starting at `offset` end; `undefined` for a kind neither
+// list holds, or arguments the data cannot hold.
+const jupiterSwapArgumentsEnd = ({
+	data,
+	kind,
+	offset
+}: {
+	data: ReadonlyUint8Array;
+	kind: number;
+	offset: number;
+}): number | undefined => {
+	const length = JUPITER_SWAP_ARGUMENTS_LENGTHS[kind];
+
+	if (nonNullish(length)) {
+		return offset + length;
+	}
+
+	const decoder = JUPITER_VARIABLE_SWAP_ARGUMENTS[kind];
+
+	if (isNullish(decoder)) {
+		return;
+	}
+
+	try {
+		const [, end] = decoder.read(data, offset);
+
+		return end;
+	} catch (_: unknown) {
+		return undefined;
+	}
+};
+
+/**
+ * Where a Jupiter route plan of `steps` steps starting at `offset` ends; `undefined` once a step is
+ * of a kind that cannot be read (`JUPITER_SWAP_ARGUMENTS_LENGTHS`), or the data ends before the plan.
+ */
+const jupiterRoutePlanEnd = ({
+	data,
+	offset,
+	steps
+}: {
+	data: ReadonlyUint8Array;
+	offset: number;
+	steps: number;
+}): number | undefined => {
+	let position = offset;
+
+	for (let step = 0; step < steps; step++) {
+		if (position >= data.length) {
+			return;
+		}
+
+		const argumentsEnd = jupiterSwapArgumentsEnd({
+			data,
+			kind: data[position],
+			offset: position + 1
+		});
+
+		if (isNullish(argumentsEnd)) {
+			return;
+		}
+
+		position = argumentsEnd + JUPITER_ROUTE_STEP_TAIL_LENGTH;
+	}
+
+	return position;
+};
 
 /**
  * One leg of a Jupiter route as the program records it after running it: the mint it sold and how
@@ -166,7 +274,8 @@ const JUPITER_SWAPS_EVENT_PREFIX_LENGTH = 16;
  * one such event and it reads whole.
  *
  * Unlike what the legs move, which legs a route runs and which mint each sells do not depend on the
- * state the run meets: the run lists the same legs when the transaction lands.
+ * state the run meets, as long as every step of its route plan fixes its swap, the only routes
+ * `decodeJupiterRoute` reads: the run then lists the same legs when the transaction lands.
  */
 export const jupiterRouteLegs = (
 	innerInstructions: SolanaSimulatedInnerInstructions
@@ -251,8 +360,14 @@ const jupiterEntrypointOf = (data: ReadonlyUint8Array): JupiterEntrypoint | unde
 /**
  * The leading arguments of a Jupiter v6 `route_v2` or `shared_accounts_route_v2` instruction, as
  * the program's on-chain IDL lays them out; `undefined` for any other instruction of the program, or
- * data too short to hold them. The route plan that follows is not decoded: which of the user's
- * accounts its legs can spend from is bound instead (`assertLifiSolUserAccounts`).
+ * data that does not hold them.
+ *
+ * The route plan that follows is read step by step, to the end of the data, and the route is
+ * returned only when every step is of a kind whose swap the transaction fixes
+ * (`JUPITER_SWAP_ARGUMENTS_LENGTHS`): which mint each leg sells is then the same in a simulated run
+ * as when the transaction lands, and is held there (`assertLifiSolSimulation`). Which of the user's
+ * accounts the legs can spend from is not read from the plan but bound instead
+ * (`assertLifiSolUserAccounts`).
  */
 export const decodeJupiterRoute = (data: ReadonlyUint8Array): JupiterRouteArguments | undefined => {
 	const entrypoint = jupiterEntrypointOf(data);
@@ -264,7 +379,15 @@ export const decodeJupiterRoute = (data: ReadonlyUint8Array): JupiterRouteArgume
 		return;
 	}
 
-	return jupiterRouteArgumentsDecoder.decode(data, entrypoint.argumentsOffset);
+	const route = jupiterRouteArgumentsDecoder.decode(data, entrypoint.argumentsOffset);
+
+	const planEnd = jupiterRoutePlanEnd({
+		data,
+		offset: entrypoint.argumentsOffset + JUPITER_ROUTE_ARGUMENTS_MIN_LENGTH,
+		steps: route.routePlanLength
+	});
+
+	return planEnd === data.length ? route : undefined;
 };
 
 /**
@@ -517,10 +640,10 @@ const routeMint = (token: SolAddress): SolAddress =>
  * from is bound instead: SOL is wrapped for a native source only, and the transaction names no other
  * account of the user's holding a balance (`assertLifiSolUserAccounts`).
  *
- * Nor does the simulation bind the destination: it counts every token account the user owns, and
- * anyone can open one for the user without their signature. Paid into such an account, the output
- * would still be the user's, but OISY reads and spends only the associated one, so it would be lost
- * to the wallet.
+ * Each leg names the account it pays into as well, so what the route pays counts only in the user's
+ * own account for the destination mint, the one OISY reads and spends from
+ * (`assertLifiSolSimulation`): the user may own other token accounts for it, and anyone can open one
+ * for the user without their signature.
  */
 const routeStep = ({
 	instruction,
@@ -884,13 +1007,16 @@ export const callsUnpinnedProgram = (unreadPrograms: SolAddress[]): boolean =>
  *   plan, `routePlanLength`, and no leg selling the destination token;
  * - no more than the amount of the source token spent, no other token account of the user's
  *   decreasing, and no more SOL spent than the amount of a native source plus `ceiling`;
+ * - the destination mint, wrapped SOL for native SOL, paid into `destinationTokenAccounts`, the
+ *   user's own accounts for it as derived, and into no other account of the user's;
  * - at least the reviewed minimum of the destination token received, or for native SOL, at least
  *   that minimum less `ceiling`, since the wallet's lamport change is net of the fee and the rent.
  *
  * Jupiter holds a route to its minimum by what its last legs pay into the destination, not by what
  * the destination keeps: a leg selling the destination token from that account takes back what the
  * route paid in, or what the account held, and how much it takes may differ once the transaction
- * lands. Which legs run, and what each sells, does not differ, so those are what is held here.
+ * lands. Which legs run, and what each sells, does not differ for a route whose every step fixes its
+ * swap, the only kind `decodeJupiterRoute` reads, so those are what is held here.
  *
  * A simulation that failed, timed out or could not be read at one slot refuses the transaction.
  */
@@ -898,12 +1024,14 @@ export const assertLifiSolSimulation = ({
 	result,
 	binding: { userAddress, fromToken, toToken, amount, displayedToAmountMin },
 	wrappedSolAccount,
+	destinationTokenAccounts,
 	ceiling,
 	routePlanLength
 }: {
 	result: SolSimulationResult | undefined;
 	binding: LifiSolBinding;
 	wrappedSolAccount: SolAddress;
+	destinationTokenAccounts: SolAddress[];
 	ceiling: bigint;
 	routePlanLength: number;
 }) => {
@@ -990,6 +1118,15 @@ export const assertLifiSolSimulation = ({
 		solReceived < -(fromToken === SYSTEM_PROGRAM_ADDRESS ? amount : ZERO) - ceiling
 	) {
 		throw rejected('the transaction spends more than the amount');
+	}
+
+	if (
+		tokenDeltas.some(
+			({ account, tokenAddress }) =>
+				tokenAddress === routeMint(toToken) && !destinationTokenAccounts.includes(account)
+		)
+	) {
+		throw rejected("the route pays the destination token into another account of the user's");
 	}
 
 	const received =

@@ -24,7 +24,10 @@ use crate::{
     types::StoredPrincipal,
     user_profile::{model::UserProfileModel, service},
     utils::{
-        guards::{caller_is_controller, caller_is_not_anonymous, caller_is_registered_user},
+        guards::{
+            argument_fits, called_as_query, caller_is_controller, caller_is_not_anonymous,
+            caller_is_registered_user,
+        },
         rate_limiter::{
             self, UPDATE_PROVIDER_AGREEMENTS_RATE_LIMITER, UPDATE_USER_AGREEMENTS_RATE_LIMITER,
         },
@@ -251,9 +254,11 @@ pub fn update_provider_agreements(
 /// # Returns
 /// - `Ok(Vec<AgreementHistoryEntry>)` — the chronological audit trail.
 ///
+/// Refuses update calls (see [`called_as_query`]): nothing reads it certified.
+///
 /// # Errors
 /// - `Err(UserNotFound)` if no history exists and the user has no profile.
-#[query(guard = "caller_is_not_anonymous")]
+#[query(guard = "called_as_query", guard = "caller_is_not_anonymous")]
 #[must_use]
 pub fn get_user_agreement_history() -> GetAgreementHistoryResult {
     let stored_principal = StoredPrincipal(msg_caller());
@@ -360,7 +365,7 @@ pub fn create_user_profile() -> CreateUserProfileResult {
 ///
 /// Exposed as an unauthenticated query so the landing page can display an info banner before the
 /// user signs in.
-#[query]
+#[query(guard = "argument_fits")]
 #[must_use]
 pub fn new_user_signups_allowed() -> bool {
     state::read_new_user_signups_allowed()
@@ -404,9 +409,12 @@ pub fn get_user_profile() -> GetUserProfileResult {
 /// # Returns
 /// - `Ok(true)` if a user profile exists for the caller.
 /// - `Ok(false)` if no user profile exists for the caller.
+///
+/// Refuses update calls (see [`called_as_query`]): nothing reads it certified.
+///
 /// # Errors
 /// Does not return any error
-#[query(guard = "caller_is_not_anonymous")]
+#[query(guard = "called_as_query", guard = "caller_is_not_anonymous")]
 #[must_use]
 pub fn has_user_profile() -> HasUserProfileResponse {
     let stored_principal = StoredPrincipal(msg_caller());

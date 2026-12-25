@@ -13,10 +13,14 @@ import type { NetworkId } from '$lib/types/network';
 import type { Token } from '$lib/types/token';
 import type { TokenUi } from '$lib/types/token-ui';
 import type { AllTransactionUiWithCmp } from '$lib/types/transaction-ui';
+import { absBigInt } from '$lib/utils/bigint.utils';
 import { filterAddressFromContact, getContactForAddress } from '$lib/utils/contact.utils';
 import type { CsvColumn, CsvRow } from '$lib/utils/csv.utils';
 import { replacePlaceholders } from '$lib/utils/i18n.utils';
 import type { SolTransactionUi } from '$sol/types/sol-transaction';
+import type { SolNetBalanceChange } from '$sol/types/sol-transaction-summary';
+import { isSolNetBalanceChangeSol } from '$sol/utils/sol-net-changes.utils';
+import { isTokenSpl } from '$sol/utils/spl.utils';
 import type { XrpTransactionUi } from '$xrp/types/xrp-transaction';
 import { isNullish, nonNullish, notEmptyString } from '@dfinity/utils';
 import type { Nullish } from '@dfinity/zod-schemas';
@@ -620,6 +624,33 @@ const toIcRow = ({
 	};
 };
 
+// Whether a change in a Solana transaction is the one the row of this token states: an SPL token's
+// by its mint, SOL's by naming none.
+const isSolRowChange = ({
+	change,
+	token
+}: {
+	change: SolNetBalanceChange;
+	token: Token;
+}): boolean =>
+	isTokenSpl(token) ? change.tokenAddress === token.address : isSolNetBalanceChangeSol(change);
+
+// What a transfer between the user's own accounts moved, for the row of the token it moved: that
+// token nets to zero, so its summary states the amount. Any other token the transaction changed,
+// such as SOL paid as rent for an account it opened, states its own net change.
+const solSelfTransferChange = ({
+	transaction: { summary },
+	token
+}: {
+	transaction: SolTransactionUi;
+	token: Token;
+}): SolNetBalanceChange | undefined =>
+	summary?.kind === 'self' &&
+	nonNullish(summary.spent) &&
+	isSolRowChange({ change: summary.spent, token })
+		? summary.spent
+		: undefined;
+
 const toSolanaRow = ({
 	transaction: tx,
 	token,
@@ -631,7 +662,21 @@ const toSolanaRow = ({
 	userAddress: Nullish<string>;
 	exportedAt: string;
 }): TransactionCsvRow => {
-	const type = normalizeType(tx.type);
+	// A record carries a single value, the amount its summary leads with: for a swap, the side
+	// spent. Each token the transaction moved has a row of its own, which states that token's own
+	// change, in its units, and goes the way that change went; a token it did not move, such as SOL
+	// that only paid the fee, states zero. A transfer between the user's own accounts nets to zero,
+	// so the row of the token it moved states the amount that moved. Only a record from before the
+	// summary has just its value.
+	const tokenChange = nonNullish(tx.summary)
+		? (solSelfTransferChange({ transaction: tx, token }) ??
+			(tx.netChanges ?? []).find((change) => isSolRowChange({ change, token })))
+		: undefined;
+
+	const delta = tokenChange?.delta ?? ZERO;
+	const value = isNullish(tx.summary) ? tx.value : absBigInt(delta);
+
+	const type = delta > ZERO ? 'receive' : delta < ZERO ? 'send' : normalizeType(tx.type);
 	const from = tx.fromOwner ?? tx.from;
 	const to = tx.toOwner ?? tx.to;
 	const direction: string =
@@ -659,8 +704,8 @@ const toSolanaRow = ({
 		status: tx.status ?? '',
 		from: from ?? '',
 		to: to ?? '',
-		amount: formatAmount({ value: tx.value, decimals: token.decimals }),
-		amount_raw: tx.value ?? undefined,
+		amount: formatAmount({ value, decimals: token.decimals }),
+		amount_raw: value ?? undefined,
 		fee: formatAmount({ value: tx.fee, decimals: SOL_NATIVE_DECIMALS }),
 		fee_raw: tx.fee ?? undefined,
 		fee_token: 'SOL',
@@ -929,6 +974,9 @@ const finalizeRow = ({
 	};
 };
 
+// The transaction a Solana record is, as the merged activity list keys it.
+const solTransactionKey = ({ signature, id }: SolTransactionUi): string => String(signature ?? id);
+
 export const buildTransactionRows = ({
 	transactions,
 	userAddresses,
@@ -946,6 +994,25 @@ export const buildTransactionRows = ({
 	exportedAt: Date;
 }): TransactionCsvRow[] => {
 	const exportedAtIso = exportedAt.toISOString();
+
+	// A Solana record with a summary keeps a fee only when the wallet paid it, and every row of its
+	// transaction carries that fee. It is charged once, whichever way each row goes: on the
+	// transaction's SOL row when it has one, where it adds up with the SOL it moved, otherwise on
+	// its first row.
+	const solFeeRows = transactions.reduce<Map<string, AllTransactionUiWithCmp>>((acc, entry) => {
+		if (entry.component !== 'solana' || isNullish(entry.transaction.summary)) {
+			return acc;
+		}
+
+		const key = solTransactionKey(entry.transaction);
+		const held = acc.get(key);
+
+		if (isNullish(held) || (isTokenSpl(held.token) && !isTokenSpl(entry.token))) {
+			acc.set(key, entry);
+		}
+
+		return acc;
+	}, new Map());
 
 	return transactions.map((entry) => {
 		let row: TransactionCsvRow;
@@ -1003,11 +1070,30 @@ export const buildTransactionRows = ({
 					userAddress: userAddresses.sol,
 					exportedAt: exportedAtIso
 				});
-				isSelfTransfer = addressesEqual({
-					a: entry.transaction.fromOwner ?? entry.transaction.from,
-					b: entry.transaction.toOwner ?? entry.transaction.to
-				});
+				// The summary says what the transaction was. A swap names no counterparty, so the record
+				// carries the wallet on both sides, which the addresses alone would read as a transfer
+				// to self. A transfer to self is a round trip only on the row of the token it moved: SOL
+				// it paid as rent did leave the wallet. Only a record from before the summary is judged
+				// by its addresses.
+				isSelfTransfer = nonNullish(entry.transaction.summary)
+					? nonNullish(
+							solSelfTransferChange({ transaction: entry.transaction, token: entry.token })
+						)
+					: addressesEqual({
+							a: entry.transaction.fromOwner ?? entry.transaction.from,
+							b: entry.transaction.toOwner ?? entry.transaction.to
+						});
 				isStandaloneRoundTrip = isSelfTransfer;
+
+				if (nonNullish(entry.transaction.summary)) {
+					userPaidFeeOverride =
+						solFeeRows.get(solTransactionKey(entry.transaction)) === entry &&
+						(entry.transaction.fee ?? ZERO) > ZERO;
+
+					if (!userPaidFeeOverride) {
+						row.fee_raw = undefined;
+					}
+				}
 				break;
 			case 'xrp':
 				row = toXrpRow({

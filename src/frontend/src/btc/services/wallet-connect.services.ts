@@ -3,7 +3,8 @@ import type { BtcAddress, OptionBtcAddress } from '$btc/types/address';
 import type {
 	WalletConnectBtcDecodedPsbt,
 	WalletConnectBtcDecodedPsbtInput,
-	WalletConnectBtcDecodedPsbtOutput
+	WalletConnectBtcDecodedPsbtOutput,
+	WalletConnectBtcPsbtOutputData
 } from '$btc/types/wallet-connect';
 import {
 	bitcoinSignedMessageHash,
@@ -36,10 +37,18 @@ import type { NetworkId } from '$lib/types/network';
 import type { ResultSuccess } from '$lib/types/utils';
 import type { OptionWalletConnectListener } from '$lib/types/wallet-connect';
 import { replacePlaceholders } from '$lib/utils/i18n.utils';
-import { fromNullable, isNullish, nonNullish } from '@dfinity/utils';
+import { fromNullable, isNullish, nonNullish, uint8ArrayToHexString } from '@dfinity/utils';
 import type { BitcoinDid } from '@icp-sdk/canisters/ckbtc';
 import type { WalletKitTypes } from '@reown/walletkit';
-import { address as btcAddressLib, networks, payments, Psbt, type Network } from 'bitcoinjs-lib';
+import {
+	address as btcAddressLib,
+	script as btcScript,
+	networks,
+	opcodes,
+	payments,
+	Psbt,
+	type Network
+} from 'bitcoinjs-lib';
 import { get } from 'svelte/store';
 
 type WalletConnectSignMessageParams = WalletConnectExecuteParams & {
@@ -319,6 +328,10 @@ const isAddressOfKey = ({
 	network: Network;
 }): boolean => payments.p2wpkh({ pubkey: Buffer.from(publicKey), network }).address === address;
 
+// `OP_1` followed by a push of a 32-byte witness program.
+const isP2trScript = (script: Uint8Array): boolean =>
+	script.length === 34 && script[0] === opcodes.OP_1 && script[1] === 32;
+
 const safeOutputAddress = ({
 	script,
 	network
@@ -326,11 +339,37 @@ const safeOutputAddress = ({
 	script: Uint8Array;
 	network: Network;
 }): string | undefined => {
+	// bitcoinjs-lib names a Taproot output through `payments.p2tr`, which throws without `initEccLib`,
+	// and the frontend has no ECC library. Encoding the witness program as an address needs none.
+	if (isP2trScript(script)) {
+		return btcAddressLib.toBech32(Buffer.from(script.subarray(2)), 1, network.bech32);
+	}
+
 	try {
 		return btcAddressLib.fromOutputScript(Buffer.from(script), network);
 	} catch (_: unknown) {
-		// Non-standard / unparsable scripts (e.g. OP_RETURN) have no address representation.
+		// Scripts with no address form, such as a bare public key or `OP_RETURN` data.
 	}
+};
+
+const PRINTABLE_ASCII = /^[\x20-\x7e]+$/;
+
+const opReturnData = (script: Uint8Array): WalletConnectBtcPsbtOutputData | undefined => {
+	if (script[0] !== opcodes.OP_RETURN) {
+		return;
+	}
+
+	const [, push, ...rest] = btcScript.decompile(Buffer.from(script)) ?? [];
+
+	if (nonNullish(push) && typeof push !== 'number' && rest.length === 0) {
+		const text = Buffer.from(push).toString('latin1');
+
+		if (PRINTABLE_ASCII.test(text)) {
+			return { text };
+		}
+	}
+
+	return { hex: uint8ArrayToHexString(script.subarray(1)) };
 };
 
 /**
@@ -450,7 +489,9 @@ const decodePsbtInput = ({
  *
  * Only values OISY can check are shown: an input spending one of the wallet's UTXOs (`walletUtxos`)
  * is priced from that set, any other input from the previous transaction its outpoint names, and
- * the decode is flagged `unverified` as soon as one input is established neither way.
+ * the decode is flagged `unverified` as soon as one input is established neither way. Each output is
+ * named by its address, or by the data an `OP_RETURN` output carries, and the decode is flagged
+ * `undescribed` as soon as one output is named neither way.
  * Throws if the PSBT is missing or cannot be parsed.
  */
 export const decodePsbt = ({
@@ -491,11 +532,18 @@ export const decodePsbt = ({
 	const inputs = decodedInputs.map(({ input }) => input);
 
 	const outputs: WalletConnectBtcDecodedPsbtOutput[] = parsed.txOutputs.map(
-		({ value, address: outputAddress, script }) => ({
-			address: outputAddress ?? safeOutputAddress({ script, network }),
-			value: BigInt(value)
-		})
+		({ value, address: outputAddress, script }) => {
+			const data = opReturnData(script);
+
+			return {
+				address: outputAddress ?? safeOutputAddress({ script, network }),
+				...(nonNullish(data) && { data }),
+				value: BigInt(value)
+			};
+		}
 	);
+
+	const undescribed = outputs.some(({ address, data }) => isNullish(address) && isNullish(data));
 
 	const totalSignedInputs = inputs.reduce(
 		(acc, { value, signedByWallet }) => (signedByWallet && nonNullish(value) ? acc + value : acc),
@@ -516,7 +564,8 @@ export const decodePsbt = ({
 		fee,
 		broadcast: broadcast ?? false,
 		ambiguous,
-		unverified
+		unverified,
+		undescribed
 	};
 };
 
@@ -627,7 +676,11 @@ export const signPsbt = ({
 					(_: unknown) => []
 				);
 
-				const { ambiguous, unverified } = decodePsbt({ request, address, walletUtxos });
+				const { ambiguous, unverified, undescribed } = decodePsbt({
+					request,
+					address,
+					walletUtxos
+				});
 
 				if (ambiguous) {
 					toastsError({
@@ -640,6 +693,14 @@ export const signPsbt = ({
 				if (unverified) {
 					toastsError({
 						msg: { text: get(i18n).wallet_connect.error.btc_psbt_input_unverified }
+					});
+					await listener.rejectRequest({ topic, id, error: UNEXPECTED_ERROR });
+					return { success: false };
+				}
+
+				if (undescribed) {
+					toastsError({
+						msg: { text: get(i18n).wallet_connect.error.btc_psbt_output_undescribed }
 					});
 					await listener.rejectRequest({ topic, id, error: UNEXPECTED_ERROR });
 					return { success: false };

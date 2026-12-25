@@ -7,13 +7,16 @@ import type {
 	BtcGetPendingTransactionsResult,
 	BtcGetSpendableUtxosResult,
 	CustomToken,
+	FrontendApiKeys,
 	IcrcToken,
-	SignOnramperWidgetUrlResult,
+	SignOnramperWidgetUrlV2Response,
+	SignOnramperWidgetUrlV2Result,
 	UserProfile
 } from '$declarations/backend/backend.did';
 import { BackendCanister } from '$lib/canisters/backend.canister';
 import {
 	BtcBroadcastTransactionCanisterError,
+	BtcSpendableUtxosRateLimitedError,
 	CanisterInternalError,
 	OnramperRateLimitedError,
 	OnramperSecretNotConfiguredError
@@ -735,7 +738,7 @@ describe('backend.canister', () => {
 			// Unlike the pending transactions, there is nothing to fall back on.
 			{
 				Err: { RateLimited: { max_calls: 15, window_ns: 60_000_000_000n, caller: mockPrincipal } },
-				error: new CanisterInternalError(
+				error: new BtcSpendableUtxosRateLimitedError(
 					'Rate limit exceeded. Maximum of 15 calls allowed every 60 seconds.'
 				)
 			}
@@ -746,7 +749,10 @@ describe('backend.canister', () => {
 				serviceOverride: service
 			});
 
-			await expect(btcGetSpendableUtxos(btcGetPendingTransactionParams)).rejects.toThrow(error);
+			const call = btcGetSpendableUtxos(btcGetPendingTransactionParams);
+
+			await expect(call).rejects.toThrow(error);
+			await expect(call).rejects.toBeInstanceOf(error.constructor);
 		});
 
 		it('should throw if btc_get_spendable_utxos throws', async () => {
@@ -848,63 +854,79 @@ describe('backend.canister', () => {
 		});
 	});
 
-	describe('signOnramperWidgetUrl', () => {
-		const signOnramperWidgetUrlParams = {
-			wallets: [{ cryptoId: 'btc' as const, wallet: 'bc1q-user' }],
-			networkWallets: [{ networkId: 'bitcoin' as const, wallet: 'bc1q-user' }],
-			walletAddressTags: [{ cryptoId: 'xrp' as const, tag: 'destination-tag' }]
+	describe('signOnramperWidgetUrlV2', () => {
+		const signOnramperWidgetUrlV2Params = {
+			params: { apiKey: 'pk_test_x', mode: 'buy,sell', onlyCryptos: 'btc,eth' },
+			networkWallets: [{ networkId: 'bitcoin' as const, wallet: 'bc1q-user' }]
 		};
 
-		it('should sign Onramper widget URL parameters', async () => {
-			const okResponse = {
-				signature: 'a'.repeat(64),
-				signed_query:
-					'networkWallets=bitcoin:bc1q-user&walletAddressTags=xrp:destination-tag&wallets=btc:bc1q-user'
+		it('should send the parameters and the network wallets as entries', async () => {
+			const okResponse: SignOnramperWidgetUrlV2Response = {
+				V2: { query: 'apiKey=pk_test_x&mode=buy%2Csell&sigV2=v2%3Aabc' }
 			};
-			const result: SignOnramperWidgetUrlResult = { Ok: okResponse };
+			const result: SignOnramperWidgetUrlV2Result = { Ok: okResponse };
 
-			service.sign_onramper_widget_url.mockResolvedValue(result);
+			service.sign_onramper_widget_url_v2.mockResolvedValue(result);
 
-			const { signOnramperWidgetUrl } = await createBackendCanister({
+			const { signOnramperWidgetUrlV2 } = await createBackendCanister({
 				serviceOverride: service
 			});
 
-			const res = await signOnramperWidgetUrl(signOnramperWidgetUrlParams);
+			const res = await signOnramperWidgetUrlV2(signOnramperWidgetUrlV2Params);
 
-			expect(service.sign_onramper_widget_url).toHaveBeenCalledExactlyOnceWith({
-				wallets: [{ key: 'btc', value: 'bc1q-user' }],
-				network_wallets: [{ key: 'bitcoin', value: 'bc1q-user' }],
-				wallet_address_tags: [{ key: 'xrp', value: 'destination-tag' }]
+			expect(service.sign_onramper_widget_url_v2).toHaveBeenCalledExactlyOnceWith({
+				params: [
+					{ key: 'apiKey', value: 'pk_test_x' },
+					{ key: 'mode', value: 'buy,sell' },
+					{ key: 'onlyCryptos', value: 'btc,eth' }
+				],
+				network_wallets: [{ key: 'bitcoin', value: 'bc1q-user' }]
 			});
 			expect(res).toStrictEqual(okResponse);
 		});
 
-		it('should throw an OnramperSecretNotConfiguredError if the signing secret is missing', async () => {
-			service.sign_onramper_widget_url.mockResolvedValue({
-				Err: { SecretNotConfigured: null }
-			});
+		it('should return the V1 signature while the backend holds no V2 key', async () => {
+			const okResponse: SignOnramperWidgetUrlV2Response = {
+				V1: { signature: 'a'.repeat(64), signed_query: 'networkWallets=bitcoin:bc1q-user' }
+			};
 
-			const { signOnramperWidgetUrl } = await createBackendCanister({
+			service.sign_onramper_widget_url_v2.mockResolvedValue({ Ok: okResponse });
+
+			const { signOnramperWidgetUrlV2 } = await createBackendCanister({
 				serviceOverride: service
 			});
 
-			await expect(signOnramperWidgetUrl(signOnramperWidgetUrlParams)).rejects.toThrow(
+			await expect(signOnramperWidgetUrlV2(signOnramperWidgetUrlV2Params)).resolves.toStrictEqual(
+				okResponse
+			);
+		});
+
+		it('should throw an OnramperSecretNotConfiguredError if no key or secret is set', async () => {
+			service.sign_onramper_widget_url_v2.mockResolvedValue({
+				Err: { NotConfigured: null }
+			});
+
+			const { signOnramperWidgetUrlV2 } = await createBackendCanister({
+				serviceOverride: service
+			});
+
+			await expect(signOnramperWidgetUrlV2(signOnramperWidgetUrlV2Params)).rejects.toThrow(
 				new OnramperSecretNotConfiguredError(
-					'OnRamper signing secret is not configured on the backend canister.'
+					'Neither an OnRamper signing key nor a signing secret is configured on the backend canister.'
 				)
 			);
 		});
 
 		it('should throw an OnramperRateLimitedError if the signing endpoint rate-limits', async () => {
-			service.sign_onramper_widget_url.mockResolvedValue({
+			service.sign_onramper_widget_url_v2.mockResolvedValue({
 				Err: { RateLimited: { max_calls: 30, window_ns: 60_000_000_000n, caller: mockPrincipal } }
 			});
 
-			const { signOnramperWidgetUrl } = await createBackendCanister({
+			const { signOnramperWidgetUrlV2 } = await createBackendCanister({
 				serviceOverride: service
 			});
 
-			await expect(signOnramperWidgetUrl(signOnramperWidgetUrlParams)).rejects.toThrow(
+			await expect(signOnramperWidgetUrlV2(signOnramperWidgetUrlV2Params)).rejects.toThrow(
 				new OnramperRateLimitedError(
 					'Rate limit exceeded. Maximum of 30 calls allowed every 60 seconds.'
 				)
@@ -1529,57 +1551,6 @@ describe('backend.canister', () => {
 		});
 	});
 
-	describe('getContact', () => {
-		it('should call get_contact service', async () => {
-			const [mockContact] = getMockContacts({ n: 1 });
-			const response = { Ok: mockContact };
-
-			service.get_contact.mockResolvedValue(response);
-
-			const { getContact } = await createBackendCanister({
-				serviceOverride: service
-			});
-
-			const res = await getContact(1n);
-
-			expect(service.get_contact).toHaveBeenCalledWith(1n);
-			expect(res).toEqual(mockContact);
-		});
-
-		it('should read the contact through the certified service', async () => {
-			const [mockContact] = getMockContacts({ n: 1 });
-			const queryService = mock<ActorSubclass<BackendService>>();
-			const certifiedService = mock<ActorSubclass<BackendService>>();
-
-			certifiedService.get_contact.mockResolvedValue({ Ok: mockContact });
-
-			const { getContact } = await createBackendCanister({
-				serviceOverride: queryService,
-				certifiedServiceOverride: certifiedService
-			});
-
-			await expect(getContact(1n)).resolves.toEqual(mockContact);
-
-			expect(certifiedService.get_contact).toHaveBeenCalledExactlyOnceWith(1n);
-			expect(queryService.get_contact).not.toHaveBeenCalled();
-		});
-
-		it('should throw an error if get_contact throws', async () => {
-			service.get_contact.mockImplementation(async () => {
-				await Promise.resolve();
-				throw mockResponseError;
-			});
-
-			const { getContact } = await createBackendCanister({
-				serviceOverride: service
-			});
-
-			const res = getContact(1n);
-
-			await expect(res).rejects.toThrow(mockResponseError);
-		});
-	});
-
 	describe('getContactsPage', () => {
 		it('should read the first page through the certified service', async () => {
 			const mockContacts = getMockContacts({ n: 4 });
@@ -2177,6 +2148,148 @@ describe('backend.canister', () => {
 			const { getExchangeRates } = await createBackendCanister({ serviceOverride: service });
 
 			await expect(getExchangeRates()).rejects.toThrow(mockResponseError);
+		});
+	});
+
+	describe('getFrontendApiKeys', () => {
+		const keys: FrontendApiKeys = {
+			etherscan_api_key: ['ETHERSCANKEY'],
+			coingecko_api_key: ['COINGECKOKEY']
+		};
+		const params = { iiDelegationChain: mockIIDelegationChain };
+
+		it('should send the delegation chain and return the keys the backend holds', async () => {
+			service.get_frontend_api_keys.mockResolvedValue({ Ok: keys });
+
+			const { getFrontendApiKeys } = await createBackendCanister({ serviceOverride: service });
+
+			const result = await getFrontendApiKeys(params);
+
+			expect(result).toEqual(keys);
+			expect(service.get_frontend_api_keys).toHaveBeenCalledExactlyOnceWith({
+				ii_delegation_chain: mockIIDelegationChain
+			});
+		});
+
+		it('should throw when the backend refuses the delegation chain', async () => {
+			service.get_frontend_api_keys.mockResolvedValue({
+				Err: { InvalidDelegationChain: { msg: 'II delegation chain is required' } }
+			});
+
+			const { getFrontendApiKeys } = await createBackendCanister({ serviceOverride: service });
+
+			await expect(getFrontendApiKeys(params)).rejects.toThrow(
+				'II delegation chain verification failed: II delegation chain is required'
+			);
+		});
+
+		it('should throw an error if the service throws', async () => {
+			service.get_frontend_api_keys.mockImplementation(async () => {
+				await Promise.resolve();
+				throw mockResponseError;
+			});
+
+			const { getFrontendApiKeys } = await createBackendCanister({ serviceOverride: service });
+
+			await expect(getFrontendApiKeys(params)).rejects.toThrow(mockResponseError);
+		});
+	});
+
+	describe('getPersonalNotesEncryptedVetkey', () => {
+		const params = {
+			transportPublicKey: new Uint8Array([1, 2, 3]),
+			iiDelegationChain: mockIIDelegationChain
+		};
+
+		it('should send the transport key with the delegation chain and return the vetKey', async () => {
+			service.get_personal_notes_encrypted_vetkey.mockResolvedValue({ Ok: new Uint8Array([7]) });
+
+			const { getPersonalNotesEncryptedVetkey } = await createBackendCanister({
+				serviceOverride: service
+			});
+
+			const result = await getPersonalNotesEncryptedVetkey(params);
+
+			expect(result).toEqual(new Uint8Array([7]));
+			expect(service.get_personal_notes_encrypted_vetkey).toHaveBeenCalledExactlyOnceWith(
+				params.transportPublicKey,
+				mockIIDelegationChain
+			);
+		});
+
+		it('should throw when the backend refuses the delegation chain', async () => {
+			service.get_personal_notes_encrypted_vetkey.mockResolvedValue({
+				Err: { InvalidDelegationChain: { msg: 'II delegation chain is required' } }
+			});
+
+			const { getPersonalNotesEncryptedVetkey } = await createBackendCanister({
+				serviceOverride: service
+			});
+
+			await expect(getPersonalNotesEncryptedVetkey(params)).rejects.toThrow(
+				'II delegation chain verification failed: II delegation chain is required'
+			);
+		});
+	});
+
+	describe('getTipEncryptedVetkey', () => {
+		const params = {
+			transportPublicKey: new Uint8Array([1, 2, 3]),
+			iiDelegationChain: mockIIDelegationChain
+		};
+
+		it('should send the transport key with the delegation chain and return the vetKey', async () => {
+			service.get_tip_encrypted_vetkey.mockResolvedValue({ Ok: new Uint8Array([7]) });
+
+			const { getTipEncryptedVetkey } = await createBackendCanister({ serviceOverride: service });
+
+			const result = await getTipEncryptedVetkey(params);
+
+			expect(result).toEqual(new Uint8Array([7]));
+			expect(service.get_tip_encrypted_vetkey).toHaveBeenCalledExactlyOnceWith(
+				params.transportPublicKey,
+				mockIIDelegationChain
+			);
+		});
+
+		it('should throw the refusal when the backend refuses the delegation chain', async () => {
+			const refusal = { InvalidDelegationChain: { msg: 'II delegation chain is required' } };
+			service.get_tip_encrypted_vetkey.mockResolvedValue({ Err: refusal });
+
+			const { getTipEncryptedVetkey } = await createBackendCanister({ serviceOverride: service });
+
+			await expect(getTipEncryptedVetkey(params)).rejects.toEqual(refusal);
+		});
+	});
+
+	describe('createTip', () => {
+		const request = {
+			tip_id: 'tip-id',
+			ledger_canister_id: Principal.fromText('mxzaz-hqaaa-aaaar-qaada-cai'),
+			amount: 500_000n,
+			expires_at_ns: 1_000_000n,
+			message: toNullable<string>(),
+			claim_code_hash: new Uint8Array(32),
+			ii_delegation_chain: mockIIDelegationChain
+		};
+
+		it('should send the request with the delegation chain', async () => {
+			service.create_tip.mockResolvedValue({ Ok: null });
+
+			const { createTip } = await createBackendCanister({ serviceOverride: service });
+
+			await createTip(request);
+
+			expect(service.create_tip).toHaveBeenCalledExactlyOnceWith(request);
+		});
+
+		it('should throw the refusal when the backend refuses the delegation chain', async () => {
+			const refusal = { InvalidDelegationChain: { msg: 'II delegation chain is required' } };
+			service.create_tip.mockResolvedValue({ Err: refusal });
+
+			const { createTip } = await createBackendCanister({ serviceOverride: service });
+
+			await expect(createTip(request)).rejects.toEqual(refusal);
 		});
 	});
 

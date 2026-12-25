@@ -1,12 +1,16 @@
 mod active_user_transactions;
 mod agreements;
 mod api_doc;
+mod argument_size;
 mod bitcoin;
+mod bitcoin_utxo_reads;
 mod canister_status;
 mod config;
 mod contacts;
 mod custom_token;
 mod exchange;
+mod frontend_api_keys;
+mod inspect_message;
 mod onramper;
 mod personal_note_shares;
 mod personal_notes;

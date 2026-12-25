@@ -3,8 +3,11 @@ import { NANO_SECONDS_IN_MILLISECOND, NANO_SECONDS_IN_SECOND } from '$lib/consta
 import en from '$lib/i18n/en.json';
 import { CHAIN_FUSION_EXTERNAL_REF_KEYS } from '$lib/types/chain-fusion-swap';
 import { LIFI_EXTERNAL_REF_KEYS } from '$lib/types/lifi';
+import { ONESEC_EXTERNAL_REF_KEYS } from '$lib/types/onesec-swap';
+import { RIFT_EXTERNAL_REF_KEYS } from '$lib/types/rift';
 import { formatNanosecondsToShortRelativeTime } from '$lib/utils/format.utils';
 import {
+	mockActiveUserTransaction,
 	mockChainFusionActiveUserTransaction,
 	mockCyclesMintActiveUserTransaction,
 	mockCyclesTopUpActiveUserTransaction,
@@ -12,6 +15,7 @@ import {
 	mockLiquidiumActiveUserTransaction,
 	mockNearIntentsActiveUserTransaction,
 	mockOisyTradeActiveUserTransaction,
+	mockRiftActiveUserTransaction,
 	mockVeloraActiveUserTransaction,
 	mockXrpActiveUserTransaction,
 	mockXrpData
@@ -82,6 +86,58 @@ describe('ActiveUserTransactionItem', () => {
 		});
 	});
 
+	describe('Rift rows', () => {
+		const renderItem = (tx: typeof mockRiftActiveUserTransaction) =>
+			render(ActiveUserTransactionItem, {
+				props: { tx, isUnseen: false, dismissing: false, onDismiss: vi.fn() }
+			});
+
+		const settled = ({
+			status,
+			riftStatus,
+			amountOut
+		}: {
+			status: typeof mockRiftActiveUserTransaction.status;
+			riftStatus: string;
+			amountOut: string;
+		}) => ({
+			...mockRiftActiveUserTransaction,
+			status,
+			external_refs: [
+				...mockRiftActiveUserTransaction.external_refs,
+				{ key: RIFT_EXTERNAL_REF_KEYS.STATUS, value: riftStatus },
+				{ key: RIFT_EXTERNAL_REF_KEYS.AMOUNT_OUT, value: amountOut }
+			]
+		});
+
+		// The provider entry is unconditional, so a row keeps its name with `RIFT_SWAP_ENABLED` off.
+		it('renders as a swap with the provider and the cross-chain networks', () => {
+			const { container } = renderItem(mockRiftActiveUserTransaction);
+
+			expect(screen.getByText(`${en.swap.text.swap} 0.002 BTC → USDC`)).toBeInTheDocument();
+			expect(container).toHaveTextContent('Bitcoin → Ethereum');
+			expect(container).toHaveTextContent('Rift');
+		});
+
+		it('shows the amount delivered once the order is', () => {
+			renderItem(
+				settled({ status: { Succeeded: null }, riftStatus: 'delivered', amountOut: '121.475958' })
+			);
+
+			expect(
+				screen.getByText(`${en.swap.text.swap} 0.002 BTC → 121.475958 USDC`)
+			).toBeInTheDocument();
+		});
+
+		it('shows the BTC refunded once the order is', () => {
+			renderItem(
+				settled({ status: { Failed: null }, riftStatus: 'refunded', amountOut: '0.00195' })
+			);
+
+			expect(screen.getByText(`${en.swap.text.swap} 0.002 BTC → 0.00195 BTC`)).toBeInTheDocument();
+		});
+	});
+
 	// A ck conversion joins the swap union and reuses the shared display refs, so it
 	// needs no row layout of its own.
 	it('renders Chain Fusion rows as a swap with the provider and the cross-chain networks', () => {
@@ -118,6 +174,31 @@ describe('ActiveUserTransactionItem', () => {
 		});
 
 		expect(screen.getByText(`${en.swap.text.swap} 1 ckETH → 0.9921 ETH`)).toBeInTheDocument();
+	});
+
+	// The provider entry is unconditional, so a row keeps its name with `ONESEC_SWAP_ENABLED` off.
+	it('renders 1Sec rows as a swap with the provider and the cross-chain networks', () => {
+		const { container } = render(ActiveUserTransactionItem, {
+			props: {
+				tx: {
+					...mockActiveUserTransaction,
+					external_refs: [
+						{ key: ONESEC_EXTERNAL_REF_KEYS.AMOUNT, value: '1' },
+						{ key: ONESEC_EXTERNAL_REF_KEYS.SOURCE_TOKEN_SYMBOL, value: 'USDC' },
+						{ key: ONESEC_EXTERNAL_REF_KEYS.SOURCE_NETWORK_SYMBOL, value: 'Internet Computer' },
+						{ key: ONESEC_EXTERNAL_REF_KEYS.DESTINATION_TOKEN_SYMBOL, value: 'USDC' },
+						{ key: ONESEC_EXTERNAL_REF_KEYS.DESTINATION_NETWORK_SYMBOL, value: 'Ethereum' }
+					]
+				},
+				isUnseen: false,
+				dismissing: false,
+				onDismiss: vi.fn()
+			}
+		});
+
+		expect(screen.getByText(`${en.swap.text.swap} 1 USDC → USDC`)).toBeInTheDocument();
+		expect(container).toHaveTextContent('Internet Computer → Ethereum');
+		expect(container).toHaveTextContent('1Sec');
 	});
 
 	// A fifth swap provider renders through the shared layout for free, because its

@@ -777,7 +777,7 @@ fn test_get_agreement_history_returns_error_for_missing_profile() {
     let caller = Principal::from_text(CALLER).unwrap();
 
     let result = pic_setup
-        .update::<Result<Vec<AgreementHistoryEntry>, GetAgreementHistoryError>>(
+        .query::<Result<Vec<AgreementHistoryEntry>, GetAgreementHistoryError>>(
             caller,
             "get_user_agreement_history",
             (),
@@ -798,7 +798,7 @@ fn test_get_agreement_history_returns_empty_for_new_user() {
         .expect("Signups should be open");
 
     let history = pic_setup
-        .update::<Result<Vec<AgreementHistoryEntry>, GetAgreementHistoryError>>(
+        .query::<Result<Vec<AgreementHistoryEntry>, GetAgreementHistoryError>>(
             caller,
             "get_user_agreement_history",
             (),
@@ -839,7 +839,7 @@ fn test_agreement_history_records_single_acceptance() {
         .unwrap();
 
     let history = pic_setup
-        .update::<Result<Vec<AgreementHistoryEntry>, GetAgreementHistoryError>>(
+        .query::<Result<Vec<AgreementHistoryEntry>, GetAgreementHistoryError>>(
             caller,
             "get_user_agreement_history",
             (),
@@ -889,7 +889,7 @@ fn test_agreement_history_records_multiple_agreements_at_once() {
         .unwrap();
 
     let history = pic_setup
-        .update::<Result<Vec<AgreementHistoryEntry>, GetAgreementHistoryError>>(
+        .query::<Result<Vec<AgreementHistoryEntry>, GetAgreementHistoryError>>(
             caller,
             "get_user_agreement_history",
             (),
@@ -940,7 +940,7 @@ fn test_agreement_history_accumulates_across_updates() {
         .unwrap();
 
     let history = pic_setup
-        .update::<Result<Vec<AgreementHistoryEntry>, GetAgreementHistoryError>>(
+        .query::<Result<Vec<AgreementHistoryEntry>, GetAgreementHistoryError>>(
             caller,
             "get_user_agreement_history",
             (),
@@ -1020,7 +1020,7 @@ fn test_agreement_history_records_only_changed_agreements() {
         .unwrap();
 
     let history = pic_setup
-        .update::<Result<Vec<AgreementHistoryEntry>, GetAgreementHistoryError>>(
+        .query::<Result<Vec<AgreementHistoryEntry>, GetAgreementHistoryError>>(
             caller,
             "get_user_agreement_history",
             (),
@@ -1104,7 +1104,7 @@ fn test_agreement_history_refuses_changes_past_the_limit() {
     };
     let history = || {
         pic_setup
-            .update::<Result<Vec<AgreementHistoryEntry>, GetAgreementHistoryError>>(
+            .query::<Result<Vec<AgreementHistoryEntry>, GetAgreementHistoryError>>(
                 caller,
                 "get_user_agreement_history",
                 (),
@@ -1154,7 +1154,7 @@ fn test_agreement_history_not_recorded_when_no_change() {
         .unwrap();
 
     let history = pic_setup
-        .update::<Result<Vec<AgreementHistoryEntry>, GetAgreementHistoryError>>(
+        .query::<Result<Vec<AgreementHistoryEntry>, GetAgreementHistoryError>>(
             caller,
             "get_user_agreement_history",
             (),
@@ -1355,7 +1355,7 @@ fn test_provider_agreement_history_recorded() {
         .unwrap();
 
     let history = pic_setup
-        .update::<Result<Vec<AgreementHistoryEntry>, GetAgreementHistoryError>>(
+        .query::<Result<Vec<AgreementHistoryEntry>, GetAgreementHistoryError>>(
             caller,
             "get_user_agreement_history",
             (),
@@ -1442,7 +1442,7 @@ fn test_provider_and_internal_agreements_coexist() {
 
     // History should have both types
     let history = pic_setup
-        .update::<Result<Vec<AgreementHistoryEntry>, GetAgreementHistoryError>>(
+        .query::<Result<Vec<AgreementHistoryEntry>, GetAgreementHistoryError>>(
             caller,
             "get_user_agreement_history",
             (),

@@ -17,6 +17,7 @@ import {
 import { infuraProviders } from '$eth/providers/infura.providers';
 import { approve as approveToken } from '$eth/services/approve.services';
 import { createPermit } from '$eth/services/eip2612-permit.services';
+import { isErc20ScaledUiAmountToken } from '$eth/services/erc20-scaled-ui-amount.services';
 import { loadCustomTokens as loadCustomErc20Tokens } from '$eth/services/erc20.services';
 import { send as sendEvm } from '$eth/services/send.services';
 import { swap as sendEvmSwap } from '$eth/services/swap.services';
@@ -87,6 +88,7 @@ import { exchangeStore } from '$lib/stores/exchange.store';
 import { kongSwapTokensStore } from '$lib/stores/kong-swap-tokens.store';
 import type { ICPSwapAmountReply } from '$lib/types/api';
 import {
+	IcpSwapPoolPausedError,
 	SwapAmountTooLowError,
 	SwapViaIntermediateTokenError,
 	VeloraSwapRejectedError
@@ -131,11 +133,7 @@ import { mockNearIntentsQuoteResponse } from '$tests/mocks/near-intents.mock';
 import { mockSolSignature } from '$tests/mocks/sol-signatures.mock';
 import { mockSolAddress } from '$tests/mocks/sol.mock';
 import { mockValidSplToken } from '$tests/mocks/spl-tokens.mock';
-import {
-	mockVeloraCrossChainSwapResponse,
-	mockVeloraDeltaPrice,
-	mockVeloraOptimalRate
-} from '$tests/mocks/velora.mock';
+import { mockVeloraDeltaPrice, mockVeloraOptimalRate } from '$tests/mocks/velora.mock';
 import { mockXrpAddress } from '$tests/mocks/xrp.mock';
 import { sendXrp } from '$xrp/services/xrp-send.services';
 import { XrpNetworks } from '$xrp/types/network';
@@ -154,7 +152,13 @@ import {
 	type OptimalRate
 } from '@velora-dex/sdk';
 import { Interface } from 'ethers/abi';
+import { concat, toBeHex, zeroPadValue } from 'ethers/utils';
 import { get, readable } from 'svelte/store';
+
+vi.mock('$eth/services/erc20-scaled-ui-amount.services', async (importOriginal) => ({
+	...(await importOriginal()),
+	isErc20ScaledUiAmountToken: vi.fn(() => Promise.resolve(false))
+}));
 
 vi.mock('$icp/services/icrc.services', async (importOriginal) => ({
 	...(await importOriginal<object>()),
@@ -614,6 +618,50 @@ describe('swap.services', () => {
 
 			expect(result).toHaveLength(1);
 			expect(result[0].provider).toBe(SwapProvider.KONG_SWAP);
+		});
+
+		describe('with a paused ICPSwap pool', () => {
+			const fetchParams = {
+				identity: mockIdentity,
+				sourceToken,
+				destinationToken,
+				amount,
+				tokens: mockTokens,
+				slippage,
+				isSourceTokenIcrc2: true,
+				userEthAddress: mockEthAddress,
+				userSolAddress: undefined,
+				userBtcAddress: undefined,
+				userXrpAddress: undefined
+			};
+
+			beforeEach(() => {
+				vi.mocked(icpSwapBackend.icpSwapAmounts).mockRejectedValue(new IcpSwapPoolPausedError());
+			});
+
+			it('should keep the other offers', async () => {
+				const kongSwapResponse = { receive_amount: 950n, slippage: 0.5 } as SwapAmountsReply;
+				vi.mocked(kongBackendApi.kongSwapAmounts).mockResolvedValue(kongSwapResponse);
+
+				const result = await fetchSwapAmounts(fetchParams);
+
+				expect(result).toHaveLength(1);
+				expect(result[0].provider).toBe(SwapProvider.KONG_SWAP);
+			});
+
+			it('should name the pause when nothing else is offered', async () => {
+				vi.mocked(kongBackendApi.kongSwapAmounts).mockRejectedValue(new Error('No pool'));
+
+				await expect(fetchSwapAmounts(fetchParams)).rejects.toBeInstanceOf(IcpSwapPoolPausedError);
+			});
+
+			it('should not name the pause for a source without ICRC-2, which ICPSwap never offers', async () => {
+				vi.mocked(kongBackendApi.kongSwapAmounts).mockRejectedValue(new Error('No pool'));
+
+				await expect(
+					fetchSwapAmounts({ ...fetchParams, isSourceTokenIcrc2: false })
+				).resolves.toEqual([]);
+			});
 		});
 
 		it('should filter out providers with receiveAmount = 0', async () => {
@@ -2539,6 +2587,49 @@ describe('swap.services', () => {
 			expect(mockDeltaContractPostDeltaOrder).not.toHaveBeenCalled();
 		});
 
+		it('refuses a destination on another network before approving anything', async () => {
+			const { route } = mockSwapDetails;
+
+			await expect(
+				fetchVeloraDeltaSwap({
+					identity: mockIdentity,
+					progress: mockProgress,
+					sourceToken: mockSourceToken,
+					destinationToken: { ...mockDestinationToken, network: BASE_NETWORK },
+					swapAmount: mockSwapAmount,
+					sourceNetwork: mockSourceNetwork,
+					receiveAmount: mockReceiveAmount,
+					slippageValue: mockSlippageValue,
+					userAddress: mockUserAddress,
+					gas: BigInt(mockGas),
+					isGasless: true,
+					maxFeePerGas: BigInt(mockMaxFeePerGas),
+					maxPriorityFeePerGas: BigInt(mockMaxPriorityFeePerGas),
+					swapDetails: {
+						...mockSwapDetails,
+						route: {
+							...route,
+							destination: {
+								...route.destination,
+								output: {
+									...route.destination.output,
+									token: {
+										chainId: Number(BASE_NETWORK.chainId),
+										address: mockDestinationToken.address
+									}
+								}
+							}
+						}
+					}
+				})
+			).rejects.toThrow('Velora swap rejected: the swap goes to another network');
+
+			expect(approveToken).not.toHaveBeenCalled();
+			expect(createPermit).not.toHaveBeenCalled();
+			expect(mockDeltaContractBuildDeltaOrder).not.toHaveBeenCalled();
+			expect(mockDeltaContractPostDeltaOrder).not.toHaveBeenCalled();
+		});
+
 		it('registers an active user transaction and leaves settlement to the poller', async () => {
 			await fetchVeloraDeltaSwap({
 				identity: mockIdentity,
@@ -2862,7 +2953,9 @@ describe('swap.services', () => {
 				{ case: 'pays another beneficiary', order: { beneficiary: mockEthAddress2 } },
 				{ case: 'belongs to another owner', order: { owner: mockEthAddress2 } },
 				{ case: 'sells another amount', order: { srcAmount: '1' } },
-				{ case: 'carries a permit OISY did not sign', order: { permit: '0xpermitdata' } }
+				{ case: 'carries a permit OISY did not sign', order: { permit: '0xpermitdata' } },
+				// The mock quote names a 0.25% partner fee; the order may still carry none.
+				{ case: 'takes the partner fee the quote names', order: { partnerAndFee: `${512n | 25n}` } }
 			])('refuses to sign an order that $case', async ({ order }) => {
 				mockDeltaContractBuildDeltaOrder.mockResolvedValue(mockBuiltDeltaOrder(order));
 
@@ -2913,16 +3006,40 @@ describe('swap.services', () => {
 
 		const mockAugustusAddress = VELORA_AUGUSTUS_ADDRESSES[ETHEREUM_NETWORK.id];
 
+		const mockWbtc = '0x2260fac5e5542a773aa44fbcfedf7c193bc2c599';
+		const mockOtherToken = '0x1111111111111111111111111111111111111111';
+
 		const augustus = new Interface(VELORA_AUGUSTUS_SELL_ABI);
+
+		// `UniswapV3Utils`: a 96-byte entry per pool, `token0` with the top bit set when the pool sells
+		// it, then `token1` and the fee.
+		const uniswapV3Pool = ({
+			tokenIn,
+			tokenOut
+		}: {
+			tokenIn: string;
+			tokenOut: string;
+		}): string => {
+			const sellsToken0 = BigInt(tokenIn) < BigInt(tokenOut);
+			const [token0, token1] = sellsToken0 ? [tokenIn, tokenOut] : [tokenOut, tokenIn];
+
+			return concat([
+				toBeHex((sellsToken0 ? 1n << 255n : ZERO) | BigInt(token0), 32),
+				zeroPadValue(token1, 32),
+				toBeHex(100n, 32)
+			]);
+		};
 
 		// The transaction Velora builds for the mock quote at the default 0.5% slippage: the quoted
 		// 900000000 less the slippage, paid to the caller through a zero beneficiary, with the surplus
 		// cap (`AugustusFees.IS_CAP_SURPLUS_MASK`) as its only fee flag.
 		const mockTransaction = ({
 			sale,
+			partnerAndFee = 1n << 92n,
 			...transaction
 		}: {
 			sale?: Record<string, unknown>;
+			partnerAndFee?: bigint;
 			to?: string;
 			chainId?: number;
 			value?: string;
@@ -2941,10 +3058,13 @@ describe('swap.services', () => {
 					quotedAmount: 900000000n,
 					metadata: `0x${'00'.repeat(32)}`,
 					beneficiary: ZERO_ETH_ADDRESS,
-					pools: '0x',
+					pools: uniswapV3Pool({
+						tokenIn: mockSourceToken.address,
+						tokenOut: mockDestinationToken.address
+					}),
 					...sale
 				},
-				1n << 92n,
+				partnerAndFee,
 				'0x'
 			]),
 			...transaction
@@ -2999,6 +3119,8 @@ describe('swap.services', () => {
 			);
 			mockSwapGetSpender.mockResolvedValue('0xTokenTransferProxy');
 			mockSwapBuildTx.mockResolvedValue(mockTransaction());
+			// A test selling the network coin sets it to false; the other tests sell a token.
+			vi.mocked(ethUtils.isNotDefaultEthereumToken).mockReturnValue(true);
 			vi.mocked(geSwapEthTokenAddress).mockImplementation(({ address }) => address);
 			vi.mocked(sendEvmSwap).mockResolvedValue({ hash: mockTxHash, nonce: mockTxNonce });
 			vi.mocked(activeUserTransactionsServices.createActiveUserTransaction).mockResolvedValue(
@@ -3110,7 +3232,9 @@ describe('swap.services', () => {
 				isGasless: false
 			});
 
-			expect(mockSwapBuildTx).toHaveBeenCalledWith(expect.objectContaining({ slippage: 29 }));
+			expect(mockSwapBuildTx).toHaveBeenCalledWith(expect.objectContaining({ slippage: 29 }), {
+				ignoreChecks: true
+			});
 		});
 
 		it('registers an active user transaction carrying the tx hash, nonce and chain id', async () => {
@@ -3279,12 +3403,62 @@ describe('swap.services', () => {
 				{
 					case: 'measures the surplus from less than the quote',
 					transaction: { sale: { quotedAmount: 899999999n } }
+				},
+				{
+					// The mock quote names a 0.25% partner fee; the transaction may still carry none.
+					case: 'takes the partner fee the quote names',
+					transaction: { partnerAndFee: (1n << 92n) | 25n }
+				},
+				{
+					case: 'takes another token through its pools',
+					transaction: {
+						sale: {
+							pools: concat([
+								uniswapV3Pool({ tokenIn: mockWbtc, tokenOut: mockOtherToken }),
+								uniswapV3Pool({ tokenIn: mockOtherToken, tokenOut: mockDestinationToken.address })
+							])
+						}
+					}
 				}
-			])('refuses to send a transaction that $case', async ({ transaction }) => {
-				mockSwapBuildTx.mockResolvedValue(mockTransaction(transaction));
+			])(
+				'refuses a transaction that $case before approving or sending anything',
+				async ({ transaction }) => {
+					mockSwapBuildTx.mockResolvedValue(mockTransaction(transaction));
 
-				await expect(fetchVeloraMarketSwap(params)).rejects.toThrow(VeloraSwapRejectedError);
+					await expect(fetchVeloraMarketSwap(params)).rejects.toThrow(VeloraSwapRejectedError);
 
+					expect(approveToken).not.toHaveBeenCalled();
+					expect(sendEvmSwap).not.toHaveBeenCalled();
+				}
+			);
+
+			it('builds the transaction without Velora checks and checks it before approving', async () => {
+				const steps: string[] = [];
+				mockSwapBuildTx.mockImplementationOnce(() => {
+					steps.push('build');
+
+					return Promise.resolve(mockTransaction());
+				});
+				vi.mocked(approveToken).mockImplementationOnce(() => {
+					steps.push('approve');
+
+					return Promise.resolve({ transactionNeededApproval: true, nonce: 0 });
+				});
+
+				await fetchVeloraMarketSwap(params);
+
+				expect(mockSwapBuildTx).toHaveBeenCalledExactlyOnceWith(expect.anything(), {
+					ignoreChecks: true
+				});
+				expect(steps).toEqual(['build', 'approve']);
+			});
+
+			it('approves nothing when Velora answers with an error', async () => {
+				mockSwapBuildTx.mockRejectedValue(new Error('Velora unavailable'));
+
+				await expect(fetchVeloraMarketSwap(params)).rejects.toThrow('Velora unavailable');
+
+				expect(approveToken).not.toHaveBeenCalled();
 				expect(sendEvmSwap).not.toHaveBeenCalled();
 			});
 
@@ -3295,6 +3469,7 @@ describe('swap.services', () => {
 					'Slippage exceeded. Velora returned 895499999, expected at least 895500000.'
 				);
 
+				expect(approveToken).not.toHaveBeenCalled();
 				expect(sendEvmSwap).not.toHaveBeenCalled();
 			});
 
@@ -3882,7 +4057,7 @@ describe('swap.services', () => {
 			...mockValidErc20Token,
 			symbol: 'DST',
 			decimals: 6,
-			network: { ...mockValidErc20Token.network, chainId: 137n },
+			network: { ...mockValidErc20Token.network, chainId: 1n },
 			address: '0xDestAddress',
 			id: parseTokenId('2')
 		};
@@ -3908,6 +4083,7 @@ describe('swap.services', () => {
 		afterEach(() => {
 			mockGetQuote.mockReset();
 			exchangeStore.reset();
+			vi.mocked(isErc20ScaledUiAmountToken).mockResolvedValue(false);
 		});
 
 		it('reports Velora pricing after eligibility checks and before requesting the quote', async () => {
@@ -3949,6 +4125,32 @@ describe('swap.services', () => {
 			expect(onProviderParticipating).not.toHaveBeenCalled();
 			expect(mockGetQuote).toHaveBeenCalledOnce();
 		});
+
+		it.each(['source', 'destination'])(
+			'gives no offer, nor takes part in pricing, when the %s is an ERC-20 with a scaled UI amount',
+			async (side) => {
+				const onProviderParticipating = vi.fn();
+				const scaledToken = side === 'source' ? sourceToken : destinationToken;
+
+				vi.mocked(isErc20ScaledUiAmountToken).mockImplementation((token) =>
+					Promise.resolve(token === scaledToken)
+				);
+
+				await expect(
+					fetchVeloraSwapAmount({
+						sourceToken,
+						destinationToken,
+						amount,
+						userAddress,
+						slippage,
+						onProviderParticipating
+					})
+				).resolves.toBeUndefined();
+
+				expect(mockGetQuote).not.toHaveBeenCalled();
+				expect(onProviderParticipating).not.toHaveBeenCalled();
+			}
+		);
 
 		it('returns undefined without calling the SDK when userAddress is nullish', async () => {
 			const result = await fetchVeloraSwapAmount({
@@ -4049,24 +4251,24 @@ describe('swap.services', () => {
 			});
 		});
 
-		it('should track a cross-chain delta swap', async () => {
-			mockGetQuote.mockResolvedValue(mockVeloraCrossChainSwapResponse);
+		it('returns undefined without calling the SDK when the destination is on another network', async () => {
+			const onProviderParticipating = vi.fn();
 
-			await fetchVeloraSwapAmount({
+			const result = await fetchVeloraSwapAmount({
 				sourceToken,
-				destinationToken,
+				destinationToken: {
+					...destinationToken,
+					network: { ...destinationToken.network, chainId: 137n }
+				},
 				amount,
 				userAddress,
-				slippage
+				slippage,
+				onProviderParticipating
 			});
 
-			expect(trackEvent).toHaveBeenCalledWith({
-				name: PLAUSIBLE_EVENTS.SWAP_OFFER,
-				metadata: expect.objectContaining({
-					event_type: 'delta',
-					result_status: 'success'
-				})
-			});
+			expect(result).toBeUndefined();
+			expect(constructSimpleSDK).not.toHaveBeenCalled();
+			expect(onProviderParticipating).not.toHaveBeenCalled();
 		});
 
 		describe('quote mode by source token type', () => {

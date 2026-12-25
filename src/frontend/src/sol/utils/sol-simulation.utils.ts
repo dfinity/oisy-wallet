@@ -437,6 +437,50 @@ export const solSimulationReassignsWallet = ({
 	);
 
 /**
+ * Whether the run pays into a token account of the user's that someone else can close.
+ *
+ * A close authority can close the account once it holds nothing, and the address can then be opened
+ * again for another owner. A transfer names the account it pays into, never that account's owner, so
+ * between the review and the transaction running, the account the review read as the user's can
+ * become somebody else's, and the same message then pays them. Nothing the review shows would differ,
+ * since the run read the account as it stood. A wrapped SOL account can even be closed while it holds
+ * a balance, so what the account holds does not matter here, and a payment counts whether it raises
+ * the account's tokens or its SOL.
+ *
+ * Only an account that existed before the run counts: one the message opens cannot be closed before
+ * it exists. One whose close authority is the wallet answers to the user alone.
+ */
+export const solPaysAccountOthersCanClose = ({
+	preAccounts,
+	postAccounts,
+	userAddress
+}: {
+	preAccounts: readonly SolanaParsedAccountInfo[];
+	postAccounts: readonly SolanaParsedAccountInfo[];
+	userAddress: SolAddress;
+}): boolean =>
+	preAccounts.some((preAccount, index) => {
+		const before = parseAccountState(preAccount);
+		const pre = before?.token;
+
+		if (isNullish(before) || isNullish(pre) || pre.owner !== userAddress) {
+			return false;
+		}
+
+		const { closeAuthority, amount } = pre;
+
+		if (isNullish(closeAuthority) || closeAuthority === userAddress) {
+			return false;
+		}
+
+		const after = parseAccountState(postAccounts[index]);
+
+		// A close pays out every lamport the account holds, so SOL paid in counts as well as tokens:
+		// one sent to a wrapped SOL account and never synced raises its lamports alone.
+		return (after?.token?.amount ?? ZERO) > amount || (after?.lamports ?? ZERO) > before.lamports;
+	});
+
+/**
  * Whether the message carries an instruction OISY cannot read that no simulated run described.
  *
  * What makes such an instruction a warning rather than a refusal is the run, which states what the

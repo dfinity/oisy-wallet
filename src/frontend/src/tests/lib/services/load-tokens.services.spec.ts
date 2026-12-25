@@ -9,6 +9,10 @@ import type { LoadCustomTokenParams } from '$lib/types/custom-token';
 import { parseTokenId } from '$lib/validation/token.validation';
 import { mockCustomTokens } from '$tests/mocks/custom-tokens.mock';
 import { mockIdentity } from '$tests/mocks/identity.mock';
+import {
+	acceptedCustomTokensRefresh,
+	supersededCustomTokensRefresh
+} from '$tests/utils/custom-tokens-refresh.test-utils';
 import { fromNullable, nonNullish } from '@dfinity/utils';
 
 vi.mock('$lib/services/custom-tokens.services', () => ({
@@ -240,6 +244,34 @@ describe('load-tokens.services', () => {
 			);
 
 			expect(toastsError).not.toHaveBeenCalled();
+		});
+
+		it('should not show toasts for mapping errors of a superseded refresh', async () => {
+			mapCustomToken.mockRejectedValueOnce(new Error('Mapping error'));
+
+			await mapBackendTokensTyped({
+				...params,
+				certified: true,
+				refresh: supersededCustomTokensRefresh()
+			});
+
+			expect(toastsError).not.toHaveBeenCalled();
+		});
+
+		it('should show toasts for mapping errors of the newest refresh', async () => {
+			const mappingError = new Error('Mapping error');
+			mapCustomToken.mockRejectedValueOnce(mappingError);
+
+			await mapBackendTokensTyped({
+				...params,
+				certified: true,
+				refresh: acceptedCustomTokensRefresh()
+			});
+
+			expect(toastsError).toHaveBeenCalledExactlyOnceWith({
+				msg: { text: errorMsg },
+				err: mappingError
+			});
 		});
 
 		it('should return an empty array if no tokens are filtered successfully', async () => {

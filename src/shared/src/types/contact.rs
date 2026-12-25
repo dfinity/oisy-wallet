@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use candid::{CandidType, Deserialize};
+use candid::{encode_one, CandidType, Deserialize};
 use serde::Deserializer;
 use serde_bytes::ByteBuf;
 
@@ -11,6 +11,14 @@ use crate::validate::Validate;
 
 /// Maximum number of contacts per principal
 pub const MAX_CONTACTS_PER_USER: usize = 500;
+
+/// The most bytes a principal's contacts may hold together, each contact measured by
+/// [`contact_bytes`].
+///
+/// The limits of a single contact multiply with the number of contacts, and every contact call
+/// reads the principal's whole address book, so this bound keeps that read small. It fits 500
+/// contacts of about 1 KB each, such as a name and 6 labelled addresses.
+pub const MAX_CONTACTS_BYTES_PER_USER: usize = 512 * 1024;
 
 /// Maximum number of images per principal (100)
 pub const MAX_IMAGES_PER_PRINCIPAL: usize = 100;
@@ -195,6 +203,45 @@ pub fn count_contacts_with_inline_images(stored_contacts: &StoredContacts) -> us
         .count()
 }
 
+/// The encoded size of a contact without its image, which is held apart from the contact.
+///
+/// A contact that cannot be encoded counts as larger than any bound.
+#[must_use]
+pub fn contact_bytes(contact: &Contact) -> usize {
+    let encoded = if contact.image.is_some() {
+        encode_one(&Contact {
+            image: None,
+            ..contact.clone()
+        })
+    } else {
+        encode_one(contact)
+    };
+    encoded.map_or(usize::MAX, |bytes| bytes.len())
+}
+
+/// The bytes of all of a principal's contacts, the measure of [`MAX_CONTACTS_BYTES_PER_USER`].
+#[must_use]
+pub fn contacts_bytes(stored_contacts: &StoredContacts) -> usize {
+    stored_contacts
+        .contacts
+        .values()
+        .map(contact_bytes)
+        .fold(0, usize::saturating_add)
+}
+
+/// Validates that a principal's contacts, as they are about to be written, stay within
+/// [`MAX_CONTACTS_BYTES_PER_USER`].
+///
+/// # Errors
+/// Returns `TooManyContacts` if they hold more: the address book is full.
+pub fn validate_contacts_bytes(stored_contacts: &StoredContacts) -> Result<(), ContactError> {
+    if contacts_bytes(stored_contacts) > MAX_CONTACTS_BYTES_PER_USER {
+        return Err(ContactError::TooManyContacts);
+    }
+
+    Ok(())
+}
+
 /// Validates that adding a new image won't exceed the per-principal image limit.
 ///
 /// Takes the count rather than the contact store because a principal's images live in two places
@@ -226,9 +273,12 @@ mod tests {
     use serde_bytes::ByteBuf;
 
     use super::{
-        count_contacts_with_inline_images, validate_principal_memory_limit, Contact, ContactError,
-        ContactImage, ImageMimeType, StoredContacts, MAX_IMAGES_PER_PRINCIPAL,
+        contact_bytes, contacts_bytes, count_contacts_with_inline_images, validate_contacts_bytes,
+        validate_principal_memory_limit, Contact, ContactAddressData, ContactError, ContactImage,
+        ImageMimeType, StoredContacts, MAX_CONTACTS_BYTES_PER_USER, MAX_CONTACTS_PER_USER,
+        MAX_IMAGES_PER_PRINCIPAL,
     };
+    use crate::types::account::{SolPrincipal, TokenAccountId};
 
     fn image() -> ContactImage {
         ContactImage {
@@ -288,6 +338,108 @@ mod tests {
         assert_eq!(
             validate_principal_memory_limit(MAX_IMAGES_PER_PRINCIPAL, true),
             Err(ContactError::TooManyContactsWithImages)
+        );
+    }
+
+    /// A contact with `addresses` Solana addresses of `address_chars` characters, each labelled
+    /// with `label_chars` characters, and a name of `name_chars` characters. Every character is
+    /// `character`, so a four-byte character gives the largest contact at the same limits.
+    fn contact(
+        id: u64,
+        character: char,
+        name_chars: usize,
+        addresses: usize,
+        address_chars: usize,
+        label_chars: usize,
+    ) -> Contact {
+        Contact {
+            id,
+            name: character.to_string().repeat(name_chars),
+            addresses: (0..addresses)
+                .map(|_| ContactAddressData {
+                    token_account_id: TokenAccountId::Sol(SolPrincipal(
+                        character.to_string().repeat(address_chars),
+                    )),
+                    label: Some(character.to_string().repeat(label_chars)),
+                })
+                .collect(),
+            update_timestamp_ns: 0,
+            image: None,
+        }
+    }
+
+    fn book(contacts: impl IntoIterator<Item = Contact>) -> StoredContacts {
+        StoredContacts {
+            contacts: contacts
+                .into_iter()
+                .map(|contact| (contact.id, contact))
+                .collect(),
+            update_timestamp_ns: 0,
+        }
+    }
+
+    #[test]
+    fn the_size_of_a_contact_leaves_its_image_out() {
+        let without_image = contact(1, 'a', 20, 2, 44, 10);
+        let with_image = Contact {
+            image: Some(image()),
+            ..without_image.clone()
+        };
+
+        assert_eq!(contact_bytes(&with_image), contact_bytes(&without_image));
+    }
+
+    #[test]
+    fn the_size_of_an_address_book_adds_up_its_contacts() {
+        let first = contact(1, 'a', 20, 2, 44, 10);
+        let second = contact(2, 'b', 100, 40, 128, 50);
+
+        assert_eq!(
+            contacts_bytes(&book([first.clone(), second.clone()])),
+            contact_bytes(&first) + contact_bytes(&second)
+        );
+    }
+
+    #[test]
+    fn a_full_address_book_of_ordinary_contacts_fits_the_bound() {
+        // A 30-character name and 6 addresses of the longest kind a supported chain produces (62
+        // characters), each with a 20-character label.
+        let full =
+            book((0..MAX_CONTACTS_PER_USER as u64).map(|id| contact(id, 'a', 30, 6, 62, 20)));
+
+        assert!(contacts_bytes(&full) <= MAX_CONTACTS_BYTES_PER_USER);
+        assert_eq!(validate_contacts_bytes(&full), Ok(()));
+    }
+
+    #[test]
+    fn an_address_book_at_the_limits_of_each_contact_is_refused() {
+        let largest = book(
+            (0..MAX_CONTACTS_PER_USER as u64).map(|id| contact(id, '\u{10000}', 100, 40, 128, 50)),
+        );
+
+        assert!(contacts_bytes(&largest) > 20 * MAX_CONTACTS_BYTES_PER_USER);
+        assert_eq!(
+            validate_contacts_bytes(&largest),
+            Err(ContactError::TooManyContacts)
+        );
+    }
+
+    #[test]
+    fn allows_an_address_book_up_to_the_bound_and_refuses_one_more_contact() {
+        let mut contacts = Vec::new();
+        let mut id = 0;
+        while contacts_bytes(&book(contacts.clone())) <= MAX_CONTACTS_BYTES_PER_USER {
+            contacts.push(contact(id, 'a', 100, 40, 128, 50));
+            id += 1;
+        }
+        let above = book(contacts.clone());
+        contacts.pop();
+        let within = book(contacts);
+
+        assert_eq!(validate_contacts_bytes(&within), Ok(()));
+        assert_eq!(
+            validate_contacts_bytes(&above),
+            Err(ContactError::TooManyContacts)
         );
     }
 

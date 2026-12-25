@@ -37,7 +37,11 @@
 	import type { OptionSolAddress } from '$sol/types/address';
 	import type { SolanaNetwork } from '$sol/types/network';
 	import type { SolInstructionSummary } from '$sol/types/sol-instruction-summary';
-	import type { SolSimulationPreview, SolUnreadProgram } from '$sol/types/sol-simulation';
+	import type {
+		SolSimulationPreview,
+		SolSimulationResult,
+		SolUnreadProgram
+	} from '$sol/types/sol-simulation';
 	import type { SolTransferParties } from '$sol/types/sol-transaction';
 	import type { SolTransactionSummary } from '$sol/types/sol-transaction-summary';
 	import {
@@ -95,6 +99,7 @@
 	let prioritizationFeeEstimate = $state<bigint | undefined>();
 	let requiredSignatures = $state<number | undefined>();
 	let preview = $state<SolSimulationPreview | undefined>();
+	let createdMints = $state<SolSimulationResult['createdMints']>();
 	let instructions = $state<SolInstructionSummary[] | undefined>();
 
 	let simulatedInstructions = $state<boolean | undefined>();
@@ -105,6 +110,13 @@
 	// with every request: a confirmation given for one set of programs says nothing about another.
 	let unreadProgramsAcknowledged = $state(false);
 	let callsUnreadPrograms = $derived((unreadPrograms ?? []).length > 0);
+	// Whether the message's lifetime is a durable nonce. Only a request to sign it without sending
+	// asks about it: OISY does not sign one it is asked to send.
+	let durableNonce = $state<boolean | undefined>();
+	// Whether the user confirmed on the review that such a message can be sent at any time once
+	// signed. Cleared with every request, as the confirmation above.
+	let durableNonceAcknowledged = $state(false);
+	let asksDurableNonce = $derived(!signWithSending && (durableNonce ?? false));
 	// What the chain charged a token account to exist when the review was computed. Signing holds the
 	// message's account creations to it, so what the review allowed is what gets signed.
 	let rentExemptMinimum = $state<bigint | undefined>();
@@ -118,6 +130,9 @@
 	// signing for a multisig. `sign()` refuses it as it does an ambiguous message, so the review says
 	// so the same way.
 	let signsForMultisig = $state<boolean | undefined>();
+	// A payment the run makes into a token account of the user's that someone else can close.
+	// `sign()` refuses it as it does an ambiguous message, so the review says so the same way.
+	let paysAccountOthersCanClose = $state<boolean | undefined>();
 	// Whether the message names an account other than the wallet to pay its fee. A send goes out with
 	// the wallet as the fee payer instead, which the review never ran, so `sign()` refuses to send such
 	// a message and the review says so. Signing it without sending keeps the payer it names.
@@ -188,15 +203,18 @@
 				prioritizationFeeEstimate,
 				requiredSignatures,
 				preview,
+				createdMints,
 				instructions,
 				simulatedInstructions,
 				messageSummary,
 				parties,
 				unreadPrograms,
+				durableNonce,
 				rentExemptMinimum,
 				opensAccountBeyondRent,
 				keepsBatchWhole,
 				signsForMultisig,
+				paysAccountOthersCanClose,
 				feePaidByOthers
 			} = await decodeService({
 				base64EncodedTransactionMessage: data,
@@ -227,6 +245,7 @@
 		untrack(() => {
 			decoded = false;
 			unreadProgramsAcknowledged = false;
+			durableNonceAcknowledged = false;
 
 			updateData();
 		});
@@ -293,10 +312,12 @@
 			simulationRan: simulatedInstructions ?? false,
 			closesPayOthers,
 			unreadProgramsAcknowledged: !callsUnreadPrograms || unreadProgramsAcknowledged,
+			durableNonceAcknowledged: !asksDurableNonce || durableNonceAcknowledged,
 			rentExemptMinimum,
 			opensAccountBeyondRent: opensAccountBeyondRent ?? false,
 			keepsBatchWhole: keepsBatchWhole ?? false,
 			signsForMultisig: signsForMultisig ?? false,
+			paysAccountOthersCanClose: paysAccountOthersCanClose ?? false,
 			reassignsWallet
 		});
 
@@ -327,6 +348,7 @@
 					(opensAccountBeyondRent ?? false) ||
 					(keepsBatchWhole ?? false) ||
 					(signsForMultisig ?? false) ||
+					(paysAccountOthersCanClose ?? false) ||
 					reassignsWallet}
 				{application}
 				{approvalWithoutSimulation}
@@ -336,14 +358,17 @@
 					(opensAccountBeyondRent ?? false) ||
 					(keepsBatchWhole ?? false) ||
 					(signsForMultisig ?? false) ||
+					(paysAccountOthersCanClose ?? false) ||
 					reassignsWallet ||
 					closesPayOthers ||
 					approvalWithoutSimulation ||
 					unreviewedNotDescribed}
 				{closesPayOthers}
+				{createdMints}
 				{data}
 				{decoded}
 				destination={destination ?? ''}
+				durableNonce={asksDurableNonce}
 				feePaidByOthers={sendPaidByOthers}
 				feeToken={token}
 				flaggedAsScam={!acceptedContext(request.verifyContext)}
@@ -365,6 +390,7 @@
 				{unreviewedNotDescribed}
 				walletPaysFees={!(feePaidByOthers ?? false)}
 				bind:unreadProgramsAcknowledged
+				bind:durableNonceAcknowledged
 			/>
 		{/if}
 	{/key}

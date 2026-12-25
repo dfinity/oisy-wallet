@@ -5,6 +5,7 @@ import { SWAP_MODE, SWAP_MODE_MARKET, SWAP_SIDE } from '$lib/constants/swap.cons
 import { exchanges } from '$lib/derived/exchange.derived';
 import { PLAUSIBLE_EVENTS, PLAUSIBLE_EVENT_CONTEXTS } from '$lib/enums/plausible';
 import { trackEvent } from '$lib/services/analytics.services';
+import { isScaledUiAmountToken } from '$lib/services/scaled-ui-amount.services';
 import {
 	SwapProvider,
 	type EvmQuoteParams,
@@ -33,6 +34,15 @@ export const fetchVeloraSwapAmount = async ({
 		return;
 	}
 
+	// Velora counts in raw amounts, and nothing converts an amount of a token with a scaled UI amount
+	// for it: such a pair gets no offer.
+	if (
+		(await isScaledUiAmountToken(sourceToken)) ||
+		(await isScaledUiAmountToken(destinationToken))
+	) {
+		return;
+	}
+
 	const erc20DestinationToken = destinationToken as Erc20Token;
 
 	const {
@@ -42,6 +52,12 @@ export const fetchVeloraSwapAmount = async ({
 	const {
 		network: { chainId: srcChainId }
 	} = sourceToken;
+
+	// Velora is asked only for swaps within one network. An order to another network ends in bridge
+	// settings that decide where its output goes and that only Velora's own answer vouches for.
+	if (srcChainId !== destChainId) {
+		return;
+	}
 
 	const sdk = constructSimpleSDK({
 		chainId: Number(srcChainId),
@@ -96,9 +112,7 @@ export const fetchVeloraSwapAmount = async ({
 
 	try {
 		onProviderParticipating?.(SwapProvider.VELORA);
-		const data = await sdk.quote.getQuote(
-			srcChainId !== destChainId ? { ...baseParams, destChainId: Number(destChainId) } : baseParams
-		);
+		const data = await sdk.quote.getQuote(baseParams);
 
 		const destinationUsdValue = get(exchanges)?.[destinationToken.id]?.usd;
 

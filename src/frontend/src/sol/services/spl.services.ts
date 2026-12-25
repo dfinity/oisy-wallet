@@ -2,15 +2,15 @@ import { SOLANA_DEVNET_NETWORK, SOLANA_MAINNET_NETWORK } from '$env/networks/net
 import { SOLANA_DEFAULT_DECIMALS } from '$env/tokens/tokens.sol.env';
 import { SPL_TOKENS } from '$env/tokens/tokens.spl.env';
 import { DEFAULT_TOKEN_TAGS } from '$lib/constants/token-tag.constants';
+import { isCustomTokensRefreshSuperseded } from '$lib/services/custom-tokens-refresh.services';
 import { loadNetworkCustomTokens } from '$lib/services/custom-tokens.services';
 import { i18n } from '$lib/stores/i18n.store';
 import { toastsError } from '$lib/stores/toasts.store';
-import type { LoadCustomTokenParams } from '$lib/types/custom-token';
-import type { NullishIdentity } from '$lib/types/identity';
+import type { LoadCustomTokenParams, ProcessCustomTokenParams } from '$lib/types/custom-token';
 import type { TokenMetadata } from '$lib/types/token';
 import type { ResultSuccess } from '$lib/types/utils';
 import { consoleWarn } from '$lib/utils/console.utils';
-import { parseCustomTokenId } from '$lib/utils/custom-token.utils';
+import { isSameCustomTokenList, parseCustomTokenId } from '$lib/utils/custom-token.utils';
 import { hardenMetadata } from '$lib/utils/metadata.utils';
 import { getCodebaseTokenIconPath } from '$lib/utils/tokens.utils';
 import { getTokenInfo } from '$sol/api/solana.api';
@@ -24,10 +24,6 @@ import { safeMapNetworkIdToNetwork } from '$sol/utils/safe-network.utils';
 import { fromNullable, isNullish, nonNullish, queryAndUpdate } from '@dfinity/utils';
 import { TOKEN_PROGRAM_ADDRESS } from '@solana-program/token';
 import { get } from 'svelte/store';
-
-export const loadSplTokens = async ({ identity }: { identity: NullishIdentity }): Promise<void> => {
-	await Promise.all([loadDefaultSplTokens(), loadCustomTokens({ identity, useCache: true })]);
-};
 
 export const loadDefaultSplTokens = (): ResultSuccess => {
 	try {
@@ -202,24 +198,48 @@ const onUpdateError = ({ error: err }: { error: unknown }) => {
 
 // SPL metadata is fetched from Solana RPCs / QuickNode and doesn't depend on the IC certified flag.
 // On the certified round we reuse the query round's response to skip redundant HTTP calls.
-let lastCustomTokensResponse: SplCustomToken[] | undefined;
+// Only for the list it was built from: the query round's list can be the cached one.
+let lastCustomTokensResponse:
+	{ tokens: ProcessCustomTokenParams['tokens']; response: SplCustomToken[] } | undefined;
 
 export const processCustomTokens = async ({
 	certified,
+	reuseQueryResponse = true,
 	...rest
-}: LoadCustomTokenParams): Promise<void> => {
+}: ProcessCustomTokenParams): Promise<void> => {
 	try {
-		if (certified && nonNullish(lastCustomTokensResponse)) {
-			loadCustomTokenData({ response: lastCustomTokensResponse, certified });
+		if (
+			reuseQueryResponse &&
+			certified &&
+			nonNullish(lastCustomTokensResponse) &&
+			isSameCustomTokenList({ a: lastCustomTokensResponse.tokens, b: rest.tokens })
+		) {
+			if (!isCustomTokensRefreshSuperseded(rest.refresh)) {
+				loadCustomTokenData({ response: lastCustomTokensResponse.response, certified });
+			}
 			return;
 		}
 
 		const response = await loadCustomTokensWithMetadata({ ...rest, certified });
-		lastCustomTokensResponse = response;
+
+		// A superseded run leaves the kept response, like the store, to the newest refresh.
+		if (isCustomTokensRefreshSuperseded(rest.refresh)) {
+			return;
+		}
+
+		if (reuseQueryResponse) {
+			lastCustomTokensResponse = { tokens: rest.tokens, response };
+		}
 
 		loadCustomTokenData({ response, certified });
 	} catch (err: unknown) {
-		lastCustomTokensResponse = undefined;
+		if (isCustomTokensRefreshSuperseded(rest.refresh)) {
+			return;
+		}
+
+		if (reuseQueryResponse) {
+			lastCustomTokensResponse = undefined;
+		}
 
 		if (certified) {
 			onUpdateError({ error: err });

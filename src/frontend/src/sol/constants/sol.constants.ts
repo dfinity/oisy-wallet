@@ -1,3 +1,5 @@
+import { SOL_WALLET_TIMER_INTERVAL_MILLIS } from '$lib/constants/app.constants';
+
 export const SOLANA_DERIVATION_PATH_PREFIX = 'SOL';
 
 export const SYSTEM_PROGRAM_ADDRESS = '11111111111111111111111111111111';
@@ -10,6 +12,8 @@ export const ASSOCIATED_TOKEN_ACCOUNT_PROGRAM_ADDRESS =
 	'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL';
 export const ADDRESS_LOOKUP_TABLE_PROGRAM_ADDRESS = 'AddressLookupTab1e1111111111111111111111111';
 export const STAKE_PROGRAM_ADDRESS = 'Stake11111111111111111111111111111111111111';
+export const VOTE_PROGRAM_ADDRESS = 'Vote111111111111111111111111111111111111111';
+export const BPF_LOADER_UPGRADEABLE_PROGRAM_ADDRESS = 'BPFLoaderUpgradeab1e11111111111111111111111';
 
 // Both Memo programs are still in use: the original one is what older integrations were built
 // against, and neither is upgradeable, so nothing retires the first in favour of the second.
@@ -107,6 +111,10 @@ export const SOLANA_MAX_SKIPPED_SIGNATURE_PAGES = 3;
 // The RPC rejects a `getMultipleAccounts` call that asks for more accounts than this.
 // https://solana.com/docs/rpc/http/getmultipleaccounts
 export const SOLANA_MAX_MULTIPLE_ACCOUNTS = 100;
+
+// How long a multiplier read from a mint is used before it is read again: the mint's authority can
+// set a new one at any time, and the balance sync renews those of the enabled tokens at this pace.
+export const SPL_SCALED_UI_AMOUNT_MAX_AGE_MILLIS = SOL_WALLET_TIMER_INTERVAL_MILLIS;
 
 // The RPC refuses to return a transaction of a newer version than the caller declares support for,
 // and one such transaction in a wallet's history fails every load of it. Version 1 (SIMD-0385) is

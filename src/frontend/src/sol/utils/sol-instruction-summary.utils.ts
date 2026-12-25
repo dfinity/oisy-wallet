@@ -606,7 +606,8 @@ const expandOwnedAccounts = ({
 const transferEffect = ({
 	info,
 	isOwned,
-	mintOf
+	mintOf,
+	decimalsOf
 }: {
 	info: object;
 	// Whether an account is the user's as of the transfer, for the same reason as its mint, and
@@ -616,19 +617,25 @@ const transferEffect = ({
 	// run's single map holds whichever account an address held last: one closed and opened again
 	// for another mint within the message would lend a transfer made before that the later mint.
 	mintOf: (account: SolAddress) => SplTokenAddress | undefined;
+	// The decimals of a mint, where the caller knows them. An unchecked transfer states none either,
+	// and a mint's decimals never change, so they hold for any transfer of it.
+	decimalsOf?: (mint: SplTokenAddress) => number | undefined;
 }): Omit<Effect, 'parentIndex'> | undefined => {
 	const source = address({ info, key: 'source' });
 	const destination = address({ info, key: 'destination' });
 	const authority =
 		address({ info, key: 'authority' }) ?? address({ info, key: 'multisigAuthority' });
 
-	const { amount: checked, decimals } = tokenAmount({ info });
+	const { amount: checked, decimals: statedDecimals } = tokenAmount({ info });
 	const value = checked ?? amount({ info, key: 'amount' });
 
 	const tokenAddress =
 		address({ info, key: 'mint' }) ??
 		(nonNullish(source) ? mintOf(source) : undefined) ??
 		(nonNullish(destination) ? mintOf(destination) : undefined);
+
+	const decimals =
+		statedDecimals ?? (nonNullish(tokenAddress) ? decimalsOf?.(tokenAddress) : undefined);
 
 	// The authority is what makes a transfer the user's own: an SPL transfer names token accounts,
 	// and the user's account is the one their wallet signs for, not one whose address they know.
@@ -676,6 +683,7 @@ const toEffect = ({
 	accountMints,
 	openedAt,
 	mintAt,
+	mintDecimals,
 	returnedAt,
 	accountTokenAmounts,
 	accountUnsynced,
@@ -706,6 +714,7 @@ const toEffect = ({
 		mint?: SplTokenAddress;
 	};
 	mintAt: (params: { account: SolAddress; position: number }) => SplTokenAddress | undefined;
+	mintDecimals: Partial<Record<SplTokenAddress, number>>;
 	// What the close at a position hands back, every lamport its account holds by then.
 	returnedAt: (position: number) => bigint | undefined;
 	// What each token account held going in, so a close of an empty wrapped SOL account is not
@@ -885,7 +894,8 @@ const toEffect = ({
 			const effect = transferEffect({
 				info,
 				isOwned,
-				mintOf: (account) => mintAt({ account, position })
+				mintOf: (account) => mintAt({ account, position }),
+				decimalsOf: (mint) => mintDecimals[mint]
 			});
 
 			return nonNullish(effect) && isNullish(effect.tokenAddress)
@@ -2129,6 +2139,7 @@ export const mapSolInstructionSummaries = ({
 	ownedAddresses,
 	userAddress,
 	addressToToken = {},
+	mintDecimals = {},
 	accountHolders = {},
 	accountMintsBefore = {},
 	accountLamports = {},
@@ -2144,6 +2155,10 @@ export const mapSolInstructionSummaries = ({
 	// The wallet itself, which is the only account of the user's a close can pay into as a balance.
 	userAddress: OptionSolAddress;
 	addressToToken?: Record<SolAddress, SplTokenAddress>;
+	// The decimals of each mint, from the token balances around a confirmed transaction. An unchecked
+	// transfer states none, and one to another account of the user's own moves nothing on balance, so
+	// no balance change carries them either.
+	mintDecimals?: Partial<Record<SplTokenAddress, number>>;
 	// Who held each token account before the transaction ran. Absent for an account no run looked
 	// at, which is not the same as one held by somebody else. The holder at any later instruction
 	// is walked from here, never taken from the state after the transaction.
@@ -2273,6 +2288,7 @@ export const mapSolInstructionSummaries = ({
 				accountMints,
 				openedAt,
 				mintAt,
+				mintDecimals,
 				returnedAt: (at) => payouts.get(at),
 				accountTokenAmounts,
 				accountUnsynced,
