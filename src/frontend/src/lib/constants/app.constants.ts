@@ -29,11 +29,22 @@ export const INTERNET_IDENTITY_ORIGIN = LOCAL
 	? `http://${INTERNET_IDENTITY_CANISTER_ID}.localhost:4943`
 	: 'https://identity.internetcomputer.org';
 
+// Each variable is read by its full name, so Vite inlines only these values into the build.
+const TEST_BACKEND_CANISTER_IDS: Record<string, string | undefined> = {
+	test_fe_1: import.meta.env.VITE_TEST_FE_1_BACKEND_CANISTER_ID,
+	test_fe_2: import.meta.env.VITE_TEST_FE_2_BACKEND_CANISTER_ID,
+	test_fe_3: import.meta.env.VITE_TEST_FE_3_BACKEND_CANISTER_ID,
+	test_fe_4: import.meta.env.VITE_TEST_FE_4_BACKEND_CANISTER_ID,
+	test_fe_5: import.meta.env.VITE_TEST_FE_5_BACKEND_CANISTER_ID,
+	test_fe_6: import.meta.env.VITE_TEST_FE_6_BACKEND_CANISTER_ID,
+	audit: import.meta.env.VITE_AUDIT_BACKEND_CANISTER_ID,
+	e2e: import.meta.env.VITE_E2E_BACKEND_CANISTER_ID
+};
+
 export const BACKEND_CANISTER_ID = LOCAL
 	? import.meta.env.VITE_LOCAL_BACKEND_CANISTER_ID
 	: TEST_FE || AUDIT || E2E
-		? (import.meta.env[`VITE_${MODE.toUpperCase()}_BACKEND_CANISTER_ID`] ??
-			import.meta.env.VITE_STAGING_BACKEND_CANISTER_ID)
+		? (TEST_BACKEND_CANISTER_IDS[MODE] ?? import.meta.env.VITE_STAGING_BACKEND_CANISTER_ID)
 		: STAGING
 			? import.meta.env.VITE_STAGING_BACKEND_CANISTER_ID
 			: BETA
