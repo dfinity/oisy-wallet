@@ -2820,7 +2820,7 @@ export interface TopUpCyclesLedgerRequest {
 	threshold: [] | [bigint];
 	/**
 	 * The most to send to the cycles ledger, as a percentage of the backend canister's cycles
-	 * above 120% of its frozen reserve.
+	 * above its frozen reserve plus a margin: 20% of the reserve, at least 5T.
 	 */
 	percentage: [] | [number];
 }

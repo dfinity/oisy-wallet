@@ -472,18 +472,25 @@ fn frozen_reserve_cycles(freezing_threshold_secs: &Nat, idle_cycles_burned_per_d
         / Nat::from(SECONDS_PER_DAY)
 }
 
-/// The part of the frozen reserve, in percent, that the top-up never sends to the cycles ledger.
+/// The margin over the frozen reserve that the top-up never sends to the cycles ledger, in percent
+/// of the reserve; at least [`TOP_UP_MIN_RESERVE_MARGIN`].
 ///
-/// Above 100% so the canister keeps a margin over its freeze line, and so that controllers can add
-/// cycles without the hourly top-up moving them to the cycles ledger: raising the canister's
-/// `freezing_threshold` until 120% of the reserve covers its balance keeps those cycles in the
-/// canister, which still runs, since it freezes only below 100%.
-const TOP_UP_KEPT_RESERVE_PERCENT: u32 = 120;
+/// The margin keeps the canister clear of its freeze line, where its own calls already fail, and
+/// lets controllers add cycles that the hourly top-up does not move to the cycles ledger: cycles up
+/// to the reserve plus the margin stay in the canister.
+const TOP_UP_RESERVE_MARGIN_PERCENT: u32 = 20;
 
-/// The cycles the top-up leaves in the canister: [`TOP_UP_KEPT_RESERVE_PERCENT`] of its frozen
-/// reserve.
+/// The smallest margin the top-up keeps over the frozen reserve: 5T. A canister with a short
+/// freezing threshold has a small reserve, of which 20% would leave almost nothing to work with.
+const TOP_UP_MIN_RESERVE_MARGIN: u64 = 5_000_000_000_000;
+
+/// The cycles the top-up leaves in the canister: its frozen reserve plus a margin of
+/// [`TOP_UP_RESERVE_MARGIN_PERCENT`] of it, at least [`TOP_UP_MIN_RESERVE_MARGIN`].
 fn kept_reserve_cycles(frozen_reserve: &Nat) -> Nat {
-    frozen_reserve.clone() * Nat::from(TOP_UP_KEPT_RESERVE_PERCENT) / Nat::from(100u32)
+    let margin = (frozen_reserve.clone() * Nat::from(TOP_UP_RESERVE_MARGIN_PERCENT)
+        / Nat::from(100u32))
+    .max(Nat::from(TOP_UP_MIN_RESERVE_MARGIN));
+    frozen_reserve.clone() + margin
 }
 
 /// How many cycles to send to the cycles ledger: what brings `ledger_balance` up to `target` once
@@ -817,13 +824,19 @@ mod tests {
     }
 
     #[test]
-    fn kept_reserve_is_120_percent_of_the_frozen_reserve() {
-        // A 60T frozen reserve → 72T kept.
+    fn kept_reserve_adds_the_larger_of_20_percent_and_5t() {
+        // A 60T frozen reserve: 20% (12T) is the larger margin → 72T kept.
         assert_eq!(
             kept_reserve_cycles(&Nat::from(60u128 * T)),
             Nat::from(72u128 * T)
         );
-        assert_eq!(kept_reserve_cycles(&Nat::from(0u32)), Nat::from(0u32));
+        // A 10T frozen reserve: 5T is the larger margin → 15T kept.
+        assert_eq!(
+            kept_reserve_cycles(&Nat::from(10u128 * T)),
+            Nat::from(15u128 * T)
+        );
+        // No frozen reserve: the 5T margin alone.
+        assert_eq!(kept_reserve_cycles(&Nat::from(0u32)), Nat::from(5u128 * T));
     }
 
     #[test]

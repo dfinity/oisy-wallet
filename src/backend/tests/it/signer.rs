@@ -386,10 +386,11 @@ fn test_housekeeping_timer_deposits_into_cycles_ledger() {
     );
 }
 
-/// The top-up keeps 120% of the frozen reserve in the canister: with the balance between 100% and
-/// 120% of the reserve it sends nothing, and above 120% it sends at most half of the excess.
+/// The top-up keeps the frozen reserve plus a margin in the canister, here the 5T minimum: with
+/// the balance below that it sends nothing, and above it it sends at most half of the excess.
 #[test]
-fn test_top_up_keeps_120_percent_of_the_frozen_reserve() {
+fn test_top_up_keeps_a_margin_over_the_frozen_reserve() {
+    const T: u128 = 1_000_000_000_000;
     let pic_setup = setup_with_cycles_ledger();
     let zero = Nat::from(0u32);
     let backend_id = pic_setup.canister_id;
@@ -405,10 +406,11 @@ fn test_top_up_keeps_120_percent_of_the_frozen_reserve() {
             .expect("canister_status should succeed")
     };
     let kept_reserve = |status: &pocket_ic::CanisterStatusResult| -> Nat {
-        status.settings.freezing_threshold.clone() * status.idle_cycles_burned_per_day.clone()
-            / Nat::from(86_400u32)
-            * Nat::from(120u32)
-            / Nat::from(100u32)
+        let reserve = status.settings.freezing_threshold.clone()
+            * status.idle_cycles_burned_per_day.clone()
+            / Nat::from(86_400u32);
+        let margin = (reserve.clone() / Nat::from(5u32)).max(Nat::from(5 * T));
+        reserve + margin
     };
     let top_up = || match pic_setup
         .update::<TopUpCyclesLedgerResult>(caller, "top_up_cycles_ledger", ())
@@ -418,16 +420,16 @@ fn test_top_up_keeps_120_percent_of_the_frozen_reserve() {
         TopUpCyclesLedgerResult::Err(err) => panic!("top-up failed: {err:?}"),
     };
 
-    // A freezing threshold that puts the balance at 117% of the frozen reserve: below the 120% the
-    // top-up keeps, and far enough above the freeze line for the backend's own calls to the cycles
-    // ledger, which PocketIC turns down at 110%.
+    // A freezing threshold that puts the frozen reserve 2.5T below the balance: clear of the
+    // freeze line, where the backend's own calls to the cycles ledger already fail, but less than
+    // the 5T margin the top-up keeps above the reserve.
     let before = status();
     assert!(
         before.idle_cycles_burned_per_day > zero,
         "the backend should burn cycles while idle"
     );
-    let freezing_threshold = before.cycles.clone() * Nat::from(86_400u32 * 100)
-        / (before.idle_cycles_burned_per_day.clone() * Nat::from(117u32));
+    let freezing_threshold = (before.cycles.clone() - Nat::from(5 * T / 2)) * Nat::from(86_400u32)
+        / before.idle_cycles_burned_per_day.clone();
     pic_setup
         .pic
         .update_canister_settings(
@@ -442,19 +444,19 @@ fn test_top_up_keeps_120_percent_of_the_frozen_reserve() {
 
     assert_eq!(
         top_up(),
-        Nat::from(0u32),
-        "nothing may be sent while the balance is below 120% of the frozen reserve"
+        zero,
+        "nothing may be sent while the balance is below the reserve plus the margin"
     );
 
-    // Cycles added above 120% of the reserve: at most half of what is above it is sent.
-    pic_setup.pic.add_cycles(backend_id, 2_000_000_000_000);
+    // Cycles added above the reserve plus the margin: at most half of what is above it is sent.
+    pic_setup.pic.add_cycles(backend_id, 4 * T);
     let funded = status();
     let max_send = (funded.cycles.clone() - kept_reserve(&funded)) / Nat::from(2u32);
     let sent = top_up();
     assert!(
         sent > zero && sent <= max_send,
-        "expected a deposit of at most half the cycles above 120% of the reserve ({max_send}), \
-         got {sent}"
+        "expected a deposit of at most half the cycles above the reserve plus the margin \
+         ({max_send}), got {sent}"
     );
 }
 

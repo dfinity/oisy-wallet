@@ -124,15 +124,17 @@ pub struct BackendBuilder {
 impl BackendBuilder {
     /// The number of cycles the backend canister is created with.
     ///
-    /// Sized to sit between two limits, both exercised by the cycles-ledger tests:
-    /// - High enough that after the housekeeping top-up donates half the balance to the cycles
-    ///   ledger, the rest still covers the canister's in-flight call reservations. With a 2T budget
-    ///   only ~30B cycles stay liquid once the timers have calls in flight, and the next
-    ///   inter-canister call is rejected with `InsufficientLiquidCycleBalance`.
-    /// - Low enough that half of it stays under the per-user signing allowance
+    /// The housekeeping top-up keeps a 5T margin over the frozen reserve, which the setup zeroes,
+    /// so 4T of these are what it can send from. Those 4T sit between two limits, both exercised
+    /// by the cycles-ledger tests:
+    /// - High enough that after the top-up donates half of them to the cycles ledger, the rest
+    ///   still covers the canister's in-flight call reservations. With a 2T budget only ~30B cycles
+    ///   stay liquid once the timers have calls in flight, and the next inter-canister call is
+    ///   rejected with `InsufficientLiquidCycleBalance`.
+    /// - Low enough that half of them stays under the per-user signing allowance
     ///   (`per_user_cycles_allowance`, ~2.9T), which caps how much the signer can pull from the
     ///   topped-up patron account.
-    pub const DEFAULT_CYCLES: u128 = 4_000_000_000_000;
+    pub const DEFAULT_CYCLES: u128 = 9_000_000_000_000;
 
     /// The default Wasm file to deploy:
     /// - If the environment variable `BACKEND_WASM_PATH` is set, it will use that path.
