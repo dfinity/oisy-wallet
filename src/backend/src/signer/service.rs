@@ -35,8 +35,8 @@ const LEDGER_FEE: u64 = 1_000_000_000u64;
 /// At the chain fusion signer's price of 37B per signature
 /// (<https://github.com/dfinity/chain-fusion-signer/blob/main/src/signer/api/src/methods.rs>) this
 /// covers about 26 signatures, more than a typical day of wallet use. `allow_signing` grants at
-/// most `ALLOW_SIGNING_RATE_LIMITER`'s number of approvals per user and day, so this amount times
-/// that number bounds what one user can spend in a day.
+/// most `ALLOW_SIGNING_RATE_LIMITER`'s number of approvals per user and day, bounding the
+/// newly granted allowance. Unused allowance does not expire and can carry over into later days.
 const PER_USER_CYCLES_ALLOWANCE: u64 = 1_000_000_000_000;
 
 /// Minimum cycles allowance below which a new approve is warranted: half of
