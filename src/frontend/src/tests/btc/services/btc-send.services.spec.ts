@@ -136,8 +136,39 @@ describe('btc-send.services', () => {
 	});
 
 	describe('sendBtc', () => {
+		let allowSigningSpy: MockInstance;
+
 		beforeEach(() => {
 			vi.clearAllMocks();
+
+			allowSigningSpy = vi.spyOn(backendAPI, 'allowSigning').mockResolvedValue({
+				response: { status: { Skipped: null }, allowed_cycles: 1_000_000_000_000n }
+			});
+		});
+
+		it('should renew the signing allowance before the signer sends', async () => {
+			vi.spyOn(backendAPI, 'addPendingBtcTransaction').mockResolvedValue({ response: true });
+			const sendBtcApiSpy = vi.spyOn(signerAPI, 'sendBtc').mockResolvedValue({ txid });
+
+			await sendBtc(defaultParams);
+
+			expect(allowSigningSpy).toHaveBeenCalledExactlyOnceWith({
+				identity: defaultParams.identity,
+				iiDelegationChain: []
+			});
+			expect(allowSigningSpy.mock.invocationCallOrder[0]).toBeLessThan(
+				sendBtcApiSpy.mock.invocationCallOrder[0]
+			);
+		});
+
+		it('should still send when renewing the signing allowance fails', async () => {
+			allowSigningSpy.mockRejectedValue(error);
+			vi.spyOn(backendAPI, 'addPendingBtcTransaction').mockResolvedValue({ response: true });
+			const sendBtcApiSpy = vi.spyOn(signerAPI, 'sendBtc').mockResolvedValue({ txid });
+
+			await expect(sendBtc(defaultParams)).resolves.toBe(txid);
+
+			expect(sendBtcApiSpy).toHaveBeenCalledOnce();
 		});
 
 		it('should call all required functions', async () => {

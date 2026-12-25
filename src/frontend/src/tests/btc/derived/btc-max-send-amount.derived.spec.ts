@@ -170,7 +170,7 @@ describe('initBtcMaxSendAmount', () => {
 		expect(get(initBtcMaxSendAmount({ source: mockAddress, destination }))).toBe(10_000n - fee);
 	});
 
-	it('should keep Max within the send input cap with the flag on', () => {
+	it('should keep Max within the send input cap, with the flag off or on', () => {
 		const utxos = Array.from({ length: BTC_SEND_MAX_INPUTS + 20 }, (_, i) =>
 			createMockUtxo({ value: 10_000, txid: Uint8Array.from([5, i]) })
 		);
@@ -186,7 +186,7 @@ describe('initBtcMaxSendAmount', () => {
 			});
 
 		expect(get(initBtcMaxSendAmount({ source: mockAddress }))).toBe(
-			BigInt(utxos.length) * 10_000n - fee(utxos.length)
+			BigInt(BTC_SEND_MAX_INPUTS) * 10_000n - fee(BTC_SEND_MAX_INPUTS)
 		);
 
 		btcSendViaBackend.enabled = true;

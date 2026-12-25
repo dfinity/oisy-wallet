@@ -33,14 +33,14 @@ use crate::state::read_config;
 ///
 /// <https://github.com/dfinity/cycles-ledger/blob/1de0e55c6d4fba4bde3e81547e5726df92b881dc/cycles-ledger/src/config.rs#L6>
 const LEDGER_FEE: u64 = 1_000_000_000u64;
-/// Cycles the signer may spend on one user's behalf per approval: 0.5T.
+/// Cycles the signer may spend on one user's behalf per approval: 1T.
 ///
 /// At the chain fusion signer's price of 37B per signature
 /// (<https://github.com/dfinity/chain-fusion-signer/blob/main/src/signer/api/src/methods.rs>) this
-/// covers about 13 signatures, more than a typical day of wallet use. `allow_signing` grants at
-/// most `ALLOW_SIGNING_RATE_LIMITER`'s number of approvals per user and day, so this amount times
-/// that number bounds what one user can spend in a day.
-const PER_USER_CYCLES_ALLOWANCE: u64 = 500_000_000_000;
+/// covers about 26 signatures, more than a typical day of wallet use. `allow_signing` grants at
+/// most `ALLOW_SIGNING_RATE_LIMITER`'s number of approvals per user and day, bounding the
+/// newly granted allowance. Unused allowance does not expire and can carry over into later days.
+const PER_USER_CYCLES_ALLOWANCE: u64 = 1_000_000_000_000;
 
 /// Minimum cycles allowance below which a new approve is warranted: half of
 /// [`PER_USER_CYCLES_ALLOWANCE`].
@@ -51,6 +51,10 @@ const PER_USER_CYCLES_ALLOWANCE: u64 = 500_000_000_000;
 /// - Accidentally **reducing** an existing higher allowance, since `icrc_2_approve` *sets* (not
 ///   adds) the value.
 /// - Spending one of the user's daily approvals on every sign-in.
+///
+/// What a sign-in leaves covers the largest BTC send the wallet makes, 10 inputs
+/// (`BTC_SEND_MAX_INPUTS` in the frontend): the signer charges `btc_caller_send` 95B, plus 37B per
+/// input and 1B per output, from the same allowance.
 const SUFFICIENT_CYCLES_THRESHOLD: u64 = PER_USER_CYCLES_ALLOWANCE / 2;
 
 /// How long an allowance granted by `allow_signing` stays valid.
