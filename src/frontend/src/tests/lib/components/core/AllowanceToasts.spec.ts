@@ -146,6 +146,19 @@ describe('AllowanceToasts', () => {
 		expect(toastsShowSpy).toHaveBeenNthCalledWith(2, exceededToast);
 	});
 
+	it('should show both toasts when both are asked for before the next flush', async () => {
+		render(AllowanceToasts);
+
+		allowanceIssueStore.setRefused();
+		allowanceToastStore.set({ toast: 'exceeded' });
+		allowanceToastStore.set({ toast: 'issue' });
+		await tick();
+
+		expect(toastsShowSpy).toHaveBeenCalledTimes(2);
+		expect(toastsShowSpy).toHaveBeenNthCalledWith(1, exceededToast);
+		expect(toastsShowSpy).toHaveBeenNthCalledWith(2, issueToast);
+	});
+
 	it('should keep the warning when the allowance issue clears', async () => {
 		render(AllowanceToasts);
 

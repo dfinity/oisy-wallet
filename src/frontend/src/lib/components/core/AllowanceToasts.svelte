@@ -51,23 +51,24 @@
 		});
 	};
 
-	$effect(() => {
-		const request = $allowanceToastStore;
-
-		if (isNullish(request)) {
-			return;
-		}
-
-		// Only a failed charged call shows a toast, not a change of language.
-		untrack(() => {
-			if (request.toast === 'issue') {
-				showIssueToast();
+	// Subscribed, not read in the effect: two requests set before the next flush both show.
+	$effect(() =>
+		allowanceToastStore.subscribe((request) => {
+			if (isNullish(request)) {
 				return;
 			}
 
-			showExceededToast();
-		});
-	});
+			// Only a failed charged call shows a toast, not a change of language.
+			untrack(() => {
+				if (request.toast === 'issue') {
+					showIssueToast();
+					return;
+				}
+
+				showExceededToast();
+			});
+		})
+	);
 
 	$effect(() => {
 		if (nonNullish($allowanceIssueStore)) {
