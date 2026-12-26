@@ -475,6 +475,7 @@ describe('allowance-request.services', () => {
 	describe('requestAllowanceBeforeBtcSigning', () => {
 		it('should clear the allowance issue when granted', async () => {
 			allowanceIssueStore.setRefused();
+			vi.advanceTimersByTime(ALLOWANCE_REQUEST_COOLDOWN_MILLIS);
 			vi.spyOn(api, 'allowSigning').mockResolvedValueOnce(grantedOutcome);
 
 			await requestAllowanceBeforeBtcSigning(mockIdentity);
