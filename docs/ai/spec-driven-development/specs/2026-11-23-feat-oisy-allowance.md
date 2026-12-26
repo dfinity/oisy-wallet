@@ -55,7 +55,7 @@ The phases ship one by one, in this order, except that phase 3 comes before phas
 ### 4.3 AR after Insufficient allowance
 
 - When a CC returns Insufficient allowance, OISY sends an AR right away, in the shared signer module, before the flow sees the error. The failing step stays on screen a few seconds longer.
-- CCs that return Insufficient allowance at the same time share one AR.
+- CCs that return Insufficient allowance at the same time share one AR. A CC that returns it while the AR at load is in flight shares that AR, and a Refused answer then sets Allowance issue, as for any AR after Insufficient allowance.
 - During the AR cooldown, OISY sends no AR, and the CC is handled as if its AR were Refused.
 - An AR stopped by the hourly or the per-minute limit is Refused. The frontend no longer turns it into Skipped.
 
