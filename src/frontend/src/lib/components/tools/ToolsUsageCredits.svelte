@@ -104,6 +104,28 @@
 			: replacePlaceholders($i18n.usage_credits.text.signatures_other, { $count: `${count}` });
 	};
 
+	// Read on its own, since it can take a few pages of history: a slow index doesn't hold back the
+	// ledger's values. Without it the card shows what is left, as it does with no limit found.
+	const loadIndexedLimit = async () => {
+		const index = indexCanisterId;
+
+		if (isNullish(index)) {
+			indexedLimit = undefined;
+			return;
+		}
+
+		await queryAndUpdate<bigint | undefined>({
+			request: ({ identity, certified }) =>
+				loadPreviousSpendingLimit({ identity, indexCanisterId: index, certified }).catch(
+					() => undefined
+				),
+			onLoad: ({ response }) => {
+				indexedLimit = response;
+			},
+			identity: $authIdentity
+		});
+	};
+
 	const load = async () => {
 		if (isNullish($authIdentity)) {
 			return;
@@ -111,31 +133,27 @@
 
 		// The query answers fast, and the certified answer follows and replaces it: a replica that has
 		// not caught up with an approval just made can't leave the card behind.
-		await queryAndUpdate<[OwnCycles, bigint, bigint | undefined]>({
-			request: ({ identity, certified }) =>
-				Promise.all([
-					loadOwnCycles({ identity, certified }),
-					loadFreeAllowance({ identity, certified }),
-					// Without it the card shows what is left, as it does with no limit found.
-					nonNullish(indexCanisterId)
-						? loadPreviousSpendingLimit({ identity, indexCanisterId, certified }).catch(
-								() => undefined
-							)
-						: undefined
-				]),
-			onLoad: ({ response: [own, freeLeft, indexed] }) => {
-				ownCycles = own;
-				free = freeLeft;
-				indexedLimit = indexed;
-				loadFailed = false;
-			},
-			onUpdateError: ({ error: err }) => {
-				loadFailed = true;
+		await Promise.all([
+			queryAndUpdate<[OwnCycles, bigint]>({
+				request: ({ identity, certified }) =>
+					Promise.all([
+						loadOwnCycles({ identity, certified }),
+						loadFreeAllowance({ identity, certified })
+					]),
+				onLoad: ({ response: [own, freeLeft] }) => {
+					ownCycles = own;
+					free = freeLeft;
+					loadFailed = false;
+				},
+				onUpdateError: ({ error: err }) => {
+					loadFailed = true;
 
-				toastsError({ msg: { text: $i18n.usage_credits.error.load }, err });
-			},
-			identity: $authIdentity
-		});
+					toastsError({ msg: { text: $i18n.usage_credits.error.load }, err });
+				},
+				identity: $authIdentity
+			}),
+			loadIndexedLimit()
+		]);
 	};
 
 	const addModalId = Symbol();
