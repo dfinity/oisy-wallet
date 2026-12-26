@@ -1,5 +1,8 @@
 import BtcUnverifiedBalanceInfo from '$btc/components/tokens/BtcUnverifiedBalanceInfo.svelte';
-import { BTC_UNVERIFIED_BALANCE_INFO } from '$lib/constants/test-ids.constants';
+import {
+	BTC_UNVERIFIED_BALANCE_INFO,
+	BTC_UNVERIFIED_BALANCE_INFO_DIALOG
+} from '$lib/constants/test-ids.constants';
 import { screensStore } from '$lib/stores/screens.store';
 import en from '$tests/mocks/i18n.mock';
 import { fireEvent, render, waitFor } from '@testing-library/svelte';
@@ -41,6 +44,27 @@ describe('BtcUnverifiedBalanceInfo', () => {
 
 		expect(getByTestId(BTC_UNVERIFIED_BALANCE_INFO)).toHaveAttribute('aria-expanded', 'true');
 	});
+
+	// The token row's end column does not wrap, and the popover and the sheet render inside it.
+	it.each(['lg', 'xs'] as const)(
+		'should let the text wrap inside a row that does not, on %s screens',
+		async (screen) => {
+			screensStore.set(screen);
+
+			const { getByTestId, queryByTestId } = render(BtcUnverifiedBalanceInfo);
+
+			await fireEvent.click(getByTestId(BTC_UNVERIFIED_BALANCE_INFO));
+
+			await waitFor(() => {
+				const dialog = queryByTestId(screen === 'lg' ? 'popover-content' : 'bottom-sheet');
+
+				expect(dialog).toBeInTheDocument();
+				expect(dialog?.closest(`[data-tid="${BTC_UNVERIFIED_BALANCE_INFO_DIALOG}"]`)).toHaveClass(
+					'text-wrap'
+				);
+			});
+		}
+	);
 
 	it('should open a bottom sheet with the title and the text on small screens', async () => {
 		screensStore.set('xs');

@@ -53,6 +53,7 @@ export const TOKEN_CARD = 'token-card';
 export const TOKEN_GROUP = 'token-group';
 export const TOKEN_BALANCE = 'token-balance';
 export const BTC_UNVERIFIED_BALANCE_INFO = 'btc-unverified-balance-info';
+export const BTC_UNVERIFIED_BALANCE_INFO_DIALOG = 'btc-unverified-balance-info-dialog';
 export const TOKEN_SKELETON_TEXT = 'token-skeleton-text';
 
 export const NFT_HIDDEN_BADGE = 'nft-hidden-badge';
