@@ -108,15 +108,13 @@ export class OwnCyclesShortError extends SignerCanisterPaymentError {}
 // when their approval or their TCYCLES balance could not cover it, any other error as it was.
 export const toOwnCyclesError = (err: unknown): unknown => {
 	const paymentError = paymentErrorOf(err);
+	const withdrawal = isRecord(paymentError) ? paymentError.LedgerWithdrawFromError : undefined;
+	const ledgerError = isRecord(withdrawal) ? withdrawal.error : undefined;
 
-	if (isNullish(paymentError) || !('LedgerWithdrawFromError' in paymentError)) {
-		return err;
-	}
-
-	const { error } = paymentError.LedgerWithdrawFromError;
-
-	return 'InsufficientAllowance' in error || 'InsufficientFunds' in error
-		? new OwnCyclesShortError(paymentError)
+	// Each level is checked as for the stated allowance, so the variant below is the signer's.
+	return isRecord(ledgerError) &&
+		('InsufficientAllowance' in ledgerError || 'InsufficientFunds' in ledgerError)
+		? new OwnCyclesShortError(paymentError as PaymentError)
 		: err;
 };
 
