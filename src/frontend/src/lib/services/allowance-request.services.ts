@@ -25,7 +25,7 @@ const sendAllowanceRequest = async (identity: NullishIdentity): Promise<Allowanc
 			iiDelegationChain: nonNullish(identity) ? extractIIDelegationChain(identity) : []
 		});
 
-		// A request stopped by the hourly or the per-minute limit comes back as a skipped status with
+		// A request stopped by the daily or the per-minute limit comes back as a skipped status with
 		// the limit attached, but the limit refused it: no new allowance was set.
 		if (nonNullish(rateLimitInfo)) {
 			trackRateLimited(rateLimitInfo);
