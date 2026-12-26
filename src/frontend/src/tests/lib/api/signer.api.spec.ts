@@ -829,6 +829,29 @@ describe('signer.api', () => {
 			});
 		});
 
+		it('should count a call that runs out of the approval with own cycles too', async () => {
+			vi.mocked(requestAllowanceAfterInsufficientAllowance).mockResolvedValue('refused');
+			signerCanisterMock.personalSign.mockRejectedValue(insufficientAllowance());
+			ownCyclesSignerMock.personalSign.mockRejectedValue(insufficientAllowance());
+
+			await expect(signMessage(signParams)).rejects.toBeInstanceOf(OwnCyclesShortError);
+
+			expect(trackChargedCallInsufficientAllowance).toHaveBeenCalledTimes(2);
+			expect(trackChargedCallInsufficientAllowance).toHaveBeenLastCalledWith({
+				method: 'eth_personal_sign'
+			});
+		});
+
+		it('should not count a call that runs short on the TCYCLES balance with own cycles', async () => {
+			vi.mocked(requestAllowanceAfterInsufficientAllowance).mockResolvedValue('refused');
+			signerCanisterMock.personalSign.mockRejectedValue(insufficientAllowance());
+			ownCyclesSignerMock.personalSign.mockRejectedValue(insufficientFunds());
+
+			await expect(signMessage(signParams)).rejects.toBeInstanceOf(OwnCyclesShortError);
+
+			expect(trackChargedCallInsufficientAllowance).toHaveBeenCalledOnce();
+		});
+
 		it('should throw any other failure with own cycles as it was', async () => {
 			vi.mocked(requestAllowanceAfterInsufficientAllowance).mockResolvedValue('exceeded');
 			const ownErr = new Error('test');

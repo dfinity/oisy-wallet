@@ -194,7 +194,14 @@ const callSigner = async <T>({
 		const outcome = await requestAllowanceAfterInsufficientAllowance({ identity, allowance });
 
 		if (outcome !== 'repeat') {
-			return await callWithOwnCyclesInstead({ signer, call, err, outcome, canPayWithOwn });
+			return await callWithOwnCyclesInstead({
+				signer,
+				method,
+				call,
+				err,
+				outcome,
+				canPayWithOwn
+			});
 		}
 
 		try {
@@ -209,6 +216,7 @@ const callSigner = async <T>({
 
 			return await callWithOwnCyclesInstead({
 				signer,
+				method,
 				call,
 				err: repeatErr,
 				outcome: 'exceeded',
@@ -224,12 +232,14 @@ const callSigner = async <T>({
 // toast when they paid. Otherwise the CC fails with the toast for its outcome.
 const callWithOwnCyclesInstead = async <T>({
 	signer,
+	method,
 	call,
 	err,
 	outcome,
 	canPayWithOwn
 }: {
 	signer: SignerCanister;
+	method: string;
 	call: (signer: SignerCanister) => Promise<T>;
 	err: unknown;
 	outcome: Exclude<InsufficientAllowanceOutcome, 'repeat'>;
@@ -246,6 +256,7 @@ const callWithOwnCyclesInstead = async <T>({
 
 	return await callWithOwnCycles({
 		signer,
+		method,
 		call,
 		paidToast: outcome === 'refused' ? { toast: 'issue', ownCycles: true } : undefined,
 		failedToast
@@ -255,11 +266,13 @@ const callWithOwnCyclesInstead = async <T>({
 // When the user's own cycles can't pay either, the flow gets the usage-credits error text.
 const callWithOwnCycles = async <T>({
 	signer,
+	method,
 	call,
 	paidToast,
 	failedToast
 }: {
 	signer: SignerCanister;
+	method: string;
 	call: (signer: SignerCanister) => Promise<T>;
 	paidToast?: AllowanceToast;
 	failedToast: AllowanceToast;
@@ -273,6 +286,11 @@ const callWithOwnCycles = async <T>({
 
 		return result;
 	} catch (err: unknown) {
+		// Counted like a CC the OISY allowance couldn't cover: the user's approval ran out.
+		if (nonNullish(insufficientAllowanceOf(err))) {
+			trackChargedCallInsufficientAllowance({ method });
+		}
+
 		allowanceToastStore.set(failedToast);
 
 		throw toOwnCyclesError(err);
