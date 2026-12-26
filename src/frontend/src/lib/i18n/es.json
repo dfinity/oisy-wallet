@@ -1757,8 +1757,8 @@
 		},
 		"balance": {
 			"info": {
-				"unverified_title": "",
-				"unverified_description": ""
+				"unverified_title": "Saldo no verificado",
+				"unverified_description": "Por ahora, este saldo se muestra sin verificar. Suele ser exacto y tus fondos están seguros. El saldo verificado volverá a mostrarse automáticamente."
 			},
 			"error": {
 				"not_applicable": "no aplicable"

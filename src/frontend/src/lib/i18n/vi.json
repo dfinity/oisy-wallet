@@ -1757,8 +1757,8 @@
 		},
 		"balance": {
 			"info": {
-				"unverified_title": "",
-				"unverified_description": ""
+				"unverified_title": "Số dư chưa được xác minh",
+				"unverified_description": "Hiện tại số dư này được hiển thị mà chưa được xác minh. Số dư thường chính xác và tiền của bạn vẫn an toàn. Số dư đã xác minh sẽ tự động hiển thị lại."
 			},
 			"error": {
 				"not_applicable": "không có"

@@ -1757,8 +1757,8 @@
 		},
 		"balance": {
 			"info": {
-				"unverified_title": "",
-				"unverified_description": ""
+				"unverified_title": "असत्यापित बैलेंस",
+				"unverified_description": "यह बैलेंस फ़िलहाल बिना सत्यापन के दिखाया जा रहा है। यह आमतौर पर सही होता है, और आपके फंड सुरक्षित हैं। सत्यापित बैलेंस अपने आप फिर से दिखेगा।"
 			},
 			"error": {
 				"not_applicable": "लागू नहीं है"

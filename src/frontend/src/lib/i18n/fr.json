@@ -1757,8 +1757,8 @@
 		},
 		"balance": {
 			"info": {
-				"unverified_title": "",
-				"unverified_description": ""
+				"unverified_title": "Solde non vérifié",
+				"unverified_description": "Ce solde est affiché sans vérification pour le moment. Il est généralement exact, et vos fonds sont en sécurité. Le solde vérifié s'affichera de nouveau automatiquement."
 			},
 			"error": {
 				"not_applicable": "n/a"
