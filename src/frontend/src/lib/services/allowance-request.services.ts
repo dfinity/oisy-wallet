@@ -15,7 +15,9 @@ let joinedAfterInsufficientAllowance = false;
 const inCooldown = (): boolean => {
 	const issue = get(allowanceIssueStore);
 
-	return nonNullish(issue) && Date.now() - issue.refusedAt < ALLOWANCE_REQUEST_COOLDOWN_MILLIS;
+	return (
+		nonNullish(issue) && performance.now() - issue.refusedAt < ALLOWANCE_REQUEST_COOLDOWN_MILLIS
+	);
 };
 
 const sendAllowanceRequest = async (identity: NullishIdentity): Promise<AllowanceRequestAnswer> => {

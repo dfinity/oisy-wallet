@@ -75,7 +75,7 @@ describe('allowance-request.services', () => {
 
 			await expect(requestAllowance(mockIdentity)).resolves.toEqual({ answer: 'refused' });
 
-			expect(get(allowanceIssueStore)).toEqual({ refusedAt: Date.now() });
+			expect(get(allowanceIssueStore)).toEqual({ refusedAt: performance.now() });
 			expect(trackRateLimited).toHaveBeenCalledExactlyOnceWith(rateLimitedOutcome.rateLimitInfo);
 		});
 
@@ -84,7 +84,7 @@ describe('allowance-request.services', () => {
 
 			await expect(requestAllowance(mockIdentity)).resolves.toEqual({ answer: 'refused' });
 
-			expect(get(allowanceIssueStore)).toEqual({ refusedAt: Date.now() });
+			expect(get(allowanceIssueStore)).toEqual({ refusedAt: performance.now() });
 		});
 
 		it('should answer refused when the backend returns a failed status', async () => {
@@ -94,7 +94,7 @@ describe('allowance-request.services', () => {
 
 			await expect(requestAllowance(mockIdentity)).resolves.toEqual({ answer: 'refused' });
 
-			expect(get(allowanceIssueStore)).toEqual({ refusedAt: Date.now() });
+			expect(get(allowanceIssueStore)).toEqual({ refusedAt: performance.now() });
 		});
 
 		it('should send one request for callers that ask at the same time', async () => {
@@ -134,7 +134,20 @@ describe('allowance-request.services', () => {
 			await requestAllowance(mockIdentity);
 
 			expect(spy).toHaveBeenCalledTimes(2);
-			expect(get(allowanceIssueStore)).toEqual({ refusedAt: Date.now() });
+			expect(get(allowanceIssueStore)).toEqual({ refusedAt: performance.now() });
+		});
+
+		it('should end the cooldown after a minute even when the system clock is set back', async () => {
+			const spy = vi.spyOn(api, 'allowSigning').mockResolvedValue(rateLimitedOutcome);
+
+			await requestAllowance(mockIdentity);
+
+			vi.setSystemTime(Date.now() - 3_600_000);
+			vi.advanceTimersByTime(ALLOWANCE_REQUEST_COOLDOWN_MILLIS);
+
+			await requestAllowance(mockIdentity);
+
+			expect(spy).toHaveBeenCalledTimes(2);
 		});
 
 		it('should not wait for a cooldown when no allowance issue is set', async () => {
@@ -201,7 +214,7 @@ describe('allowance-request.services', () => {
 			).resolves.toEqual({ repeat: false });
 
 			expect(toastSpy).toHaveBeenCalledExactlyOnceWith({ toast: 'issue' });
-			expect(get(allowanceIssueStore)).toEqual({ refusedAt: Date.now() });
+			expect(get(allowanceIssueStore)).toEqual({ refusedAt: performance.now() });
 		});
 
 		it('should ask for the allowance-issue toast again, without a request, for a call failing in the cooldown', async () => {
@@ -299,7 +312,7 @@ describe('allowance-request.services', () => {
 			await expect(afterFailure).resolves.toEqual({ answer: 'refused' });
 
 			expect(spy).toHaveBeenCalledOnce();
-			expect(get(allowanceIssueStore)).toEqual({ refusedAt: Date.now() });
+			expect(get(allowanceIssueStore)).toEqual({ refusedAt: performance.now() });
 		});
 
 		it('should stay silent again when refused after a shared request', async () => {

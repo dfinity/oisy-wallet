@@ -85,12 +85,13 @@ describe('loader.services', () => {
 		it('should clear the allowance issue when the request is granted', async () => {
 			// Refused a cooldown ago: during the AR cooldown no request is sent.
 			vi.useFakeTimers();
-			vi.setSystemTime(Date.now() - ALLOWANCE_REQUEST_COOLDOWN_MILLIS);
 			allowanceIssueStore.setRefused();
-			vi.useRealTimers();
+			vi.advanceTimersByTime(ALLOWANCE_REQUEST_COOLDOWN_MILLIS);
 			apiMock.mockResolvedValueOnce(mockExecutedOutcome);
 
 			await initSignerAllowance();
+
+			vi.useRealTimers();
 
 			expect(get(allowanceIssueStore)).toBeUndefined();
 		});
