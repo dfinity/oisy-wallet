@@ -1,50 +1,52 @@
 import { CYCLES_LEDGER_CANISTER_ID } from '$env/networks/networks.icrc.env';
 import { OWN_CYCLES_ENABLED } from '$env/own-cycles.env';
-import { getTransactions } from '$icp/api/icrc-index-ng.api';
-import { allowance, approve, balance } from '$icp/api/icrc-ledger.api';
-import type { IndexCanisterIdText } from '$icp/types/canister';
+import { allowance, approve, balance, transfer } from '$icp/api/icrc-ledger.api';
 import { getAccountIdentifier } from '$icp/utils/icp-account.utils';
+import { OWN_CYCLES_SIGNER_APPROVAL, OWN_CYCLES_SUBACCOUNT } from '$lib/canisters/signer.constants';
 import { BACKEND_CANISTER_PRINCIPAL, SIGNER_CANISTER_ID, ZERO } from '$lib/constants/app.constants';
 import type { NullishIdentity } from '$lib/types/identity';
-import { assertNonNullish, fromNullable, isNullish, nonNullish } from '@dfinity/utils';
-import type { IcrcAccount, IcrcIndexDid } from '@icp-sdk/canisters/ledger/icrc';
+import { assertNonNullish, isNullish } from '@dfinity/utils';
+import type { IcrcAccount } from '@icp-sdk/canisters/ledger/icrc';
 import type { Identity } from '@icp-sdk/core/agent';
 import { Principal } from '@icp-sdk/core/principal';
 
 export interface OwnCycles {
-	// What the signer may still charge to the user's TCYCLES: the approval left.
-	approved: bigint;
-	// The user's TCYCLES balance, which every charge comes from.
+	// The reserve usage credits: the balance of the user's own-cycles subaccount, which the signer
+	// charges when the OISY allowance can't cover a signature.
+	reserve: bigint;
+	// The user's ICP Cycles balance, their main account, which fills the reserve.
 	balance: bigint;
+	// What the signer may still charge to the reserve: the approval left, set once and very large.
+	approved: bigint;
 }
 
-// A call paid with the caller's own cycles (`CallerPaysIcrc2Cycles`) is charged from the caller's
-// main cycles-ledger account, through an approval to the signer's main account.
-const signerAccount = (): IcrcAccount => ({ owner: Principal.fromText(SIGNER_CANISTER_ID) });
+// The signer charges "patron pays" through an approval to its main account, with the caller's ICP
+// account identifier as the spender's subaccount (`principal2account` in the signer's payment
+// library), the same spender account the OISY allowance approves.
+const signerSpender = (owner: Principal): IcrcAccount => ({
+	owner: Principal.fromText(SIGNER_CANISTER_ID),
+	subaccount: getAccountIdentifier(owner).toUint8Array()
+});
 
-const loadApproved = async ({
+const loadReserve = ({
 	identity,
 	certified = false
 }: {
 	identity: Identity;
 	certified?: boolean;
-}): Promise<bigint> => {
-	const { allowance: approved } = await allowance({
+}): Promise<bigint> =>
+	balance({
 		identity,
 		certified,
 		ledgerCanisterId: CYCLES_LEDGER_CANISTER_ID,
-		owner: { owner: identity.getPrincipal() },
-		spender: signerAccount()
+		owner: identity.getPrincipal(),
+		subaccount: OWN_CYCLES_SUBACCOUNT
 	});
 
-	return approved;
-};
-
 /**
- * The approval left for the signer and the TCYCLES balance, read with queries unless `certified`:
- * they are only shown, and an approval built on them states the amount it replaces (see
- * `setSpendingLimit`). They come from the cycles ledger itself, so they are there whether or not
- * the user has TCYCLES enabled.
+ * The reserve usage credits, the ICP Cycles balance and the approval left for the signer on the
+ * reserve, read with queries unless `certified`: they are only shown. They come from the cycles
+ * ledger itself, so they are there whether or not the user has TCYCLES enabled.
  */
 export const loadOwnCycles = async ({
 	identity,
@@ -55,17 +57,21 @@ export const loadOwnCycles = async ({
 }): Promise<OwnCycles> => {
 	assertNonNullish(identity);
 
-	const [approved, ownBalance] = await Promise.all([
-		loadApproved({ identity, certified }),
-		balance({
+	const owner = identity.getPrincipal();
+
+	const [reserve, ownBalance, { allowance: approved }] = await Promise.all([
+		loadReserve({ identity, certified }),
+		balance({ identity, certified, ledgerCanisterId: CYCLES_LEDGER_CANISTER_ID, owner }),
+		allowance({
 			identity,
 			certified,
 			ledgerCanisterId: CYCLES_LEDGER_CANISTER_ID,
-			owner: identity.getPrincipal()
+			owner: { owner, subaccount: OWN_CYCLES_SUBACCOUNT },
+			spender: signerSpender(owner)
 		})
 	]);
 
-	return { approved, balance: ownBalance };
+	return { reserve, balance: ownBalance, approved };
 };
 
 /**
@@ -88,91 +94,18 @@ export const loadFreeAllowance = async ({
 		certified,
 		ledgerCanisterId: CYCLES_LEDGER_CANISTER_ID,
 		owner: { owner: BACKEND_CANISTER_PRINCIPAL },
-		spender: {
-			owner: Principal.fromText(SIGNER_CANISTER_ID),
-			subaccount: getAccountIdentifier(identity.getPrincipal()).toUint8Array()
-		}
+		spender: signerSpender(identity.getPrincipal())
 	});
 
 	return free;
 };
 
-// How far back the read looks for the last approval: charges paid with own cycles land in the
-// same history, between approvals.
-const PREVIOUS_LIMIT_PAGES = 5;
-const PREVIOUS_LIMIT_PAGE_SIZE = 100n;
-
-const isDefaultSubaccount = (subaccount: [] | [Uint8Array]): boolean =>
-	(fromNullable(subaccount) ?? new Uint8Array()).every((byte) => byte === 0);
-
-const isOwnApproval = ({
-	approve: { from, spender },
-	owner
-}: {
-	approve: IcrcIndexDid.Approve;
-	owner: Principal;
-}): boolean =>
-	from.owner.toText() === owner.toText() &&
-	isDefaultSubaccount(from.subaccount) &&
-	spender.owner.toText() === SIGNER_CANISTER_ID &&
-	isDefaultSubaccount(spender.subaccount);
-
 /**
- * The spending limit the user set last: their last approval to the signer, found in the cycles
- * ledger's index, or `undefined` when none turns up in the history it looks through. The ledger
- * keeps only what is left of an approval, and the index follows it a few seconds behind.
- */
-export const loadPreviousSpendingLimit = async ({
-	identity,
-	indexCanisterId,
-	certified = false
-}: {
-	identity: NullishIdentity;
-	indexCanisterId: IndexCanisterIdText;
-	certified?: boolean;
-}): Promise<bigint | undefined> => {
-	assertNonNullish(identity);
-
-	const owner = identity.getPrincipal();
-	let start: bigint | undefined;
-
-	for (let page = 0; page < PREVIOUS_LIMIT_PAGES; page++) {
-		const { transactions, oldest_tx_id } = await getTransactions({
-			identity,
-			owner,
-			indexCanisterId,
-			start,
-			maxResults: PREVIOUS_LIMIT_PAGE_SIZE,
-			certified
-		});
-
-		// Newest first.
-		for (const { transaction } of transactions) {
-			const approval = fromNullable(transaction.approve);
-
-			if (nonNullish(approval) && isOwnApproval({ approve: approval, owner })) {
-				return approval.amount;
-			}
-		}
-
-		const oldest = transactions.at(-1)?.id;
-
-		if (isNullish(oldest) || oldest === fromNullable(oldest_tx_id)) {
-			return undefined;
-		}
-
-		start = oldest;
-	}
-
-	return undefined;
-};
-
-/**
- * Whether the user's own cycles can pay a charged call: paying with them is on, and some approval
- * is left for the signer. No call's price is known, so any approval left counts. A query is
- * enough: the ledger enforces the approval when the signer charges it.
+ * Whether the user's own cycles can pay a charged call: paying with them is on, and the reserve
+ * usage credits are not empty. No call's price is known, so any reserve counts. A query is enough:
+ * the ledger enforces the balance when the signer charges it.
  *
- * It never throws: an approval that can't be read counts as none.
+ * It never throws: a reserve that can't be read counts as empty.
  */
 export const canPayWithOwnCycles = async ({
 	identity
@@ -184,33 +117,72 @@ export const canPayWithOwnCycles = async ({
 	}
 
 	try {
-		return (await loadApproved({ identity })) > ZERO;
+		return (await loadReserve({ identity })) > ZERO;
 	} catch (_: unknown) {
 		return false;
 	}
 };
 
 /**
- * Sets the signer's approval to `limit`, with no expiry: the user's new spending limit, 0 to
- * revoke it. The approval states the one it replaces, so the ledger refuses it when the approval
- * left has changed since it was read, for example after a charge or from a wrong query answer: it
- * never allows more than the user set.
+ * The approval for the signer is set when the approval left can't cover the new reserve, which in
+ * practice is the first time only, as it is as large as the ledger allows.
  */
-export const setSpendingLimit = async ({
+export const needsSignerApproval = ({ approved, reserve }: { approved: bigint; reserve: bigint }) =>
+	reserve > ZERO && approved < reserve;
+
+/**
+ * Sets the reserve usage credits to `reserve`, 0 to withdraw them all. The difference moves between
+ * the ICP Cycles balance and the reserve, one ledger call with one fee, and the first time the
+ * signer is also approved on the reserve, a second call with a second fee.
+ *
+ * The ledger takes a move's fee from the account it moves from, on top of the amount, and the
+ * approval's fee from the reserve. So a move in adds the approval's fee, and a move back keeps its
+ * own fee in the reserve. A difference of one fee or less, which a move back can't make up, stays:
+ * the reserve can end up to one fee above what the user set.
+ */
+export const setReserve = async ({
 	identity,
-	approved,
-	limit
+	ownCycles: { reserve: current, approved },
+	reserve,
+	fee
 }: {
 	identity: NullishIdentity;
-	// The approval left, as read.
-	approved: bigint;
-	limit: bigint;
+	// The reserve and the approval left, as read.
+	ownCycles: Pick<OwnCycles, 'reserve' | 'approved'>;
+	reserve: bigint;
+	// The cycles ledger's fee for one call.
+	fee: bigint;
 }): Promise<void> => {
-	await approve({
-		identity,
-		ledgerCanisterId: CYCLES_LEDGER_CANISTER_ID,
-		spender: signerAccount(),
-		amount: limit,
-		expectedAllowance: approved
-	});
+	assertNonNullish(identity);
+
+	const owner = identity.getPrincipal();
+	const approveSigner = needsSignerApproval({ approved, reserve });
+	const target = approveSigner ? reserve + fee : reserve;
+
+	if (target > current) {
+		await transfer({
+			identity,
+			ledgerCanisterId: CYCLES_LEDGER_CANISTER_ID,
+			to: { owner, subaccount: OWN_CYCLES_SUBACCOUNT },
+			amount: target - current
+		});
+	} else if (current - target > fee) {
+		await transfer({
+			identity,
+			ledgerCanisterId: CYCLES_LEDGER_CANISTER_ID,
+			fromSubaccount: OWN_CYCLES_SUBACCOUNT,
+			to: { owner },
+			amount: current - target - fee
+		});
+	}
+
+	if (approveSigner) {
+		await approve({
+			identity,
+			ledgerCanisterId: CYCLES_LEDGER_CANISTER_ID,
+			fromSubaccount: OWN_CYCLES_SUBACCOUNT,
+			spender: signerSpender(owner),
+			amount: OWN_CYCLES_SIGNER_APPROVAL
+		});
+	}
 };

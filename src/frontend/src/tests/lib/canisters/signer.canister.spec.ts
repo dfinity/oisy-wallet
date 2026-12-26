@@ -7,8 +7,8 @@ import { SOLANA_KEY_ID } from '$env/networks/networks.sol.env';
 import { CanisterInternalError } from '$lib/canisters/errors';
 import { SignerCanister } from '$lib/canisters/signer.canister';
 import {
+	OWN_CYCLES_SUBACCOUNT,
 	P2WPKH,
-	SIGNER_OWN_CYCLES_PAYMENT_TYPE,
 	SIGNER_PAYMENT_TYPE
 } from '$lib/canisters/signer.constants';
 import { SignerCanisterPaymentError } from '$lib/canisters/signer.errors';
@@ -438,7 +438,7 @@ describe('signer.canister', () => {
 			]);
 		});
 
-		it('charges the caller’s own cycles when paying with them', async () => {
+		it('charges the caller’s reserve usage credits, with patron pays, when paying with own cycles', async () => {
 			const response = 'personal-sign';
 			service.eth_personal_sign.mockResolvedValue({ Ok: { signature: response } });
 
@@ -450,7 +450,12 @@ describe('signer.canister', () => {
 
 			expect(res).toEqual(response);
 			expect(service.eth_personal_sign).toHaveBeenCalledWith(personalSignParams, [
-				SIGNER_OWN_CYCLES_PAYMENT_TYPE
+				{
+					PatronPaysIcrc2Cycles: {
+						owner: mockPrincipal,
+						subaccount: [OWN_CYCLES_SUBACCOUNT]
+					}
+				}
 			]);
 		});
 
