@@ -652,10 +652,17 @@ On those builds, the reserve usage credits pay a CC only when the OISY allowance
 - During the AR cooldown too, a CC tries the OISY allowance first, since what is left of it may still cover a cheaper CC; one it can't cover is repeated once with own cycles, with no new AR.
 - A CC that costs more than the OISY allowance covers (a skipped AR, or a repeat refused again) is repeated once with own cycles, with no warning.
 - So own cycles never pay while free credits would.
+- Own cycles never pay the BTC balance read; see [Unverified BTC balance](#unverified-btc-balance).
 
 When own cycles can't pay either, because the reserve is empty or runs short, the CC fails as in phase 1, with the toast for its outcome; a CC that ran short on own cycles gets the usage-credits error text too. Withdrawing the reserve leaves the signer's approval in place, since an empty reserve pays nothing.
 
 On those builds, the allowance-issue toast ends with a link to Tools before its Learn more link: "For urgent transactions, you can add reserve usage credits in Tools.", or, once own cycles cover signing, "Manage your reserve usage credits in Tools." "Tools" opens the Tools page at the Usage credits card, the way the Activity info box links to Settings. On phones, the own-credits text is the shorter "OISY temporarily can't cover signing, so your reserve usage credits cover it for now.", where "your reserve usage credits" opens the card, with no extra sentence. The warning that a CC costs more than the OISY allowance covers has no such link.
+
+### Unverified BTC balance
+
+The wallet reads its certified BTC balance every 30 seconds with the signer's `btc_caller_balance`, a CC that no user action asks for. The user's own credits never pay for it, on any build, so balance reads never use up their spending limit. When the OISY allowance can't cover it, the read sends the AR like any CC, and is repeated once when the AR brings a new OISY allowance. Otherwise the wallet reads the balance with the Bitcoin canister's free query, the read it already makes in its first seconds, and the sync goes on: the transactions keep updating and nothing is cleared. A read that fails for any other reason fails as before.
+
+While the balance comes from that query, an info icon shows next to it: on the assets page, on the BTC group row and on BTC's own row, and next to the amount on the BTC token page. It opens a popover, or a bottom sheet on phones, titled "Unverified balance": "This balance is shown without verification for now. It is usually accurate, and your funds are safe. The verified balance returns automatically." The icon goes away with the next certified read that succeeds.
 
 ---
 
