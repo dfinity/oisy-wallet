@@ -1015,7 +1015,7 @@
 			"added": "Ваш лимит расходов установлен на $amount $token.",
 			"free_signatures": "Осталось бесплатных подписей",
 			"signatures_one": "~1 подпись",
-			"signatures_other": "~$count подписей",
+			"signatures_other": "Количество подписей: ~$count",
 			"new_limit": "Новый лимит расходов",
 			"set": "Задать",
 			"previous_limit": "Предыдущий лимит расходов",
