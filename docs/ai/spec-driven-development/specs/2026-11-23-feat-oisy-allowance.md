@@ -32,7 +32,7 @@ The phases ship one by one, in this order, except that phase 3 comes before phas
 
 ## 3. Motivation
 
-- **Predictable cost.** The cycles OISY grants are limited per user and per hour, but not in total. Phase 4 bounds the total.
+- **Predictable cost.** The cycles OISY grants are limited per user and per day, but not in total. Phase 4 bounds the total.
 - **Running out must work well first.** With a bound in place, Insufficient allowance happens more often. So the app has to handle it well (phase 1), the backend's costs have to count too (phase 2), and users need a way to continue on their own cycles (phase 3).
 - **Today's handling is poor.** Insufficient allowance shows as a generic or technical error ("Ledger error: …"). At load, most Refused ARs sign the user out.
 
@@ -40,8 +40,8 @@ The phases ship one by one, in this order, except that phase 3 comes before phas
 
 ### 4.1 What exists today
 
-- **The OISY allowance.** A Granted AR sets the OISY allowance to 2.917T cycles. The OISY allowance threshold is 1.458T cycles. The backend grants at most 3 times an hour per user, answers at most 10 ARs a minute per user, and checks the II delegation. The OISY allowance is an ICRC-2 approval from the backend's cycles-ledger account to the signer, with a spender subaccount per user and no expiry. See `src/backend/src/api/signer.rs`, `src/backend/src/signer/service.rs` and `src/backend/src/utils/rate_limiter.rs`.
-- **The AR at load.** Every app load, at sign-in or on a page reload, sends an AR (`initSignerAllowance` in `src/frontend/src/lib/services/loader.services.ts`). When the AR is Refused because of the hourly or the per-minute limit, the frontend turns the answer into Skipped with 0 left (`allowSigning` in `src/frontend/src/lib/canisters/backend.canister.ts`), and the app carries on. Any other Refused AR signs the user out.
+- **The OISY allowance.** A Granted AR sets the OISY allowance to 1T cycles. The OISY allowance threshold is 0.5T cycles. The backend grants at most 2 times a day per user, answers at most 10 ARs a minute per user, and checks the II delegation. The OISY allowance is an ICRC-2 approval from the backend's cycles-ledger account to the signer, with a spender subaccount per user and no expiry. See `src/backend/src/api/signer.rs`, `src/backend/src/signer/service.rs` and `src/backend/src/utils/rate_limiter.rs`.
+- **The AR at load.** Every app load, at sign-in or on a page reload, sends an AR (`initSignerAllowance` in `src/frontend/src/lib/services/loader.services.ts`). When the AR is Refused because of the daily or the per-minute limit, the frontend turns the answer into Skipped with 0 left (`allowSigning` in `src/frontend/src/lib/canisters/backend.canister.ts`), and the app carries on. Any other Refused AR signs the user out.
 - **CCs.** Every Chain Fusion Signer call goes through `src/frontend/src/lib/api/signer.api.ts` with "OISY pays" as the payment type (`SIGNER_PAYMENT_TYPE` in `src/frontend/src/lib/canisters/signer.constants.ts`). The flows that make CCs are send, swap, approve, permit, ERC-4626, NFT transfer, OpenCryptoPay, WalletConnect and Liquidium, on BTC, ETH/EVM, SOL and XRP. In production, the certified BTC balance is a CC too (`src/frontend/src/btc/schedulers/btc-wallet.scheduler.ts`). Addresses are derived locally, and the signer is only their fallback. ICP and ICRC sends make no CC.
 - **Insufficient allowance** fails the CC before anything is signed, and nothing is charged. The signer's error is `InsufficientAllowance`, and it states the OISY allowance. When OISY's own cycles account is short instead, the error is `InsufficientFunds`.
 - **No prices.** The signer has no price list, and each CC has its own price. So the frontend can't know whether the OISY allowance covers the next CC: a cheaper CC may succeed after a costlier one returned Insufficient allowance.
@@ -57,7 +57,7 @@ The phases ship one by one, in this order, except that phase 3 comes before phas
 - When a CC returns Insufficient allowance, OISY sends an AR right away, in the shared signer module, before the flow sees the error. The failing step stays on screen a few seconds longer.
 - CCs that return Insufficient allowance at the same time share one AR.
 - During the AR cooldown, OISY sends no AR, and the CC is handled as if its AR were Refused.
-- An AR stopped by the hourly or the per-minute limit is Refused. The frontend no longer turns it into Skipped.
+- An AR stopped by the daily or the per-minute limit is Refused. The frontend no longer turns it into Skipped.
 
 ### 4.4 The CC after the AR
 
@@ -164,7 +164,7 @@ This spec lands in its own PR, at the bottom of a GitHub stack. The phases follo
 ### Phase 1
 
 1. A Refused AR at load signs nobody out, sets no Allowance issue and lets the app load.
-2. An AR stopped by the hourly or the per-minute limit counts as Refused.
+2. An AR stopped by the daily or the per-minute limit counts as Refused.
 3. A CC that returns Insufficient allowance triggers one AR before its flow sees the error. CCs failing at the same time share one AR.
 4. During the AR cooldown, no AR is sent, and the CC is handled as if its AR were Refused.
 5. After a Granted AR, or a Skipped one with a larger OISY allowance, the CC is repeated once. When the repeat succeeds, the flow sees no failure.
@@ -193,7 +193,7 @@ This spec lands in its own PR, at the bottom of a GitHub stack. The phases follo
 3. The Tools card shows the approval left and the TCYCLES balance, with **Add more** and **Get cycles**.
 4. A CC paid with the user's own cycles that fails for the approval or the TCYCLES balance shows the usage-credits error text in the flow's error toast, in place of its usual text.
 5. The allowance-issue toast links to the Tools card.
-6. Without a reload, OISY pays CCs again as soon as the OISY allowance covers them, for example after the hourly limit resets or another device gets a Granted AR.
+6. Without a reload, OISY pays CCs again as soon as the OISY allowance covers them, for example after the daily limit resets or another device gets a Granted AR.
 
 ## 10. Open questions (facts to confirm)
 
