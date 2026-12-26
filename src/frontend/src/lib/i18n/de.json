@@ -1756,6 +1756,10 @@
 			"missing_index_canister_id_button": "Index Canister angeben"
 		},
 		"balance": {
+			"info": {
+				"unverified_title": "",
+				"unverified_description": ""
+			},
 			"error": {
 				"not_applicable": "k. A."
 			}

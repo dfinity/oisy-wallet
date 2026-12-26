@@ -1756,6 +1756,10 @@
 			"missing_index_canister_id_button": "Nastavit indexový kanystr"
 		},
 		"balance": {
+			"info": {
+				"unverified_title": "",
+				"unverified_description": ""
+			},
 			"error": {
 				"not_applicable": "není k dispozici"
 			}

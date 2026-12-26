@@ -1756,6 +1756,10 @@
 			"missing_index_canister_id_button": "इंडेक्स कैनिस्टर सेट करें"
 		},
 		"balance": {
+			"info": {
+				"unverified_title": "",
+				"unverified_description": ""
+			},
 			"error": {
 				"not_applicable": "लागू नहीं है"
 			}
