@@ -1,13 +1,17 @@
 import { ICP_TOKEN } from '$env/tokens/tokens.icp.env';
 import StakeForm from '$lib/components/stake/StakeForm.svelte';
 import TokenInput from '$lib/components/tokens/TokenInput.svelte';
-import { STAKE_FORM_REVIEW_BUTTON } from '$lib/constants/test-ids.constants';
+import {
+	STAKE_FORM_REVIEW_BUTTON,
+	TOKEN_INPUT_CURRENCY_TOKEN
+} from '$lib/constants/test-ids.constants';
 import { SEND_CONTEXT_KEY, initSendContext, type SendContext } from '$lib/stores/send.store';
 import { replacePlaceholders } from '$lib/utils/i18n.utils';
 import en from '$tests/mocks/i18n.mock';
 import { mockPrincipalText } from '$tests/mocks/identity.mock';
 import { mockSnippet } from '$tests/mocks/snippet.mock';
 import { render, waitFor } from '@testing-library/svelte';
+import { createRawSnippet } from 'svelte';
 
 // TokenInput.validate() runs inside a 300ms debounced $effect. Parsing an
 // out-of-range amount (e.g. `1e400`) used to throw ethers' `RangeError: overflow`
@@ -76,5 +80,34 @@ describe('TokenInput network row', () => {
 		});
 
 		expect(queryByText(onNetwork)).not.toBeInTheDocument();
+	});
+});
+
+describe('TokenInput title', () => {
+	const titleSnippet = (text: string) =>
+		createRawSnippet(() => ({
+			render: () => `<span>${text}</span>`
+		}));
+
+	const props = {
+		token: ICP_TOKEN,
+		amount: undefined,
+		title: titleSnippet(en.core.text.amount),
+		amountInfo: mockSnippet,
+		balance: mockSnippet
+	};
+
+	beforeEach(() => {
+		vi.useFakeTimers();
+	});
+
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	it('names the amount field', () => {
+		const { getByLabelText, getByTestId } = render(TokenInput, { props });
+
+		expect(getByLabelText(en.core.text.amount)).toBe(getByTestId(TOKEN_INPUT_CURRENCY_TOKEN));
 	});
 });

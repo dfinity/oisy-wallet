@@ -1,7 +1,13 @@
 import { ICP_TOKEN } from '$env/tokens/tokens.icp.env';
 import TokenInputContent from '$lib/components/tokens/TokenInputContent.svelte';
+import {
+	TOKEN_INPUT_CURRENCY_FIAT,
+	TOKEN_INPUT_CURRENCY_TOKEN
+} from '$lib/constants/test-ids.constants';
+import en from '$tests/mocks/i18n.mock';
 import { mockSnippet } from '$tests/mocks/snippet.mock';
 import { render } from '@testing-library/svelte';
+import { createRawSnippet } from 'svelte';
 
 describe('TokenInputContent', () => {
 	const props = {
@@ -41,5 +47,38 @@ describe('TokenInputContent', () => {
 		await vi.advanceTimersByTimeAsync(300);
 
 		expect(onCustomValidate).not.toHaveBeenCalled();
+	});
+
+	describe('title', () => {
+		const titleSnippet = (text: string) =>
+			createRawSnippet(() => ({
+				render: () => `<span>${text}</span>`
+			}));
+
+		const title = titleSnippet(en.core.text.amount);
+
+		it('names the token amount field', () => {
+			const { getByLabelText, getByTestId } = render(TokenInputContent, {
+				props: { ...props, title }
+			});
+
+			expect(getByLabelText(en.core.text.amount)).toBe(getByTestId(TOKEN_INPUT_CURRENCY_TOKEN));
+		});
+
+		it('names the fiat amount field', () => {
+			const { getByLabelText, getByTestId } = render(TokenInputContent, {
+				props: { ...props, title, displayUnit: 'usd', exchangeRate: 1 }
+			});
+
+			expect(getByLabelText(en.core.text.amount)).toBe(getByTestId(TOKEN_INPUT_CURRENCY_FIAT));
+		});
+
+		it('names the field after its own name', () => {
+			const { getByLabelText } = render(TokenInputContent, {
+				props: { ...props, title, name: 'custom-amount' }
+			});
+
+			expect(getByLabelText(en.core.text.amount)).toHaveAttribute('id', 'custom-amount');
+		});
 	});
 });
