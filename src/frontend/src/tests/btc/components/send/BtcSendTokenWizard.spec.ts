@@ -15,6 +15,7 @@ import * as bitcoinApi from '$icp/api/bitcoin.api';
 import * as backendApi from '$lib/api/backend.api';
 import * as signerApi from '$lib/api/signer.api';
 import { BtcBroadcastTransactionCanisterError } from '$lib/canisters/errors';
+import { SignerCanisterPaymentError } from '$lib/canisters/signer.errors';
 import * as addressesStore from '$lib/derived/address.derived';
 import { ProgressStepsSendBtc } from '$lib/enums/progress-steps';
 import { WizardStepsSend } from '$lib/enums/wizard-steps';
@@ -32,7 +33,7 @@ import { mockUtxosFeeContextEntry } from '$tests/utils/fee.context.test-utils';
 import { mockSendContextEntry } from '$tests/utils/send.context.test-utils';
 import { assertNonNullish, toNullable } from '@dfinity/utils';
 import { fireEvent, render, waitFor } from '@testing-library/svelte';
-import { readable } from 'svelte/store';
+import { get, readable } from 'svelte/store';
 
 describe('BtcSendTokenWizard', () => {
 	const sendAmount = 0.001;
@@ -276,6 +277,29 @@ describe('BtcSendTokenWizard', () => {
 				msg: { text: en.send.error.unexpected },
 				err
 			});
+			expect(onBack).toHaveBeenCalledOnce();
+			expect(onClose).not.toHaveBeenCalled();
+		});
+
+		it('should go back to the form with the usage-credits text after an insufficient allowance', async () => {
+			toastsStore.toastsStore.reset();
+
+			const err = new SignerCanisterPaymentError({
+				LedgerWithdrawFromError: {
+					ledger: mockPrincipal,
+					error: { InsufficientAllowance: { allowance: 10n } }
+				}
+			});
+
+			const toastsErrorSpy = await sendAndFail(err);
+
+			expect(toastsErrorSpy).toHaveBeenCalledExactlyOnceWith({
+				msg: { text: en.send.error.unexpected },
+				err
+			});
+			expect(get(toastsStore.toastsStore).map(({ text }) => text)).toEqual([
+				en.core.error.usage_credits_insufficient
+			]);
 			expect(onBack).toHaveBeenCalledOnce();
 			expect(onClose).not.toHaveBeenCalled();
 		});
