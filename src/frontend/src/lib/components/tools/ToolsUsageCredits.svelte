@@ -106,7 +106,11 @@
 
 	// Read on its own, since it can take a few pages of history: a slow index doesn't hold back the
 	// ledger's values. Without it the card shows what is left, as it does with no limit found.
-	const loadIndexedLimit = async () => {
+	// Each run of `load` has a number: a run a newer one replaced sets nothing, so a slow answer from
+	// before an approval or a mint can't put back the values from before.
+	let loadRun = 0;
+
+	const loadIndexedLimit = async (run: number) => {
 		const index = indexCanisterId;
 
 		if (isNullish(index)) {
@@ -120,6 +124,10 @@
 					() => undefined
 				),
 			onLoad: ({ response }) => {
+				if (run !== loadRun) {
+					return;
+				}
+
 				indexedLimit = response;
 			},
 			identity: $authIdentity
@@ -131,6 +139,9 @@
 			return;
 		}
 
+		loadRun += 1;
+		const run = loadRun;
+
 		// The query answers fast, and the certified answer follows and replaces it: a replica that has
 		// not caught up with an approval just made can't leave the card behind.
 		await Promise.all([
@@ -141,18 +152,26 @@
 						loadFreeAllowance({ identity, certified })
 					]),
 				onLoad: ({ response: [own, freeLeft] }) => {
+					if (run !== loadRun) {
+						return;
+					}
+
 					ownCycles = own;
 					free = freeLeft;
 					loadFailed = false;
 				},
 				onUpdateError: ({ error: err }) => {
+					if (run !== loadRun) {
+						return;
+					}
+
 					loadFailed = true;
 
 					toastsError({ msg: { text: $i18n.usage_credits.error.load }, err });
 				},
 				identity: $authIdentity
 			}),
-			loadIndexedLimit()
+			loadIndexedLimit(run)
 		]);
 	};
 
