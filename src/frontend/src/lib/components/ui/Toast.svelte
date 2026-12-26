@@ -169,6 +169,12 @@
 				text-decoration: underline;
 			}
 
+			// Nor does the focus outline, which the global focus rule draws in the brand blue.
+			:global(a:focus-visible),
+			.close:focus-visible {
+				--color-background-brand-primary: currentColor;
+			}
+
 			--toast-background: var(--toast-inverted-background);
 			--toast-color: var(--toast-inverted-background-contrast);
 
