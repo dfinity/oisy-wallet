@@ -804,6 +804,31 @@ describe('signer.api', () => {
 			expect(toastSpy).toHaveBeenCalledExactlyOnceWith({ toast: 'issue' });
 		});
 
+		describe('for the BTC balance read', () => {
+			const balanceParams = { ...baseParams, network, minConfirmations: 6 };
+
+			it('should never pay with own cycles after a refused request', async () => {
+				vi.mocked(requestAllowanceAfterInsufficientAllowance).mockResolvedValue('refused');
+				const err = insufficientAllowance();
+				signerCanisterMock.getBtcBalance.mockRejectedValue(err);
+
+				await expect(getBtcBalance(balanceParams)).rejects.toBe(err);
+
+				expect(ownCyclesSignerMock.getBtcBalance).not.toHaveBeenCalled();
+				expect(canPayWithOwnCycles).not.toHaveBeenCalled();
+			});
+
+			it('should read with the allowance, not own cycles, in the cooldown', async () => {
+				vi.mocked(isAllowanceRequestInCooldown).mockReturnValue(true);
+				signerCanisterMock.getBtcBalance.mockResolvedValue(123n);
+
+				await expect(getBtcBalance(balanceParams)).resolves.toBe(123n);
+
+				expect(ownCyclesSignerMock.getBtcBalance).not.toHaveBeenCalled();
+				expect(canPayWithOwnCycles).not.toHaveBeenCalled();
+			});
+		});
+
 		it('should throw any other failure with own cycles as it was', async () => {
 			vi.mocked(requestAllowanceAfterInsufficientAllowance).mockResolvedValue('exceeded');
 			const ownErr = new Error('test');

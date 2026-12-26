@@ -170,7 +170,10 @@ const callSigner = async <T>({
 
 	// Read once per CC, and only when the OISY allowance can't pay it.
 	let ownCycles: Promise<boolean> | undefined;
-	const canPayWithOwn = (): Promise<boolean> => (ownCycles ??= canPayWithOwnCycles({ identity }));
+	// The BTC balance read runs on a timer, with no user action: the user's own cycles never pay it.
+	const canPayWithOwn = (): Promise<boolean> =>
+		(ownCycles ??=
+			method === 'btc_caller_balance' ? Promise.resolve(false) : canPayWithOwnCycles({ identity }));
 
 	// The OISY allowance is known to be used up within a minute of a refused AR.
 	if (isAllowanceRequestInCooldown() && (await canPayWithOwn())) {
