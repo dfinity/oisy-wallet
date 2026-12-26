@@ -1756,6 +1756,10 @@
 			"missing_index_canister_id_button": "设置 Index Canister"
 		},
 		"balance": {
+			"info": {
+				"unverified_title": "未经验证的余额",
+				"unverified_description": "此余额目前未经验证显示。它通常是准确的，你的资金是安全的。已验证的余额会自动恢复显示。"
+			},
 			"error": {
 				"not_applicable": "不适用"
 			}

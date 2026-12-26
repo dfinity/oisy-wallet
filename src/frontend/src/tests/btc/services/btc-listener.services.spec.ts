@@ -1,5 +1,6 @@
 import { syncWallet, syncWalletError } from '$btc/services/btc-listener.services';
 import { btcTransactionsStore } from '$btc/stores/btc-transactions.store';
+import { btcUnverifiedBalancesStore } from '$btc/stores/btc-unverified-balances.store';
 import type { BtcTransactionUi, BtcWalletBalance } from '$btc/types/btc';
 import type { BtcPostMessageDataResponseWallet } from '$btc/types/btc-post-message';
 import { ZERO } from '$lib/constants/app.constants';
@@ -50,17 +51,20 @@ describe('btc-listener', () => {
 	const mockPostMessage = ({
 		balance = mockBalance,
 		transactions = mockTransactions,
-		certified = false
+		certified = false,
+		balanceUnverified = false
 	}: {
 		balance?: BtcWalletBalance | null;
 		transactions?: BtcTransactionUi[];
 		certified?: boolean;
+		balanceUnverified?: boolean;
 	}): BtcPostMessageDataResponseWallet => ({
 		wallet: {
 			balance: {
 				certified,
 				data: balance
 			},
+			balanceUnverified,
 			newTransactions: JSON.stringify(mockCertifiedTransactions(transactions), jsonReplacer)
 		}
 	});
@@ -70,6 +74,7 @@ describe('btc-listener', () => {
 
 		balancesStore.reset(tokenId);
 		btcTransactionsStore.reset(tokenId);
+		btcUnverifiedBalancesStore.reset(tokenId);
 	});
 
 	afterEach(() => {
@@ -163,6 +168,20 @@ describe('btc-listener', () => {
 
 			expect(get(btcTransactionsStore)?.[tokenId]).toEqual([]);
 		});
+
+		it('should mark the balance as unverified while the worker reads it with a query', () => {
+			syncWallet({ data: mockPostMessage({ balanceUnverified: true }), tokenId });
+
+			expect(get(btcUnverifiedBalancesStore)[tokenId]).toBeTruthy();
+		});
+
+		it('should clear the unverified mark once a certified balance comes', () => {
+			syncWallet({ data: mockPostMessage({ balanceUnverified: true }), tokenId });
+
+			syncWallet({ data: mockPostMessage({ certified: true }), tokenId });
+
+			expect(get(btcUnverifiedBalancesStore)[tokenId]).toBeUndefined();
+		});
 	});
 
 	describe('syncWalletError', () => {
@@ -179,6 +198,14 @@ describe('btc-listener', () => {
 			expect(console.warn).toHaveBeenCalled();
 			expect(balance?.[tokenId]).toBeNull();
 			expect(transactions?.[tokenId]).toBeNull();
+		});
+
+		it('should clear the unverified mark on error', () => {
+			syncWallet({ data: mockPostMessage({ balanceUnverified: true }), tokenId });
+
+			syncWalletError({ error: 'test', tokenId, hideToast: true });
+
+			expect(get(btcUnverifiedBalancesStore)[tokenId]).toBeUndefined();
 		});
 	});
 });

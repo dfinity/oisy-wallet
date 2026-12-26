@@ -1468,7 +1468,10 @@ interface I18nTokens {
 		missing_index_canister_id_warning: string;
 		missing_index_canister_id_button: string;
 	};
-	balance: { error: { not_applicable: string } };
+	balance: {
+		info: { unverified_title: string; unverified_description: string };
+		error: { not_applicable: string };
+	};
 	import: {
 		text: {
 			title: string;

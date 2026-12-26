@@ -1756,6 +1756,10 @@
 			"missing_index_canister_id_button": "Imposta Canister Index"
 		},
 		"balance": {
+			"info": {
+				"unverified_title": "Saldo non verificato",
+				"unverified_description": "Per ora questo saldo è mostrato senza verifica. Di solito è accurato e i tuoi fondi sono al sicuro. Il saldo verificato tornerà automaticamente."
+			},
 			"error": {
 				"not_applicable": "n/d"
 			}

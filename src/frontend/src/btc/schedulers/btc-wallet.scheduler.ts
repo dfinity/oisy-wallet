@@ -17,6 +17,7 @@ import {
 	getPendingBtcTransactions
 } from '$lib/api/backend.api';
 import { getBtcBalance } from '$lib/api/signer.api';
+import { insufficientAllowanceOf } from '$lib/canisters/signer.errors';
 import { FAILURE_THRESHOLD, WALLET_TIMER_INTERVAL_MILLIS } from '$lib/constants/app.constants';
 import { btcAddressData } from '$lib/rest/blockchain.rest';
 import { btcLatestBlockHeight } from '$lib/rest/blockstream.rest';
@@ -53,6 +54,7 @@ interface LoadBtcWalletParams extends QueryAndUpdateRequestParams {
 }
 interface BtcWalletStore {
 	balance: CertifiedData<BtcWalletBalance | null> | undefined;
+	balanceUnverified?: boolean;
 	transactions: Record<string, CertifiedData<BtcTransactionUi>>;
 	latestBitcoinBlockHeight?: number;
 	// The last successful fetch of the pending sends; `undefined` until one succeeds. Reused when a
@@ -62,12 +64,15 @@ interface BtcWalletStore {
 
 interface BtcWalletData {
 	balance: CertifiedData<BtcWalletBalance | null>;
+	// The certified read was refused for its allowance, so the balance comes from a query instead.
+	balanceUnverified: boolean;
 	newTransactions: CertifiedData<BtcTransactionUi>[];
 	latestBitcoinBlockHeight?: number;
 }
 
 const emptyBtcWalletStore = (): BtcWalletStore => ({
 	balance: undefined,
+	balanceUnverified: undefined,
 	transactions: {},
 	latestBitcoinBlockHeight: undefined,
 	pendingTransactions: undefined
@@ -214,44 +219,65 @@ export class BtcWalletScheduler implements Scheduler<PostMessageDataRequestBtc> 
 		pendingTransactions: CertifiedData<PendingTransaction>[];
 		providerTransactions?: CertifiedData<BtcTransactionUi>[];
 	}): Promise<CertifiedData<BtcWalletBalance | null>> => {
+		const bitcoinCanisterId = nonNullish(minterCanisterId)
+			? BITCOIN_CANISTER_IDS[minterCanisterId]
+			: undefined;
+
+		const queryConfirmedBalance = async (): Promise<BtcWalletBalance['confirmed'] | null> =>
+			nonNullish(bitcoinCanisterId)
+				? await getBalanceQuery({
+						identity,
+						network: bitcoinNetwork,
+						address: btcAddress,
+						bitcoinCanisterId,
+						minConfirmations: BTC_BALANCE_MIN_CONFIRMATIONS
+					})
+				: null;
+
 		let confirmedBalance: BtcWalletBalance['confirmed'] | null;
+		let balanceCertified = certified;
 
 		if (!certified) {
-			confirmedBalance =
-				nonNullish(minterCanisterId) && BITCOIN_CANISTER_IDS[minterCanisterId]
-					? await getBalanceQuery({
-							identity,
-							network: bitcoinNetwork,
-							address: btcAddress,
-							bitcoinCanisterId: BITCOIN_CANISTER_IDS[minterCanisterId],
-							minConfirmations: BTC_BALANCE_MIN_CONFIRMATIONS
-						})
-					: null;
-		} else {
+			confirmedBalance = await queryConfirmedBalance();
+		} else if (BTC_SEND_VIA_BACKEND_ENABLED) {
 			// Through the backend, which pays the Bitcoin canister from its own cycles. The backend paid
 			// for the Chain Fusion Signer's `btc_caller_balance` too, but against the approval it grants
 			// each user for signing, so every poll used up part of what the user could sign.
-			confirmedBalance = BTC_SEND_VIA_BACKEND_ENABLED
-				? await getBtcBalanceFromBackend({
-						identity,
-						network: mapCkBtcBitcoinNetworkToBackendBitcoinNetwork(bitcoinNetwork),
-						minConfirmations: BTC_BALANCE_MIN_CONFIRMATIONS,
-						iiDelegationChain: nonNullish(identity) ? extractIIDelegationChain(identity) : []
-					})
-				: await getBtcBalance({
-						identity,
-						network: mapToSignerBitcoinNetwork({
-							network: bitcoinNetwork
-						}),
-						minConfirmations: BTC_BALANCE_MIN_CONFIRMATIONS
-					});
+			confirmedBalance = await getBtcBalanceFromBackend({
+				identity,
+				network: mapCkBtcBitcoinNetworkToBackendBitcoinNetwork(bitcoinNetwork),
+				minConfirmations: BTC_BALANCE_MIN_CONFIRMATIONS,
+				iiDelegationChain: nonNullish(identity) ? extractIIDelegationChain(identity) : []
+			});
+		} else {
+			try {
+				// Only the OISY allowance pays this read: on a 30-second timer, the user's own cycles would
+				// be spent with nothing sent.
+				confirmedBalance = await getBtcBalance({
+					identity,
+					network: mapToSignerBitcoinNetwork({
+						network: bitcoinNetwork
+					}),
+					minConfirmations: BTC_BALANCE_MIN_CONFIRMATIONS,
+					withOwnCycles: false
+				});
+			} catch (err: unknown) {
+				if (isNullish(insufficientAllowanceOf(err)) || isNullish(bitcoinCanisterId)) {
+					throw err;
+				}
+
+				// The OISY allowance can't cover the certified read, so the free query reads the balance,
+				// unverified. The sync goes on, so the transactions keep updating and nothing is cleared.
+				confirmedBalance = await queryConfirmedBalance();
+				balanceCertified = false;
+			}
 		}
 
 		// If no confirmed balance available, return null
 		if (isNullish(confirmedBalance)) {
 			return {
 				data: null,
-				certified
+				certified: balanceCertified
 			};
 		}
 
@@ -267,7 +293,7 @@ export class BtcWalletScheduler implements Scheduler<PostMessageDataRequestBtc> 
 
 		return {
 			data: structuredBalance,
-			certified
+			certified: balanceCertified
 		};
 	};
 
@@ -340,6 +366,7 @@ export class BtcWalletScheduler implements Scheduler<PostMessageDataRequestBtc> 
 
 		return {
 			balance,
+			balanceUnverified: certified && !balance.certified,
 			newTransactions: transactionData.newTransactions,
 			latestBitcoinBlockHeight: transactionData.latestBitcoinBlockHeight
 		};
@@ -379,7 +406,12 @@ export class BtcWalletScheduler implements Scheduler<PostMessageDataRequestBtc> 
 	};
 
 	private syncWalletData = ({
-		response: { balance, newTransactions: fetchedTransactions, latestBitcoinBlockHeight }
+		response: {
+			balance,
+			balanceUnverified,
+			newTransactions: fetchedTransactions,
+			latestBitcoinBlockHeight
+		}
 	}: {
 		response: BtcWalletData;
 	}) => {
@@ -388,7 +420,8 @@ export class BtcWalletScheduler implements Scheduler<PostMessageDataRequestBtc> 
 			// Compare balance data properly using JSON comparison for structured balance
 			!btcWalletBalanceEquals({ a: this.store.balance.data, b: balance.data }) ||
 			// TODO, align with sol-wallet.scheduler.ts, crash if certified changes
-			(!this.store.balance.certified && balance.certified);
+			(!this.store.balance.certified && balance.certified) ||
+			this.store.balanceUnverified !== balanceUnverified;
 
 		const newTransactions = fetchedTransactions.length > 0;
 		const blockHeightChanged =
@@ -397,7 +430,7 @@ export class BtcWalletScheduler implements Scheduler<PostMessageDataRequestBtc> 
 
 		this.store = {
 			...this.store,
-			...(newBalance && { balance }),
+			...(newBalance && { balance, balanceUnverified }),
 			...(newTransactions && {
 				// Newer rows win: a re-emitted transaction carries the confirmations of the current height.
 				transactions: {
@@ -417,6 +450,7 @@ export class BtcWalletScheduler implements Scheduler<PostMessageDataRequestBtc> 
 		this.postMessageWallet({
 			wallet: {
 				balance,
+				balanceUnverified,
 				newTransactions: JSON.stringify(fetchedTransactions, jsonReplacer)
 			}
 		});

@@ -1756,6 +1756,10 @@
 			"missing_index_canister_id_button": "인덱스 캐니스터 설정"
 		},
 		"balance": {
+			"info": {
+				"unverified_title": "검증되지 않은 잔액",
+				"unverified_description": "이 잔액은 현재 검증 없이 표시되고 있습니다. 대체로 정확하며 자금은 안전합니다. 검증된 잔액은 자동으로 다시 표시됩니다."
+			},
 			"error": {
 				"not_applicable": "해당 없음"
 			}

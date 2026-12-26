@@ -1756,6 +1756,10 @@
 			"missing_index_canister_id_button": "Set Index Canister"
 		},
 		"balance": {
+			"info": {
+				"unverified_title": "Unverified balance",
+				"unverified_description": "This balance is shown without verification for now. It is usually accurate, and your funds are safe. The verified balance returns automatically."
+			},
 			"error": {
 				"not_applicable": "n/a"
 			}

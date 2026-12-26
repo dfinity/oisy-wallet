@@ -1756,6 +1756,10 @@
 			"missing_index_canister_id_button": "Nastavit indexový kanystr"
 		},
 		"balance": {
+			"info": {
+				"unverified_title": "Neověřený zůstatek",
+				"unverified_description": "Tento zůstatek se zatím zobrazuje bez ověření. Obvykle je přesný a vaše prostředky jsou v bezpečí. Ověřený zůstatek se automaticky znovu zobrazí."
+			},
 			"error": {
 				"not_applicable": "není k dispozici"
 			}
