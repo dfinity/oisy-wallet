@@ -1756,6 +1756,10 @@
 			"missing_index_canister_id_button": "Establecer Canister de Índice"
 		},
 		"balance": {
+			"info": {
+				"unverified_title": "Saldo no verificado",
+				"unverified_description": "Por ahora, este saldo se muestra sin verificar. Suele ser exacto y tus fondos están seguros. El saldo verificado volverá a mostrarse automáticamente."
+			},
 			"error": {
 				"not_applicable": "no aplicable"
 			}

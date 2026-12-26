@@ -1756,6 +1756,10 @@
 			"missing_index_canister_id_button": "Index Canister angeben"
 		},
 		"balance": {
+			"info": {
+				"unverified_title": "Unverifiziertes Guthaben",
+				"unverified_description": "Dieses Guthaben wird vorerst ohne Verifizierung angezeigt. Es ist in der Regel korrekt, und deine Gelder sind sicher. Das verifizierte Guthaben wird automatisch wieder angezeigt."
+			},
 			"error": {
 				"not_applicable": "k. A."
 			}

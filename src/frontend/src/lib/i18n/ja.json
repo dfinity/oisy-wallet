@@ -1756,6 +1756,10 @@
 			"missing_index_canister_id_button": "インデックスキャニスターを設定"
 		},
 		"balance": {
+			"info": {
+				"unverified_title": "未検証の残高",
+				"unverified_description": "この残高は現在、検証なしで表示されています。通常は正確で、資金は安全です。検証済みの残高は自動的に再表示されます。"
+			},
 			"error": {
 				"not_applicable": "該当なし"
 			}

@@ -1,5 +1,6 @@
+import { btcUnverifiedBalancesStore } from '$btc/stores/btc-unverified-balances.store';
 import Balance from '$lib/components/hero/Balance.svelte';
-import { AMOUNT_DATA } from '$lib/constants/test-ids.constants';
+import { AMOUNT_DATA, BTC_UNVERIFIED_BALANCE_INFO } from '$lib/constants/test-ids.constants';
 import * as settingsDerived from '$lib/derived/settings.derived';
 import { HERO_CONTEXT_KEY, initHeroContext, type HeroContext } from '$lib/stores/hero.store';
 import type { TokenUi } from '$lib/types/token-ui';
@@ -7,7 +8,7 @@ import * as deviceUtils from '$lib/utils/device.utils';
 import * as privacyUtils from '$lib/utils/privacy.utils';
 import en from '$tests/mocks/i18n.mock';
 import { mockValidToken } from '$tests/mocks/tokens.mock';
-import { fireEvent, render } from '@testing-library/svelte';
+import { fireEvent, render, waitFor } from '@testing-library/svelte';
 import { readable } from 'svelte/store';
 
 describe('Balance', () => {
@@ -153,6 +154,55 @@ describe('Balance', () => {
 					source: 'Hero - Double click on the Balance'
 				});
 			});
+		});
+	});
+
+	describe('unverified balance', () => {
+		afterEach(() => {
+			btcUnverifiedBalancesStore.reset(mockToken.id);
+		});
+
+		it('should show no info button while the balance is verified', () => {
+			const { queryByTestId } = renderComponent();
+
+			expect(queryByTestId(BTC_UNVERIFIED_BALANCE_INFO)).not.toBeInTheDocument();
+		});
+
+		it('should show the info button beside the amount while the balance is unverified', () => {
+			btcUnverifiedBalancesStore.set({ tokenId: mockToken.id, unverified: true });
+
+			const { getByTestId } = renderComponent();
+
+			const info = getByTestId(BTC_UNVERIFIED_BALANCE_INFO);
+
+			expect(info).toBeInTheDocument();
+			expect(getByTestId(AMOUNT_DATA)).not.toContainElement(info);
+		});
+
+		it('should hide the info button once the balance is verified again', async () => {
+			btcUnverifiedBalancesStore.set({ tokenId: mockToken.id, unverified: true });
+
+			const { queryByTestId } = renderComponent();
+
+			btcUnverifiedBalancesStore.set({ tokenId: mockToken.id, unverified: false });
+
+			await waitFor(() =>
+				expect(queryByTestId(BTC_UNVERIFIED_BALANCE_INFO)).not.toBeInTheDocument()
+			);
+		});
+
+		it('should leave the privacy mode as it is when the info button is double-clicked', async () => {
+			btcUnverifiedBalancesStore.set({ tokenId: mockToken.id, unverified: true });
+
+			const setPrivacyModeSpy = vi
+				.spyOn(privacyUtils, 'setPrivacyMode')
+				.mockImplementation(() => undefined);
+
+			const { getByTestId } = renderComponent();
+
+			await fireEvent.dblClick(getByTestId(BTC_UNVERIFIED_BALANCE_INFO));
+
+			expect(setPrivacyModeSpy).not.toHaveBeenCalled();
 		});
 	});
 });

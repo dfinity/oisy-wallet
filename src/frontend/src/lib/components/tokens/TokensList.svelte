@@ -3,6 +3,8 @@
 	import { untrack } from 'svelte';
 	import { SvelteMap } from 'svelte/reactivity';
 	import { goto } from '$app/navigation';
+	import BtcUnverifiedBalanceInfo from '$btc/components/tokens/BtcUnverifiedBalanceInfo.svelte';
+	import { btcUnverifiedBalancesStore } from '$btc/stores/btc-unverified-balances.store';
 	import EarningTopRateTag from '$lib/components/earning/EarningTopRateTag.svelte';
 	import NoTokensPlaceholder from '$lib/components/tokens/NoTokensPlaceholder.svelte';
 	import NothingFoundPlaceholder from '$lib/components/tokens/NothingFoundPlaceholder.svelte';
@@ -172,16 +174,23 @@
 							apyByTokenId: $earningTopRateApyByTokenId
 						})}
 
-						{#snippet topRateTag()}
-							{#if nonNullish(topRateApy)}
-								<EarningTopRateTag apy={topRateApy} />
-							{/if}
+						{@const balanceUnverified = $btcUnverifiedBalancesStore[token.id] === true}
+
+						{#snippet endActions()}
+							<span class="flex items-center gap-3">
+								{#if balanceUnverified}
+									<BtcUnverifiedBalanceInfo styleClass="text-tertiary" />
+								{/if}
+								{#if nonNullish(topRateApy)}
+									<EarningTopRateTag apy={topRateApy} />
+								{/if}
+							</span>
 						{/snippet}
 
 						<div class="transition-colors duration-150 ease-out hover:bg-primary">
 							<TokenCard
 								data={token}
-								endAction={nonNullish(topRateApy) ? topRateTag : undefined}
+								endAction={nonNullish(topRateApy) || balanceUnverified ? endActions : undefined}
 								onClick={() => goto(transactionsUrl({ token }))}
 								showNetwork={false}
 							/>

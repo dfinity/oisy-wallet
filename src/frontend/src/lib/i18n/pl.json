@@ -1756,6 +1756,10 @@
 			"missing_index_canister_id_button": "Ustaw kanister indeksu"
 		},
 		"balance": {
+			"info": {
+				"unverified_title": "Niezweryfikowane saldo",
+				"unverified_description": "To saldo jest na razie wyświetlane bez weryfikacji. Zwykle jest dokładne, a Twoje środki są bezpieczne. Zweryfikowane saldo wróci automatycznie."
+			},
 			"error": {
 				"not_applicable": "niedostępne"
 			}

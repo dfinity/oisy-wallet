@@ -1,9 +1,11 @@
 import { goto } from '$app/navigation';
+import { btcUnverifiedBalancesStore } from '$btc/stores/btc-unverified-balances.store';
 import { ETHEREUM_NETWORK } from '$env/networks/networks.eth.env';
 import { ICP_NETWORK } from '$env/networks/networks.icp.env';
 import TokenGroupCard from '$lib/components/tokens/TokenGroupCard.svelte';
 import { ZERO } from '$lib/constants/app.constants';
 import { AppPath } from '$lib/constants/routes.constants';
+import { BTC_UNVERIFIED_BALANCE_INFO } from '$lib/constants/test-ids.constants';
 import * as earningDerived from '$lib/derived/earning.derived';
 import { TokenCategoryTagValue, TokenTagType } from '$lib/enums/token-tag';
 import { hideTokenCategoryFilterStore, tokenCategoryFilterStore } from '$lib/stores/settings.store';
@@ -298,6 +300,7 @@ describe('TokenGroupCard', () => {
 
 		afterEach(() => {
 			vi.restoreAllMocks();
+			btcUnverifiedBalancesStore.reset(cryptoTokenA.id);
 		});
 
 		it('shows the best top rate among the tokens the user holds', () => {
@@ -339,6 +342,75 @@ describe('TokenGroupCard', () => {
 			await fireEvent.click(header);
 
 			expect(header).toHaveAttribute('aria-expanded', 'true');
+		});
+
+		it('shows the unverified-balance info button beside the tag', () => {
+			btcUnverifiedBalancesStore.set({ tokenId: cryptoTokenA.id, unverified: true });
+
+			const { getByRole, getAllByTestId } = render(TokenGroupCard, {
+				props: { tokenGroup: heldGroup(1n) }
+			});
+
+			expect(getByRole('button', { name: tagName })).toBeInTheDocument();
+			expect(getAllByTestId(BTC_UNVERIFIED_BALANCE_INFO)).toHaveLength(1);
+		});
+	});
+
+	describe('unverified balance', () => {
+		afterEach(() => {
+			btcUnverifiedBalancesStore.reset(cryptoTokenA.id);
+		});
+
+		it('shows no info button while every balance is verified', () => {
+			const { queryByTestId } = render(TokenGroupCard, { props: { tokenGroup } });
+
+			expect(queryByTestId(BTC_UNVERIFIED_BALANCE_INFO)).not.toBeInTheDocument();
+		});
+
+		it('shows the info button on the header while one of the balances is unverified', () => {
+			btcUnverifiedBalancesStore.set({ tokenId: cryptoTokenA.id, unverified: true });
+
+			const { getAllByTestId } = render(TokenGroupCard, { props: { tokenGroup } });
+
+			expect(getAllByTestId(BTC_UNVERIFIED_BALANCE_INFO)).toHaveLength(1);
+		});
+
+		it('opens the info without expanding the group', async () => {
+			btcUnverifiedBalancesStore.set({ tokenId: cryptoTokenA.id, unverified: true });
+
+			const { getByTestId } = render(TokenGroupCard, { props: { tokenGroup } });
+
+			await fireEvent.click(getByTestId(BTC_UNVERIFIED_BALANCE_INFO));
+
+			expect(getByTestId(BTC_UNVERIFIED_BALANCE_INFO)).toHaveAttribute('aria-expanded', 'true');
+			expect(getByTestId(/^token-group-/)).toHaveAttribute('aria-expanded', 'false');
+		});
+
+		it('shows the info button on the unverified token row once expanded, and only there', async () => {
+			btcUnverifiedBalancesStore.set({ tokenId: cryptoTokenA.id, unverified: true });
+
+			const { container, getAllByTestId, getByTestId } = render(TokenGroupCard, {
+				props: { tokenGroup }
+			});
+
+			await fireEvent.click(getByTestId(/^token-group-/));
+
+			const infoButtons = getAllByTestId(BTC_UNVERIFIED_BALANCE_INFO);
+
+			// The header's and the unverified token's.
+			expect(infoButtons).toHaveLength(2);
+
+			const unverifiedRow = container.querySelector(
+				'[data-tid="token-card-CRYA-ICP"]'
+			)?.parentElement;
+			const verifiedRow = container.querySelector(
+				'[data-tid="token-card-CRYB-ETH"]'
+			)?.parentElement;
+
+			expect(
+				unverifiedRow?.querySelector(`[data-tid="${BTC_UNVERIFIED_BALANCE_INFO}"]`)
+			).not.toBeNull();
+			expect(verifiedRow?.querySelector(`[data-tid="${BTC_UNVERIFIED_BALANCE_INFO}"]`)).toBeNull();
 		});
 	});
 });
