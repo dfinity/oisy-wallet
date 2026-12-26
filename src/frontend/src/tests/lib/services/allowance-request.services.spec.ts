@@ -236,6 +236,7 @@ describe('allowance-request.services', () => {
 	describe('requestAllowanceAtLoad', () => {
 		it('should clear the allowance issue when granted', async () => {
 			allowanceIssueStore.setRefused();
+			vi.advanceTimersByTime(ALLOWANCE_REQUEST_COOLDOWN_MILLIS);
 			vi.spyOn(api, 'allowSigning').mockResolvedValueOnce(grantedOutcome);
 
 			await requestAllowanceAtLoad(mockIdentity);
@@ -245,6 +246,7 @@ describe('allowance-request.services', () => {
 
 		it('should clear the allowance issue when skipped', async () => {
 			allowanceIssueStore.setRefused();
+			vi.advanceTimersByTime(ALLOWANCE_REQUEST_COOLDOWN_MILLIS);
 			vi.spyOn(api, 'allowSigning').mockResolvedValueOnce(skippedOutcome);
 
 			await requestAllowanceAtLoad(mockIdentity);
@@ -261,14 +263,26 @@ describe('allowance-request.services', () => {
 			expect(trackRateLimited).toHaveBeenCalledExactlyOnceWith(rateLimitedOutcome.rateLimitInfo);
 		});
 
-		it('should leave an allowance issue and its cooldown as they are when refused', async () => {
+		it('should leave an allowance issue as it is when refused', async () => {
 			allowanceIssueStore.setRefused();
 			const issue = get(allowanceIssueStore);
-			vi.advanceTimersByTime(1_000);
+			vi.advanceTimersByTime(ALLOWANCE_REQUEST_COOLDOWN_MILLIS);
 			vi.spyOn(api, 'allowSigning').mockRejectedValueOnce(new Error('test'));
 
 			await expect(requestAllowanceAtLoad(mockIdentity)).resolves.toBeUndefined();
 
+			expect(get(allowanceIssueStore)).toBe(issue);
+		});
+
+		it('should send no request during the cooldown after a refused one', async () => {
+			allowanceIssueStore.setRefused();
+			const issue = get(allowanceIssueStore);
+			vi.advanceTimersByTime(1_000);
+			const spy = vi.spyOn(api, 'allowSigning');
+
+			await expect(requestAllowanceAtLoad(mockIdentity)).resolves.toBeUndefined();
+
+			expect(spy).not.toHaveBeenCalled();
 			expect(get(allowanceIssueStore)).toBe(issue);
 		});
 

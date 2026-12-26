@@ -6,7 +6,7 @@ import { XRP_MAINNET_NETWORK_ID } from '$env/networks/networks.xrp.env';
 import * as api from '$lib/api/backend.api';
 import { allowSigning } from '$lib/api/backend.api';
 import { CanisterInternalError } from '$lib/canisters/errors';
-import { ZERO } from '$lib/constants/app.constants';
+import { ALLOWANCE_REQUEST_COOLDOWN_MILLIS, ZERO } from '$lib/constants/app.constants';
 import { loadAddresses } from '$lib/services/addresses.services';
 import { trackRateLimited } from '$lib/services/analytics.services';
 import * as authServices from '$lib/services/auth.services';
@@ -83,7 +83,11 @@ describe('loader.services', () => {
 		});
 
 		it('should clear the allowance issue when the request is granted', async () => {
+			// Refused a cooldown ago: during the AR cooldown no request is sent.
+			vi.useFakeTimers();
+			vi.setSystemTime(Date.now() - ALLOWANCE_REQUEST_COOLDOWN_MILLIS);
 			allowanceIssueStore.setRefused();
+			vi.useRealTimers();
 			apiMock.mockResolvedValueOnce(mockExecutedOutcome);
 
 			await initSignerAllowance();

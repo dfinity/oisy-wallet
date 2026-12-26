@@ -62,6 +62,11 @@ const shareAllowanceRequest = ({
 	identity: NullishIdentity;
 	afterInsufficientAllowance?: boolean;
 }): Promise<AllowanceRequestAnswer> => {
+	// No caller sends an AR during the AR cooldown, the AR at load included, so none is in flight then.
+	if (inCooldown()) {
+		return Promise.resolve({ answer: 'refused' });
+	}
+
 	joinedAfterInsufficientAllowance ||= afterInsufficientAllowance;
 
 	pendingRequest ??= sendAllowanceRequest(identity).then((result) => {
@@ -91,18 +96,13 @@ const shareAllowanceRequest = ({
  *
  * It never throws: a request that fails counts as refused.
  */
-export const requestAllowance = (identity: NullishIdentity): Promise<AllowanceRequestAnswer> => {
-	if (inCooldown()) {
-		return Promise.resolve({ answer: 'refused' });
-	}
-
-	return shareAllowanceRequest({ identity, afterInsufficientAllowance: true });
-};
+export const requestAllowance = (identity: NullishIdentity): Promise<AllowanceRequestAnswer> =>
+	shareAllowanceRequest({ identity, afterInsufficientAllowance: true });
 
 /**
- * Sends the AR at load, or joins the one in flight. A granted or skipped answer clears the
- * allowance issue. A refused one is silent, since the user may still have enough OISY allowance
- * left, unless a CC that failed with an insufficient allowance joined it.
+ * Sends the AR at load, or joins the one in flight, and none during the AR cooldown. A granted or
+ * skipped answer clears the allowance issue. A refused one is silent, since the user may still have
+ * enough OISY allowance left, unless a CC that failed with an insufficient allowance joined it.
  *
  * It never throws: a request that fails counts as refused.
  */
