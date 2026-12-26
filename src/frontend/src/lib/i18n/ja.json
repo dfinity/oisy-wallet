@@ -1020,11 +1020,7 @@
 			"signatures_one": "~1回分の署名",
 			"signatures_other": "~$count回分の署名",
 			"new_limit": "新しい支出上限",
-			"set": "設定",
-			"previous_limit": "前回の支出上限",
-			"limit_left": "$limit $tokenのうち残り$remaining",
-			"balance_short": "残高でまかなえるのは、残りの上限のうち$amount $tokenのみです。",
-			"balance_empty": "残高がありません。"
+			"set": "設定"
 		},
 		"error": {
 			"load": "利用クレジットを読み込めませんでした。",

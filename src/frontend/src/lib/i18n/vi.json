@@ -1020,11 +1020,7 @@
 			"signatures_one": "~1 chữ ký",
 			"signatures_other": "~$count chữ ký",
 			"new_limit": "Hạn mức chi tiêu mới",
-			"set": "Đặt",
-			"previous_limit": "Hạn mức chi tiêu trước đó",
-			"limit_left": "Còn lại $remaining trên $limit $token",
-			"balance_short": "Số dư của bạn chỉ đủ cho $amount $token trong hạn mức còn lại.",
-			"balance_empty": "Số dư của bạn bằng 0."
+			"set": "Đặt"
 		},
 		"error": {
 			"load": "Không thể tải tín dụng sử dụng của bạn.",

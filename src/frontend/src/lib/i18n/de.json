@@ -1020,11 +1020,7 @@
 			"signatures_one": "~1 Signatur",
 			"signatures_other": "~$count Signaturen",
 			"new_limit": "Neues Ausgabelimit",
-			"set": "Festlegen",
-			"previous_limit": "Bisheriges Ausgabelimit",
-			"limit_left": "$remaining von $limit $token übrig",
-			"balance_short": "Dein Guthaben deckt nur $amount $token deines verbleibenden Limits ab.",
-			"balance_empty": "Dein Guthaben ist leer."
+			"set": "Festlegen"
 		},
 		"error": {
 			"load": "Dein Nutzungsguthaben konnte nicht geladen werden.",

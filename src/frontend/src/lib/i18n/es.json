@@ -1020,11 +1020,7 @@
 			"signatures_one": "~1 firma",
 			"signatures_other": "~$count firmas",
 			"new_limit": "Nuevo límite de gasto",
-			"set": "Fijar",
-			"previous_limit": "Límite de gasto anterior",
-			"limit_left": "$remaining de $limit $token restantes",
-			"balance_short": "Tu saldo solo cubre $amount $token de tu límite restante.",
-			"balance_empty": "Tu saldo está vacío."
+			"set": "Fijar"
 		},
 		"error": {
 			"load": "No se pudieron cargar tus créditos de uso.",

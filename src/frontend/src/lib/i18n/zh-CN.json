@@ -1020,11 +1020,7 @@
 			"signatures_one": "~1 次签名",
 			"signatures_other": "~$count 次签名",
 			"new_limit": "新支出上限",
-			"set": "设置",
-			"previous_limit": "之前的支出上限",
-			"limit_left": "$limit $token 中剩余 $remaining",
-			"balance_short": "你的余额仅够支付剩余上限中的 $amount $token。",
-			"balance_empty": "你的余额为零。"
+			"set": "设置"
 		},
 		"error": {
 			"load": "无法加载你的使用额度。",

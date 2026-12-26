@@ -1020,11 +1020,7 @@
 			"signatures_one": "~1 подпись",
 			"signatures_other": "Количество подписей: ~$count",
 			"new_limit": "Новый лимит расходов",
-			"set": "Задать",
-			"previous_limit": "Предыдущий лимит расходов",
-			"limit_left": "Осталось $remaining из $limit $token",
-			"balance_short": "Вашего баланса хватит только на $amount $token из оставшегося лимита.",
-			"balance_empty": "Ваш баланс пуст."
+			"set": "Задать"
 		},
 		"error": {
 			"load": "Не удалось загрузить ваши кредиты использования.",
