@@ -64,7 +64,7 @@ The phases ship one by one, in this order, except that phase 3 comes before phas
 - **Granted**, or **Skipped** with a larger OISY allowance than the Insufficient allowance stated, because another tab or device got a new one in the meantime: the shared signer module repeats the CC once, right away. A CC refused for Insufficient allowance ran nothing, so the repeat is like the first try. If it succeeds, the flow never sees the failure.
 - **Refused**, or no AR during the AR cooldown: the CC fails, and Allowance issue is set (see 4.5).
 - **Skipped** with no larger OISY allowance: the CC costs more than the OISY allowance, and the backend sets no new one at or above the OISY allowance threshold. The CC fails, and a warning toast says this transaction costs more than the free OISY allowance covers. It stays until the user closes it. Allowance issue is **not** set, since cheaper CCs still work. Today this happens with a large BTC send in production, which is charged for all its inputs in one CC.
-- A repeated CC that returns Insufficient allowance again is handled like the Skipped case without a larger OISY allowance, and no second AR is sent.
+- A repeated CC that returns Insufficient allowance again is handled like the Skipped case without a larger OISY allowance, and no second AR is sent. This includes the rare case where CCs repeated after the same AR used up the new grant first, for example three large BTC sends at once: the warning then shows for a CC that would fit on its own, since this phase doesn't tell the two apart.
 - When the CC still fails, the flow shows its usual error, as today, but its error toast says "Your transaction couldn't be signed because you don't have enough usage credits left." in place of its usual text. This is the **usage-credits error text**.
 
 ### 4.5 Allowance issue and its toast
@@ -168,7 +168,7 @@ This spec lands in its own PR, at the bottom of a GitHub stack. The phases follo
 3. A CC that returns Insufficient allowance triggers one AR before its flow sees the error. CCs failing at the same time share one AR.
 4. During the AR cooldown, no AR is sent, and the CC is handled as if its AR were Refused.
 5. After a Granted AR, or a Skipped one with a larger OISY allowance, the CC is repeated once. When the repeat succeeds, the flow sees no failure.
-6. A repeated CC that returns Insufficient allowance again is handled like the Skipped case without a larger OISY allowance, with no second AR.
+6. A repeated CC that returns Insufficient allowance again is handled like the Skipped case without a larger OISY allowance, with no second AR, also when CCs repeated after the same AR used up the new grant first.
 7. Refused: the flow shows its usual error, Allowance issue is set, and the allowance-issue toast shows.
 8. While Allowance issue is set, every CC that returns Insufficient allowance shows the allowance-issue toast again. The user can close it, and it disappears when Allowance issue clears.
 9. The allowance-issue toast looks different from every other toast: warn level, the inverted theme, a title and its own icon.
