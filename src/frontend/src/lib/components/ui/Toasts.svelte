@@ -1,8 +1,10 @@
 <!-- Ported from @dfinity/gix-components Toasts. -->
 <script lang="ts">
+	import { nonNullish } from '@dfinity/utils';
+	import Html from '$lib/components/ui/Html.svelte';
 	import Toast from '$lib/components/ui/Toast.svelte';
 	import { toastsStore } from '$lib/stores/toasts.store';
-	import type { ToastPosition } from '$lib/types/toast';
+	import type { ToastMsgUI, ToastPosition } from '$lib/types/toast';
 
 	interface Props {
 		position?: ToastPosition;
@@ -16,10 +18,31 @@
 		$toastsStore.filter(({ position: pos }) => (pos ?? 'bottom') === position).slice(0, maxVisible)
 	);
 
-	let hasErrors = $derived(
-		toasts.find(({ level }) => ['error', 'warn'].includes(level)) !== undefined
-	);
+	// Errors and warnings tell the user that something failed or needs them now, so a screen
+	// reader interrupts to read them. Other toasts wait until it has finished what it is reading.
+	const isUrgent = ({ level }: ToastMsgUI): boolean => ['error', 'warn'].includes(level);
+
+	let urgentToasts = $derived(toasts.filter(isUrgent));
+
+	let otherToasts = $derived(toasts.filter((msg) => !isUrgent(msg)));
+
+	let hasErrors = $derived(urgentToasts.length > 0);
 </script>
+
+{#snippet announcements(messages: ToastMsgUI[])}
+	{#each messages as { id, title, text, renderAsHtml } (id)}
+		<p>
+			{#if nonNullish(title)}
+				<span>{title}</span>
+			{/if}
+			{#if renderAsHtml}
+				<Html {text} />
+			{:else}
+				{text}
+			{/if}
+		</p>
+	{/each}
+{/snippet}
 
 {#if toasts.length > 0}
 	<div
@@ -34,6 +57,17 @@
 		{/each}
 	</div>
 {/if}
+
+<!-- The live regions stay mounted: screen readers read changes inside a region they already
+	 track, and often skip a region that is added together with its text. They carry no role,
+	 since "alert" and "status" make a region atomic, which would read every open toast again
+	 each time one is added. -->
+<div class="sr-only" aria-live="assertive" data-tid="toasts-live-region-assertive">
+	{@render announcements(urgentToasts)}
+</div>
+<div class="sr-only" aria-live="polite" data-tid="toasts-live-region-polite">
+	{@render announcements(otherToasts)}
+</div>
 
 <style lang="scss">
 	@use '$lib/styles/mixins/media';
