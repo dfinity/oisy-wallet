@@ -195,7 +195,11 @@
 	testId: string,
 	{ limit, estimate }: { limit?: bigint; estimate?: bigint } = {}
 )}
-	{#if nonNullish(value) && nonNullish(token)}
+	<!-- A failed read wins over the values read before: they change with each approval or mint, which
+	     is when the card reads again. -->
+	{#if loadFailed}
+		<span class="text-sm text-tertiary" data-tid={testId}>{$i18n.core.text.not_available}</span>
+	{:else if nonNullish(value) && nonNullish(token)}
 		{@const shown = formatToken({ value, unitName: token.decimals })}
 		<!-- The fiat value as the send shows it, from the amount in full: what is left, not the limit. -->
 		<span class="flex flex-wrap gap-x-2 text-sm text-tertiary">
@@ -219,8 +223,6 @@
 				{/if}
 			</span>
 		</span>
-	{:else if loadFailed}
-		<span class="text-sm text-tertiary" data-tid={testId}>{$i18n.core.text.not_available}</span>
 	{:else}
 		<span class="mt-1 w-20"><SkeletonText /></span>
 	{/if}
@@ -252,13 +254,13 @@
 			{#snippet key()}
 				<span class="flex flex-col">
 					{$i18n.usage_credits.text.free_signatures}
-					{#if nonNullish(free)}
-						<output class="text-sm text-tertiary" data-tid={TOOLS_USAGE_CREDITS_FREE_SIGNATURES}
-							>~{signatures(free)}</output
-						>
-					{:else if loadFailed}
+					{#if loadFailed}
 						<span class="text-sm text-tertiary" data-tid={TOOLS_USAGE_CREDITS_FREE_SIGNATURES}
 							>{$i18n.core.text.not_available}</span
+						>
+					{:else if nonNullish(free)}
+						<output class="text-sm text-tertiary" data-tid={TOOLS_USAGE_CREDITS_FREE_SIGNATURES}
+							>~{signatures(free)}</output
 						>
 					{:else}
 						<span class="mt-1 w-20"><SkeletonText /></span>
@@ -280,7 +282,7 @@
 
 			{#snippet value()}
 				<Button
-					disabled={isNullish(ownCycles)}
+					disabled={isNullish(ownCycles) || loadFailed}
 					link
 					onclick={() => modalStore.openUsageCreditsAdd(addModalId)}
 					styleClass="whitespace-nowrap"

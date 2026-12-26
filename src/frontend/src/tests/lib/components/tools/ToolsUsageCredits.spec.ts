@@ -389,6 +389,28 @@ describe('ToolsUsageCredits', () => {
 		});
 	});
 
+	it('says the values are not available, and disables Set spending limit, when a read after a successful one fails', async () => {
+		const { getByTestId } = await renderLoaded();
+
+		await fireEvent.click(getByTestId(TOOLS_USAGE_CREDITS_ADD_MORE_BUTTON));
+
+		vi.spyOn(ownCyclesServices, 'loadOwnCycles').mockRejectedValue(new Error('Ledger unreachable'));
+
+		modalStore.close();
+
+		await waitFor(() => {
+			expect(getByTestId(TOOLS_USAGE_CREDITS_OWN_CREDITS)).toHaveTextContent(
+				en.core.text.not_available
+			);
+		});
+
+		expect(getByTestId(TOOLS_USAGE_CREDITS_BALANCE)).toHaveTextContent(en.core.text.not_available);
+		expect(getByTestId(TOOLS_USAGE_CREDITS_FREE_SIGNATURES)).toHaveTextContent(
+			en.core.text.not_available
+		);
+		expect(getByTestId(TOOLS_USAGE_CREDITS_ADD_MORE_BUTTON)).toBeDisabled();
+	});
+
 	it('does not read while signed out', () => {
 		mockAuthStore(null);
 
