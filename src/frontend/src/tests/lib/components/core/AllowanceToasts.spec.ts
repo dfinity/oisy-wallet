@@ -5,7 +5,7 @@ import { OISY_USAGE_CREDITS_DOCS_URL } from '$lib/constants/oisy.constants';
 import { allowanceIssueStore } from '$lib/stores/allowance-issue.store';
 import { allowanceToastStore } from '$lib/stores/allowance-toast.store';
 import * as toasts from '$lib/stores/toasts.store';
-import { replaceOisyPlaceholders } from '$lib/utils/i18n.utils';
+import { replaceOisyPlaceholders, replacePlaceholders } from '$lib/utils/i18n.utils';
 import en from '$tests/mocks/i18n.mock';
 import { render } from '@testing-library/svelte';
 import { tick } from 'svelte';
@@ -228,7 +228,9 @@ describe('AllowanceToasts', () => {
 	});
 
 	describe('while paying with own cycles is on', () => {
-		const toolsLink = 'Manage your own credits in <a href="/tools/#usage-credits">Tools</a>.';
+		const toolsLink = replacePlaceholders(en.core.warning.oisy_allowance_tools_link, {
+			$url: '/tools/#usage-credits'
+		});
 
 		beforeEach(() => {
 			vi.spyOn(ownCyclesEnv, 'OWN_CYCLES_ENABLED', 'get').mockReturnValue(true);
