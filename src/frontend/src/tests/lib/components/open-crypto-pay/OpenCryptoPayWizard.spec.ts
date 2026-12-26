@@ -1,4 +1,5 @@
 import { ETHEREUM_TOKEN } from '$env/tokens/tokens.eth.env';
+import { SignerCanisterPaymentError } from '$lib/canisters/signer.errors';
 import OpenCryptoPayWizard from '$lib/components/open-crypto-pay/OpenCryptoPayWizard.svelte';
 import { scannerWizardSteps } from '$lib/config/scanner.config';
 import { ProgressStepsPayment } from '$lib/enums/progress-steps';
@@ -12,8 +13,9 @@ import type {
 import type { WizardModal } from '$lib/types/wizard';
 import { mockAuthStore } from '$tests/mocks/auth.mock';
 import en from '$tests/mocks/i18n.mock';
+import { mockPrincipal } from '$tests/mocks/identity.mock';
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
-import { writable } from 'svelte/store';
+import { get, writable, type Writable } from 'svelte/store';
 
 vi.mock('$lib/services/open-crypto-pay.services', () => ({
 	pay: vi.fn()
@@ -110,7 +112,7 @@ describe('OpenCryptoPayWizard', () => {
 
 	let modal: WizardModal<WizardStepsScanner>;
 
-	const renderWizard = () =>
+	const renderWizard = (failedPaymentError = writable<string | undefined>(undefined)) =>
 		render(OpenCryptoPayWizard, {
 			props: {
 				modal,
@@ -125,15 +127,15 @@ describe('OpenCryptoPayWizard', () => {
 						data: writable(mockData),
 						selectedToken: writable(mockToken),
 						availableTokens: writable([mockToken]),
-						failedPaymentError: writable(undefined),
+						failedPaymentError,
 						reset: vi.fn()
 					}
 				]
 			])
 		});
 
-	const clickPay = async () => {
-		renderWizard();
+	const clickPay = async (failedPaymentError?: Writable<string | undefined>) => {
+		renderWizard(failedPaymentError);
 
 		await fireEvent.click(screen.getByRole('button', { name: /^Pay/ }));
 	};
@@ -191,6 +193,49 @@ describe('OpenCryptoPayWizard', () => {
 		await waitFor(() =>
 			expect(modal.set).toHaveBeenLastCalledWith(stepIndex(WizardStepsScanner.PAYMENT_FAILED))
 		);
+	});
+
+	it('should show the usage-credits text when signing fails for an insufficient allowance', async () => {
+		const failedPaymentError = writable<string | undefined>(undefined);
+
+		vi.mocked(pay).mockImplementation(({ progress }) => {
+			progress(ProgressStepsPayment.SIGN_TRANSACTION);
+
+			return Promise.reject(
+				new SignerCanisterPaymentError({
+					LedgerWithdrawFromError: {
+						ledger: mockPrincipal,
+						error: { InsufficientAllowance: { allowance: 10n } }
+					}
+				})
+			);
+		});
+
+		await clickPay(failedPaymentError);
+
+		await waitFor(() =>
+			expect(modal.set).toHaveBeenLastCalledWith(stepIndex(WizardStepsScanner.PAYMENT_FAILED))
+		);
+
+		expect(get(failedPaymentError)).toBe(en.core.error.usage_credits_insufficient);
+	});
+
+	it('should show the error itself for any other failure', async () => {
+		const failedPaymentError = writable<string | undefined>(undefined);
+
+		vi.mocked(pay).mockImplementation(({ progress }) => {
+			progress(ProgressStepsPayment.SIGN_TRANSACTION);
+
+			return Promise.reject(new Error('Signing failed'));
+		});
+
+		await clickPay(failedPaymentError);
+
+		await waitFor(() =>
+			expect(modal.set).toHaveBeenLastCalledWith(stepIndex(WizardStepsScanner.PAYMENT_FAILED))
+		);
+
+		expect(get(failedPaymentError)).toBe('Signing failed');
 	});
 
 	it('should say the payment failed when the payment details cannot be requested', async () => {
