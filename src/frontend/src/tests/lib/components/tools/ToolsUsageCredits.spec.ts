@@ -131,6 +131,24 @@ describe('ToolsUsageCredits', () => {
 			).toEqual(['~$2.10', '~$4.55']);
 		});
 
+		it('shows the ledger values without waiting for the index, and the limit once it answers', async () => {
+			const indexAnswer = Promise.withResolvers<bigint | undefined>();
+			vi.spyOn(ownCyclesServices, 'loadPreviousSpendingLimit').mockReturnValue(indexAnswer.promise);
+
+			const { getByTestId } = await renderLoaded();
+
+			expect(getByTestId(TOOLS_USAGE_CREDITS_OWN_CREDITS)).toHaveTextContent('1.5 TCYCLES');
+			expect(getByTestId(TOOLS_USAGE_CREDITS_ADD_MORE_BUTTON)).toBeEnabled();
+
+			indexAnswer.resolve(previousLimit);
+
+			await waitFor(() => {
+				expect(getByTestId(TOOLS_USAGE_CREDITS_OWN_CREDITS)).toHaveTextContent(
+					'1.5 of 2 TCYCLES left'
+				);
+			});
+		});
+
 		// The index follows the ledger a few seconds behind, so it can still list the limit before.
 		it('shows only what is left when the limit found is below it', async () => {
 			vi.spyOn(ownCyclesServices, 'loadPreviousSpendingLimit').mockResolvedValue(
