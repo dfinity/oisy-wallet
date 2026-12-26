@@ -1,6 +1,7 @@
 import { toastsStore } from '$lib/stores/toasts.store';
 import ToastsTest from '$tests/lib/components/ui/ToastsTest.svelte';
 import { fireEvent, render } from '@testing-library/svelte';
+import { tick } from 'svelte';
 import { get } from 'svelte/store';
 
 describe('Toasts', () => {
@@ -114,5 +115,111 @@ describe('Toasts', () => {
 		await fireEvent.click(getByTestId('close-button'));
 
 		expect(get(toastsStore)).toHaveLength(0);
+	});
+
+	describe('screen reader announcements', () => {
+		const assertiveRegion = 'toasts-live-region-assertive';
+		const politeRegion = 'toasts-live-region-polite';
+
+		it('keeps both live regions mounted while no toast is shown', () => {
+			const { getByTestId, queryByTestId } = render(ToastsTest);
+
+			expect(queryByTestId('toasts-component')).toBeNull();
+			expect(getByTestId(assertiveRegion)).toHaveAttribute('aria-live', 'assertive');
+			expect(getByTestId(politeRegion)).toHaveAttribute('aria-live', 'polite');
+			expect(getByTestId(assertiveRegion).textContent?.trim()).toBe('');
+			expect(getByTestId(politeRegion).textContent?.trim()).toBe('');
+		});
+
+		it('reads errors and warnings assertively and the other levels politely', () => {
+			toastsStore.show({ level: 'error', text: 'error text' });
+			toastsStore.show({ level: 'warn', text: 'warn text' });
+			toastsStore.show({ level: 'success', text: 'success text' });
+			toastsStore.show({ level: 'info', text: 'info text' });
+			toastsStore.show({ level: 'custom', text: 'custom text' });
+
+			const { getByTestId } = render(ToastsTest, { props: { maxVisible: 5 } });
+
+			const assertive = getByTestId(assertiveRegion);
+			const polite = getByTestId(politeRegion);
+
+			expect(assertive).toHaveTextContent('error text');
+			expect(assertive).toHaveTextContent('warn text');
+			expect(assertive).not.toHaveTextContent(/success|info|custom/);
+
+			expect(polite).toHaveTextContent('success text');
+			expect(polite).toHaveTextContent('info text');
+			expect(polite).toHaveTextContent('custom text');
+			expect(polite).not.toHaveTextContent(/error|warn/);
+		});
+
+		it('announces a toast shown later in the region already mounted, without moving focus', async () => {
+			const { getByTestId } = render(ToastsTest);
+
+			const region = getByTestId(assertiveRegion);
+
+			const focused = document.createElement('button');
+			document.body.appendChild(focused);
+			focused.focus();
+
+			toastsStore.show({ level: 'error', text: 'Something failed' });
+			await tick();
+
+			expect(getByTestId(assertiveRegion)).toBe(region);
+			expect(region).toHaveTextContent('Something failed');
+			expect(document.activeElement).toBe(focused);
+
+			focused.remove();
+		});
+
+		it('reads the title and the text of an html toast as plain text', () => {
+			toastsStore.show({
+				level: 'error',
+				title: 'A title',
+				text: 'First line<br>Second line',
+				renderAsHtml: true
+			});
+
+			const { getByTestId } = render(ToastsTest);
+
+			const region = getByTestId(assertiveRegion);
+
+			expect(region).toHaveTextContent('A title');
+			expect(region).toHaveTextContent('First line');
+			expect(region).toHaveTextContent('Second line');
+			expect(region.textContent).not.toContain('<br>');
+		});
+
+		it('reads only the toasts on screen', () => {
+			toastsStore.show({ level: 'info', text: 'first' });
+			toastsStore.show({ level: 'info', text: 'second' });
+			toastsStore.show({ level: 'info', text: 'top one', position: 'top' });
+
+			const { getByTestId } = render(ToastsTest, { props: { maxVisible: 1 } });
+
+			const polite = getByTestId(politeRegion);
+
+			expect(polite).toHaveTextContent('first');
+			expect(polite).not.toHaveTextContent(/second|top one/);
+		});
+
+		it('follows a toast whose text is updated and drops it once hidden', async () => {
+			const id = toastsStore.show({ level: 'info', text: 'Loading', spinner: true });
+
+			const { getByTestId } = render(ToastsTest);
+
+			const polite = getByTestId(politeRegion);
+
+			toastsStore.update({ id, content: { text: 'Done' } });
+			await tick();
+
+			expect(polite).toHaveTextContent('Done');
+			expect(polite).not.toHaveTextContent('Loading');
+
+			toastsStore.hide(id);
+			await tick();
+
+			expect(polite.textContent?.trim()).toBe('');
+		});
 	});
 });
