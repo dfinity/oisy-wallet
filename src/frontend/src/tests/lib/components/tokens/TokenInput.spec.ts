@@ -10,7 +10,7 @@ import { replacePlaceholders } from '$lib/utils/i18n.utils';
 import en from '$tests/mocks/i18n.mock';
 import { mockPrincipalText } from '$tests/mocks/identity.mock';
 import { mockSnippet } from '$tests/mocks/snippet.mock';
-import { render, waitFor } from '@testing-library/svelte';
+import { render, screen, waitFor } from '@testing-library/svelte';
 import { createRawSnippet } from 'svelte';
 
 // TokenInput.validate() runs inside a 300ms debounced $effect. Parsing an
@@ -109,5 +109,19 @@ describe('TokenInput title', () => {
 		const { getByLabelText, getByTestId } = render(TokenInput, { props });
 
 		expect(getByLabelText(en.core.text.amount)).toBe(getByTestId(TOKEN_INPUT_CURRENCY_TOKEN));
+	});
+
+	it('names each field after its own title when two share a screen', () => {
+		render(TokenInput, {
+			props: { ...props, title: titleSnippet(en.tokens.text.source_token_title) }
+		});
+		render(TokenInput, {
+			props: { ...props, title: titleSnippet(en.tokens.text.destination_token_title) }
+		});
+
+		const [payInput, receiveInput] = screen.getAllByTestId(TOKEN_INPUT_CURRENCY_TOKEN);
+
+		expect(screen.getByLabelText(en.tokens.text.source_token_title)).toBe(payInput);
+		expect(screen.getByLabelText(en.tokens.text.destination_token_title)).toBe(receiveInput);
 	});
 });

@@ -6,7 +6,7 @@ import {
 } from '$lib/constants/test-ids.constants';
 import en from '$tests/mocks/i18n.mock';
 import { mockSnippet } from '$tests/mocks/snippet.mock';
-import { render } from '@testing-library/svelte';
+import { render, screen } from '@testing-library/svelte';
 import { createRawSnippet } from 'svelte';
 
 describe('TokenInputContent', () => {
@@ -79,6 +79,20 @@ describe('TokenInputContent', () => {
 			});
 
 			expect(getByLabelText(en.core.text.amount)).toHaveAttribute('id', 'custom-amount');
+		});
+
+		it('names each field after its own title when two share a screen', () => {
+			render(TokenInputContent, {
+				props: { ...props, title: titleSnippet(en.tokens.text.source_token_title) }
+			});
+			render(TokenInputContent, {
+				props: { ...props, title: titleSnippet(en.tokens.text.destination_token_title) }
+			});
+
+			const [payInput, receiveInput] = screen.getAllByTestId(TOKEN_INPUT_CURRENCY_TOKEN);
+
+			expect(screen.getByLabelText(en.tokens.text.source_token_title)).toBe(payInput);
+			expect(screen.getByLabelText(en.tokens.text.destination_token_title)).toBe(receiveInput);
 		});
 	});
 });

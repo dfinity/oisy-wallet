@@ -62,10 +62,14 @@
 		balance: Snippet;
 	}
 
+	// One per field: a screen can hold two (the limit order's pair), and the title's label finds
+	// its input by this id.
+	const uid = $props.id();
+
 	let {
 		token,
 		amount = $bindable(),
-		name = 'token-input',
+		name = `token-input-${uid}`,
 		displayUnit = 'token',
 		exchangeRate,
 		disabled = false,
