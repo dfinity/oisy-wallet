@@ -40,5 +40,17 @@ describe('signer.errors', () => {
 			expect(insufficientAllowanceOf(new Error('other'))).toBeUndefined();
 			expect(insufficientAllowanceOf(undefined)).toBeUndefined();
 		});
+
+		it('should return undefined, without throwing, for a PaymentError key whose value is no variant', () => {
+			expect(insufficientAllowanceOf({ PaymentError: 'declined' })).toBeUndefined();
+		});
+
+		it('should return undefined, without throwing, for a ledger error without its error', () => {
+			expect(
+				insufficientAllowanceOf({
+					PaymentError: { LedgerWithdrawFromError: { ledger: mockPrincipal } }
+				})
+			).toBeUndefined();
+		});
 	});
 });
