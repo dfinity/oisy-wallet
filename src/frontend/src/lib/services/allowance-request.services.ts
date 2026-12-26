@@ -144,20 +144,16 @@ export const requestAllowanceAtLoad = async (identity: NullishIdentity): Promise
 };
 
 /**
- * Sends the AR a BTC send makes before it signs. As at load, a granted or skipped answer clears the
- * allowance issue and a refused one is silent: the signer's payment check still decides whether
- * what is left covers the signature.
+ * Sends the AR a BTC send makes before it signs, or joins the one in flight, so the two can't both
+ * be granted. As at load, a granted or skipped answer clears the allowance issue and a refused one is
+ * silent: the signer's payment check still decides whether what is left covers the signature.
  *
  * It never throws: a request that fails counts as refused.
  */
 export const requestAllowanceBeforeBtcSigning = async (
 	identity: NullishIdentity
 ): Promise<void> => {
-	const { answer } = await sendAllowanceRequest({ identity, trigger: 'btc_signing' });
-
-	if (answer !== 'refused') {
-		allowanceIssueStore.clear();
-	}
+	await shareAllowanceRequest({ identity, trigger: 'btc_signing' });
 };
 
 /**

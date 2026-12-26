@@ -496,5 +496,19 @@ describe('allowance-request.services', () => {
 
 			await expect(requestAllowanceBeforeBtcSigning(mockIdentity)).resolves.toBeUndefined();
 		});
+
+		it('should join the request in flight instead of sending a second one', async () => {
+			const pending = Promise.withResolvers<AllowSigningOutcome>();
+			const spy = vi.spyOn(api, 'allowSigning').mockReturnValueOnce(pending.promise);
+
+			const atLoad = requestAllowanceAtLoad(mockIdentity);
+			const beforeSigning = requestAllowanceBeforeBtcSigning(mockIdentity);
+
+			pending.resolve(grantedOutcome);
+
+			await Promise.all([atLoad, beforeSigning]);
+
+			expect(spy).toHaveBeenCalledOnce();
+		});
 	});
 });
