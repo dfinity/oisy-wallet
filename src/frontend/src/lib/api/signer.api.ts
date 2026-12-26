@@ -52,15 +52,18 @@ export const getBtcBalance = async ({
 	identity,
 	network,
 	canisterId,
-	minConfirmations
+	minConfirmations,
+	withOwnCycles
 }: CanisterApiFunctionParams<{
 	network: BitcoinNetwork;
 	minConfirmations?: number;
+	withOwnCycles?: boolean;
 }>): Promise<bigint> =>
 	await callSigner({
 		identity,
 		canisterId,
 		method: 'btc_caller_balance',
+		withOwnCycles,
 		call: ({ getBtcBalance }) => getBtcBalance({ network, minConfirmations })
 	});
 
@@ -154,23 +157,28 @@ export const genericSignWithEcdsa = async ({
 // allowance for all of them, and no flow needs to know about it: it sends the allowance request (AR)
 // before the flow sees the error and, when a new allowance came through, repeats the CC once. A CC
 // refused for its allowance ran nothing, so the repeat is like the first try. When the OISY allowance
-// can't pay, the user's own cycles pay instead, if they allowed some. Any other answer, or a repeat
-// that fails, reaches the flow as the error it would have seen anyway.
+// can't pay, the user's own cycles pay instead, if they allowed some and the CC lets them. Any other
+// answer, or a repeat that fails, reaches the flow as the error it would have seen anyway.
 const callSigner = async <T>({
 	identity,
 	canisterId,
 	method,
+	withOwnCycles = true,
 	call
 }: CanisterApiFunctionParams<{
 	// The canister method `call` calls, as analytics counts it when the CC runs out.
 	method: string;
+	// Off for a CC no user action asked for, such as a balance read on a timer: the user's own cycles
+	// would pay it again and again, with nothing sent.
+	withOwnCycles?: boolean;
 	call: (signer: SignerCanister) => Promise<T>;
 }>): Promise<T> => {
 	const signer = await signerCanister({ identity, canisterId });
 
 	// Read once per CC, and only when the OISY allowance can't pay it.
 	let ownCycles: Promise<boolean> | undefined;
-	const canPayWithOwn = (): Promise<boolean> => (ownCycles ??= canPayWithOwnCycles({ identity }));
+	const canPayWithOwn = (): Promise<boolean> =>
+		(ownCycles ??= withOwnCycles ? canPayWithOwnCycles({ identity }) : Promise.resolve(false));
 
 	// The OISY allowance is known to be used up within a minute of a refused AR.
 	if (isAllowanceRequestInCooldown() && (await canPayWithOwn())) {

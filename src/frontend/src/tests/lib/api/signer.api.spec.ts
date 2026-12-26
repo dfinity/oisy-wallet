@@ -788,5 +788,66 @@ describe('signer.api', () => {
 				expect(toastSpy).toHaveBeenCalledExactlyOnceWith({ toast: 'issue' });
 			});
 		});
+
+		describe('for a call that opts out of them', () => {
+			const balanceParams = { ...baseParams, network, withOwnCycles: false };
+
+			it('should fail with the allowance error after a refused request, without reading the approval', async () => {
+				vi.mocked(requestAllowanceAfterInsufficientAllowance).mockResolvedValue('refused');
+				const err = insufficientAllowance();
+				signerCanisterMock.getBtcBalance.mockRejectedValue(err);
+
+				await expect(getBtcBalance(balanceParams)).rejects.toBe(err);
+
+				expect(requestAllowanceAfterInsufficientAllowance).toHaveBeenCalledExactlyOnceWith({
+					identity: mockIdentity,
+					allowance: 5n
+				});
+				expect(canPayWithOwnCycles).not.toHaveBeenCalled();
+				expect(ownCyclesSignerMock.getBtcBalance).not.toHaveBeenCalled();
+			});
+
+			it('should fail with the allowance error for a call that costs more than the allowance covers', async () => {
+				vi.mocked(requestAllowanceAfterInsufficientAllowance).mockResolvedValue('exceeded');
+				const err = insufficientAllowance();
+				signerCanisterMock.getBtcBalance.mockRejectedValue(err);
+
+				await expect(getBtcBalance(balanceParams)).rejects.toBe(err);
+
+				expect(ownCyclesSignerMock.getBtcBalance).not.toHaveBeenCalled();
+			});
+
+			it('should still repeat the call after a granted request', async () => {
+				vi.mocked(requestAllowanceAfterInsufficientAllowance).mockResolvedValue('repeat');
+				signerCanisterMock.getBtcBalance
+					.mockRejectedValueOnce(insufficientAllowance())
+					.mockResolvedValueOnce(123n);
+
+				await expect(getBtcBalance(balanceParams)).resolves.toBe(123n);
+
+				expect(signerCanisterMock.getBtcBalance).toHaveBeenCalledTimes(2);
+			});
+
+			it('should try the allowance in the cooldown after a refused request', async () => {
+				vi.mocked(isAllowanceRequestInCooldown).mockReturnValue(true);
+				vi.mocked(requestAllowanceAfterInsufficientAllowance).mockResolvedValue('refused');
+				signerCanisterMock.getBtcBalance.mockResolvedValue(123n);
+
+				await expect(getBtcBalance(balanceParams)).resolves.toBe(123n);
+
+				expect(ownCyclesSignerMock.getBtcBalance).not.toHaveBeenCalled();
+				expect(canPayWithOwnCycles).not.toHaveBeenCalled();
+			});
+
+			it('should pay the balance read with own cycles when it does not opt out', async () => {
+				vi.mocked(requestAllowanceAfterInsufficientAllowance).mockResolvedValue('refused');
+				signerCanisterMock.getBtcBalance.mockRejectedValue(insufficientAllowance());
+				ownCyclesSignerMock.getBtcBalance.mockResolvedValue(123n);
+
+				await expect(getBtcBalance({ ...baseParams, network })).resolves.toBe(123n);
+
+				expect(canPayWithOwnCycles).toHaveBeenCalledExactlyOnceWith({ identity: mockIdentity });
+			});
+		});
 	});
 });
