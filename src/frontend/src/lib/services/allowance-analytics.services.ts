@@ -6,11 +6,11 @@ import {
 import { trackEvent } from '$lib/services/analytics.services';
 import type { AllowanceRequestAnswer } from '$lib/types/api';
 
-export type AllowanceRequestTrigger = 'load' | 'insufficient_allowance';
+export type AllowanceRequestTrigger = 'load' | 'insufficient_allowance' | 'btc_signing';
 
 /**
- * Counts every allowance request (AR): what triggered it, the app load or a charged call that ran
- * out, and its answer. It carries nothing about the user or the amounts.
+ * Counts every allowance request (AR): what triggered it, the app load, a charged call that ran
+ * out or a BTC send about to sign, and its answer. It carries nothing about the user or the amounts.
  */
 export const trackOisyAllowanceRequest = ({
 	trigger,
