@@ -1,4 +1,5 @@
 import { btcTransactionsStore } from '$btc/stores/btc-transactions.store';
+import { btcUnverifiedBalancesStore } from '$btc/stores/btc-unverified-balances.store';
 import type { BtcTransactionUi } from '$btc/types/btc';
 import type { BtcPostMessageDataResponseWallet } from '$btc/types/btc-post-message';
 import { getIdbBtcTransactions } from '$lib/api/idb-transactions.api';
@@ -23,6 +24,7 @@ export const syncWallet = ({
 	const {
 		wallet: {
 			balance: { certified, data: btcWalletBalance },
+			balanceUnverified,
 			newTransactions
 		}
 	} = data;
@@ -54,6 +56,8 @@ export const syncWallet = ({
 	} else {
 		balancesStore.reset(tokenId);
 	}
+
+	btcUnverifiedBalancesStore.set({ tokenId, unverified: balanceUnverified });
 };
 
 export const syncWalletError = ({
@@ -68,6 +72,7 @@ export const syncWalletError = ({
 	const errorText = get(i18n).init.error.btc_wallet_error;
 
 	balancesStore.reset(tokenId);
+	btcUnverifiedBalancesStore.reset(tokenId);
 
 	// Currently, the certified error can only happen while fetching balance, but we still want to reset transactions to avoid displaying incorrect data
 	btcTransactionsStore.reset(tokenId);
