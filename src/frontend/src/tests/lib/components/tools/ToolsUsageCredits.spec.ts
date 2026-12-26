@@ -58,8 +58,8 @@ describe('ToolsUsageCredits', () => {
 		vi.spyOn(icrcDerived, 'icrcTokens', 'get').mockReturnValue(readable([token]));
 		vi.spyOn(ownCyclesServices, 'loadOwnCycles').mockResolvedValue(ownCycles);
 		vi.spyOn(ownCyclesServices, 'loadPreviousSpendingLimit').mockResolvedValue(undefined);
-		// 30 signatures at the backend's 0.081 TCYCLES each.
-		vi.spyOn(ownCyclesServices, 'loadFreeAllowance').mockResolvedValue(2_430_000_000_000n);
+		// 30 signatures at 0.0371 TCYCLES each.
+		vi.spyOn(ownCyclesServices, 'loadFreeAllowance').mockResolvedValue(1_113_000_000_000n);
 		vi.spyOn(cmcApi, 'getIcpXdrConversionRate').mockResolvedValue(mockXdrPermyriadPerIcp);
 		vi.spyOn(cyclesMintAnalytics, 'trackCyclesMint').mockImplementation(() => undefined);
 		vi.spyOn(cyclesMintEnv, 'CYCLES_MINT_ENABLED', 'get').mockReturnValue(true);
@@ -83,7 +83,7 @@ describe('ToolsUsageCredits', () => {
 		expect(getByTestId(TOOLS_USAGE_CREDITS_FREE_SIGNATURES)).toHaveTextContent('~30');
 		expect(getByText(en.usage_credits.text.own_credits)).toBeInTheDocument();
 		expect(getByTestId(TOOLS_USAGE_CREDITS_OWN_CREDITS)).toHaveTextContent('1.5 TCYCLES');
-		expect(container).toHaveTextContent('~18 signatures');
+		expect(container).toHaveTextContent('~40 signatures');
 		expect(getByText(en.usage_credits.text.balance)).toBeInTheDocument();
 		expect(getByTestId(TOOLS_USAGE_CREDITS_BALANCE)).toHaveTextContent('3.25 TCYCLES');
 
@@ -198,7 +198,7 @@ describe('ToolsUsageCredits', () => {
 			expect(ownCyclesServices.loadPreviousSpendingLimit).not.toHaveBeenCalled();
 		});
 
-		// 0.5 TCYCLES pays 6 signatures at 0.081 TCYCLES each, though 1.2 TCYCLES are left.
+		// 0.5 TCYCLES pays 13 signatures at 0.0371 TCYCLES each, though 1.2 TCYCLES are left.
 		it('counts the signatures the balance can pay, and says why', async () => {
 			vi.spyOn(ownCyclesServices, 'loadOwnCycles').mockResolvedValue({
 				approved: 1_200_000_000_000n,
@@ -207,7 +207,7 @@ describe('ToolsUsageCredits', () => {
 
 			const { container, getByTestId } = await renderLoaded();
 
-			expect(container).toHaveTextContent('~6 signatures');
+			expect(container).toHaveTextContent('~13 signatures');
 			expect(getByTestId(TOOLS_USAGE_CREDITS_BALANCE_SHORT)).toHaveTextContent(
 				replacePlaceholders(en.usage_credits.text.balance_short, {
 					$amount: '0.5',
@@ -297,7 +297,7 @@ describe('ToolsUsageCredits', () => {
 	it('says signature, not signatures, for one', async () => {
 		vi.spyOn(ownCyclesServices, 'loadOwnCycles').mockResolvedValue({
 			...ownCycles,
-			approved: 100_000_000_000n
+			approved: 40_000_000_000n
 		});
 
 		const { container } = await renderLoaded();
