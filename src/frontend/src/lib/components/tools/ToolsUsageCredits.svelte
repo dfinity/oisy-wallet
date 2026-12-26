@@ -313,7 +313,7 @@
 
 		<!-- The amounts above are both true, but signing can only charge what the balance holds: the
 		     estimate counts that, and this says why. No fiat value: the balance row above shows it. -->
-		{#if nonNullish(ownCycles) && ownCycles.approved > ownCycles.balance}
+		{#if !loadFailed && nonNullish(ownCycles) && ownCycles.approved > ownCycles.balance}
 			<MessageBox
 				level="warning"
 				styleClass="mt-4 mb-0!"

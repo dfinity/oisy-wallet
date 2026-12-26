@@ -252,6 +252,33 @@ describe('ToolsUsageCredits', () => {
 			);
 		});
 
+		it('hides the warning when a read after the one that showed it fails', async () => {
+			vi.spyOn(ownCyclesServices, 'loadOwnCycles').mockResolvedValue({
+				approved: 1_200_000_000_000n,
+				balance: ZERO
+			});
+
+			const { getByTestId, queryByTestId } = await renderLoaded();
+
+			expect(getByTestId(TOOLS_USAGE_CREDITS_BALANCE_SHORT)).toBeInTheDocument();
+
+			await fireEvent.click(getByTestId(TOOLS_USAGE_CREDITS_GET_CYCLES_BUTTON));
+
+			vi.spyOn(ownCyclesServices, 'loadOwnCycles').mockRejectedValue(
+				new Error('Ledger unreachable')
+			);
+
+			modalStore.close();
+
+			await waitFor(() => {
+				expect(getByTestId(TOOLS_USAGE_CREDITS_OWN_CREDITS)).toHaveTextContent(
+					en.core.text.not_available
+				);
+			});
+
+			expect(queryByTestId(TOOLS_USAGE_CREDITS_BALANCE_SHORT)).not.toBeInTheDocument();
+		});
+
 		it('shows no warning while the balance covers what is left', async () => {
 			const { queryByTestId } = await renderLoaded();
 
