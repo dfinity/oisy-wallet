@@ -431,6 +431,39 @@ describe('ToolsUsageCredits', () => {
 				expect(ownCyclesServices.loadOwnCycles).toHaveBeenCalledTimes(4);
 			});
 		});
+
+		it('keeps the values read after the step closes when an older certified answer arrives later', async () => {
+			const refreshed = { approved: 2_500_000_000_000n, balance: 3_250_000_000_000n };
+			const staleCertified = Promise.withResolvers<typeof ownCycles>();
+			let reads = 0;
+			// The first load's certified read answers last, with the values from before.
+			vi.spyOn(ownCyclesServices, 'loadOwnCycles').mockImplementation(({ certified }) => {
+				reads += 1;
+
+				if (reads <= 2) {
+					return certified ? staleCertified.promise : Promise.resolve(ownCycles);
+				}
+
+				return Promise.resolve(refreshed);
+			});
+
+			const { getByTestId } = await renderLoaded();
+
+			await fireEvent.click(getByTestId(TOOLS_USAGE_CREDITS_ADD_MORE_BUTTON));
+
+			modalStore.close();
+
+			await waitFor(() => {
+				expect(getByTestId(TOOLS_USAGE_CREDITS_OWN_CREDITS)).toHaveTextContent('2.5 TCYCLES');
+			});
+
+			staleCertified.resolve(ownCycles);
+			// Lets the stale answer reach its callback.
+			await new Promise((resolve) => setTimeout(resolve, 0));
+			await tick();
+
+			expect(getByTestId(TOOLS_USAGE_CREDITS_OWN_CREDITS)).toHaveTextContent('2.5 TCYCLES');
+		});
 	});
 
 	describe('Get cycles', () => {
