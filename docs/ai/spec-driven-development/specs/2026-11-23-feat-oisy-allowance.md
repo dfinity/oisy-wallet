@@ -90,7 +90,7 @@ This spec leaves out the certified BTC balance through the Chain Fusion Signer, 
 
 ### 4.8 Analytics
 
-- **`oisy_allowance_request`**, one per AR, whatever triggered it: `event_trigger` is `load` or `insufficient_allowance`, and `event_key` is the AR's answer (`granted`, `skipped` or `refused`). During the AR cooldown no AR is sent, so there is no event either. An AR stopped by a rate limit also fires `rate_limited`, just before.
+- **`oisy_allowance_request`**, one per AR, whatever triggered it: `event_trigger` is `load`, `insufficient_allowance` or `btc_signing` (the AR a BTC send makes before it signs), and `event_key` is the AR's answer (`granted`, `skipped` or `refused`). During the AR cooldown no AR is sent, so there is no event either. An AR stopped by a rate limit also fires `rate_limited`, just before.
 - **`charged_call`**, one per CC that returns Insufficient allowance, a failed repeat included: `event_key` is the CC's method (for example `eth_sign_transaction`), with `result_status` `error` and `result_error_type` `insufficient_allowance`. Successful CCs fire no event. The name is not tied to the OISY allowance, since from phase 3 a CC can also run out of the user's own cycles.
 - Together they show how often CCs run out, which ones, and what the AR answered.
 

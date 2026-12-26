@@ -123,6 +123,23 @@ export const requestAllowanceAtLoad = async (identity: NullishIdentity): Promise
 };
 
 /**
+ * Sends the AR a BTC send makes before it signs. As at load, a granted or skipped answer clears the
+ * allowance issue and a refused one is silent: the signer's payment check still decides whether
+ * what is left covers the signature.
+ *
+ * It never throws: a request that fails counts as refused.
+ */
+export const requestAllowanceBeforeBtcSigning = async (
+	identity: NullishIdentity
+): Promise<void> => {
+	const { answer } = await sendAllowanceRequest({ identity, trigger: 'btc_signing' });
+
+	if (answer !== 'refused') {
+		allowanceIssueStore.clear();
+	}
+};
+
+/**
  * After a charged call (CC) failed with an insufficient allowance, sends the AR and says whether to
  * repeat the CC: after a granted AR, or a skipped one that states a larger OISY allowance than the
  * failed CC did, because another tab or device got a new one in the meantime.

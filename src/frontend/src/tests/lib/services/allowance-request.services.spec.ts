@@ -4,7 +4,8 @@ import { trackOisyAllowanceRequest } from '$lib/services/allowance-analytics.ser
 import {
 	requestAllowance,
 	requestAllowanceAfterInsufficientAllowance,
-	requestAllowanceAtLoad
+	requestAllowanceAtLoad,
+	requestAllowanceBeforeBtcSigning
 } from '$lib/services/allowance-request.services';
 import { trackRateLimited } from '$lib/services/analytics.services';
 import { allowanceIssueStore } from '$lib/stores/allowance-issue.store';
@@ -208,6 +209,17 @@ describe('allowance-request.services', () => {
 				answer: 'refused'
 			});
 		});
+
+		it('should count a request before a BTC signature with its trigger', async () => {
+			vi.spyOn(api, 'allowSigning').mockResolvedValueOnce(grantedOutcome);
+
+			await requestAllowanceBeforeBtcSigning(mockIdentity);
+
+			expect(trackOisyAllowanceRequest).toHaveBeenCalledExactlyOnceWith({
+				trigger: 'btc_signing',
+				answer: 'granted'
+			});
+		});
 	});
 
 	describe('requestAllowanceAfterInsufficientAllowance', () => {
@@ -330,6 +342,32 @@ describe('allowance-request.services', () => {
 			await expect(requestAllowanceAtLoad(mockIdentity)).resolves.toBeUndefined();
 
 			expect(get(allowanceIssueStore)).toBe(issue);
+		});
+	});
+
+	describe('requestAllowanceBeforeBtcSigning', () => {
+		it('should clear the allowance issue when granted', async () => {
+			allowanceIssueStore.setRefused();
+			vi.spyOn(api, 'allowSigning').mockResolvedValueOnce(grantedOutcome);
+
+			await requestAllowanceBeforeBtcSigning(mockIdentity);
+
+			expect(get(allowanceIssueStore)).toBeUndefined();
+		});
+
+		it('should set no allowance issue, and count the rate limit, when refused', async () => {
+			vi.spyOn(api, 'allowSigning').mockResolvedValueOnce(rateLimitedOutcome);
+
+			await requestAllowanceBeforeBtcSigning(mockIdentity);
+
+			expect(get(allowanceIssueStore)).toBeUndefined();
+			expect(trackRateLimited).toHaveBeenCalledExactlyOnceWith(rateLimitedOutcome.rateLimitInfo);
+		});
+
+		it('should not throw when the request fails', async () => {
+			vi.spyOn(api, 'allowSigning').mockRejectedValueOnce(new Error('test'));
+
+			await expect(requestAllowanceBeforeBtcSigning(mockIdentity)).resolves.toBeUndefined();
 		});
 	});
 });
