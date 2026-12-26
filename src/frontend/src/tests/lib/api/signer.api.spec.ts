@@ -845,35 +845,25 @@ describe('signer.api', () => {
 				vi.mocked(isAllowanceRequestInCooldown).mockReturnValue(true);
 			});
 
-			it('should pay with own cycles straight away, without a request or a toast', async () => {
+			it('should try the OISY allowance first, and not pay with own cycles when it covers the call', async () => {
+				signerCanisterMock.personalSign.mockResolvedValue('signed');
+
+				await expect(signMessage(signParams)).resolves.toBe('signed');
+
+				expect(signerCanisterMock.personalSign).toHaveBeenCalledOnce();
+				expect(ownCyclesSignerMock.personalSign).not.toHaveBeenCalled();
+				expect(canPayWithOwnCycles).not.toHaveBeenCalled();
+			});
+
+			it('should pay with own cycles once the OISY allowance refuses the call', async () => {
+				vi.mocked(requestAllowanceAfterInsufficientAllowance).mockResolvedValue('refused');
+				signerCanisterMock.personalSign.mockRejectedValue(insufficientAllowance());
 				ownCyclesSignerMock.personalSign.mockResolvedValue('signed');
 
 				await expect(signMessage(signParams)).resolves.toBe('signed');
 
-				expect(signerCanisterMock.personalSign).not.toHaveBeenCalled();
-				expect(requestAllowanceAfterInsufficientAllowance).not.toHaveBeenCalled();
-				expect(toastSpy).not.toHaveBeenCalled();
-			});
-
-			it('should show the allowance-issue toast when own cycles run short', async () => {
-				ownCyclesSignerMock.personalSign.mockRejectedValue(insufficientAllowance());
-
-				await expect(signMessage(signParams)).rejects.toBeInstanceOf(OwnCyclesShortError);
-
-				expect(toastSpy).toHaveBeenCalledExactlyOnceWith({ toast: 'issue' });
-			});
-
-			it('should try the allowance first, and read the approval once, when none is left', async () => {
-				vi.mocked(canPayWithOwnCycles).mockResolvedValue(false);
-				vi.mocked(requestAllowanceAfterInsufficientAllowance).mockResolvedValue('refused');
-				const err = insufficientAllowance();
-				signerCanisterMock.personalSign.mockRejectedValue(err);
-
-				await expect(signMessage(signParams)).rejects.toBe(err);
-
 				expect(signerCanisterMock.personalSign).toHaveBeenCalledOnce();
-				expect(canPayWithOwnCycles).toHaveBeenCalledOnce();
-				expect(toastSpy).toHaveBeenCalledExactlyOnceWith({ toast: 'issue' });
+				expect(ownCyclesSignerMock.personalSign).toHaveBeenCalledOnce();
 			});
 		});
 	});

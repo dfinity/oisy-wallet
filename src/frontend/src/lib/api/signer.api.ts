@@ -11,10 +11,7 @@ import { SignerCanister } from '$lib/canisters/signer.canister';
 import { insufficientAllowanceOf, toOwnCyclesError } from '$lib/canisters/signer.errors';
 import { SIGNER_CANISTER_ID } from '$lib/constants/app.constants';
 import { trackChargedCallInsufficientAllowance } from '$lib/services/allowance-analytics.services';
-import {
-	isAllowanceRequestInCooldown,
-	requestAllowanceAfterInsufficientAllowance
-} from '$lib/services/allowance-request.services';
+import { requestAllowanceAfterInsufficientAllowance } from '$lib/services/allowance-request.services';
 import { canPayWithOwnCycles } from '$lib/services/own-cycles.services';
 import { type AllowanceToast, allowanceToastStore } from '$lib/stores/allowance-toast.store';
 import type {
@@ -175,11 +172,8 @@ const callSigner = async <T>({
 		(ownCycles ??=
 			method === 'btc_caller_balance' ? Promise.resolve(false) : canPayWithOwnCycles({ identity }));
 
-	// The OISY allowance is known to be used up within a minute of a refused AR.
-	if (isAllowanceRequestInCooldown() && (await canPayWithOwn())) {
-		return await callWithOwnCycles({ signer, call, failedToast: { toast: 'issue' } });
-	}
-
+	// Even within a minute of a refused AR the OISY allowance comes first: what is left of it may still
+	// cover a cheaper CC. The AR cooldown only stops new ARs.
 	try {
 		return await call(signer);
 	} catch (err: unknown) {
