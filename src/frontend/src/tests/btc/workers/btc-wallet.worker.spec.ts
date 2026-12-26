@@ -5,10 +5,13 @@ import type { PendingTransaction } from '$declarations/backend/backend.did';
 import { utxoTxIdToString } from '$icp/utils/btc.utils';
 import * as backendApi from '$lib/api/backend.api';
 import { SignerCanister } from '$lib/canisters/signer.canister';
+import { SignerCanisterPaymentError } from '$lib/canisters/signer.errors';
 import { WALLET_TIMER_INTERVAL_MILLIS, ZERO } from '$lib/constants/app.constants';
 import { AuthClientProvider } from '$lib/providers/auth-client.providers';
 import * as blockchainRest from '$lib/rest/blockchain.rest';
 import * as blockstreamRest from '$lib/rest/blockstream.rest';
+import * as ownCyclesServices from '$lib/services/own-cycles.services';
+import { allowanceIssueStore } from '$lib/stores/allowance-issue.store';
 import type { BitcoinTransaction } from '$lib/types/blockchain';
 import type { PostMessageDataRequestBtc } from '$lib/types/post-message';
 import { mapCkBtcBitcoinNetworkToBackendBitcoinNetwork } from '$lib/utils/network.utils';
@@ -21,6 +24,7 @@ import type { TestUtil } from '$tests/types/utils';
 import { btcSendViaBackend } from '$tests/utils/btc-env.test-utils';
 import { jsonReplacer, queryAndUpdate, type QueryAndUpdateParams } from '@dfinity/utils';
 import { BitcoinCanister, type BitcoinNetwork } from '@icp-sdk/canisters/ckbtc';
+import { Principal } from '@icp-sdk/core/principal';
 import { waitFor } from '@testing-library/svelte';
 import type { MockInstance } from 'vitest';
 import { mock } from 'vitest-mock-extended';
@@ -90,12 +94,14 @@ describe('btc-wallet.worker', () => {
 		certified,
 		withTransactions,
 		ref,
-		locked = ZERO
+		locked = ZERO,
+		balanceUnverified = false
 	}: {
 		certified: boolean;
 		withTransactions: boolean;
 		ref: string;
 		locked?: bigint;
+		balanceUnverified?: boolean;
 	}) => ({
 		ref,
 		msg: 'syncBtcWallet',
@@ -110,6 +116,7 @@ describe('btc-wallet.worker', () => {
 						total: mockBalance - locked + mockUnconfirmed
 					}
 				},
+				balanceUnverified,
 				newTransactions: JSON.stringify(
 					withTransactions
 						? [
@@ -820,6 +827,119 @@ describe('btc-wallet.worker', () => {
 			expect(postMessageMock).toHaveBeenCalledWith(
 				mockPostMessage({ certified: true, withTransactions: false, ref, locked: lockedValue })
 			);
+		});
+
+		describe('when the OISY allowance cannot cover the certified read', () => {
+			const insufficientAllowance = () =>
+				new SignerCanisterPaymentError({
+					LedgerWithdrawFromError: {
+						error: { InsufficientAllowance: { allowance: 5n } },
+						ledger: Principal.fromText('um5iw-rqaaa-aaaaq-qaaba-cai')
+					}
+				});
+
+			let spyAllowSigning: MockInstance;
+			let spyCanPayWithOwnCycles: MockInstance;
+
+			beforeEach(() => {
+				signerCanisterMock.getBtcBalance.mockRejectedValue(insufficientAllowance());
+
+				// The allowance request is refused.
+				spyAllowSigning = vi.spyOn(backendApi, 'allowSigning').mockRejectedValue(new Error('test'));
+				spyCanPayWithOwnCycles = vi.spyOn(ownCyclesServices, 'canPayWithOwnCycles');
+			});
+
+			afterEach(() => {
+				// A refused request starts the cooldown, which would hold the next test's requests back.
+				allowanceIssueStore.clear();
+			});
+
+			it('should read the balance with the free query and mark it as unverified', async () => {
+				await scheduler.start(startData);
+
+				await awaitJobExecution();
+
+				expect(spyAllowSigning).toHaveBeenCalledOnce();
+				expect(spyGetUncertifiedBalance).toHaveBeenCalledOnce();
+				expect(postMessageMock).toHaveBeenCalledWith(
+					mockPostMessage({
+						certified: false,
+						withTransactions: true,
+						ref,
+						balanceUnverified: true
+					})
+				);
+			});
+
+			it('should never pay for the read with own cycles', async () => {
+				await scheduler.start(startData);
+
+				await awaitJobExecution();
+
+				expect(spyCanPayWithOwnCycles).not.toHaveBeenCalled();
+				expect(signerCanisterMock.payingWithOwnCycles).not.toHaveBeenCalled();
+			});
+
+			it('should keep syncing without an error, so the transactions keep updating', async () => {
+				await scheduler.start(startData);
+
+				await awaitJobExecution();
+				await vi.advanceTimersByTimeAsync(WALLET_TIMER_INTERVAL_MILLIS);
+				await vi.advanceTimersByTimeAsync(WALLET_TIMER_INTERVAL_MILLIS);
+				await vi.advanceTimersByTimeAsync(WALLET_TIMER_INTERVAL_MILLIS);
+
+				expect(blockchainRest.btcAddressData).toHaveBeenCalledTimes(4);
+				expect(postMessageMock).not.toHaveBeenCalledWith(
+					expect.objectContaining({ msg: 'syncBtcWalletError' })
+				);
+			});
+
+			it('should post the change to unverified and back, even when the amount stays the same', async () => {
+				signerCanisterMock.getBtcBalance.mockResolvedValueOnce(mockBalance);
+
+				await scheduler.start(startData);
+
+				await awaitJobExecution();
+
+				expect(postMessageMock).toHaveBeenCalledWith(
+					mockPostMessage({ certified: true, withTransactions: true, ref })
+				);
+
+				postMessageMock.mockClear();
+
+				await vi.advanceTimersByTimeAsync(WALLET_TIMER_INTERVAL_MILLIS);
+
+				expect(postMessageMock).toHaveBeenCalledWith(
+					mockPostMessage({
+						certified: false,
+						withTransactions: false,
+						ref,
+						balanceUnverified: true
+					})
+				);
+
+				postMessageMock.mockClear();
+				signerCanisterMock.getBtcBalance.mockResolvedValue(mockBalance);
+
+				await vi.advanceTimersByTimeAsync(WALLET_TIMER_INTERVAL_MILLIS);
+
+				expect(postMessageMock).toHaveBeenCalledWith(
+					mockPostMessage({ certified: true, withTransactions: false, ref })
+				);
+			});
+
+			it('should fail as before when no Bitcoin canister is known to read the balance with', async () => {
+				await scheduler.start({ ...startData, minterCanisterId: undefined });
+
+				await awaitJobExecution();
+				await vi.advanceTimersByTimeAsync(WALLET_TIMER_INTERVAL_MILLIS);
+				await vi.advanceTimersByTimeAsync(WALLET_TIMER_INTERVAL_MILLIS);
+
+				expect(spyGetUncertifiedBalance).not.toHaveBeenCalled();
+				expect(postMessageMock).toHaveBeenCalledWith(
+					expect.objectContaining({ msg: 'syncBtcWalletError' })
+				);
+			});
 		});
 	});
 });
