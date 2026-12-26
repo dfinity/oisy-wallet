@@ -28,6 +28,7 @@ import {
 } from '$sol/utils/sol-instruction-summary.utils';
 import { asSolParsedRpcInstructionOrSelf } from '$sol/utils/sol-instructions.utils';
 import { deriveSolMessageSummary } from '$sol/utils/sol-message-summary.utils';
+import { rentExemptMinimumFor } from '$sol/utils/sol-rent.utils';
 import {
 	findSolClosedAppAccounts,
 	findSolUnreadPrograms,
@@ -41,7 +42,10 @@ import {
 	solPaysAccountOthersCanClose,
 	sortSolProgramsByRun
 } from '$sol/utils/sol-simulation.utils';
-import { solWalletLamportsStated } from '$sol/utils/sol-transaction-summary.utils';
+import {
+	solPaysWalletFromOthers,
+	solWalletLamportsStated
+} from '$sol/utils/sol-transaction-summary.utils';
 import {
 	deriveSolTransferParties,
 	mapSolSimulatedTransferLegs
@@ -388,6 +392,28 @@ const simulate = async ({
 		return acc;
 	}, {});
 
+	// What each account keeps for as long as it is open: the reserve a wrapped SOL account states for
+	// itself, and the rent for its size for any other. Its holder can take out everything else.
+	const accountReserves = addresses.reduce<Record<SolAddress, bigint>>((acc, account, index) => {
+		const preAccount = preAccounts[index];
+
+		if (isNullish(preAccount)) {
+			return acc;
+		}
+
+		const reserve =
+			parseTokenAccountState(preAccount)?.nativeReserve ??
+			(nonNullish(rentExemptMinimum) && nonNullish(preAccount.space)
+				? rentExemptMinimumFor({ space: BigInt(preAccount.space), rentExemptMinimum })
+				: undefined);
+
+		if (nonNullish(reserve)) {
+			acc[account] = reserve;
+		}
+
+		return acc;
+	}, {});
+
 	const innerInstructionGroups = [...innerInstructions].map(({ index, instructions: inner }) => ({
 		index: Number(index),
 		instructions: [...inner]
@@ -537,6 +563,12 @@ const simulate = async ({
 		...(solPaysAccountOthersCanClose({ preAccounts, postAccounts, userAddress: address }) && {
 			paysAccountOthersCanClose: true
 		}),
+		// An account the run did not read before it keeps what a token account of the usual size does.
+		...(solPaysWalletFromOthers({
+			instructions,
+			userAddress: address,
+			reserveOf: (account) => accountReserves[account] ?? rentExemptMinimum
+		}) && { paysWalletFromOthers: true }),
 		parties: {
 			...deriveSolTransferParties({
 				legs,

@@ -475,6 +475,65 @@ export const solWalletLamportsStated = ({
 	);
 
 /**
+ * Whether the lines pay the wallet, out of an account somebody else holds, more than that account is
+ * sure to hold when the transaction runs.
+ *
+ * A close pays whatever its account holds at that moment, an unwrap whatever SOL it names or the
+ * account wraps, and a withdrawal of excess lamports whatever the account holds above its rent.
+ * Between the review and the transaction running, the account's holder can take all of that out
+ * except the rent a token account keeps while it is open. The same message then pays the wallet
+ * less, while what it sends out stays as stated, and nothing the review shows would differ: the run
+ * read the account as it stood.
+ *
+ * A close that returns no more than its account's rent is left alone: an application closing an
+ * escrow it held and handing its rent to the user is how many cancellations end, and that rent stays
+ * in the account for as long as the account is open. An unwrap and a withdrawal pay none of it.
+ */
+export const solPaysWalletFromOthers = ({
+	instructions,
+	userAddress,
+	reserveOf
+}: {
+	instructions: SolInstructionSummary[];
+	userAddress: SolAddress;
+	// The rent-exempt reserve an account keeps while it is open, where it is known.
+	reserveOf: (account: SolAddress) => bigint | undefined;
+}): boolean =>
+	flattenInstructions(instructions).some(
+		({
+			kind,
+			account,
+			counterparty,
+			own,
+			ownAccount,
+			returned,
+			unwrapsToWallet,
+			withdrawsExcess
+		}) => {
+			if (withdrawsExcess ?? false) {
+				return own !== true;
+			}
+
+			// Out of an account of the user's own, an unwrap into the wallet is a send.
+			if (unwrapsToWallet ?? false) {
+				return kind === 'receive';
+			}
+
+			if (
+				(kind !== 'closeTokenAccount' && kind !== 'unwrap') ||
+				ownAccount !== false ||
+				counterparty !== userAddress
+			) {
+				return false;
+			}
+
+			const reserve = nonNullish(account) ? reserveOf(account) : undefined;
+
+			return isNullish(returned) || isNullish(reserve) || returned > reserve;
+		}
+	);
+
+/**
  * The tokens the transaction actually trades, read from its legs.
  *
  * `undefined` in the set stands for native SOL. SOL makes the set only through a transfer, a wrap

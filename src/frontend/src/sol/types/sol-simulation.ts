@@ -138,6 +138,10 @@ export interface SolSimulationResult {
 	// account can be closed and opened again for another owner before the transaction runs, which
 	// nothing the review shows would reveal, so the review refuses it.
 	paysAccountOthersCanClose?: boolean;
+	// Whether the run pays the wallet, out of an account somebody else holds, more than that account
+	// is sure to hold when the transaction runs: its holder can take the rest out first, which nothing
+	// the review shows would reveal, so the review refuses it.
+	paysWalletFromOthers?: boolean;
 	parties: SolTransferParties;
 	// The programs the run calls from inside another program's instruction that are not among the
 	// known ones. Such a call can act on what the user holds in an application, which neither the

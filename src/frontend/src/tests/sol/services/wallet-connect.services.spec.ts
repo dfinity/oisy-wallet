@@ -697,6 +697,22 @@ describe('wallet-connect.services', () => {
 				expect(result).toEqual(expect.objectContaining({ paysAccountOthersCanClose: true }));
 			});
 
+			it('should pass on that the run pays the wallet out of an account somebody else holds', async () => {
+				vi.mocked(simulateSolTransaction).mockResolvedValue({
+					parties: mockParties,
+					unreadPrograms: [],
+					paysWalletFromOthers: true
+				});
+
+				const result = await decode({
+					base64EncodedTransactionMessage,
+					networkId,
+					address: mockSolAddress
+				});
+
+				expect(result).toEqual(expect.objectContaining({ paysWalletFromOthers: true }));
+			});
+
 			it('should decode without a preview when the simulation yields none', async () => {
 				vi.mocked(simulateSolTransaction).mockResolvedValue({
 					parties: mockParties,
@@ -1515,6 +1531,7 @@ describe('wallet-connect.services', () => {
 			keepsBatchWhole: false,
 			signsForMultisig: false,
 			paysAccountOthersCanClose: false,
+			paysWalletFromOthers: false,
 			reassignsWallet: false
 		};
 
@@ -1545,6 +1562,7 @@ describe('wallet-connect.services', () => {
 				keepsBatchWhole: false,
 				signsForMultisig: false,
 				paysAccountOthersCanClose: false,
+				paysWalletFromOthers: false,
 				reassignsWallet: false
 			};
 
@@ -1751,6 +1769,7 @@ describe('wallet-connect.services', () => {
 				keepsBatchWhole: false,
 				signsForMultisig: false,
 				paysAccountOthersCanClose: false,
+				paysWalletFromOthers: false,
 				reassignsWallet: false
 			};
 
@@ -2527,6 +2546,30 @@ describe('wallet-connect.services', () => {
 		describe('with a payment into a token account someone else can close', () => {
 			it('should refuse to sign and reject the request', async () => {
 				const result = await sign({ ...mockParams, paysAccountOthersCanClose: true });
+
+				expect(result).toEqual({ success: false });
+
+				expect(spyToastsError).toHaveBeenCalledWith({
+					msg: { text: en.wallet_connect.error.ambiguous_transaction }
+				});
+
+				expect(executeSign).not.toHaveBeenCalled();
+				expect(sendSignedTransaction).not.toHaveBeenCalled();
+				expect(mockListener.approveRequest).not.toHaveBeenCalled();
+
+				expect(mockListener.rejectRequest).toHaveBeenCalledExactlyOnceWith({
+					topic: mockRequest.topic,
+					id: mockRequest.id,
+					error: UNEXPECTED_ERROR
+				});
+			});
+		});
+
+		// Everything above the rent can leave an account its holder controls before the message runs,
+		// so what the run read it paying the wallet says nothing about what the wallet gets.
+		describe('with a payment into the wallet out of an account somebody else holds', () => {
+			it('should refuse to sign and reject the request', async () => {
+				const result = await sign({ ...mockParams, paysWalletFromOthers: true });
 
 				expect(result).toEqual({ success: false });
 
