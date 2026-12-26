@@ -271,5 +271,41 @@ describe('allowance-request.services', () => {
 
 			expect(get(allowanceIssueStore)).toBe(issue);
 		});
+
+		it('should share its request with a call that fails while it is in flight, and set the allowance issue when refused', async () => {
+			const pending = Promise.withResolvers<AllowSigningOutcome>();
+			const spy = vi.spyOn(api, 'allowSigning').mockReturnValueOnce(pending.promise);
+
+			const atLoad = requestAllowanceAtLoad(mockIdentity);
+			const afterFailure = requestAllowance(mockIdentity);
+
+			pending.resolve(rateLimitedOutcome);
+
+			await expect(atLoad).resolves.toBeUndefined();
+			await expect(afterFailure).resolves.toEqual({ answer: 'refused' });
+
+			expect(spy).toHaveBeenCalledOnce();
+			expect(get(allowanceIssueStore)).toEqual({ refusedAt: Date.now() });
+		});
+
+		it('should stay silent again when refused after a shared request', async () => {
+			const pending = Promise.withResolvers<AllowSigningOutcome>();
+			vi.spyOn(api, 'allowSigning')
+				.mockReturnValueOnce(pending.promise)
+				.mockResolvedValueOnce(rateLimitedOutcome);
+
+			const atLoad = requestAllowanceAtLoad(mockIdentity);
+			const afterFailure = requestAllowance(mockIdentity);
+
+			pending.resolve(rateLimitedOutcome);
+
+			await Promise.all([atLoad, afterFailure]);
+
+			allowanceIssueStore.clear();
+
+			await requestAllowanceAtLoad(mockIdentity);
+
+			expect(get(allowanceIssueStore)).toBeUndefined();
+		});
 	});
 });

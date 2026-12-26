@@ -10,6 +10,7 @@ import { nonNullish } from '@dfinity/utils';
 import { get } from 'svelte/store';
 
 let pendingRequest: Promise<AllowanceRequestAnswer> | undefined;
+let joinedAfterInsufficientAllowance = false;
 
 const inCooldown = (): boolean => {
 	const issue = get(allowanceIssueStore);
@@ -49,31 +50,30 @@ const sendAllowanceRequest = async (identity: NullishIdentity): Promise<Allowanc
 };
 
 /**
- * Sends an allowance request (AR) and keeps the allowance issue state in line with its answer: a
- * refused AR sets it, a granted or skipped one clears it.
- *
- * During the AR cooldown, no AR is sent and the answer is "refused". Callers that ask while an AR is
- * already in flight share its answer, so several calls failing at once send one AR.
- *
- * It never throws: a request that fails counts as refused.
+ * Sends an allowance request (AR), or joins the one in flight, the AR at load included. A granted
+ * or skipped answer clears the allowance issue. A refused one sets it only if a charged call (CC)
+ * that failed with an insufficient allowance joined: a refused AR at load alone stays silent, since
+ * the user may still have enough OISY allowance left.
  */
-export const requestAllowance = (identity: NullishIdentity): Promise<AllowanceRequestAnswer> => {
-	if (nonNullish(pendingRequest)) {
-		return pendingRequest;
-	}
+const shareAllowanceRequest = ({
+	identity,
+	afterInsufficientAllowance = false
+}: {
+	identity: NullishIdentity;
+	afterInsufficientAllowance?: boolean;
+}): Promise<AllowanceRequestAnswer> => {
+	joinedAfterInsufficientAllowance ||= afterInsufficientAllowance;
 
-	if (inCooldown()) {
-		return Promise.resolve({ answer: 'refused' });
-	}
-
-	pendingRequest = sendAllowanceRequest(identity).then((result) => {
-		if (result.answer === 'refused') {
-			allowanceIssueStore.setRefused();
-		} else {
-			allowanceIssueStore.clear();
-		}
-
+	pendingRequest ??= sendAllowanceRequest(identity).then((result) => {
+		const shouldSetIssue = joinedAfterInsufficientAllowance;
 		pendingRequest = undefined;
+		joinedAfterInsufficientAllowance = false;
+
+		if (result.answer !== 'refused') {
+			allowanceIssueStore.clear();
+		} else if (shouldSetIssue) {
+			allowanceIssueStore.setRefused();
+		}
 
 		return result;
 	});
@@ -82,18 +82,32 @@ export const requestAllowance = (identity: NullishIdentity): Promise<AllowanceRe
 };
 
 /**
- * Sends the AR at load. As for any AR, a granted or skipped answer clears the allowance issue. A
- * refused one is silent: it sets no allowance issue and starts no AR cooldown, since the user may
- * still have enough OISY allowance left.
+ * Sends an allowance request (AR) and keeps the allowance issue state in line with its answer: a
+ * refused AR sets it, a granted or skipped one clears it.
+ *
+ * During the AR cooldown, no AR is sent and the answer is "refused". Callers that ask while an AR is
+ * already in flight, the AR at load included, share its answer, so several calls failing at once
+ * send one AR.
+ *
+ * It never throws: a request that fails counts as refused.
+ */
+export const requestAllowance = (identity: NullishIdentity): Promise<AllowanceRequestAnswer> => {
+	if (inCooldown()) {
+		return Promise.resolve({ answer: 'refused' });
+	}
+
+	return shareAllowanceRequest({ identity, afterInsufficientAllowance: true });
+};
+
+/**
+ * Sends the AR at load, or joins the one in flight. A granted or skipped answer clears the
+ * allowance issue. A refused one is silent, since the user may still have enough OISY allowance
+ * left, unless a CC that failed with an insufficient allowance joined it.
  *
  * It never throws: a request that fails counts as refused.
  */
 export const requestAllowanceAtLoad = async (identity: NullishIdentity): Promise<void> => {
-	const { answer } = await sendAllowanceRequest(identity);
-
-	if (answer !== 'refused') {
-		allowanceIssueStore.clear();
-	}
+	await shareAllowanceRequest({ identity });
 };
 
 /**
