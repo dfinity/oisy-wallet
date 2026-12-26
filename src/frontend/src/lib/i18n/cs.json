@@ -1015,7 +1015,7 @@
 			"added": "Váš limit výdajů je nastaven na $amount $token.",
 			"free_signatures": "Zbývající bezplatné podpisy",
 			"signatures_one": "~1 podpis",
-			"signatures_other": "~$count podpisů",
+			"signatures_other": "Počet podpisů: ~$count",
 			"new_limit": "Nový limit výdajů",
 			"set": "Nastavit",
 			"previous_limit": "Předchozí limit výdajů",
