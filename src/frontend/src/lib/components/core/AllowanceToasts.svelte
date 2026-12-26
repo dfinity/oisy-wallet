@@ -27,6 +27,11 @@
 	// It looks unlike any other toast, so it stands out from the error the flow shows next to it.
 	// Its text says when the user's own credits paid instead; an open one gets the new text in place.
 	const showIssueToast = (ownCycles: boolean) => {
+		// A repeat paid with own cycles can ask for it after an AR cleared the issue.
+		if (isNullish(get(allowanceIssueStore))) {
+			return;
+		}
+
 		const text = replaceOisyPlaceholders(
 			ownCycles
 				? $i18n.core.warning.oisy_allowance_used_up_own_cycles

@@ -153,6 +153,23 @@ describe('AllowanceToasts', () => {
 		expect(hideSpy).toHaveBeenCalledExactlyOnceWith(toastId);
 	});
 
+	it('should not show the allowance-issue toast again for a request that comes after the issue cleared', async () => {
+		render(AllowanceToasts);
+
+		allowanceIssueStore.setRefused();
+		allowanceToastStore.set({ toast: 'issue' });
+		await tick();
+
+		allowanceIssueStore.clear();
+		await tick();
+
+		allowanceToastStore.set({ toast: 'issue', ownCycles: true });
+		await tick();
+
+		expect(toastsShowSpy).toHaveBeenCalledOnce();
+		expect(get(toasts.toastsStore)).toEqual([]);
+	});
+
 	it('should keep the open warning that a call costs more than the allowance where it is', async () => {
 		render(AllowanceToasts);
 
