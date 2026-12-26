@@ -6,7 +6,7 @@ import type {
 	SendBtcError as SignerCanisterSendBtcError
 } from '$declarations/signer/signer.did';
 import { CanisterInternalError } from '$lib/canisters/errors';
-import { isNullish, jsonReplacer, nonNullish } from '@dfinity/utils';
+import { jsonReplacer, nonNullish } from '@dfinity/utils';
 
 const mapPaymentErrorToMessage = (err: PaymentError): string => {
 	if ('UnsupportedPaymentType' in err) {
@@ -34,29 +34,27 @@ export class SignerCanisterPaymentError extends CanisterInternalError {
 	}
 }
 
-const isPaymentErrorVariant = (err: unknown): err is { PaymentError: PaymentError } =>
-	typeof err === 'object' && nonNullish(err) && 'PaymentError' in err;
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+	typeof value === 'object' && nonNullish(value);
 
 // `getSchnorrPublicKey` and `signWithSchnorr` throw the canister's error variant as it is; the other
 // calls throw a `SignerCanisterPaymentError`.
-const paymentErrorOf = (err: unknown): PaymentError | undefined => {
+const paymentErrorOf = (err: unknown): unknown => {
 	if (err instanceof SignerCanisterPaymentError) {
 		return err.paymentError;
 	}
 
-	return isPaymentErrorVariant(err) ? err.PaymentError : undefined;
+	return isRecord(err) ? err.PaymentError : undefined;
 };
 
 const statedAllowanceOf = (err: unknown): bigint | undefined => {
 	const paymentError = paymentErrorOf(err);
+	const withdrawal = isRecord(paymentError) ? paymentError.LedgerWithdrawFromError : undefined;
+	const ledgerError = isRecord(withdrawal) ? withdrawal.error : undefined;
+	const insufficient = isRecord(ledgerError) ? ledgerError.InsufficientAllowance : undefined;
+	const allowance = isRecord(insufficient) ? insufficient.allowance : undefined;
 
-	if (isNullish(paymentError) || !('LedgerWithdrawFromError' in paymentError)) {
-		return undefined;
-	}
-
-	const { error } = paymentError.LedgerWithdrawFromError;
-
-	return 'InsufficientAllowance' in error ? error.InsufficientAllowance.allowance : undefined;
+	return typeof allowance === 'bigint' ? allowance : undefined;
 };
 
 // The OISY allowance stated by a charged call (CC) that failed with an insufficient allowance, or
