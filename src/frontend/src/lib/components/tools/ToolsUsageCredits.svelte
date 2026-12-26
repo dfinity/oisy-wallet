@@ -151,7 +151,7 @@
 	{#if nonNullish(value) && nonNullish(token)}
 		{@const shown = formatToken({ value, unitName: token.decimals })}
 		<!-- The fiat value as the send shows it, from the amount in full: what is left, not the limit. -->
-		<span class="flex gap-2 text-sm text-tertiary">
+		<span class="flex flex-wrap gap-x-2 text-sm text-tertiary">
 			<output data-tid={testId}
 				>{nonNullish(limit) && limit > ZERO
 					? replacePlaceholders($i18n.usage_credits.text.limit_left, {
@@ -161,13 +161,16 @@
 						})
 					: `${shown} ${token.symbol}`}</output
 			>
-			<ConvertAmountExchange
-				amount={formatToken({ value, unitName: token.decimals, displayDecimals: token.decimals })}
-				{exchangeRate}
-			/>
-			{#if nonNullish(estimate)}
-				<span>· {signaturesText(estimate)}</span>
-			{/if}
+			<!-- Kept together: on a narrow screen they move to the next line as one, not as columns. -->
+			<span class="flex gap-2 whitespace-nowrap">
+				<ConvertAmountExchange
+					amount={formatToken({ value, unitName: token.decimals, displayDecimals: token.decimals })}
+					{exchangeRate}
+				/>
+				{#if nonNullish(estimate)}
+					<span>· {signaturesText(estimate)}</span>
+				{/if}
+			</span>
 		</span>
 	{:else if loadFailed}
 		<span class="text-sm text-tertiary" data-tid={testId}>{$i18n.core.text.not_available}</span>
@@ -233,6 +236,7 @@
 					disabled={isNullish(ownCycles)}
 					link
 					onclick={() => modalStore.openUsageCreditsAdd(addModalId)}
+					styleClass="whitespace-nowrap"
 					testId={TOOLS_USAGE_CREDITS_ADD_MORE_BUTTON}>{$i18n.usage_credits.text.add_more} ></Button
 				>
 			{/snippet}
