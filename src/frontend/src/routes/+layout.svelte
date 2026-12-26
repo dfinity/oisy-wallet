@@ -3,6 +3,7 @@
 	import { onDestroy, onMount, type Snippet } from 'svelte';
 	import { browser } from '$app/environment';
 	import { page } from '$app/state';
+	import AllowanceToasts from '$lib/components/core/AllowanceToasts.svelte';
 	import Banner from '$lib/components/core/Banner.svelte';
 	import Busy from '$lib/components/ui/Busy.svelte';
 	import ModalExitHandler from '$lib/components/ui/ModalExitHandler.svelte';
@@ -250,6 +251,8 @@
 <svelte:document ontouchstart={() => undefined} />
 
 <Toasts elevated={nonNullish($modalStore?.type)} maxVisible={3} />
+<!-- Mounted with the toasts, so a page outside the wallet doesn't reset it and replay its last toast. -->
+<AllowanceToasts />
 <Busy />
 <ModalExitHandler />
 <SystemThemeListener />
