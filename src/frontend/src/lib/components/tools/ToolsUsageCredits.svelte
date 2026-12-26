@@ -1,9 +1,12 @@
 <script lang="ts">
 	import { isNullish, nonNullish, queryAndUpdate } from '@dfinity/utils';
 	import { CYCLES_MINT_ENABLED } from '$env/cycles-mint.env';
+	import {
+		CYCLES_LEDGER_CANISTER_ID,
+		IC_CYCLES_LEDGER_CANISTER_ID
+	} from '$env/networks/networks.icrc.env';
 	import CyclesMintModal from '$icp/components/cycles-mint/CyclesMintModal.svelte';
 	import { icrcTokens } from '$icp/derived/icrc.derived';
-	import { isTokenCyclesLedger } from '$icp/utils/cycles-mint.utils';
 	import { SIGNER_CALL_ESTIMATED_CYCLES } from '$lib/canisters/signer.constants';
 	import ConvertAmountExchange from '$lib/components/convert/ConvertAmountExchange.svelte';
 	import SettingsCard from '$lib/components/settings/SettingsCard.svelte';
@@ -40,8 +43,15 @@
 	import { formatToken } from '$lib/utils/format.utils';
 	import { replacePlaceholders } from '$lib/utils/i18n.utils';
 
-	// Enabled or not: the card reads the cycles ledger itself, so it works with TCYCLES inactive.
-	let token = $derived($icrcTokens.find(isTokenCyclesLedger));
+	// Enabled or not: the card reads the cycles ledger itself, so it works with TCYCLES inactive. The
+	// token of the ledger it reads, so the index and fee are that ledger's: with a ledger override,
+	// which has no token, the card shows nothing.
+	let token = $derived(
+		$icrcTokens.find(({ ledgerCanisterId }) => ledgerCanisterId === CYCLES_LEDGER_CANISTER_ID)
+	);
+
+	// The CMC mints into the mainnet cycles ledger only.
+	const mintsIntoReadLedger = CYCLES_LEDGER_CANISTER_ID === IC_CYCLES_LEDGER_CANISTER_ID;
 
 	let exchangeRate = $derived(nonNullish(token) ? $exchanges?.[token.id]?.usd : undefined);
 
@@ -251,7 +261,7 @@
 			{/snippet}
 
 			{#snippet value()}
-				{#if CYCLES_MINT_ENABLED}
+				{#if CYCLES_MINT_ENABLED && mintsIntoReadLedger}
 					<Button
 						link
 						onclick={() => modalStore.openCyclesMint(mintModalId)}

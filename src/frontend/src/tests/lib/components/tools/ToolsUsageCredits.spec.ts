@@ -1,4 +1,5 @@
 import * as cyclesMintEnv from '$env/cycles-mint.env';
+import * as networksIcrcEnv from '$env/networks/networks.icrc.env';
 import * as cmcApi from '$icp/api/cmc.api';
 import * as icrcDerived from '$icp/derived/icrc.derived';
 import type { IcrcCustomToken } from '$icp/types/icrc-custom-token';
@@ -63,6 +64,9 @@ describe('ToolsUsageCredits', () => {
 		vi.spyOn(cmcApi, 'getIcpXdrConversionRate').mockResolvedValue(mockXdrPermyriadPerIcp);
 		vi.spyOn(cyclesMintAnalytics, 'trackCyclesMint').mockImplementation(() => undefined);
 		vi.spyOn(cyclesMintEnv, 'CYCLES_MINT_ENABLED', 'get').mockReturnValue(true);
+		vi.spyOn(networksIcrcEnv, 'CYCLES_LEDGER_CANISTER_ID', 'get').mockReturnValue(
+			mockTcyclesToken.ledgerCanisterId
+		);
 	});
 
 	it('shows its title and text, with a Learn more link to the docs', () => {
@@ -337,6 +341,14 @@ describe('ToolsUsageCredits', () => {
 		expect(queryByText(en.usage_credits.text.title)).not.toBeInTheDocument();
 	});
 
+	it('is not shown when it reads another cycles ledger than the token’s', () => {
+		vi.spyOn(networksIcrcEnv, 'CYCLES_LEDGER_CANISTER_ID', 'get').mockReturnValue('aaaaa-aa');
+
+		const { queryByText } = render(ToolsUsageCredits);
+
+		expect(queryByText(en.usage_credits.text.title)).not.toBeInTheDocument();
+	});
+
 	it('says the values are not available when they cannot be read', async () => {
 		const err = new Error('Ledger unreachable');
 		const toastsErrorSpy = vi.spyOn(toastsStore, 'toastsError');
@@ -427,6 +439,20 @@ describe('ToolsUsageCredits', () => {
 
 		it('is not shown while Mint is off', async () => {
 			vi.spyOn(cyclesMintEnv, 'CYCLES_MINT_ENABLED', 'get').mockReturnValue(false);
+
+			const { queryByTestId } = await renderLoaded();
+
+			expect(queryByTestId(TOOLS_USAGE_CREDITS_GET_CYCLES_BUTTON)).not.toBeInTheDocument();
+		});
+
+		it('is not shown for a cycles ledger other than the mainnet one, where the CMC mints', async () => {
+			const overrideLedgerId = 'aaaaa-aa';
+			vi.spyOn(networksIcrcEnv, 'CYCLES_LEDGER_CANISTER_ID', 'get').mockReturnValue(
+				overrideLedgerId
+			);
+			vi.spyOn(icrcDerived, 'icrcTokens', 'get').mockReturnValue(
+				readable([{ ...token, ledgerCanisterId: overrideLedgerId }])
+			);
 
 			const { queryByTestId } = await renderLoaded();
 
