@@ -235,9 +235,19 @@
 	<SettingsCard>
 		<!-- The allowance-issue toast links here. The margin clears the header, which stays at the
 		     top on wider screens. -->
-		{#snippet title()}<span id={TOOLS_USAGE_CREDITS_ANCHOR} class="scroll-mt-28"
-				>{$i18n.usage_credits.text.title}</span
-			>{/snippet}
+		{#snippet title()}
+			<!-- On a fresh load the card mounts once the token is loaded, after the browser looked for
+			     the anchor, so it scrolls itself into view then. -->
+			<span
+				id={TOOLS_USAGE_CREDITS_ANCHOR}
+				class="scroll-mt-28"
+				{@attach (element) => {
+					if (window.location.hash === `#${TOOLS_USAGE_CREDITS_ANCHOR}`) {
+						element.scrollIntoView();
+					}
+				}}>{$i18n.usage_credits.text.title}</span
+			>
+		{/snippet}
 
 		<!-- Shown, not behind a help toggle, as every card on Tools shows its text. Pulled up to the
 		     title it explains: the card's title gap is sized for rows. -->

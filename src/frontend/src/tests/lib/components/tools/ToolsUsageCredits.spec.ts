@@ -90,6 +90,44 @@ describe('ToolsUsageCredits', () => {
 		);
 	});
 
+	describe('opened with its anchor in the URL', () => {
+		const { scrollIntoView } = Element.prototype;
+		const scrollSpy = vi.fn();
+
+		beforeEach(() => {
+			Element.prototype.scrollIntoView = scrollSpy;
+		});
+
+		afterEach(() => {
+			Element.prototype.scrollIntoView = scrollIntoView;
+			window.location.hash = '';
+		});
+
+		it('scrolls to its title when it mounts once the token has loaded', async () => {
+			window.location.hash = `#${TOOLS_USAGE_CREDITS_ANCHOR}`;
+			const tokens = writable<IcrcCustomToken[]>([]);
+			vi.spyOn(icrcDerived, 'icrcTokens', 'get').mockReturnValue(tokens);
+
+			const { container } = render(ToolsUsageCredits);
+
+			expect(scrollSpy).not.toHaveBeenCalled();
+
+			tokens.set([token]);
+			await tick();
+
+			expect(scrollSpy).toHaveBeenCalledOnce();
+			expect(scrollSpy.mock.contexts[0]).toBe(
+				container.querySelector(`#${TOOLS_USAGE_CREDITS_ANCHOR}`)
+			);
+		});
+
+		it('does not scroll without its anchor in the URL', () => {
+			render(ToolsUsageCredits);
+
+			expect(scrollSpy).not.toHaveBeenCalled();
+		});
+	});
+
 	it('shows the free signatures left, the spending limit and the ICP Cycles balance it reads', async () => {
 		const { container, getByTestId, getByText } = await renderLoaded();
 
