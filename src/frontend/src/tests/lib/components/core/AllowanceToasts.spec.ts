@@ -254,6 +254,60 @@ describe('AllowanceToasts', () => {
 		expect(toastsShowSpy).toHaveBeenCalledExactlyOnceWith(issueToast);
 	});
 
+	it('should give an open allowance-issue toast the phone layout once the screen narrows below 768 px', async () => {
+		render(AllowanceToasts);
+
+		allowanceIssueStore.setRefused();
+		allowanceToastStore.set({ toast: 'issue' });
+		await tick();
+
+		const toastId = toastsShowSpy.mock.results[0].value;
+
+		screensStore.set('md');
+		await tick();
+
+		expect(toastsShowSpy).toHaveBeenCalledOnce();
+		expect(get(toasts.toastsStore)).toEqual([
+			expect.objectContaining({ id: toastId, title: undefined, text: phoneIssueToast.text })
+		]);
+	});
+
+	it('should give an open allowance-issue toast its title and full text once the screen widens to 768 px', async () => {
+		screensStore.set('md');
+
+		render(AllowanceToasts);
+
+		allowanceIssueStore.setRefused();
+		allowanceToastStore.set({ toast: 'issue' });
+		await tick();
+
+		const toastId = toastsShowSpy.mock.results[0].value;
+
+		screensStore.set('1.5md');
+		await tick();
+
+		expect(toastsShowSpy).toHaveBeenCalledOnce();
+		expect(get(toasts.toastsStore)).toEqual([
+			expect.objectContaining({ id: toastId, title: issueToast.title, text: issueToast.text })
+		]);
+	});
+
+	it('should not show a closed allowance-issue toast again when the screen changes', async () => {
+		render(AllowanceToasts);
+
+		allowanceIssueStore.setRefused();
+		allowanceToastStore.set({ toast: 'issue' });
+		await tick();
+
+		toasts.toastsStore.hide(toastsShowSpy.mock.results[0].value);
+
+		screensStore.set('md');
+		await tick();
+
+		expect(toastsShowSpy).toHaveBeenCalledOnce();
+		expect(get(toasts.toastsStore)).toEqual([]);
+	});
+
 	describe('on phones', () => {
 		beforeEach(() => {
 			// From 640 to 767 px, the widest phone screen.

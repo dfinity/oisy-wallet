@@ -24,6 +24,8 @@
 	const TOOLS_URL = `${AppPath.Tools}#${TOOLS_USAGE_CREDITS_ANCHOR}`;
 
 	let issueToastId: symbol | undefined;
+	// Whether the open issue toast says the user's own credits pay, so it can follow the screen.
+	let issueOwnCycles = false;
 	let exceededToastId: symbol | undefined;
 
 	// A toast still open stays where it is: shown again, it would move behind the newer toasts, out of
@@ -62,21 +64,29 @@
 		return withToolsLink(replaceOisyPlaceholders(phone ? usedUpShort : usedUp));
 	};
 
-	// It looks unlike any other toast, so it stands out from the error the flow shows next to it.
-	// Its text says when the user's own credits paid instead; an open one gets the new text in place.
 	// It shows its whole text, and on phones it has no title and a short text, so it stays a few lines
 	// tall.
+	const issueContent = (phone: boolean): { title?: string; text: string } => ({
+		title: phone
+			? undefined
+			: replaceOisyPlaceholders($i18n.core.warning.oisy_allowance_used_up_title),
+		text: issueText({ ownCycles: issueOwnCycles, phone })
+	});
+
+	// It looks unlike any other toast, so it stands out from the error the flow shows next to it.
+	// Its text says when the user's own credits paid instead; an open one gets the new text in place.
 	const showIssueToast = (ownCycles: boolean) => {
 		// A repeat paid with own cycles can ask for it after an AR cleared the issue.
 		if (isNullish(get(allowanceIssueStore))) {
 			return;
 		}
 
-		const phone = PHONE_SCREENS.includes($screensStore);
-		const text = issueText({ ownCycles, phone });
+		issueOwnCycles = ownCycles;
+
+		const { title, text } = issueContent(PHONE_SCREENS.includes($screensStore));
 
 		if (isOpen(issueToastId)) {
-			toastsStore.update({ id: issueToastId, content: { text } });
+			toastsStore.update({ id: issueToastId, content: { title, text } });
 			return;
 		}
 
@@ -84,9 +94,7 @@
 			level: 'warn',
 			theme: 'inverted',
 			icon: IconFuelPump,
-			...(!phone && {
-				title: replaceOisyPlaceholders($i18n.core.warning.oisy_allowance_used_up_title)
-			}),
+			...(nonNullish(title) && { title }),
 			text,
 			...(OWN_CYCLES_ENABLED && { renderAsHtml: true }),
 			overflow: 'visible',
@@ -123,6 +131,18 @@
 			});
 		})
 	);
+
+	// An open issue toast follows the screen across 768 px, when it is rotated or resized. A closed one
+	// stays closed.
+	$effect(() => {
+		const phone = PHONE_SCREENS.includes($screensStore);
+
+		untrack(() => {
+			if (isOpen(issueToastId)) {
+				toastsStore.update({ id: issueToastId, content: issueContent(phone) });
+			}
+		});
+	});
 
 	$effect(() => {
 		if (nonNullish($allowanceIssueStore)) {
