@@ -157,6 +157,8 @@ export const needsSignerApproval = ({ approved, reserve }: { approved: bigint; r
  * It reads the reserve and the approval itself, certified, just before it moves anything: the values
  * the review showed can be out of date, after a move that went through and an approval that failed,
  * or a change in another tab, and moving from them would move the difference again.
+ *
+ * It returns the reserve it leaves.
  */
 export const setReserve = async ({
 	identity,
@@ -167,7 +169,7 @@ export const setReserve = async ({
 	reserve: bigint;
 	// The cycles ledger's fee for one call.
 	fee: bigint;
-}): Promise<void> => {
+}): Promise<bigint> => {
 	assertNonNullish(identity);
 
 	const owner = identity.getPrincipal();
@@ -179,6 +181,7 @@ export const setReserve = async ({
 
 	const approveSigner = needsSignerApproval({ approved, reserve });
 	const target = approveSigner ? reserve + fee : reserve;
+	const moves = target > current || current - target > fee;
 
 	if (target > current) {
 		await transfer({
@@ -206,4 +209,8 @@ export const setReserve = async ({
 			amount: OWN_CYCLES_SIGNER_APPROVAL
 		});
 	}
+
+	// After a move, the reserve is the one entered. Without one, it stays as it was, less the
+	// approval's fee if the signer was approved now.
+	return moves ? reserve : current - (approveSigner ? fee : ZERO);
 };

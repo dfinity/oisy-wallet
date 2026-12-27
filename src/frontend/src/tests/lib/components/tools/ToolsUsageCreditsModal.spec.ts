@@ -75,7 +75,9 @@ describe('ToolsUsageCreditsModal', () => {
 		mockAuthStore();
 		modalStore.openUsageCreditsAdd(modalId);
 
-		vi.spyOn(ownCyclesServices, 'setReserve').mockResolvedValue();
+		vi.spyOn(ownCyclesServices, 'setReserve').mockImplementation(({ reserve }) =>
+			Promise.resolve(reserve)
+		);
 	});
 
 	it('starts at the reserve, with Review disabled until it changes', async () => {
@@ -255,6 +257,27 @@ describe('ToolsUsageCreditsModal', () => {
 			duration: 4000
 		});
 		expect(props.onError).not.toHaveBeenCalled();
+	});
+
+	// A difference of one fee or less doesn't move.
+	it('names the reserve the change leaves in the toast', async () => {
+		vi.spyOn(ownCyclesServices, 'setReserve').mockResolvedValue(50_000_000n);
+		const toastsShowSpy = vi.spyOn(toastsStore, 'toastsShow');
+
+		const { getByTestId } = await review({ value: '0' });
+
+		await fireEvent.click(getByTestId(TOOLS_USAGE_CREDITS_SET_BUTTON));
+
+		await waitFor(() => {
+			expect(toastsShowSpy).toHaveBeenCalledExactlyOnceWith(
+				expect.objectContaining({
+					text: replacePlaceholders(en.usage_credits.text.added, {
+						$amount: '0.00005',
+						$token: 'TCYCLES'
+					})
+				})
+			);
+		});
 	});
 
 	it('withdraws it all with 0', async () => {

@@ -140,7 +140,8 @@
 		setting = true;
 
 		try {
-			await setReserve({
+			// A difference of one fee or less doesn't move, so the toast names the reserve it leaves.
+			const reserve = await setReserve({
 				identity: $authIdentity,
 				reserve: parsedAmount,
 				fee
@@ -148,7 +149,7 @@
 
 			toastsShow({
 				text: replacePlaceholders($i18n.usage_credits.text.added, {
-					$amount: format(parsedAmount),
+					$amount: format(reserve),
 					$token: token.symbol
 				}),
 				level: 'success',

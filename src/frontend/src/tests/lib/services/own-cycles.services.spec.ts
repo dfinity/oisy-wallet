@@ -235,7 +235,9 @@ describe('own-cycles.services', () => {
 		it('only approves on a retry after the move went through and the approval failed', async () => {
 			readOnLedger({ reserve: 1_000_000_000_000n + fee, approved: ZERO });
 
-			await setReserve({ identity: mockIdentity, reserve: 1_000_000_000_000n, fee });
+			await expect(
+				setReserve({ identity: mockIdentity, reserve: 1_000_000_000_000n, fee })
+			).resolves.toBe(1_000_000_000_000n);
 
 			expect(icrcLedgerApi.transfer).not.toHaveBeenCalled();
 			expect(icrcLedgerApi.approve).toHaveBeenCalledOnce();
@@ -302,17 +304,38 @@ describe('own-cycles.services', () => {
 			);
 		});
 
-		it('moves nothing back for a difference of one fee or less', async () => {
+		it('moves nothing back for a difference of one fee or less, and returns the reserve as it is', async () => {
 			readOnLedger({ reserve: 1_000_000_000_000n, approved });
 
-			await setReserve({
-				identity: mockIdentity,
-				reserve: 1_000_000_000_000n - fee,
-				fee
-			});
+			await expect(
+				setReserve({ identity: mockIdentity, reserve: 1_000_000_000_000n - fee, fee })
+			).resolves.toBe(1_000_000_000_000n);
 
 			expect(icrcLedgerApi.transfer).not.toHaveBeenCalled();
 			expect(icrcLedgerApi.approve).not.toHaveBeenCalled();
+		});
+
+		it('returns the reserve less the approval’s fee when it only approves', async () => {
+			readOnLedger({ reserve: 1_000_000_000_000n, approved: ZERO });
+
+			await expect(
+				setReserve({
+					identity: mockIdentity,
+					reserve: 1_000_000_000_000n - fee - fee / 2n,
+					fee
+				})
+			).resolves.toBe(1_000_000_000_000n - fee);
+
+			expect(icrcLedgerApi.transfer).not.toHaveBeenCalled();
+			expect(icrcLedgerApi.approve).toHaveBeenCalledOnce();
+		});
+
+		it('returns the reserve entered after a move', async () => {
+			readOnLedger({ reserve: 1_000_000_000_000n, approved });
+
+			await expect(
+				setReserve({ identity: mockIdentity, reserve: 400_000_000_000n, fee })
+			).resolves.toBe(400_000_000_000n);
 		});
 
 		it('throws, without approving, when the move fails', async () => {
