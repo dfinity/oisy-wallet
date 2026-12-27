@@ -813,11 +813,10 @@ fn signer_transfer(
     decode_one(&reply).expect("decode transfer result")
 }
 
-/// The top-up moves what the default account, which paid for signer calls before, holds above 5T
-/// to the signer-payment subaccount, and leaves 5T there for tabs still running a frontend that
-/// pays from it.
+/// The top-up moves what the default account, which paid for signer calls before, holds to the
+/// signer-payment subaccount and leaves nothing there.
 #[test]
-fn test_top_up_moves_the_default_account_balance_above_5t_to_the_payment_subaccount() {
+fn test_top_up_moves_the_default_account_balance_to_the_payment_subaccount() {
     const T: u64 = 1_000_000_000_000;
     const FEE: u64 = 100_000_000;
     // What one 1T allowance lets the signer take, the fee included.
@@ -844,7 +843,7 @@ fn test_top_up_moves_the_default_account_balance_above_5t_to_the_payment_subacco
     pic_setup.pic.add_cycles(backend_id, u128::from(30 * T));
     top_up();
 
-    // Give the default account more than 5T, as it held before the payment subaccount: the signer
+    // Give the default account a balance, as it held before the payment subaccount: the signer
     // charges users' allowances, two each, and hands the cycles on to it.
     for device in [
         b"default-move-device-1".as_slice(),
@@ -875,13 +874,13 @@ fn test_top_up_moves_the_default_account_balance_above_5t_to_the_payment_subacco
 
     assert_eq!(
         cycles_ledger_balance(&pic_setup, &default_account()),
-        Nat::from(5 * T),
-        "the top-up should leave 5T on the default account"
+        Nat::from(0u64),
+        "the top-up should empty the default account"
     );
     let after = cycles_ledger_balance(&pic_setup, &signer_payment_account(backend_id));
     assert!(
-        after >= before.clone() + Nat::from(held - 5 * T - FEE),
-        "the subaccount should receive the default account's balance above 5T less the fee \
+        after >= before.clone() + Nat::from(held - FEE),
+        "the subaccount should receive the default account's balance less the fee \
          (before={before}, after={after})"
     );
 }

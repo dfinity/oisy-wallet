@@ -90,8 +90,9 @@ pub async fn get_allowed_cycles() -> Result<Nat, GetAllowedCyclesError> {
 }
 
 /// What [`move_default_account_balance`] leaves on the backend's default cycles-ledger account:
-/// 5T, about 135 signatures, for tabs still running a frontend that pays from it until they reload.
-const DEFAULT_ACCOUNT_KEPT_CYCLES: u64 = 5_000_000_000_000;
+/// nothing. The frontend has paid from the [`signer_payment_account`] for a release, so only
+/// allowances granted from the default account before could still spend there.
+const DEFAULT_ACCOUNT_KEPT_CYCLES: u64 = 0;
 
 /// The backend's cycles-ledger account that pays for signer calls: it is funded by
 /// [`top_up_cycles_ledger`], and the signer's allowances are granted from it.
