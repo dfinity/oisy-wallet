@@ -3,6 +3,7 @@ import ToolsUsageCreditsModal from '$lib/components/tools/ToolsUsageCreditsModal
 import { ZERO } from '$lib/constants/app.constants';
 import {
 	CONVERT_AMOUNT_EXCHANGE_VALUE,
+	MAX_BUTTON,
 	TOKEN_INPUT_CURRENCY_TOKEN,
 	TOOLS_USAGE_CREDITS_MODAL,
 	TOOLS_USAGE_CREDITS_REVIEW_BUTTON,
@@ -194,6 +195,54 @@ describe('ToolsUsageCreditsModal', () => {
 		expect(getByTestId(TOOLS_USAGE_CREDITS_MODAL)).toHaveTextContent(
 			`${en.fee.text.fee} 0.0001 TCYCLES`
 		);
+	});
+
+	describe('Max', () => {
+		const clickMax = async (own: typeof ownCycles) => {
+			const result = render(ToolsUsageCreditsModal, { props: { ...props, ownCycles: own } });
+
+			await waitFor(() => {
+				expect(amountInput(result.container)).toBeInTheDocument();
+			});
+
+			await fireEvent.click(result.getByTestId(MAX_BUTTON));
+
+			return result;
+		};
+
+		it('fills the reserve with the whole balance, less the fee', async () => {
+			const { container } = await clickMax(ownCycles);
+
+			await waitFor(() => {
+				expect(amountInput(container).value).toBe('2.9999');
+			});
+		});
+
+		it('the first time, also leaves out the approval’s fee', async () => {
+			const { container } = await clickMax(firstTime);
+
+			await waitFor(() => {
+				expect(amountInput(container).value).toBe('1.9998');
+			});
+		});
+
+		it('before the approval, with an empty balance, only takes off the approval’s fee', async () => {
+			const { container } = await clickMax({ ...ownCycles, balance: ZERO, approved: ZERO });
+
+			await waitFor(() => {
+				expect(amountInput(container).value).toBe('0.9999');
+			});
+		});
+
+		it('after the approval, with an empty balance, keeps the reserve', async () => {
+			const { container, getByTestId } = await clickMax({ ...ownCycles, balance: ZERO });
+
+			await waitFor(() => {
+				expect(amountInput(container).value).toBe('1');
+			});
+
+			expect(getByTestId(TOOLS_USAGE_CREDITS_REVIEW_BUTTON)).toBeDisabled();
+		});
 	});
 
 	it('the first time, counts the approval’s fee too', async () => {

@@ -120,8 +120,18 @@
 					? new Error($i18n.fee.assertion.insufficient_funds_for_fee)
 					: undefined;
 
-	// Max fills the reserve with the whole ICP Cycles balance, less the fees.
-	let maxFee = $derived(fee + approvalFee(ownCycles.reserve + ownCycles.balance));
+	// A balance no larger than the transfer fee cannot increase the reserve.
+	let maxFee = $derived.by(() => {
+		const total = ownCycles.reserve + ownCycles.balance;
+		const available =
+			ownCycles.reserve + (ownCycles.balance > fee ? ownCycles.balance - fee : ZERO);
+		const signerFee = approvalFee(available);
+		const withApproval = available > signerFee ? available - signerFee : ZERO;
+		const withoutApproval = available < ownCycles.approved ? available : ownCycles.approved;
+		const maximum = withApproval > withoutApproval ? withApproval : withoutApproval;
+
+		return total - maximum;
+	});
 
 	let currentStep = $state<WizardStep<WizardStepsUsageCredits> | undefined>();
 	let modal = $state<WizardModal<WizardStepsUsageCredits>>();
