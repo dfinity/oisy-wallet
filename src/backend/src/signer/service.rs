@@ -13,7 +13,8 @@ use ic_cdk_management_canister::{
     EcdsaKeyId, EcdsaPublicKeyArgs, SchnorrAlgorithm, SchnorrKeyId, SchnorrPublicKeyArgs,
 };
 use ic_cycles_ledger_client::{
-    Account, Allowance, AllowanceArgs, ApproveArgs, CyclesLedgerService, DepositArgs, DepositResult,
+    Account, Allowance, AllowanceArgs, ApproveArgs, CyclesLedgerService, DepositArgs,
+    DepositResult, TransferArgs,
 };
 use ic_ledger_types::Subaccount;
 use serde_bytes::ByteBuf;
@@ -95,6 +96,51 @@ fn signer_payment_account() -> Account {
         owner: ic_cdk::api::canister_self(),
         subaccount: Some(ByteBuf::from(SIGNER_PAYMENT_SUBACCOUNT.to_vec())),
     }
+}
+
+/// Moves what the backend's default cycles-ledger account holds, less the ledger fee, to `to`.
+///
+/// The default account paid for signer calls before [`signer_payment_account`], and allowances
+/// granted from it have no expiry, so an empty default account leaves them nothing to spend.
+///
+/// Returns the amount moved, or `None` when there was nothing to move or a call failed.
+async fn move_default_account_balance(
+    cycles_ledger: &CyclesLedgerService,
+    to: &Account,
+) -> Option<Nat> {
+    let default_account = Account {
+        owner: ic_cdk::api::canister_self(),
+        subaccount: None,
+    };
+    let (balance,) = cycles_ledger
+        .icrc_1_balance_of(&default_account)
+        .await
+        .ok()?;
+    if balance == 0u32 {
+        return None;
+    }
+    let (fee,) = cycles_ledger.icrc_1_fee().await.ok()?;
+    let amount = amount_movable(&balance, &fee)?;
+    cycles_ledger
+        .icrc_1_transfer(&TransferArgs {
+            to: to.clone(),
+            fee: Some(fee),
+            memo: None,
+            from_subaccount: None,
+            created_at_time: Some(time()),
+            amount: amount.clone(),
+        })
+        .await
+        .ok()?
+        .0
+        .ok()?;
+    Some(amount)
+}
+
+/// What a transfer can move out of an account holding `balance`: all of it less the ledger `fee`,
+/// or nothing when the balance does not exceed the fee.
+fn amount_movable(balance: &Nat, fee: &Nat) -> Option<Nat> {
+    (balance > fee).then(|| balance.clone() - fee.clone())
 }
 
 /// Retrieves the caller's allowance (amount and expiry) from the cycles ledger.
@@ -573,9 +619,10 @@ fn cycles_to_send(
 ///     - Storage and execution costs for the canister, paid to the Internet Computer.
 ///     - Funds sent to the cycles ledger account to pay for external costs.
 ///
-/// This function checks the balance of the [`signer_payment_account`] on the cycles ledger and, if
-/// it is below the threshold, tops it up to the target with cycles taken from the backend canister
-/// itself.
+/// This function first moves what is left on the backend's default cycles-ledger account to the
+/// [`signer_payment_account`] ([`move_default_account_balance`]). It then checks the balance of the
+/// [`signer_payment_account`] on the cycles ledger and, if it is below the threshold, tops it up to
+/// the target with cycles taken from the backend canister itself.
 ///
 /// # Errors
 /// Errors are enumerated by: `TopUpCyclesLedgerError`
@@ -588,6 +635,9 @@ pub async fn top_up_cycles_ledger(request: TopUpCyclesLedgerRequest) -> TopUpCyc
     // Cycles ledger account details:
     let cycles_ledger = CyclesLedgerService(*CYCLES_LEDGER);
     let account = signer_payment_account();
+
+    // A failed move leaves the balance on the default account for the next top-up to move.
+    let _ = move_default_account_balance(&cycles_ledger, &account).await;
 
     // Backend balance on the cycles ledger:
     let (ledger_balance,): (Nat,) = match cycles_ledger
@@ -704,7 +754,7 @@ mod tests {
     use pretty_assertions::assert_eq;
 
     use super::{
-        cycles_to_send, derive_cfs_ecdsa_pubkey, derive_cfs_ed25519_pubkey,
+        amount_movable, cycles_to_send, derive_cfs_ecdsa_pubkey, derive_cfs_ed25519_pubkey,
         eth_address_from_ecdsa_pubkey, frozen_reserve_cycles, is_sufficient_allowance,
         kept_reserve_cycles, principal_to_account_identifier_hex, sol_address_from_ed25519_pubkey,
         Allowance, ALLOWANCE_MIN_REMAINING_VALIDITY_NS, ALLOWANCE_VALIDITY_NS, LEDGER_FEE,
@@ -849,6 +899,21 @@ mod tests {
         // 30-day threshold at a burn rate of 2T/day → 60T reserve.
         let reserve = frozen_reserve_cycles(&Nat::from(30u32 * 86_400), &Nat::from(2u128 * T));
         assert_eq!(reserve, Nat::from(60u128 * T));
+    }
+
+    #[test]
+    fn amount_movable_is_the_balance_less_the_fee() {
+        let fee = Nat::from(100_000_000u64);
+        assert_eq!(
+            amount_movable(&Nat::from(60_000_000_000_000u64), &fee),
+            Some(Nat::from(59_999_900_000_000u64))
+        );
+        assert_eq!(
+            amount_movable(&Nat::from(100_000_001u64), &fee),
+            Some(Nat::from(1u64))
+        );
+        assert_eq!(amount_movable(&Nat::from(100_000_000u64), &fee), None);
+        assert_eq!(amount_movable(&Nat::from(0u64), &fee), None);
     }
 
     #[test]
