@@ -306,6 +306,10 @@ and preserves child autofocus. It restores a connected opener through the overla
 Regions drawn above overlays that must stay reachable carry `data-overlay-reachable`
 (the toasts): focus may enter them, and Tab crosses from the overlay's last control into
 them and back. Escape is ignored while an input method is composing.
+Screen readers ignore live regions outside an open modal dialog, so the action also moves
+the toasts' announcer (`data-toast-announcer`, from `Toasts`) into the topmost overlay, and
+back to `data-toast-announcer-home` once none is open. Toast callers need no live region of
+their own.
 The panel that carries the action has `tabindex="-1"` and `outline-none`, so a
 click on its empty space keeps focus in the overlay without a ring around the panel.
 Use dialog semantics for mixed controls; do not assign `role="menu"` without
