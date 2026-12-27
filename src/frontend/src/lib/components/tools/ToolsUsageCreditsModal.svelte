@@ -98,7 +98,8 @@
 			return fee;
 		}
 
-		const moves = movesIn(parsedAmount) || ownCycles.reserve - parsedAmount > fee;
+		const target = parsedAmount + approvalFee(parsedAmount);
+		const moves = target > ownCycles.reserve || ownCycles.reserve - target > fee;
 
 		return (moves ? fee : ZERO) + approvalFee(parsedAmount);
 	});

@@ -182,6 +182,20 @@ describe('ToolsUsageCreditsModal', () => {
 		expect(getByTestId(TOOLS_USAGE_CREDITS_REVIEW_BUTTON)).toBeEnabled();
 	});
 
+	// Before the approval, the approval's fee stays in the reserve, so a cut of 1.5 fees moves nothing
+	// back: it only approves.
+	it('counts one fee for a cut of 1.5 fees before the approval', async () => {
+		const { container, getByTestId } = render(ToolsUsageCreditsModal, {
+			props: { ...props, ownCycles: { ...ownCycles, approved: ZERO } }
+		});
+
+		await enterAmount({ container, value: '0.99985' });
+
+		expect(getByTestId(TOOLS_USAGE_CREDITS_MODAL)).toHaveTextContent(
+			`${en.fee.text.fee} 0.0001 TCYCLES`
+		);
+	});
+
 	it('the first time, counts the approval’s fee too', async () => {
 		const { container, getByTestId } = render(ToolsUsageCreditsModal, {
 			props: { ...props, ownCycles: firstTime }
