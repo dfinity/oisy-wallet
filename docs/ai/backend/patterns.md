@@ -362,6 +362,13 @@ call is `ledger_call_timeout_seconds`, and `LedgerPauses` keeps the pauses.
   canister**. Wiring is in
   [`signer/service.rs`](../../../src/backend/src/signer/service.rs)
   (`allow_signing`, `get_allowed_cycles`, top-up flow, allowance maths).
+- The signer is paid from the `SIGNER_PAYMENT_SUBACCOUNT` subaccount
+  ([`shared/src/types/signer.rs`](../../../src/shared/src/types/signer.rs)) of
+  the backend's cycles-ledger account: the top-up funds it, `allow_signing`
+  approves the signer from it, and the frontend's `SIGNER_PAYMENT_TYPE`
+  ([`signer.constants.ts`](../../../src/frontend/src/lib/canisters/signer.constants.ts))
+  names the same subaccount, so the three change together. Don't fund the
+  default account again: allowances granted from it before have no expiry.
 - A user's signer public keys (and so their BTC / ETH / SOL addresses) are
   derived offline from the signer's root keys, which
   [`signer/service.rs`](../../../src/backend/src/signer/service.rs) fetches
