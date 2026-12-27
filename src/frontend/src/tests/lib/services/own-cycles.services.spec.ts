@@ -165,15 +165,26 @@ describe('own-cycles.services', () => {
 	describe('setReserve', () => {
 		const approved = OWN_CYCLES_SIGNER_APPROVAL;
 
+		// What the ledger answers when `setReserve` reads the reserve and the approval just before it
+		// moves anything.
+		const readOnLedger = ({ reserve, approved }: { reserve: bigint; approved: bigint }) => {
+			vi.spyOn(icrcLedgerApi, 'balance').mockResolvedValue(reserve);
+			vi.spyOn(icrcLedgerApi, 'allowance').mockResolvedValue({
+				allowance: approved,
+				expires_at: []
+			});
+		};
+
 		beforeEach(() => {
 			vi.spyOn(icrcLedgerApi, 'transfer').mockResolvedValue(1n);
 			vi.spyOn(icrcLedgerApi, 'approve').mockResolvedValue(2n);
 		});
 
 		it('the first time, moves the reserve and the approval’s fee in, then approves the signer for as much as the ledger allows', async () => {
+			readOnLedger({ reserve: ZERO, approved: ZERO });
+
 			await setReserve({
 				identity: mockIdentity,
-				ownCycles: { reserve: ZERO, approved: ZERO },
 				reserve: 1_000_000_000_000n,
 				fee
 			});
@@ -196,10 +207,55 @@ describe('own-cycles.services', () => {
 			);
 		});
 
+		it('reads the reserve and the approval certified before it moves anything', async () => {
+			readOnLedger({ reserve: ZERO, approved: ZERO });
+
+			await setReserve({ identity: mockIdentity, reserve: 1_000_000_000_000n, fee });
+
+			expect(icrcLedgerApi.balance).toHaveBeenCalledExactlyOnceWith({
+				identity: mockIdentity,
+				certified: true,
+				ledgerCanisterId: CYCLES_LEDGER_CANISTER_ID,
+				owner: mockPrincipal,
+				subaccount: OWN_CYCLES_SUBACCOUNT
+			});
+			expect(icrcLedgerApi.allowance).toHaveBeenCalledExactlyOnceWith({
+				identity: mockIdentity,
+				certified: true,
+				ledgerCanisterId: CYCLES_LEDGER_CANISTER_ID,
+				owner: reserveAccount,
+				spender: signerSpender
+			});
+			expect(vi.mocked(icrcLedgerApi.balance).mock.invocationCallOrder[0]).toBeLessThan(
+				vi.mocked(icrcLedgerApi.transfer).mock.invocationCallOrder[0]
+			);
+		});
+
+		// A move that went through, then an approval that failed: a retry must not move it again.
+		it('only approves on a retry after the move went through and the approval failed', async () => {
+			readOnLedger({ reserve: 1_000_000_000_000n + fee, approved: ZERO });
+
+			await setReserve({ identity: mockIdentity, reserve: 1_000_000_000_000n, fee });
+
+			expect(icrcLedgerApi.transfer).not.toHaveBeenCalled();
+			expect(icrcLedgerApi.approve).toHaveBeenCalledOnce();
+		});
+
+		it('moves the difference from the reserve as it is now, not as the review showed it', async () => {
+			readOnLedger({ reserve: 700_000_000_000n, approved });
+
+			await setReserve({ identity: mockIdentity, reserve: 1_000_000_000_000n, fee });
+
+			expect(icrcLedgerApi.transfer).toHaveBeenCalledExactlyOnceWith(
+				expect.objectContaining({ to: reserveAccount, amount: 300_000_000_000n })
+			);
+		});
+
 		it('moves the difference in, without a new approval, once the signer is approved', async () => {
+			readOnLedger({ reserve: 500_000_000_000n, approved });
+
 			await setReserve({
 				identity: mockIdentity,
-				ownCycles: { reserve: 500_000_000_000n, approved },
 				reserve: 1_000_000_000_000n,
 				fee
 			});
@@ -211,9 +267,10 @@ describe('own-cycles.services', () => {
 		});
 
 		it('moves the difference back to the main account, less the fee it takes from the reserve', async () => {
+			readOnLedger({ reserve: 1_000_000_000_000n, approved });
+
 			await setReserve({
 				identity: mockIdentity,
-				ownCycles: { reserve: 1_000_000_000_000n, approved },
 				reserve: 400_000_000_000n,
 				fee
 			});
@@ -229,9 +286,10 @@ describe('own-cycles.services', () => {
 		});
 
 		it('withdraws it all with 0, less the fee', async () => {
+			readOnLedger({ reserve: 800_000_000_000n, approved });
+
 			await setReserve({
 				identity: mockIdentity,
-				ownCycles: { reserve: 800_000_000_000n, approved },
 				reserve: ZERO,
 				fee
 			});
@@ -245,9 +303,10 @@ describe('own-cycles.services', () => {
 		});
 
 		it('moves nothing back for a difference of one fee or less', async () => {
+			readOnLedger({ reserve: 1_000_000_000_000n, approved });
+
 			await setReserve({
 				identity: mockIdentity,
-				ownCycles: { reserve: 1_000_000_000_000n, approved },
 				reserve: 1_000_000_000_000n - fee,
 				fee
 			});
@@ -261,10 +320,11 @@ describe('own-cycles.services', () => {
 
 			vi.spyOn(icrcLedgerApi, 'transfer').mockRejectedValue(err);
 
+			readOnLedger({ reserve: ZERO, approved: ZERO });
+
 			await expect(
 				setReserve({
 					identity: mockIdentity,
-					ownCycles: { reserve: ZERO, approved: ZERO },
 					reserve: 1_000_000_000_000n,
 					fee
 				})
@@ -277,7 +337,6 @@ describe('own-cycles.services', () => {
 			await expect(
 				setReserve({
 					identity: undefined,
-					ownCycles: { reserve: ZERO, approved: ZERO },
 					reserve: 1n,
 					fee
 				})

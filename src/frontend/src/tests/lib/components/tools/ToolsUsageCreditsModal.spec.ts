@@ -219,7 +219,6 @@ describe('ToolsUsageCreditsModal', () => {
 
 		expect(ownCyclesServices.setReserve).toHaveBeenCalledExactlyOnceWith({
 			identity: mockIdentity,
-			ownCycles,
 			reserve: 500_000_000_000n,
 			fee
 		});

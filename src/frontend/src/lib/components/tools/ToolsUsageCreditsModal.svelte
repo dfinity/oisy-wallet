@@ -139,7 +139,6 @@
 		try {
 			await setReserve({
 				identity: $authIdentity,
-				ownCycles,
 				reserve: parsedAmount,
 				fee
 			});

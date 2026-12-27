@@ -43,6 +43,26 @@ const loadReserve = ({
 		subaccount: OWN_CYCLES_SUBACCOUNT
 	});
 
+const loadSignerApproval = async ({
+	identity,
+	certified = false
+}: {
+	identity: Identity;
+	certified?: boolean;
+}): Promise<bigint> => {
+	const owner = identity.getPrincipal();
+
+	const { allowance: approved } = await allowance({
+		identity,
+		certified,
+		ledgerCanisterId: CYCLES_LEDGER_CANISTER_ID,
+		owner: { owner, subaccount: OWN_CYCLES_SUBACCOUNT },
+		spender: signerSpender(owner)
+	});
+
+	return approved;
+};
+
 /**
  * The reserve usage credits, the ICP Cycles balance and the approval left for the signer on the
  * reserve, read with queries unless `certified`: they are only shown. They come from the cycles
@@ -59,16 +79,10 @@ export const loadOwnCycles = async ({
 
 	const owner = identity.getPrincipal();
 
-	const [reserve, ownBalance, { allowance: approved }] = await Promise.all([
+	const [reserve, ownBalance, approved] = await Promise.all([
 		loadReserve({ identity, certified }),
 		balance({ identity, certified, ledgerCanisterId: CYCLES_LEDGER_CANISTER_ID, owner }),
-		allowance({
-			identity,
-			certified,
-			ledgerCanisterId: CYCLES_LEDGER_CANISTER_ID,
-			owner: { owner, subaccount: OWN_CYCLES_SUBACCOUNT },
-			spender: signerSpender(owner)
-		})
+		loadSignerApproval({ identity, certified })
 	]);
 
 	return { reserve, balance: ownBalance, approved };
@@ -139,16 +153,17 @@ export const needsSignerApproval = ({ approved, reserve }: { approved: bigint; r
  * approval's fee from the reserve. So a move in adds the approval's fee, and a move back keeps its
  * own fee in the reserve. A difference of one fee or less, which a move back can't make up, stays:
  * the reserve can end up to one fee above what the user set.
+ *
+ * It reads the reserve and the approval itself, certified, just before it moves anything: the values
+ * the review showed can be out of date, after a move that went through and an approval that failed,
+ * or a change in another tab, and moving from them would move the difference again.
  */
 export const setReserve = async ({
 	identity,
-	ownCycles: { reserve: current, approved },
 	reserve,
 	fee
 }: {
 	identity: NullishIdentity;
-	// The reserve and the approval left, as read.
-	ownCycles: Pick<OwnCycles, 'reserve' | 'approved'>;
 	reserve: bigint;
 	// The cycles ledger's fee for one call.
 	fee: bigint;
@@ -156,6 +171,12 @@ export const setReserve = async ({
 	assertNonNullish(identity);
 
 	const owner = identity.getPrincipal();
+
+	const [current, approved] = await Promise.all([
+		loadReserve({ identity, certified: true }),
+		loadSignerApproval({ identity, certified: true })
+	]);
+
 	const approveSigner = needsSignerApproval({ approved, reserve });
 	const target = approveSigner ? reserve + fee : reserve;
 
