@@ -161,6 +161,25 @@ describe('ToolsUsageCreditsModal', () => {
 		expect(getByTestId(TOOLS_USAGE_CREDITS_REVIEW_BUTTON)).toBeEnabled();
 	});
 
+	// Before the signer's approval, the approval's fee moves in with the new reserve, so a cut of less
+	// than a fee still takes cycles from the balance.
+	it('refuses a cut of less than a fee before the approval when the balance can’t pay it', async () => {
+		const { container, getByTestId, findByText } = render(ToolsUsageCreditsModal, {
+			props: { ...props, ownCycles: { ...ownCycles, balance: ZERO, approved: ZERO } }
+		});
+
+		await enterAmount({ container, value: '0.99995' });
+
+		expect(getByTestId(TOOLS_USAGE_CREDITS_REVIEW_BUTTON)).toBeDisabled();
+		await expect(
+			findByText(en.fee.assertion.insufficient_funds_for_fee)
+		).resolves.toBeInTheDocument();
+
+		await enterAmount({ container, value: '0.9998' });
+
+		expect(getByTestId(TOOLS_USAGE_CREDITS_REVIEW_BUTTON)).toBeEnabled();
+	});
+
 	it('the first time, counts the approval’s fee too', async () => {
 		const { container, getByTestId } = render(ToolsUsageCreditsModal, {
 			props: { ...props, ownCycles: firstTime }

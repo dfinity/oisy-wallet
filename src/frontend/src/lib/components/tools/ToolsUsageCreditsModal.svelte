@@ -82,7 +82,12 @@
 	const approvalFee = (reserve: bigint): bigint =>
 		needsSignerApproval({ approved: ownCycles.approved, reserve }) ? fee : ZERO;
 
-	// What leaves the ICP Cycles balance for a new reserve above the current one, fees included.
+	// Whether cycles move in from the ICP Cycles balance: for a new reserve above the current one, and,
+	// while the signer isn't approved yet, for one less than a fee below it, as the approval's fee
+	// moves in with it.
+	const movesIn = (reserve: bigint): boolean => reserve + approvalFee(reserve) > ownCycles.reserve;
+
+	// What leaves the ICP Cycles balance when cycles move in, fees included.
 	const added = (reserve: bigint): bigint =>
 		reserve + approvalFee(reserve) - ownCycles.reserve + fee;
 
@@ -93,9 +98,7 @@
 			return fee;
 		}
 
-		const moves =
-			parsedAmount + approvalFee(parsedAmount) > ownCycles.reserve ||
-			ownCycles.reserve - parsedAmount > fee;
+		const moves = movesIn(parsedAmount) || ownCycles.reserve - parsedAmount > fee;
 
 		return (moves ? fee : ZERO) + approvalFee(parsedAmount);
 	});
@@ -104,11 +107,11 @@
 	let invalid = $derived(
 		isNullish(parsedAmount) ||
 			parsedAmount === ownCycles.reserve ||
-			(parsedAmount > ownCycles.reserve && added(parsedAmount) > ownCycles.balance)
+			(movesIn(parsedAmount) && added(parsedAmount) > ownCycles.balance)
 	);
 
 	const validateAmount = (userAmount: bigint): Error | undefined =>
-		userAmount <= ownCycles.reserve
+		!movesIn(userAmount)
 			? undefined
 			: userAmount - ownCycles.reserve > ownCycles.balance
 				? new Error($i18n.send.assertion.insufficient_funds)
