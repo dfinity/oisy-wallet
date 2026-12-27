@@ -89,6 +89,10 @@ pub async fn get_allowed_cycles() -> Result<Nat, GetAllowedCyclesError> {
     get_allowance().await.map(|allowance| allowance.allowance)
 }
 
+/// What [`move_default_account_balance`] leaves on the backend's default cycles-ledger account:
+/// 5T, about 135 signatures, for tabs still running a frontend that pays from it until they reload.
+const DEFAULT_ACCOUNT_KEPT_CYCLES: u64 = 5_000_000_000_000;
+
 /// The backend's cycles-ledger account that pays for signer calls: it is funded by
 /// [`top_up_cycles_ledger`], and the signer's allowances are granted from it.
 fn signer_payment_account() -> Account {
@@ -98,10 +102,11 @@ fn signer_payment_account() -> Account {
     }
 }
 
-/// Moves what the backend's default cycles-ledger account holds, less the ledger fee, to `to`.
+/// Moves what the backend's default cycles-ledger account holds above
+/// [`DEFAULT_ACCOUNT_KEPT_CYCLES`], less the ledger fee, to `to`.
 ///
 /// The default account paid for signer calls before [`signer_payment_account`], and allowances
-/// granted from it have no expiry, so an empty default account leaves them nothing to spend.
+/// granted from it have no expiry, so moving its balance leaves them only what is kept there.
 ///
 /// Returns the amount moved, or `None` when there was nothing to move or a call failed.
 async fn move_default_account_balance(
@@ -116,11 +121,12 @@ async fn move_default_account_balance(
         .icrc_1_balance_of(&default_account)
         .await
         .ok()?;
-    if balance == 0u32 {
+    let kept = Nat::from(DEFAULT_ACCOUNT_KEPT_CYCLES);
+    if balance <= kept {
         return None;
     }
     let (fee,) = cycles_ledger.icrc_1_fee().await.ok()?;
-    let amount = amount_movable(&balance, &fee)?;
+    let amount = amount_movable(&balance, &kept, &fee)?;
     cycles_ledger
         .icrc_1_transfer(&TransferArgs {
             to: to.clone(),
@@ -137,10 +143,11 @@ async fn move_default_account_balance(
     Some(amount)
 }
 
-/// What a transfer can move out of an account holding `balance`: all of it less the ledger `fee`,
-/// or nothing when the balance does not exceed the fee.
-fn amount_movable(balance: &Nat, fee: &Nat) -> Option<Nat> {
-    (balance > fee).then(|| balance.clone() - fee.clone())
+/// What a transfer can move out of an account holding `balance` while `kept` stays on it: the
+/// balance above `kept` less the ledger `fee`, or nothing when that is not positive.
+fn amount_movable(balance: &Nat, kept: &Nat, fee: &Nat) -> Option<Nat> {
+    let floor = kept.clone() + fee.clone();
+    (*balance > floor).then(|| balance.clone() - floor)
 }
 
 /// Retrieves the caller's allowance (amount and expiry) from the cycles ledger.
@@ -619,10 +626,11 @@ fn cycles_to_send(
 ///     - Storage and execution costs for the canister, paid to the Internet Computer.
 ///     - Funds sent to the cycles ledger account to pay for external costs.
 ///
-/// This function first moves what is left on the backend's default cycles-ledger account to the
-/// [`signer_payment_account`] ([`move_default_account_balance`]). It then checks the balance of the
-/// [`signer_payment_account`] on the cycles ledger and, if it is below the threshold, tops it up to
-/// the target with cycles taken from the backend canister itself.
+/// This function first moves what the backend's default cycles-ledger account holds above
+/// [`DEFAULT_ACCOUNT_KEPT_CYCLES`] to the [`signer_payment_account`]
+/// ([`move_default_account_balance`]). It then checks the balance of the [`signer_payment_account`]
+/// on the cycles ledger and, if it is below the threshold, tops it up to the target with cycles
+/// taken from the backend canister itself.
 ///
 /// # Errors
 /// Errors are enumerated by: `TopUpCyclesLedgerError`
@@ -902,18 +910,27 @@ mod tests {
     }
 
     #[test]
-    fn amount_movable_is_the_balance_less_the_fee() {
+    fn amount_movable_is_the_balance_above_what_is_kept_less_the_fee() {
+        const T: u64 = 1_000_000_000_000;
         let fee = Nat::from(100_000_000u64);
+        let kept = Nat::from(5 * T);
         assert_eq!(
-            amount_movable(&Nat::from(60_000_000_000_000u64), &fee),
-            Some(Nat::from(59_999_900_000_000u64))
+            amount_movable(&Nat::from(60 * T), &kept, &fee),
+            Some(Nat::from(55 * T - 100_000_000))
         );
         assert_eq!(
-            amount_movable(&Nat::from(100_000_001u64), &fee),
+            amount_movable(&Nat::from(5 * T + 100_000_001), &kept, &fee),
             Some(Nat::from(1u64))
         );
-        assert_eq!(amount_movable(&Nat::from(100_000_000u64), &fee), None);
-        assert_eq!(amount_movable(&Nat::from(0u64), &fee), None);
+        assert_eq!(
+            amount_movable(&Nat::from(5 * T + 100_000_000), &kept, &fee),
+            None
+        );
+        assert_eq!(amount_movable(&Nat::from(T), &kept, &fee), None);
+        assert_eq!(
+            amount_movable(&Nat::from(T), &Nat::from(0u64), &fee),
+            Some(Nat::from(T - 100_000_000))
+        );
     }
 
     #[test]
