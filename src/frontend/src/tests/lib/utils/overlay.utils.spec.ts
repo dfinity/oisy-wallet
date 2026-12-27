@@ -173,6 +173,47 @@ describe('overlayFocus', () => {
 		background.remove();
 	});
 
+	it('moves the toast announcer into the topmost overlay and back home once none is open', () => {
+		const home = document.createElement('div');
+		home.dataset.toastAnnouncerHome = '';
+		const announcer = document.createElement('div');
+		announcer.dataset.toastAnnouncer = '';
+		home.append(announcer);
+		document.body.append(home);
+
+		const busy = mountOverlay();
+		const busyAction = overlayFocus(busy, { priority: 'high' });
+
+		expect(busy.contains(announcer)).toBeTruthy();
+
+		const modal = mountOverlay();
+		const modalAction = overlayFocus(modal);
+
+		expect(busy.contains(announcer)).toBeTruthy();
+
+		busyAction.destroy();
+		busy.remove();
+
+		expect(modal.contains(announcer)).toBeTruthy();
+
+		const popover = mountOverlay();
+		const popoverAction = overlayFocus(popover);
+
+		expect(popover.contains(announcer)).toBeTruthy();
+
+		popoverAction.destroy();
+		popover.remove();
+
+		expect(modal.contains(announcer)).toBeTruthy();
+
+		modalAction.destroy();
+		modal.remove();
+
+		expect(announcer.parentElement).toBe(home);
+
+		home.remove();
+	});
+
 	it('allows Tab from Close to an iframe and wraps backwards to it', async () => {
 		const node = document.createElement('div');
 		node.innerHTML = '<button>Close</button><iframe title="Widget"></iframe>';

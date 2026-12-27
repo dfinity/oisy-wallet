@@ -1,3 +1,4 @@
+import { isNullish } from '@dfinity/utils';
 import { tick } from 'svelte';
 
 interface OverlayOptions {
@@ -26,6 +27,20 @@ const focusableSelector = 'button, a[href], input, select, textarea, iframe, [ta
 // Regions drawn above overlays that must stay reachable while one is open, such as the
 // toasts: a persistent notification can be dismissed without closing the dialog.
 const reachableSelector = '[data-overlay-reachable]';
+
+// Screen readers ignore everything outside an open modal dialog, the toasts' live regions
+// included, so their announcer moves into the topmost overlay and back home once none is open.
+const placeToastAnnouncer = () => {
+	const announcer = document.querySelector<HTMLElement>('[data-toast-announcer]');
+	const target =
+		topmostOverlay()?.node ?? document.querySelector<HTMLElement>('[data-toast-announcer-home]');
+
+	if (isNullish(announcer) || isNullish(target) || announcer.parentElement === target) {
+		return;
+	}
+
+	target.append(announcer);
+};
 
 const focusableElements = (node: HTMLElement): HTMLElement[] => {
 	// Cache shared ancestors for this pass, not across renders: visibility can change
@@ -75,6 +90,7 @@ export const overlayFocus = (node: HTMLElement, options: OverlayOptions = {}) =>
 			: []
 	};
 	overlays.push(entry);
+	placeToastAnnouncer();
 	let mounted = true;
 
 	const isTopmost = () => topmostOverlay() === entry;
@@ -151,6 +167,7 @@ export const overlayFocus = (node: HTMLElement, options: OverlayOptions = {}) =>
 			mounted = false;
 			const wasTopmost = isTopmost();
 			overlays.splice(overlays.indexOf(entry), 1);
+			placeToastAnnouncer();
 			window.removeEventListener('keydown', onKeyDown);
 			document.removeEventListener('focusin', onFocusIn);
 			const remaining = topmostOverlay()?.node;

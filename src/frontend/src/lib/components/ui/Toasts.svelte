@@ -61,12 +61,17 @@
 <!-- The live regions stay mounted: screen readers read changes inside a region they already
 	 track, and often skip a region that is added together with its text. They carry no role,
 	 since "alert" and "status" make a region atomic, which would read every open toast again
-	 each time one is added. -->
-<div class="sr-only" aria-live="assertive" data-tid="toasts-live-region-assertive">
-	{@render announcements(urgentToasts)}
-</div>
-<div class="sr-only" aria-live="polite" data-tid="toasts-live-region-polite">
-	{@render announcements(otherToasts)}
+	 each time one is added. While an overlay is open, `overlayFocus` moves the announcer into
+	 it and back here once none is. -->
+<div class="sr-only" data-toast-announcer-home>
+	<div class="sr-only" data-toast-announcer>
+		<div aria-live="assertive" data-tid="toasts-live-region-assertive">
+			{@render announcements(urgentToasts)}
+		</div>
+		<div aria-live="polite" data-tid="toasts-live-region-polite">
+			{@render announcements(otherToasts)}
+		</div>
+	</div>
 </div>
 
 <style lang="scss">

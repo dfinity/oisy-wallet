@@ -1,4 +1,5 @@
 import { toastsStore } from '$lib/stores/toasts.store';
+import { overlayFocus } from '$lib/utils/overlay.utils';
 import ToastsTest from '$tests/lib/components/ui/ToastsTest.svelte';
 import { fireEvent, render } from '@testing-library/svelte';
 import { tick } from 'svelte';
@@ -201,6 +202,29 @@ describe('Toasts', () => {
 
 			expect(polite).toHaveTextContent('first');
 			expect(polite).not.toHaveTextContent(/second|top one/);
+		});
+
+		it('announces inside an open overlay and returns home once it closes', async () => {
+			const { getByTestId, container } = render(ToastsTest);
+
+			const region = getByTestId(assertiveRegion);
+
+			const overlay = document.createElement('div');
+			document.body.append(overlay);
+			const action = overlayFocus(overlay);
+
+			expect(overlay.contains(region)).toBeTruthy();
+
+			toastsStore.show({ level: 'error', text: 'Send failed' });
+			await tick();
+
+			expect(region).toHaveTextContent('Send failed');
+
+			action.destroy();
+			overlay.remove();
+
+			expect(container.contains(region)).toBeTruthy();
+			expect(region).toHaveTextContent('Send failed');
 		});
 
 		it('follows a toast whose text is updated and drops it once hidden', async () => {
