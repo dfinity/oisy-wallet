@@ -39,7 +39,7 @@ const LEDGER_FEE: u64 = 1_000_000_000u64;
 /// (<https://github.com/dfinity/chain-fusion-signer/blob/main/src/signer/api/src/methods.rs>) this
 /// covers about 26 signatures, more than a typical day of wallet use. `allow_signing` grants at
 /// most `ALLOW_SIGNING_RATE_LIMITER`'s number of approvals per user and day, bounding the
-/// newly granted allowance. Unused allowance expires one day after it is granted
+/// newly granted allowance. Unused allowance expires 25 hours after it is granted
 /// ([`ALLOWANCE_VALIDITY_NS`]), so it carries over into the next day at most.
 const PER_USER_CYCLES_ALLOWANCE: u64 = 1_000_000_000_000;
 
@@ -58,8 +58,12 @@ const PER_USER_CYCLES_ALLOWANCE: u64 = 1_000_000_000_000;
 /// input and 1B per output, from the same allowance.
 const SUFFICIENT_CYCLES_THRESHOLD: u64 = PER_USER_CYCLES_ALLOWANCE / 2;
 
-/// How long an allowance granted by `allow_signing` stays valid.
-const ALLOWANCE_VALIDITY_NS: u64 = 24 * 60 * 60 * 1_000_000_000;
+/// How long an allowance granted by `allow_signing` stays valid: the 24 hours over which
+/// `ALLOW_SIGNING_RATE_LIMITER` counts approvals, plus [`ALLOWANCE_MIN_REMAINING_VALIDITY_NS`].
+/// Expiry then makes a renewal due only once the latest approval has left the limiter's window,
+/// so the limit cannot refuse that renewal.
+const ALLOWANCE_VALIDITY_NS: u64 =
+    24 * 60 * 60 * 1_000_000_000 + ALLOWANCE_MIN_REMAINING_VALIDITY_NS;
 
 /// The validity an allowance must have left for `allow_signing` to keep it instead of granting a
 /// new one. One hour is the longest frontend session (`AUTH_MAX_TIME_TO_LIVE`), and the frontend

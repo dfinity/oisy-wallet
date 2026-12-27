@@ -881,10 +881,10 @@ fn test_allow_signing_skips_rate_limit_when_allowance_sufficient() {
 
 const MINUTE_NS: u64 = 60 * 1_000_000_000;
 const HOUR_NS: u64 = 60 * MINUTE_NS;
-const DAY_NS: u64 = 24 * HOUR_NS;
+const ALLOWANCE_VALIDITY_NS: u64 = 25 * HOUR_NS;
 
 #[test]
-fn test_allow_signing_grants_an_allowance_that_expires_after_one_day() {
+fn test_allow_signing_grants_an_allowance_that_expires_after_25_hours() {
     let (pic_setup, ii) = setup_with_ii_and_cycles_ledger();
     let (caller, chain) = register_ii_caller(&ii, b"allowance-expiry-device");
     call_create_user_profile(&pic_setup, caller).expect("Failed to create user profile");
@@ -899,8 +899,8 @@ fn test_allow_signing_grants_an_allowance_that_expires_after_one_day() {
     assert_eq!(allowance.allowance, Nat::from(1_000_000_000_000_u64));
     let expires_at = allowance.expires_at.expect("the allowance should expire");
     assert!(
-        (before_ns + DAY_NS..=after_ns + DAY_NS).contains(&expires_at),
-        "expected expiry one day after the grant, got {expires_at} for a grant between {before_ns} \
+        (before_ns + ALLOWANCE_VALIDITY_NS..=after_ns + ALLOWANCE_VALIDITY_NS).contains(&expires_at),
+        "expected expiry 25 hours after the grant, got {expires_at} for a grant between {before_ns} \
          and {after_ns}"
     );
 
@@ -916,7 +916,7 @@ fn test_allow_signing_grants_an_allowance_that_expires_after_one_day() {
 }
 
 /// An allowance is kept while it has at least an hour left, the longest frontend session, and
-/// renewed for another day once it has less.
+/// renewed for another 25 hours once it has less.
 #[test]
 fn test_allow_signing_renews_an_allowance_that_expires_within_an_hour() {
     let (pic_setup, ii) = setup_with_ii_and_cycles_ledger();
@@ -953,7 +953,7 @@ fn test_allow_signing_renews_an_allowance_that_expires_within_an_hour() {
         Some(first_expires_at)
     );
 
-    // Less than an hour left: a new allowance is granted for another day.
+    // Less than an hour left: a new allowance is granted for another 25 hours.
     pic_setup.pic.advance_time(Duration::from_mins(10));
     let before_ns = now_ns(&pic_setup);
     let renewed = call_allow_signing_with_delegation(&pic_setup, caller, Some(fresh_chain()))
@@ -967,8 +967,8 @@ fn test_allow_signing_renews_an_allowance_that_expires_within_an_hour() {
     assert!(
         renewed_allowance
             .expires_at
-            .is_some_and(|expires_at| expires_at >= before_ns + DAY_NS),
-        "expected a new one-day expiry, got {:?}",
+            .is_some_and(|expires_at| expires_at >= before_ns + ALLOWANCE_VALIDITY_NS),
+        "expected a new 25-hour expiry, got {:?}",
         renewed_allowance.expires_at
     );
 }
