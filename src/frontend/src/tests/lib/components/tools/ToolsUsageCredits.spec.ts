@@ -378,20 +378,48 @@ describe('ToolsUsageCredits', () => {
 		expect(getByTestId(TOOLS_USAGE_CREDITS_BALANCE)).toHaveTextContent('3.25 TCYCLES');
 	});
 
-	it('is not shown without the TCYCLES token', () => {
+	it('is not shown, and reads nothing, without the TCYCLES token', async () => {
 		vi.spyOn(icrcDerived, 'icrcTokens', 'get').mockReturnValue(readable([]));
 
 		const { queryByText } = render(ToolsUsageCredits);
 
+		await tick();
+
 		expect(queryByText(en.usage_credits.text.title)).not.toBeInTheDocument();
+		expect(ownCyclesServices.loadOwnCycles).not.toHaveBeenCalled();
+		expect(ownCyclesServices.loadFreeAllowance).not.toHaveBeenCalled();
 	});
 
-	it('is not shown when it reads another cycles ledger than the token’s', () => {
+	it('is not shown, and reads nothing, when it reads another cycles ledger than the token’s', async () => {
 		vi.spyOn(networksIcrcEnv, 'CYCLES_LEDGER_CANISTER_ID', 'get').mockReturnValue('aaaaa-aa');
 
 		const { queryByText } = render(ToolsUsageCredits);
 
+		await tick();
+
 		expect(queryByText(en.usage_credits.text.title)).not.toBeInTheDocument();
+		expect(ownCyclesServices.loadOwnCycles).not.toHaveBeenCalled();
+		expect(ownCyclesServices.loadFreeAllowance).not.toHaveBeenCalled();
+	});
+
+	it('reads once the TCYCLES token arrives', async () => {
+		const tokens = writable<IcrcCustomToken[]>([]);
+
+		vi.spyOn(icrcDerived, 'icrcTokens', 'get').mockReturnValue(tokens);
+
+		render(ToolsUsageCredits);
+
+		await tick();
+
+		expect(ownCyclesServices.loadOwnCycles).not.toHaveBeenCalled();
+
+		tokens.set([token]);
+
+		await waitFor(() => {
+			expect(ownCyclesServices.loadOwnCycles).toHaveBeenCalled();
+		});
+
+		expect(ownCyclesServices.loadFreeAllowance).toHaveBeenCalled();
 	});
 
 	it('says the values are not available when they cannot be read', async () => {

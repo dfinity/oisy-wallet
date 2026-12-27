@@ -183,8 +183,10 @@
 
 	// Read when the card shows, and again each time one of its modals closes: setting the limit
 	// changes the approval, and minting the balance.
+	let hasToken = $derived(nonNullish(token));
+
 	$effect(() => {
-		if (!addModalOpen && !mintModalOpen) {
+		if (hasToken && !addModalOpen && !mintModalOpen) {
 			load();
 		}
 	});
