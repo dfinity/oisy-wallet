@@ -368,7 +368,9 @@ call is `ledger_call_timeout_seconds`, and `LedgerPauses` keeps the pauses.
   approves the signer from it, and the frontend's `SIGNER_PAYMENT_TYPE`
   ([`signer.constants.ts`](../../../src/frontend/src/lib/canisters/signer.constants.ts))
   names the same subaccount, so the three change together. Don't fund the
-  default account again: allowances granted from it before have no expiry.
+  default account again: allowances granted from it before have no expiry, and
+  the top-up moves what it holds above 5T to the subaccount
+  (`move_default_account_balance`).
 - A user's signer public keys (and so their BTC / ETH / SOL addresses) are
   derived offline from the signer's root keys, which
   [`signer/service.rs`](../../../src/backend/src/signer/service.rs) fetches
