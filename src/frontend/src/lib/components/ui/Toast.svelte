@@ -165,7 +165,12 @@
 
 			// The app's link blue does not read on the inverted background.
 			:global(a) {
-				color: inherit;
+				--color-foreground-brand-primary-alt: var(--toast-color);
+				--color-foreground-brand-hover: color-mix(
+					in srgb,
+					var(--toast-color) 75%,
+					var(--toast-background)
+				);
 				text-decoration: underline;
 			}
 
