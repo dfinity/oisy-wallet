@@ -67,7 +67,7 @@ The phases ship one by one, in this order, except that phase 3 comes before phas
 - **Refused**, or no AR to join during the AR cooldown: the CC fails, and Allowance issue is set (see 4.5).
 - **Skipped** with no larger OISY allowance: the CC costs more than the OISY allowance, and the backend sets no new one at or above the OISY allowance threshold. The CC fails, and a warning toast says this transaction costs more than the free OISY allowance covers. It stays until the user closes it. Allowance issue is **not** set, since cheaper CCs still work.
 - A repeated CC that returns Insufficient allowance again is handled like the Skipped case without a larger OISY allowance, and no second AR is sent. This includes the rare case where CCs repeated after the same AR used up the new grant first, for example three large BTC sends at once: the warning then shows for a CC that would fit on its own, since this phase doesn't tell the two apart.
-- When the CC still fails, the flow shows its usual error, as today, but says "Your transaction couldn't be signed because you don't have enough usage credits left." in place of its usual text: in its error toast, on OpenCryptoPay's payment failure screen, or on the ETH swap's review screen. This is the **usage-credits error text**.
+- When the CC still fails for Insufficient allowance, the flow says "Your transaction couldn't be signed because you don't have enough usage credits left." in place of its usual error text: in its error toast, on OpenCryptoPay's payment failure screen, or on the ETH swap's review screen. This is the **usage-credits error text**.
 - **OISY's cycles short.** A CC, or a repeated one, that returns `InsufficientFunds` because OISY's own cycles account is short gets no AR, since a new OISY allowance would not help. For the user it is the same as a Refused AR: the CC fails, Allowance issue is set, the allowance-issue toast shows, and the flow shows the usage-credits error text.
 
 ### 4.5 Allowance issue and its toast
@@ -86,7 +86,7 @@ This spec leaves out the certified BTC balance through the Chain Fusion Signer, 
 
 ### 4.7 What does not change
 
-- **No form or flow changes.** None of them learns about the AR, the repeat or Allowance issue, and no flow's steps change. When a CC still fails, each shows its usual error with the usage-credits error text: the shared toast helper puts it in error toasts, and OpenCryptoPay and the ETH swap show it on their own screens (see 4.4).
+- **No form or flow changes.** None of them learns about the AR, the repeat or Allowance issue, and no flow's steps change. When a CC still fails for Insufficient allowance or because OISY's cycles account is short, each shows the usage-credits error text in place of its usual text: the shared toast helper puts it in error toasts, and OpenCryptoPay and the ETH swap show it on their own screens (see 4.4). Any other failure keeps its usual error.
 - The one exception is a message in a shared helper: the BTC send through the backend (local and staging) tells the user to sign out and back in when the allowance runs out. That message goes, since the AR now runs on its own, and the send shows its usual error instead.
 - Every other CC result keeps today's handling.
 - ICP and ICRC sends, receiving, addresses and every balance work as before, with or without Allowance issue.
