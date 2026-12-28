@@ -140,3 +140,13 @@ export const requestAllowanceAfterInsufficientAllowance = async ({
 
 	return { repeat: false };
 };
+
+/**
+ * After a charged call (CC) failed because OISY's cycles account couldn't cover it, with the OISY
+ * allowance possibly still enough: a new allowance would not help, so no AR is sent. For the user it
+ * is the same as a refused AR: the allowance issue is set and its toast shows.
+ */
+export const reportOisyCyclesShort = (): void => {
+	allowanceIssueStore.setRefused();
+	allowanceToastStore.set({ toast: 'issue' });
+};

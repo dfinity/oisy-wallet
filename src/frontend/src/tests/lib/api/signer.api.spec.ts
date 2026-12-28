@@ -22,7 +22,10 @@ import {
 import { SignerCanister } from '$lib/canisters/signer.canister';
 import { SignerCanisterPaymentError } from '$lib/canisters/signer.errors';
 import * as appConstants from '$lib/constants/app.constants';
-import { requestAllowanceAfterInsufficientAllowance } from '$lib/services/allowance-request.services';
+import {
+	reportOisyCyclesShort,
+	requestAllowanceAfterInsufficientAllowance
+} from '$lib/services/allowance-request.services';
 import { allowanceToastStore } from '$lib/stores/allowance-toast.store';
 import type {
 	GenericSignWithEcdsaParams,
@@ -40,6 +43,7 @@ import type { MockInstance } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
 vi.mock('$lib/services/allowance-request.services', () => ({
+	reportOisyCyclesShort: vi.fn(),
 	requestAllowanceAfterInsufficientAllowance: vi.fn()
 }));
 
@@ -509,6 +513,11 @@ describe('signer.api', () => {
 				LedgerWithdrawFromError: { error: { InsufficientAllowance: { allowance: 5n } }, ledger }
 			});
 
+		const insufficientFunds = () =>
+			new SignerCanisterPaymentError({
+				LedgerWithdrawFromError: { error: { InsufficientFunds: { balance: 1n } }, ledger }
+			});
+
 		const signParams = { ...baseParams, message: 'test' };
 
 		let toastSpy: MockInstance;
@@ -588,14 +597,39 @@ describe('signer.api', () => {
 		});
 
 		it('should pass any other payment error through without a request', async () => {
-			const insufficientFunds = new SignerCanisterPaymentError({
-				LedgerWithdrawFromError: { error: { InsufficientFunds: { balance: 1n } }, ledger }
+			const unavailable = new SignerCanisterPaymentError({
+				LedgerWithdrawFromError: { error: { TemporarilyUnavailable: null }, ledger }
 			});
-			signerCanisterMock.personalSign.mockRejectedValue(insufficientFunds);
+			signerCanisterMock.personalSign.mockRejectedValue(unavailable);
 
-			await expect(signMessage(signParams)).rejects.toBe(insufficientFunds);
+			await expect(signMessage(signParams)).rejects.toBe(unavailable);
 
 			expect(requestAllowanceAfterInsufficientAllowance).not.toHaveBeenCalled();
+			expect(reportOisyCyclesShort).not.toHaveBeenCalled();
+		});
+
+		it('should report OISY’s cycles as short, without a request or a repeat, when its account can’t cover the call', async () => {
+			const err = insufficientFunds();
+			signerCanisterMock.personalSign.mockRejectedValue(err);
+
+			await expect(signMessage(signParams)).rejects.toBe(err);
+
+			expect(reportOisyCyclesShort).toHaveBeenCalledOnce();
+			expect(requestAllowanceAfterInsufficientAllowance).not.toHaveBeenCalled();
+			expect(signerCanisterMock.personalSign).toHaveBeenCalledOnce();
+		});
+
+		it('should report OISY’s cycles as short, not the call as too costly, when the repeat fails for them', async () => {
+			vi.mocked(requestAllowanceAfterInsufficientAllowance).mockResolvedValue({ repeat: true });
+			const repeatErr = insufficientFunds();
+			signerCanisterMock.personalSign
+				.mockRejectedValueOnce(insufficientAllowance())
+				.mockRejectedValueOnce(repeatErr);
+
+			await expect(signMessage(signParams)).rejects.toBe(repeatErr);
+
+			expect(reportOisyCyclesShort).toHaveBeenCalledOnce();
+			expect(toastSpy).not.toHaveBeenCalled();
 		});
 
 		it('should pass any other error through without a request', async () => {

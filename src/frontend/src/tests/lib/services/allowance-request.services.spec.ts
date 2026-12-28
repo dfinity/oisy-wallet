@@ -1,6 +1,7 @@
 import * as api from '$lib/api/backend.api';
 import { ALLOWANCE_REQUEST_COOLDOWN_MILLIS, ZERO } from '$lib/constants/app.constants';
 import {
+	reportOisyCyclesShort,
 	requestAllowance,
 	requestAllowanceAfterInsufficientAllowance,
 	requestAllowanceAtLoad
@@ -333,6 +334,19 @@ describe('allowance-request.services', () => {
 			await requestAllowanceAtLoad(mockIdentity);
 
 			expect(get(allowanceIssueStore)).toBeUndefined();
+		});
+	});
+
+	describe('reportOisyCyclesShort', () => {
+		it('should set the allowance issue and ask for its toast, without a request', () => {
+			const spy = vi.spyOn(api, 'allowSigning');
+			const toastSpy = vi.spyOn(allowanceToastStore, 'set');
+
+			reportOisyCyclesShort();
+
+			expect(get(allowanceIssueStore)).toEqual({ refusedAt: performance.now() });
+			expect(toastSpy).toHaveBeenCalledExactlyOnceWith({ toast: 'issue' });
+			expect(spy).not.toHaveBeenCalled();
 		});
 	});
 });
