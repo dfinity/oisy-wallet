@@ -331,16 +331,15 @@ describe('allowance-request.services', () => {
 
 			await expect(
 				requestAllowanceAfterInsufficientAllowance({ identity: mockIdentity, allowance })
-			).resolves.toEqual({ repeat: false });
+			).resolves.toBe('refused');
 
 			expect(spy).toHaveBeenCalledOnce();
-			expect(toastSpy).toHaveBeenNthCalledWith(2, { toast: 'issue' });
 
 			vi.advanceTimersByTime(1);
 
 			await expect(
 				requestAllowanceAfterInsufficientAllowance({ identity: mockIdentity, allowance })
-			).resolves.toEqual({ repeat: true });
+			).resolves.toBe('repeat');
 
 			expect(spy).toHaveBeenCalledTimes(2);
 		});
