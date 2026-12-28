@@ -342,6 +342,7 @@ describe('allowance-request.services', () => {
 			).resolves.toBe('repeat');
 
 			expect(spy).toHaveBeenCalledTimes(2);
+			expect(toastSpy).not.toHaveBeenCalled();
 		});
 
 		it('should repeat, and clear the allowance issue, once a request after the cooldown is granted', async () => {
