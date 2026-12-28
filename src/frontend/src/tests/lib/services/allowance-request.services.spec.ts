@@ -253,6 +253,32 @@ describe('allowance-request.services', () => {
 			expect(toastSpy).not.toHaveBeenCalled();
 		});
 
+		it('should keep the cooldown’s end when a call fails in it, and send the request right after', async () => {
+			const spy = vi
+				.spyOn(api, 'allowSigning')
+				.mockResolvedValueOnce(rateLimitedOutcome)
+				.mockResolvedValueOnce(grantedOutcome);
+
+			await requestAllowanceAfterInsufficientAllowance({ identity: mockIdentity, allowance });
+
+			vi.advanceTimersByTime(ALLOWANCE_REQUEST_COOLDOWN_MILLIS - 1);
+
+			await expect(
+				requestAllowanceAfterInsufficientAllowance({ identity: mockIdentity, allowance })
+			).resolves.toEqual({ repeat: false });
+
+			expect(spy).toHaveBeenCalledOnce();
+			expect(toastSpy).toHaveBeenNthCalledWith(2, { toast: 'issue' });
+
+			vi.advanceTimersByTime(1);
+
+			await expect(
+				requestAllowanceAfterInsufficientAllowance({ identity: mockIdentity, allowance })
+			).resolves.toEqual({ repeat: true });
+
+			expect(spy).toHaveBeenCalledTimes(2);
+		});
+
 		it('should repeat, and clear the allowance issue, once a request after the cooldown is granted', async () => {
 			vi.spyOn(api, 'allowSigning')
 				.mockResolvedValueOnce(rateLimitedOutcome)
