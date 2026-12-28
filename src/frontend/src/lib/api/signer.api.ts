@@ -10,7 +10,10 @@ import { CanisterApi } from '$lib/api/canister.api';
 import { SignerCanister } from '$lib/canisters/signer.canister';
 import { insufficientAllowanceOf, insufficientFundsOf } from '$lib/canisters/signer.errors';
 import { SIGNER_CANISTER_ID } from '$lib/constants/app.constants';
-import { trackChargedCallInsufficientAllowance } from '$lib/services/allowance-analytics.services';
+import {
+	trackChargedCallInsufficientAllowance,
+	trackChargedCallInsufficientFunds
+} from '$lib/services/allowance-analytics.services';
 import {
 	reportOisyCyclesShort,
 	requestAllowanceAfterInsufficientAllowance
@@ -160,7 +163,7 @@ const callSigner = async <T>({
 	method,
 	call
 }: CanisterApiFunctionParams<{
-	// The canister method `call` calls, as analytics counts it when the CC runs out.
+	// The canister method `call` calls, as analytics counts it when the CC is not covered.
 	method: string;
 	call: (signer: SignerCanister) => Promise<T>;
 }>): Promise<T> => {
@@ -173,6 +176,8 @@ const callSigner = async <T>({
 
 		if (isNullish(allowance)) {
 			if (nonNullish(insufficientFundsOf(err))) {
+				trackChargedCallInsufficientFunds({ method });
+
 				reportOisyCyclesShort();
 			}
 
@@ -196,6 +201,8 @@ const callSigner = async <T>({
 
 				allowanceToastStore.set({ toast: 'exceeded' });
 			} else if (nonNullish(insufficientFundsOf(repeatErr))) {
+				trackChargedCallInsufficientFunds({ method });
+
 				reportOisyCyclesShort();
 			}
 

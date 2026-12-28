@@ -107,7 +107,8 @@ export enum PLAUSIBLE_EVENT_ONRAMPER_ERROR_TYPES {
 }
 
 export enum PLAUSIBLE_EVENT_CHARGED_CALL_ERROR_TYPES {
-	INSUFFICIENT_ALLOWANCE = 'insufficient_allowance'
+	INSUFFICIENT_ALLOWANCE = 'insufficient_allowance',
+	INSUFFICIENT_FUNDS = 'insufficient_funds'
 }
 
 // ICPSwap writes free text into its `InternalError` variant and `mapIcpSwapFactoryError`

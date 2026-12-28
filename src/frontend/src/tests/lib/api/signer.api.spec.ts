@@ -22,7 +22,10 @@ import {
 import { SignerCanister } from '$lib/canisters/signer.canister';
 import { SignerCanisterPaymentError } from '$lib/canisters/signer.errors';
 import * as appConstants from '$lib/constants/app.constants';
-import { trackChargedCallInsufficientAllowance } from '$lib/services/allowance-analytics.services';
+import {
+	trackChargedCallInsufficientAllowance,
+	trackChargedCallInsufficientFunds
+} from '$lib/services/allowance-analytics.services';
 import {
 	reportOisyCyclesShort,
 	requestAllowanceAfterInsufficientAllowance
@@ -49,7 +52,8 @@ vi.mock('$lib/services/allowance-request.services', () => ({
 }));
 
 vi.mock('$lib/services/allowance-analytics.services', () => ({
-	trackChargedCallInsufficientAllowance: vi.fn()
+	trackChargedCallInsufficientAllowance: vi.fn(),
+	trackChargedCallInsufficientFunds: vi.fn()
 }));
 
 describe('signer.api', () => {
@@ -619,6 +623,7 @@ describe('signer.api', () => {
 			expect(requestAllowanceAfterInsufficientAllowance).not.toHaveBeenCalled();
 			expect(reportOisyCyclesShort).not.toHaveBeenCalled();
 			expect(trackChargedCallInsufficientAllowance).not.toHaveBeenCalled();
+			expect(trackChargedCallInsufficientFunds).not.toHaveBeenCalled();
 		});
 
 		it('should report OISY’s cycles as short, without a request or a repeat, when its account can’t cover the call', async () => {
@@ -631,6 +636,9 @@ describe('signer.api', () => {
 			expect(requestAllowanceAfterInsufficientAllowance).not.toHaveBeenCalled();
 			expect(signerCanisterMock.personalSign).toHaveBeenCalledOnce();
 			expect(trackChargedCallInsufficientAllowance).not.toHaveBeenCalled();
+			expect(trackChargedCallInsufficientFunds).toHaveBeenCalledExactlyOnceWith({
+				method: 'eth_personal_sign'
+			});
 		});
 
 		it('should report OISY’s cycles as short, not the call as too costly, when the repeat fails for them', async () => {
@@ -644,6 +652,9 @@ describe('signer.api', () => {
 
 			expect(reportOisyCyclesShort).toHaveBeenCalledOnce();
 			expect(toastSpy).not.toHaveBeenCalled();
+			expect(trackChargedCallInsufficientFunds).toHaveBeenCalledExactlyOnceWith({
+				method: 'eth_personal_sign'
+			});
 		});
 
 		it('should pass any other error through without a request', async () => {

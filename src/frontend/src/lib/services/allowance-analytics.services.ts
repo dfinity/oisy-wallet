@@ -28,17 +28,39 @@ export const trackOisyAllowanceRequest = ({
 	});
 };
 
-/**
- * Counts a charged call (CC) that failed because its allowance did not cover it, by the canister
- * method it called. Successful CCs are not counted: the flows' own events do that.
- */
-export const trackChargedCallInsufficientAllowance = ({ method }: { method: string }) => {
+const trackChargedCallError = ({
+	method,
+	errorType
+}: {
+	method: string;
+	errorType: PLAUSIBLE_EVENT_CHARGED_CALL_ERROR_TYPES;
+}) => {
 	trackEvent({
 		name: PLAUSIBLE_EVENTS.CHARGED_CALL,
 		metadata: {
 			event_key: method,
 			result_status: PLAUSIBLE_EVENT_RESULT_STATUSES.ERROR,
-			result_error_type: PLAUSIBLE_EVENT_CHARGED_CALL_ERROR_TYPES.INSUFFICIENT_ALLOWANCE
+			result_error_type: errorType
 		}
 	});
 };
+
+/**
+ * Counts a charged call (CC) that failed because its allowance did not cover it, by the canister
+ * method it called. Successful CCs are not counted: the flows' own events do that.
+ */
+export const trackChargedCallInsufficientAllowance = ({ method }: { method: string }) =>
+	trackChargedCallError({
+		method,
+		errorType: PLAUSIBLE_EVENT_CHARGED_CALL_ERROR_TYPES.INSUFFICIENT_ALLOWANCE
+	});
+
+/**
+ * Counts a charged call (CC) that failed because OISY's cycles account could not cover it, by the
+ * canister method it called.
+ */
+export const trackChargedCallInsufficientFunds = ({ method }: { method: string }) =>
+	trackChargedCallError({
+		method,
+		errorType: PLAUSIBLE_EVENT_CHARGED_CALL_ERROR_TYPES.INSUFFICIENT_FUNDS
+	});

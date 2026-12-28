@@ -1,6 +1,7 @@
 import { PLAUSIBLE_EVENTS } from '$lib/enums/plausible';
 import {
 	trackChargedCallInsufficientAllowance,
+	trackChargedCallInsufficientFunds,
 	trackOisyAllowanceRequest
 } from '$lib/services/allowance-analytics.services';
 import * as analytics from '$lib/services/analytics.services';
@@ -39,6 +40,21 @@ describe('allowance-analytics.services', () => {
 					event_key: 'eth_sign_transaction',
 					result_status: 'error',
 					result_error_type: 'insufficient_allowance'
+				}
+			});
+		});
+	});
+
+	describe('trackChargedCallInsufficientFunds', () => {
+		it('sends the method as an error for OISY’s cycles account being short, and nothing else', () => {
+			trackChargedCallInsufficientFunds({ method: 'btc_caller_send' });
+
+			expect(track).toHaveBeenCalledExactlyOnceWith({
+				name: PLAUSIBLE_EVENTS.CHARGED_CALL,
+				metadata: {
+					event_key: 'btc_caller_send',
+					result_status: 'error',
+					result_error_type: 'insufficient_funds'
 				}
 			});
 		});

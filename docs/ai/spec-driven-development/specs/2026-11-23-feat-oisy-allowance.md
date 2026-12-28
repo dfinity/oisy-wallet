@@ -94,7 +94,7 @@ This spec leaves out the certified BTC balance through the Chain Fusion Signer, 
 ### 4.8 Analytics
 
 - **`oisy_allowance_request`**, one per AR, whatever triggered it: `event_trigger` is `load`, `insufficient_allowance` or `btc_signing` (the AR before a BTC signature), and `event_key` is the AR's answer (`granted`, `skipped` or `refused`). During the AR cooldown no AR is sent, so there is no event either. An AR stopped by a rate limit also fires `rate_limited`, just before.
-- **`charged_call`**, one per CC that returns Insufficient allowance, a failed repeat included: `event_key` is the CC's method (for example `eth_sign_transaction`), with `result_status` `error` and `result_error_type` `insufficient_allowance`. Successful CCs fire no event. The name is not tied to the OISY allowance, since from phase 3 a CC can also run out of the user's own cycles.
+- **`charged_call`**, one per CC that returns Insufficient allowance, a failed repeat included: `event_key` is the CC's method (for example `eth_sign_transaction`), with `result_status` `error` and `result_error_type` `insufficient_allowance`. A CC that OISY's cycles account can't cover, a failed repeat included, fires it too, with `result_error_type` `insufficient_funds`. Successful CCs fire no event. The name is not tied to the OISY allowance, since from phase 3 a CC can also run out of the user's own cycles.
 - Together they show how often CCs run out, which ones, and what the AR answered.
 
 ## 5. Phase 2: the backend's costly calls become CCs
@@ -179,7 +179,7 @@ This spec lands in its own PR, at the bottom of a GitHub stack. The phases follo
 11. Any Granted or Skipped AR clears Allowance issue.
 12. No form or flow changes, and Allowance issue alone disables no feature.
 13. Every other CC result keeps today's handling, ICP and ICRC sends are unaffected, and the BTC send through the backend no longer says to sign out and back in.
-14. Every AR fires one `oisy_allowance_request` event with its trigger and answer, and every CC that returns Insufficient allowance fires one `charged_call` event with its method.
+14. Every AR fires one `oisy_allowance_request` event with its trigger and answer, and every CC that returns Insufficient allowance, or that OISY's cycles account can't cover, fires one `charged_call` event with its method and the error type.
 15. When a CC still fails for Insufficient allowance, the flow shows the usage-credits error text in place of its usual text, in its error toast, on OpenCryptoPay's payment failure screen, or on the ETH swap's review screen, and the rest of the flow is unchanged.
 16. A CC, or a repeated one, that returns `InsufficientFunds` because OISY's own cycles account is short sends no AR, sets Allowance issue, shows the allowance-issue toast, and its flow shows the usage-credits error text as in criterion 15.
 
