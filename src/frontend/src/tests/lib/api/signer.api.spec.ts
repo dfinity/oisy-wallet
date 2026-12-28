@@ -686,7 +686,7 @@ describe('signer.api', () => {
 		});
 
 		it('should send BTC once more after a new allowance, as the refused send broadcast nothing', async () => {
-			vi.mocked(requestAllowanceAfterInsufficientAllowance).mockResolvedValue({ repeat: true });
+			vi.mocked(requestAllowanceAfterInsufficientAllowance).mockResolvedValue('repeat');
 			const sent: SendBtcResponse = { txid: 'txid' };
 			signerCanisterMock.sendBtc
 				.mockRejectedValueOnce(insufficientAllowance())
