@@ -182,6 +182,14 @@ describe('btc-listener', () => {
 
 			expect(get(btcUnverifiedBalancesStore)[tokenId]).toBeUndefined();
 		});
+
+		it('should keep the unverified mark through a query-only warm-up after a worker restart', () => {
+			syncWallet({ data: mockPostMessage({ balanceUnverified: true }), tokenId });
+
+			syncWallet({ data: mockPostMessage({ certified: false }), tokenId });
+
+			expect(get(btcUnverifiedBalancesStore)[tokenId]).toBeTruthy();
+		});
 	});
 
 	describe('syncWalletError', () => {

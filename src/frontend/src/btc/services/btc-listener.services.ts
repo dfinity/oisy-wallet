@@ -57,7 +57,9 @@ export const syncWallet = ({
 		balancesStore.reset(tokenId);
 	}
 
-	btcUnverifiedBalancesStore.set({ tokenId, unverified: balanceUnverified });
+	if (balanceUnverified || certified) {
+		btcUnverifiedBalancesStore.set({ tokenId, unverified: balanceUnverified });
+	}
 };
 
 export const syncWalletError = ({
