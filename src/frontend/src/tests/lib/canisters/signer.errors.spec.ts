@@ -1,5 +1,10 @@
 import type { PaymentError } from '$declarations/signer/signer.did';
-import { insufficientAllowanceOf, SignerCanisterPaymentError } from '$lib/canisters/signer.errors';
+import {
+	insufficientAllowanceOf,
+	insufficientFundsOf,
+	isUncoveredCharge,
+	SignerCanisterPaymentError
+} from '$lib/canisters/signer.errors';
 import { mockPrincipal } from '$tests/mocks/identity.mock';
 
 describe('signer.errors', () => {
@@ -51,6 +56,77 @@ describe('signer.errors', () => {
 					PaymentError: { LedgerWithdrawFromError: { ledger: mockPrincipal } }
 				})
 			).toBeUndefined();
+		});
+	});
+
+	describe('insufficientFundsOf', () => {
+		const paymentError: PaymentError = {
+			LedgerWithdrawFromError: {
+				ledger: mockPrincipal,
+				error: { InsufficientFunds: { balance: 3_000_000_000n } }
+			}
+		};
+
+		it('should return the balance a failed call states', () => {
+			expect(insufficientFundsOf(new SignerCanisterPaymentError(paymentError))).toBe(
+				3_000_000_000n
+			);
+		});
+
+		it('should return the balance from the error variant a call throws as it is', () => {
+			expect(insufficientFundsOf({ PaymentError: paymentError })).toBe(3_000_000_000n);
+		});
+
+		it('should follow the chain of causes of an error that wraps it', () => {
+			const err = new Error('outer', { cause: new SignerCanisterPaymentError(paymentError) });
+
+			expect(insufficientFundsOf(err)).toBe(3_000_000_000n);
+		});
+
+		it('should return undefined for an insufficient allowance and any other error', () => {
+			expect(
+				insufficientFundsOf(
+					new SignerCanisterPaymentError({
+						LedgerWithdrawFromError: {
+							ledger: mockPrincipal,
+							error: { InsufficientAllowance: { allowance: 1n } }
+						}
+					})
+				)
+			).toBeUndefined();
+			expect(insufficientFundsOf(new Error('other'))).toBeUndefined();
+			expect(insufficientFundsOf(undefined)).toBeUndefined();
+		});
+
+		it('should return undefined for the payment library’s own InsufficientFunds', () => {
+			expect(
+				insufficientFundsOf(
+					new SignerCanisterPaymentError({ InsufficientFunds: { needed: 2n, available: 1n } })
+				)
+			).toBeUndefined();
+		});
+	});
+
+	describe('isUncoveredCharge', () => {
+		const failedWith = (
+			error:
+				| { InsufficientAllowance: { allowance: bigint } }
+				| {
+						InsufficientFunds: { balance: bigint };
+				  }
+		) =>
+			new SignerCanisterPaymentError({ LedgerWithdrawFromError: { ledger: mockPrincipal, error } });
+
+		it('should be true for an insufficient allowance and for insufficient funds', () => {
+			expect(
+				isUncoveredCharge(failedWith({ InsufficientAllowance: { allowance: 1n } }))
+			).toBeTruthy();
+			expect(isUncoveredCharge(failedWith({ InsufficientFunds: { balance: 1n } }))).toBeTruthy();
+		});
+
+		it('should be false for any other error', () => {
+			expect(isUncoveredCharge(new Error('other'))).toBeFalsy();
+			expect(isUncoveredCharge(undefined)).toBeFalsy();
 		});
 	});
 });

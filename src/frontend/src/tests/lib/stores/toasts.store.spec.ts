@@ -13,6 +13,14 @@ const insufficientAllowanceError = (): SignerCanisterPaymentError =>
 		}
 	});
 
+const insufficientFundsError = (): SignerCanisterPaymentError =>
+	new SignerCanisterPaymentError({
+		LedgerWithdrawFromError: {
+			ledger: mockPrincipal,
+			error: { InsufficientFunds: { balance: 3_000_000_000n } }
+		}
+	});
+
 describe('toasts.store', () => {
 	beforeEach(() => {
 		toastsStore.reset();
@@ -127,6 +135,12 @@ describe('toastsError', () => {
 
 		expect(get(toastsStore)[0].text).toBe(en.core.error.usage_credits_insufficient);
 	});
+
+	it('should show the same clear text when OISY’s cycles account can’t cover the call', () => {
+		toastsError({ msg: { text: 'Send failed.' }, err: insufficientFundsError() });
+
+		expect(get(toastsStore)[0].text).toBe(en.core.error.usage_credits_insufficient);
+	});
 });
 
 describe('toastsErrorNoTrace', () => {
@@ -151,5 +165,11 @@ describe('toastsErrorNoTrace', () => {
 		expect(get(toastsStore)[0]).toEqual(
 			expect.objectContaining({ text: en.core.error.usage_credits_insufficient, level: 'error' })
 		);
+	});
+
+	it('should show the same clear text when OISY’s cycles account can’t cover the call', () => {
+		toastsErrorNoTrace({ msg: { text: 'Supply failed.' }, err: insufficientFundsError() });
+
+		expect(get(toastsStore)[0].text).toBe(en.core.error.usage_credits_insufficient);
 	});
 });

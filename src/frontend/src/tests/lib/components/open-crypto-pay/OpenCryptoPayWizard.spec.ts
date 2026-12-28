@@ -220,6 +220,31 @@ describe('OpenCryptoPayWizard', () => {
 		expect(get(failedPaymentError)).toBe(en.core.error.usage_credits_insufficient);
 	});
 
+	it('should show the usage-credits text when OISY’s cycles account can’t cover the signature', async () => {
+		const failedPaymentError = writable<string | undefined>(undefined);
+
+		vi.mocked(pay).mockImplementation(({ progress }) => {
+			progress(ProgressStepsPayment.SIGN_TRANSACTION);
+
+			return Promise.reject(
+				new SignerCanisterPaymentError({
+					LedgerWithdrawFromError: {
+						ledger: mockPrincipal,
+						error: { InsufficientFunds: { balance: 10n } }
+					}
+				})
+			);
+		});
+
+		await clickPay(failedPaymentError);
+
+		await waitFor(() =>
+			expect(modal.set).toHaveBeenLastCalledWith(stepIndex(WizardStepsScanner.PAYMENT_FAILED))
+		);
+
+		expect(get(failedPaymentError)).toBe(en.core.error.usage_credits_insufficient);
+	});
+
 	it('should show the error itself for any other failure', async () => {
 		const failedPaymentError = writable<string | undefined>(undefined);
 

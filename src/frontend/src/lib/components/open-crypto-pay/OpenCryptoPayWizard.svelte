@@ -1,7 +1,7 @@
 <script lang="ts">
-	import { isNullish, nonNullish } from '@dfinity/utils';
+	import { isNullish } from '@dfinity/utils';
 	import { getContext } from 'svelte';
-	import { insufficientAllowanceOf } from '$lib/canisters/signer.errors';
+	import { isUncoveredCharge } from '$lib/canisters/signer.errors';
 	import OpenCryptoPay from '$lib/components/open-crypto-pay/OpenCryptoPay.svelte';
 	import OpenCryptoPayProgress from '$lib/components/open-crypto-pay/OpenCryptoPayProgress.svelte';
 	import OpenCryptoPayTokensList from '$lib/components/open-crypto-pay/OpenCryptoPayTokensList.svelte';
@@ -107,12 +107,10 @@
 				}
 			});
 
-			// An insufficient allowance gets the usage-credits text, as in the error toasts, instead of the
-			// raw ledger error.
+			// A payment OISY couldn't pay the signature of gets the usage-credits text, as in the error
+			// toasts, instead of the raw ledger error.
 			failedPaymentError.set(
-				nonNullish(insufficientAllowanceOf(error))
-					? $i18n.core.error.usage_credits_insufficient
-					: errorMessage
+				isUncoveredCharge(error) ? $i18n.core.error.usage_credits_insufficient : errorMessage
 			);
 
 			// From the PAY step on, the payment is approved or signed and goes to the provider, so an

@@ -47,28 +47,47 @@ const paymentErrorOf = (err: unknown): unknown => {
 	return isRecord(err) ? err.PaymentError : undefined;
 };
 
-const statedAllowanceOf = (err: unknown): bigint | undefined => {
+// The cycles ledger's error when the signer couldn't withdraw a charged call's (CC) charge.
+const withdrawalErrorOf = (err: unknown): Record<string, unknown> | undefined => {
 	const paymentError = paymentErrorOf(err);
 	const withdrawal = isRecord(paymentError) ? paymentError.LedgerWithdrawFromError : undefined;
 	const ledgerError = isRecord(withdrawal) ? withdrawal.error : undefined;
-	const insufficient = isRecord(ledgerError) ? ledgerError.InsufficientAllowance : undefined;
+
+	return isRecord(ledgerError) ? ledgerError : undefined;
+};
+
+const statedAllowanceOf = (err: unknown): bigint | undefined => {
+	const insufficient = withdrawalErrorOf(err)?.InsufficientAllowance;
 	const allowance = isRecord(insufficient) ? insufficient.allowance : undefined;
 
 	return typeof allowance === 'bigint' ? allowance : undefined;
 };
 
-// The OISY allowance stated by a charged call (CC) that failed with an insufficient allowance, or
-// `undefined` for any other error. A flow may wrap the CC's error and keep it as the `cause`, as a
-// Liquidium SOL transfer that was never sent does, so the chain of causes is followed.
-export const insufficientAllowanceOf = (err: unknown): bigint | undefined => {
+const statedBalanceOf = (err: unknown): bigint | undefined => {
+	const insufficient = withdrawalErrorOf(err)?.InsufficientFunds;
+	const balance = isRecord(insufficient) ? insufficient.balance : undefined;
+
+	return typeof balance === 'bigint' ? balance : undefined;
+};
+
+// The first value `pick` finds in the error or in the ones it keeps as its `cause`. A flow may wrap
+// the CC's error and keep it as the cause, as a Liquidium SOL transfer that was never sent does. A
+// chain that loops ends at the first error seen again.
+const findInCauseChain = ({
+	err,
+	pick
+}: {
+	err: unknown;
+	pick: (err: unknown) => bigint | undefined;
+}): bigint | undefined => {
 	const seen = new Set<unknown>();
 	let current = err;
 
 	while (nonNullish(current) && !seen.has(current)) {
-		const allowance = statedAllowanceOf(current);
+		const value = pick(current);
 
-		if (nonNullish(allowance)) {
-			return allowance;
+		if (nonNullish(value)) {
+			return value;
 		}
 
 		seen.add(current);
@@ -77,6 +96,22 @@ export const insufficientAllowanceOf = (err: unknown): bigint | undefined => {
 
 	return undefined;
 };
+
+// The OISY allowance stated by a CC that failed with an insufficient allowance, or `undefined` for
+// any other error.
+export const insufficientAllowanceOf = (err: unknown): bigint | undefined =>
+	findInCauseChain({ err, pick: statedAllowanceOf });
+
+// The balance of OISY's cycles account stated by a CC that failed because that account was short, or
+// `undefined` for any other error. The ledger checks the balance after the allowance, so the OISY
+// allowance may still have been enough.
+export const insufficientFundsOf = (err: unknown): bigint | undefined =>
+	findInCauseChain({ err, pick: statedBalanceOf });
+
+// Whether OISY couldn't pay a CC, for its allowance or for its cycles balance: either way the user
+// gets the same toasts and text.
+export const isUncoveredCharge = (err: unknown): boolean =>
+	nonNullish(insufficientAllowanceOf(err)) || nonNullish(insufficientFundsOf(err));
 
 export const mapSignerCanisterBtcError = (err: SignerCanisterBtcError): CanisterInternalError => {
 	if ('InternalError' in err) {
