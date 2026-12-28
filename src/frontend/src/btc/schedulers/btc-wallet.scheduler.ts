@@ -17,7 +17,7 @@ import {
 	getPendingBtcTransactions
 } from '$lib/api/backend.api';
 import { getBtcBalance } from '$lib/api/signer.api';
-import { insufficientAllowanceOf } from '$lib/canisters/signer.errors';
+import { isUncoveredCharge } from '$lib/canisters/signer.errors';
 import { FAILURE_THRESHOLD, WALLET_TIMER_INTERVAL_MILLIS } from '$lib/constants/app.constants';
 import { btcAddressData } from '$lib/rest/blockchain.rest';
 import { btcLatestBlockHeight } from '$lib/rest/blockstream.rest';
@@ -262,11 +262,11 @@ export class BtcWalletScheduler implements Scheduler<PostMessageDataRequestBtc> 
 					withOwnCycles: false
 				});
 			} catch (err: unknown) {
-				if (isNullish(insufficientAllowanceOf(err)) || isNullish(bitcoinCanisterId)) {
+				if (!isUncoveredCharge(err) || isNullish(bitcoinCanisterId)) {
 					throw err;
 				}
 
-				// The OISY allowance can't cover the certified read, so the free query reads the balance,
+				// OISY can't cover the certified read, so the free query reads the balance,
 				// unverified. The sync goes on, so the transactions keep updating and nothing is cleared.
 				confirmedBalance = await queryConfirmedBalance();
 				balanceCertified = false;

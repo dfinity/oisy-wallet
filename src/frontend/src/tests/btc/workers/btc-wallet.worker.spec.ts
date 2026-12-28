@@ -941,5 +941,58 @@ describe('btc-wallet.worker', () => {
 				);
 			});
 		});
+
+		describe('when OISY’s cycles account cannot cover the certified read', () => {
+			let spyAllowSigning: MockInstance;
+
+			beforeEach(() => {
+				signerCanisterMock.getBtcBalance.mockRejectedValue(
+					new SignerCanisterPaymentError({
+						LedgerWithdrawFromError: {
+							error: { InsufficientFunds: { balance: 1n } },
+							ledger: Principal.fromText('um5iw-rqaaa-aaaaq-qaaba-cai')
+						}
+					})
+				);
+
+				spyAllowSigning = vi.spyOn(backendApi, 'allowSigning');
+			});
+
+			afterEach(() => {
+				// A short account starts the cooldown, which would hold the next test's requests back.
+				allowanceIssueStore.clear();
+			});
+
+			it('should read the balance with the free query and mark it as unverified, without an allowance request', async () => {
+				await scheduler.start(startData);
+
+				await awaitJobExecution();
+
+				expect(spyAllowSigning).not.toHaveBeenCalled();
+				expect(spyGetUncertifiedBalance).toHaveBeenCalledOnce();
+				expect(postMessageMock).toHaveBeenCalledWith(
+					mockPostMessage({
+						certified: false,
+						withTransactions: true,
+						ref,
+						balanceUnverified: true
+					})
+				);
+			});
+
+			it('should keep syncing without an error, so the transactions keep updating', async () => {
+				await scheduler.start(startData);
+
+				await awaitJobExecution();
+				await vi.advanceTimersByTimeAsync(WALLET_TIMER_INTERVAL_MILLIS);
+				await vi.advanceTimersByTimeAsync(WALLET_TIMER_INTERVAL_MILLIS);
+				await vi.advanceTimersByTimeAsync(WALLET_TIMER_INTERVAL_MILLIS);
+
+				expect(blockchainRest.btcAddressData).toHaveBeenCalledTimes(4);
+				expect(postMessageMock).not.toHaveBeenCalledWith(
+					expect.objectContaining({ msg: 'syncBtcWalletError' })
+				);
+			});
+		});
 	});
 });
