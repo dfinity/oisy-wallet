@@ -35,7 +35,7 @@
 <!-- The popover and the sheet render inside the token row's end column, which does not wrap: they
 wrap their text again. `contents` keeps the wrapper out of the row's layout. No 30 vh minimum: the
 sheet fits the text. -->
-<span class="contents text-wrap" data-tid={BTC_UNVERIFIED_BALANCE_INFO_DIALOG}>
+<span class="contents text-wrap text-primary" data-tid={BTC_UNVERIFIED_BALANCE_INFO_DIALOG}>
 	<ResponsivePopover
 		{button}
 		sheetContentClass=""

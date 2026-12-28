@@ -60,7 +60,8 @@ describe('BtcUnverifiedBalanceInfo', () => {
 
 				expect(dialog).toBeInTheDocument();
 				expect(dialog?.closest(`[data-tid="${BTC_UNVERIFIED_BALANCE_INFO_DIALOG}"]`)).toHaveClass(
-					'text-wrap'
+					'text-wrap',
+					'text-primary'
 				);
 			});
 		}
