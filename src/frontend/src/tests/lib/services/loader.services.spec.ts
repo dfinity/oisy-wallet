@@ -6,13 +6,14 @@ import { XRP_MAINNET_NETWORK_ID } from '$env/networks/networks.xrp.env';
 import * as api from '$lib/api/backend.api';
 import { allowSigning } from '$lib/api/backend.api';
 import { CanisterInternalError } from '$lib/canisters/errors';
-import { ZERO } from '$lib/constants/app.constants';
+import { ALLOWANCE_REQUEST_COOLDOWN_MILLIS, ZERO } from '$lib/constants/app.constants';
 import { loadAddresses } from '$lib/services/addresses.services';
 import { trackRateLimited } from '$lib/services/analytics.services';
 import * as authServices from '$lib/services/auth.services';
 import { infoSignOut, nullishSignOut, signOut } from '$lib/services/auth.services';
 import { loadUserProfile } from '$lib/services/load-user-profile.services';
 import { initLoader, initSignerAllowance } from '$lib/services/loader.services';
+import { allowanceIssueStore } from '$lib/stores/allowance-issue.store';
 import { authStore } from '$lib/stores/auth.store';
 import { userProfileStore } from '$lib/stores/user-profile.store';
 import type { AllowSigningOutcome } from '$lib/types/api';
@@ -25,6 +26,7 @@ import {
 } from '$tests/mocks/user-profile.mock';
 import { setupUserNetworksStore } from '$tests/utils/user-networks.test-utils';
 import { toNullable } from '@dfinity/utils';
+import { get } from 'svelte/store';
 import type { MockInstance } from 'vitest';
 
 vi.mock('$lib/services/load-user-profile.services', () => ({
@@ -78,6 +80,20 @@ describe('loader.services', () => {
 			await initSignerAllowance();
 
 			expect(apiMock).toHaveBeenCalledOnce();
+		});
+
+		it('should clear the allowance issue when the request is granted', async () => {
+			// Refused a cooldown ago: during the AR cooldown no request is sent.
+			vi.useFakeTimers();
+			allowanceIssueStore.setRefused();
+			vi.advanceTimersByTime(ALLOWANCE_REQUEST_COOLDOWN_MILLIS);
+			apiMock.mockResolvedValueOnce(mockExecutedOutcome);
+
+			await initSignerAllowance();
+
+			vi.useRealTimers();
+
+			expect(get(allowanceIssueStore)).toBeUndefined();
 		});
 
 		it('should not track event when not rate limited', async () => {
