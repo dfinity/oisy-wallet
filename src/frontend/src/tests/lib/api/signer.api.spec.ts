@@ -640,5 +640,29 @@ describe('signer.api', () => {
 
 			expect(requestAllowanceAfterInsufficientAllowance).not.toHaveBeenCalled();
 		});
+
+		it('should send BTC once more after a new allowance, as the refused send broadcast nothing', async () => {
+			vi.mocked(requestAllowanceAfterInsufficientAllowance).mockResolvedValue({ repeat: true });
+			const sent: SendBtcResponse = { txid: 'txid' };
+			signerCanisterMock.sendBtc
+				.mockRejectedValueOnce(insufficientAllowance())
+				.mockResolvedValueOnce(sent);
+
+			await expect(sendBtc({ ...baseParams, ...sendBtcParams })).resolves.toEqual(sent);
+
+			expect(requestAllowanceAfterInsufficientAllowance).toHaveBeenCalledOnce();
+			expect(signerCanisterMock.sendBtc).toHaveBeenCalledTimes(2);
+			expect(signerCanisterMock.sendBtc).toHaveBeenNthCalledWith(2, sendBtcParams);
+		});
+
+		it('should pass a BTC send’s transport error through without a request or a repeat, as it may have broadcast', async () => {
+			const err = new Error('Request timed out');
+			signerCanisterMock.sendBtc.mockRejectedValue(err);
+
+			await expect(sendBtc({ ...baseParams, ...sendBtcParams })).rejects.toBe(err);
+
+			expect(requestAllowanceAfterInsufficientAllowance).not.toHaveBeenCalled();
+			expect(signerCanisterMock.sendBtc).toHaveBeenCalledOnce();
+		});
 	});
 });
