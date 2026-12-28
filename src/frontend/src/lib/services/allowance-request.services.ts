@@ -64,8 +64,8 @@ const shareAllowanceRequest = ({
 	identity: NullishIdentity;
 	afterInsufficientAllowance?: boolean;
 }): Promise<AllowanceRequestAnswer> => {
-	// No caller sends an AR during the AR cooldown, the AR at load included, so none is in flight then.
-	if (inCooldown()) {
+	// The cooldown blocks new requests, not joins to one that is already in flight.
+	if (pendingRequest === undefined && inCooldown()) {
 		return Promise.resolve({ answer: 'refused' });
 	}
 

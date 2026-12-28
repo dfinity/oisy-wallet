@@ -229,6 +229,30 @@ describe('allowance-request.services', () => {
 			expect(toastSpy).toHaveBeenNthCalledWith(2, { toast: 'issue' });
 		});
 
+		it('should join the AR at load still in flight, even in the cooldown after OISY’s cycles were short', async () => {
+			const pending = Promise.withResolvers<AllowSigningOutcome>();
+			const spy = vi.spyOn(api, 'allowSigning').mockReturnValueOnce(pending.promise);
+
+			const atLoad = requestAllowanceAtLoad(mockIdentity);
+
+			reportOisyCyclesShort();
+			toastSpy.mockClear();
+
+			const afterFailure = requestAllowanceAfterInsufficientAllowance({
+				identity: mockIdentity,
+				allowance
+			});
+
+			pending.resolve(grantedOutcome);
+
+			await atLoad;
+
+			await expect(afterFailure).resolves.toEqual({ repeat: true });
+
+			expect(spy).toHaveBeenCalledOnce();
+			expect(toastSpy).not.toHaveBeenCalled();
+		});
+
 		it('should repeat, and clear the allowance issue, once a request after the cooldown is granted', async () => {
 			vi.spyOn(api, 'allowSigning')
 				.mockResolvedValueOnce(rateLimitedOutcome)
