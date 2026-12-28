@@ -12,6 +12,7 @@ import {
 	type FeeStoreData
 } from '$eth/stores/eth-fee.store';
 import { EthSubmissionUnconfirmedError } from '$eth/types/send';
+import { SignerCanisterPaymentError } from '$lib/canisters/signer.errors';
 import {
 	TRACK_COUNT_SWAP_ERROR,
 	TRACK_COUNT_SWAP_SUBMITTED,
@@ -44,6 +45,7 @@ import { mockBtcAddress } from '$tests/mocks/btc.mock';
 import { mockValidErc20Token } from '$tests/mocks/erc20-tokens.mock';
 import en from '$tests/mocks/i18n.mock';
 import { mockValidIcToken } from '$tests/mocks/ic-tokens.mock';
+import { mockPrincipal } from '$tests/mocks/identity.mock';
 import { mockLifiQuote } from '$tests/mocks/lifi.mock';
 import { mockRiftQuote } from '$tests/mocks/rift.mock';
 import {
@@ -642,6 +644,35 @@ describe('SwapEthWizard', () => {
 			);
 			expect(get(failedSwapError)).toEqual({
 				message: en.swap.error.failed_unexpectedly,
+				variant: 'error'
+			});
+		});
+
+		it('shows the usage-credits text on the review page when OISY can’t cover the signature', async () => {
+			vi.spyOn(swapServices, 'fetchVeloraMarketSwap').mockRejectedValue(
+				new SignerCanisterPaymentError({
+					LedgerWithdrawFromError: {
+						ledger: mockPrincipal,
+						error: { InsufficientAllowance: { allowance: 10n } }
+					}
+				})
+			);
+
+			const { getByRole, getByText, onClose, onBack, queryByRole, failedSwapError } =
+				renderExecution();
+
+			const valueDifferenceCheckbox = queryByRole('checkbox');
+			if (valueDifferenceCheckbox) {
+				await fireEvent.click(getByRole('checkbox'));
+			}
+
+			await fireEvent.click(getByText(en.swap.text.swap_button));
+			await vi.runOnlyPendingTimersAsync();
+
+			expect(onBack).toHaveBeenCalledOnce();
+			expect(onClose).not.toHaveBeenCalled();
+			expect(get(failedSwapError)).toEqual({
+				message: en.core.error.usage_credits_insufficient,
 				variant: 'error'
 			});
 		});
