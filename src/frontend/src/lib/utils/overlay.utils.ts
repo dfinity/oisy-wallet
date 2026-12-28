@@ -30,8 +30,12 @@ const reachableSelector = '[data-overlay-reachable]';
 
 // Screen readers ignore everything outside an open modal dialog, the toasts' live regions
 // included, so their announcer moves into the topmost overlay and back home once none is open.
-const placeToastAnnouncer = () => {
-	const announcer = document.querySelector<HTMLElement>('[data-toast-announcer]');
+// Svelte takes an overlay out of the page before its action's destroy runs, so the announcer is
+// also looked up in the overlay that is leaving.
+const placeToastAnnouncer = (leaving?: HTMLElement) => {
+	const selector = '[data-toast-announcer]';
+	const announcer =
+		document.querySelector<HTMLElement>(selector) ?? leaving?.querySelector<HTMLElement>(selector);
 	const target =
 		topmostOverlay()?.node ?? document.querySelector<HTMLElement>('[data-toast-announcer-home]');
 
@@ -167,7 +171,7 @@ export const overlayFocus = (node: HTMLElement, options: OverlayOptions = {}) =>
 			mounted = false;
 			const wasTopmost = isTopmost();
 			overlays.splice(overlays.indexOf(entry), 1);
-			placeToastAnnouncer();
+			placeToastAnnouncer(node);
 			window.removeEventListener('keydown', onKeyDown);
 			document.removeEventListener('focusin', onFocusIn);
 			const remaining = topmostOverlay()?.node;

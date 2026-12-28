@@ -191,8 +191,9 @@ describe('overlayFocus', () => {
 
 		expect(busy.contains(announcer)).toBeTruthy();
 
-		busyAction.destroy();
+		// Svelte takes an element out of the page before its action's destroy runs.
 		busy.remove();
+		busyAction.destroy();
 
 		expect(modal.contains(announcer)).toBeTruthy();
 
@@ -201,13 +202,13 @@ describe('overlayFocus', () => {
 
 		expect(popover.contains(announcer)).toBeTruthy();
 
-		popoverAction.destroy();
 		popover.remove();
+		popoverAction.destroy();
 
 		expect(modal.contains(announcer)).toBeTruthy();
 
-		modalAction.destroy();
 		modal.remove();
+		modalAction.destroy();
 
 		expect(announcer.parentElement).toBe(home);
 

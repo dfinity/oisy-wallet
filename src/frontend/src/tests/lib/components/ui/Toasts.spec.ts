@@ -1,6 +1,7 @@
+import Modal from '$lib/components/ui/Modal.svelte';
 import { toastsStore } from '$lib/stores/toasts.store';
-import { overlayFocus } from '$lib/utils/overlay.utils';
 import ToastsTest from '$tests/lib/components/ui/ToastsTest.svelte';
+import { createMockSnippet, mockSnippet } from '$tests/mocks/snippet.mock';
 import { fireEvent, render } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { get } from 'svelte/store';
@@ -204,27 +205,30 @@ describe('Toasts', () => {
 			expect(polite).not.toHaveTextContent(/second|top one/);
 		});
 
-		it('announces inside an open overlay and returns home once it closes', async () => {
+		it('announces inside an open dialog and returns home once it closes', async () => {
 			const { getByTestId, container } = render(ToastsTest);
 
 			const region = getByTestId(assertiveRegion);
 
-			const overlay = document.createElement('div');
-			document.body.append(overlay);
-			const action = overlayFocus(overlay);
+			const dialog = render(Modal, {
+				props: { title: createMockSnippet('modal-title-content'), children: mockSnippet }
+			});
 
-			expect(overlay.contains(region)).toBeTruthy();
+			expect(dialog.getByRole('dialog').contains(region)).toBeTruthy();
 
 			toastsStore.show({ level: 'error', text: 'Send failed' });
 			await tick();
 
 			expect(region).toHaveTextContent('Send failed');
 
-			action.destroy();
-			overlay.remove();
+			dialog.unmount();
 
 			expect(container.contains(region)).toBeTruthy();
-			expect(region).toHaveTextContent('Send failed');
+
+			toastsStore.show({ level: 'error', text: 'Second failure' });
+			await tick();
+
+			expect(region).toHaveTextContent('Second failure');
 		});
 
 		it('follows a toast whose text is updated and drops it once hidden', async () => {
