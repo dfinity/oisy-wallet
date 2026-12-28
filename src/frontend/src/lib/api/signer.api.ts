@@ -8,10 +8,20 @@ import type {
 import type { EthAddress } from '$eth/types/address';
 import { CanisterApi } from '$lib/api/canister.api';
 import { SignerCanister } from '$lib/canisters/signer.canister';
-import { insufficientAllowanceOf, toOwnCyclesError } from '$lib/canisters/signer.errors';
+import {
+	insufficientAllowanceOf,
+	insufficientFundsOf,
+	toOwnCyclesError
+} from '$lib/canisters/signer.errors';
 import { SIGNER_CANISTER_ID } from '$lib/constants/app.constants';
-import { trackChargedCallInsufficientAllowance } from '$lib/services/allowance-analytics.services';
-import { requestAllowanceAfterInsufficientAllowance } from '$lib/services/allowance-request.services';
+import {
+	trackChargedCallInsufficientAllowance,
+	trackChargedCallInsufficientFunds
+} from '$lib/services/allowance-analytics.services';
+import {
+	reportOisyCyclesShort,
+	requestAllowanceAfterInsufficientAllowance
+} from '$lib/services/allowance-request.services';
 import { canPayWithOwnCycles } from '$lib/services/own-cycles.services';
 import { type AllowanceToast, allowanceToastStore } from '$lib/stores/allowance-toast.store';
 import type {
@@ -151,8 +161,9 @@ export const genericSignWithEcdsa = async ({
 // allowance for all of them, and no flow needs to know about it: it sends the allowance request (AR)
 // before the flow sees the error and, when a new allowance came through, repeats the CC once. A CC
 // refused for its allowance ran nothing, so the repeat is like the first try. When the OISY allowance
-// can't pay, the user's own cycles pay instead, if they allowed some. Any other answer, or a repeat
-// that fails, reaches the flow as the error it would have seen anyway.
+// can't pay, the user's own cycles pay instead, if they allowed some. A CC that OISY's cycles account
+// can't cover is handled like a refused AR, without one, as a new allowance wouldn't help. Any other
+// answer, or a repeat that fails, reaches the flow as the error it would have seen anyway.
 const callSigner = async <T>({
 	identity,
 	canisterId,
@@ -180,13 +191,17 @@ const callSigner = async <T>({
 		const allowance = insufficientAllowanceOf(err);
 
 		if (isNullish(allowance)) {
-			if (nonNullish(insufficientFundsOf(err))) {
-				trackChargedCallInsufficientFunds({ method });
-
-				reportOisyCyclesShort();
+			if (isNullish(insufficientFundsOf(err))) {
+				throw err;
 			}
 
-			throw err;
+			return await callWithOwnCyclesWhenOisyCyclesShort({
+				signer,
+				method,
+				call,
+				err,
+				canPayWithOwn
+			});
 		}
 
 		trackChargedCallInsufficientAllowance({ method });
@@ -207,6 +222,16 @@ const callSigner = async <T>({
 		try {
 			return await call(signer);
 		} catch (repeatErr: unknown) {
+			if (nonNullish(insufficientFundsOf(repeatErr))) {
+				return await callWithOwnCyclesWhenOisyCyclesShort({
+					signer,
+					method,
+					call,
+					err: repeatErr,
+					canPayWithOwn
+				});
+			}
+
 			if (isNullish(insufficientAllowanceOf(repeatErr))) {
 				throw repeatErr;
 			}
@@ -224,6 +249,35 @@ const callSigner = async <T>({
 			});
 		}
 	}
+};
+
+// OISY's cycles account can't pay the CC: it counts as a refused AR, so the allowance issue is set and
+// the user's own cycles pay instead, if they allowed some.
+const callWithOwnCyclesWhenOisyCyclesShort = async <T>({
+	signer,
+	method,
+	call,
+	err,
+	canPayWithOwn
+}: {
+	signer: SignerCanister;
+	method: string;
+	call: (signer: SignerCanister) => Promise<T>;
+	err: unknown;
+	canPayWithOwn: () => Promise<boolean>;
+}): Promise<T> => {
+	trackChargedCallInsufficientFunds({ method });
+
+	reportOisyCyclesShort();
+
+	return await callWithOwnCyclesInstead({
+		signer,
+		method,
+		call,
+		err,
+		outcome: 'refused',
+		canPayWithOwn
+	});
 };
 
 // The OISY allowance can't pay the CC, so the user's own cycles pay it, if they allowed some. After

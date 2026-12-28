@@ -649,6 +649,7 @@ A user can also let the signer charge their own TCYCLES: an approval on the cycl
 On those builds, the user's own credits pay a CC only when the OISY allowance can't, and only while some approval is left (read with a query, since no CC's price is known):
 
 - After a refused AR, the CC is repeated once with own cycles, and the allowance-issue toast keeps its title but says the free credits are used up, so signing now uses the user's own credits.
+- A CC that OISY's cycles account can't cover is handled the same way, without an AR.
 - During the AR cooldown too, a CC tries the OISY allowance first, since what is left of it may still cover a cheaper CC; one it can't cover is repeated once with own cycles, with no new AR.
 - A CC that costs more than the OISY allowance covers (a skipped AR, or a repeat refused again) is repeated once with own cycles, with no warning.
 - So own cycles never pay while free credits would.

@@ -22,9 +22,13 @@ import {
 import { SignerCanister } from '$lib/canisters/signer.canister';
 import { OwnCyclesShortError, SignerCanisterPaymentError } from '$lib/canisters/signer.errors';
 import * as appConstants from '$lib/constants/app.constants';
-import { trackChargedCallInsufficientAllowance } from '$lib/services/allowance-analytics.services';
+import {
+	trackChargedCallInsufficientAllowance,
+	trackChargedCallInsufficientFunds
+} from '$lib/services/allowance-analytics.services';
 import {
 	isAllowanceRequestInCooldown,
+	reportOisyCyclesShort,
 	requestAllowanceAfterInsufficientAllowance
 } from '$lib/services/allowance-request.services';
 import { canPayWithOwnCycles } from '$lib/services/own-cycles.services';
@@ -46,6 +50,7 @@ import { mock } from 'vitest-mock-extended';
 
 vi.mock('$lib/services/allowance-request.services', () => ({
 	isAllowanceRequestInCooldown: vi.fn(),
+	reportOisyCyclesShort: vi.fn(),
 	requestAllowanceAfterInsufficientAllowance: vi.fn()
 }));
 
@@ -646,6 +651,7 @@ describe('signer.api', () => {
 			await expect(signMessage(signParams)).rejects.toBe(err);
 
 			expect(reportOisyCyclesShort).toHaveBeenCalledOnce();
+			expect(toastSpy).toHaveBeenCalledExactlyOnceWith({ toast: 'issue' });
 			expect(requestAllowanceAfterInsufficientAllowance).not.toHaveBeenCalled();
 			expect(signerCanisterMock.personalSign).toHaveBeenCalledOnce();
 			expect(trackChargedCallInsufficientAllowance).not.toHaveBeenCalled();
@@ -655,7 +661,7 @@ describe('signer.api', () => {
 		});
 
 		it('should report OISY’s cycles as short, not the call as too costly, when the repeat fails for them', async () => {
-			vi.mocked(requestAllowanceAfterInsufficientAllowance).mockResolvedValue({ repeat: true });
+			vi.mocked(requestAllowanceAfterInsufficientAllowance).mockResolvedValue('repeat');
 			const repeatErr = insufficientFunds();
 			signerCanisterMock.personalSign
 				.mockRejectedValueOnce(insufficientAllowance())
@@ -664,7 +670,7 @@ describe('signer.api', () => {
 			await expect(signMessage(signParams)).rejects.toBe(repeatErr);
 
 			expect(reportOisyCyclesShort).toHaveBeenCalledOnce();
-			expect(toastSpy).not.toHaveBeenCalled();
+			expect(toastSpy).toHaveBeenCalledExactlyOnceWith({ toast: 'issue' });
 			expect(trackChargedCallInsufficientFunds).toHaveBeenCalledExactlyOnceWith({
 				method: 'eth_personal_sign'
 			});
@@ -768,6 +774,34 @@ describe('signer.api', () => {
 			expect(signerCanisterMock.personalSign).toHaveBeenCalledTimes(2);
 			expect(trackChargedCallInsufficientAllowance).toHaveBeenCalledTimes(2);
 			expect(toastSpy).not.toHaveBeenCalled();
+		});
+
+		it('should pay with own cycles, without a request, when OISY’s cycles account can’t cover the call', async () => {
+			signerCanisterMock.personalSign.mockRejectedValue(insufficientFunds());
+			ownCyclesSignerMock.personalSign.mockResolvedValue('signed');
+
+			await expect(signMessage(signParams)).resolves.toBe('signed');
+
+			expect(requestAllowanceAfterInsufficientAllowance).not.toHaveBeenCalled();
+			expect(reportOisyCyclesShort).toHaveBeenCalledOnce();
+			expect(trackChargedCallInsufficientFunds).toHaveBeenCalledExactlyOnceWith({
+				method: 'eth_personal_sign'
+			});
+			expect(toastSpy).toHaveBeenCalledExactlyOnceWith({ toast: 'issue', ownCycles: true });
+		});
+
+		it('should pay with own cycles when the repeat with a new allowance finds OISY’s cycles account short', async () => {
+			vi.mocked(requestAllowanceAfterInsufficientAllowance).mockResolvedValue('repeat');
+			signerCanisterMock.personalSign
+				.mockRejectedValueOnce(insufficientAllowance())
+				.mockRejectedValueOnce(insufficientFunds());
+			ownCyclesSignerMock.personalSign.mockResolvedValue('signed');
+
+			await expect(signMessage(signParams)).resolves.toBe('signed');
+
+			expect(signerCanisterMock.personalSign).toHaveBeenCalledTimes(2);
+			expect(reportOisyCyclesShort).toHaveBeenCalledOnce();
+			expect(toastSpy).toHaveBeenCalledExactlyOnceWith({ toast: 'issue', ownCycles: true });
 		});
 
 		it('should not pay with own cycles after a granted request', async () => {

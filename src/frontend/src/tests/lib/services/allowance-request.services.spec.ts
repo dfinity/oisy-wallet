@@ -3,6 +3,7 @@ import { ALLOWANCE_REQUEST_COOLDOWN_MILLIS, ZERO } from '$lib/constants/app.cons
 import { trackOisyAllowanceRequest } from '$lib/services/allowance-analytics.services';
 import {
 	isAllowanceRequestInCooldown,
+	reportOisyCyclesShort,
 	requestAllowance,
 	requestAllowanceAfterInsufficientAllowance,
 	requestAllowanceAtLoad,
@@ -303,7 +304,6 @@ describe('allowance-request.services', () => {
 			const atLoad = requestAllowanceAtLoad(mockIdentity);
 
 			reportOisyCyclesShort();
-			toastSpy.mockClear();
 
 			const afterFailure = requestAllowanceAfterInsufficientAllowance({
 				identity: mockIdentity,
@@ -314,10 +314,9 @@ describe('allowance-request.services', () => {
 
 			await atLoad;
 
-			await expect(afterFailure).resolves.toEqual({ repeat: true });
+			await expect(afterFailure).resolves.toBe('repeat');
 
 			expect(spy).toHaveBeenCalledOnce();
-			expect(toastSpy).not.toHaveBeenCalled();
 		});
 
 		it('should keep the cooldown’s end when a call fails in it, and send the request right after', async () => {
@@ -483,14 +482,14 @@ describe('allowance-request.services', () => {
 	});
 
 	describe('reportOisyCyclesShort', () => {
-		it('should set the allowance issue and ask for its toast, without a request', () => {
+		it('should set the allowance issue, without a request, and leave the toast to the caller', () => {
 			const spy = vi.spyOn(api, 'allowSigning');
 			const toastSpy = vi.spyOn(allowanceToastStore, 'set');
 
 			reportOisyCyclesShort();
 
 			expect(get(allowanceIssueStore)).toEqual({ refusedAt: performance.now() });
-			expect(toastSpy).toHaveBeenCalledExactlyOnceWith({ toast: 'issue' });
+			expect(toastSpy).not.toHaveBeenCalled();
 			expect(spy).not.toHaveBeenCalled();
 		});
 	});
