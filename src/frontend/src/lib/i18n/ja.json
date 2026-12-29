@@ -109,11 +109,11 @@
 			"video_not_supported": "ブラウザがビデオ再生をサポートしていません。",
 			"oisy_allowance_used_up_title": "署名に関する一時的な問題",
 			"oisy_allowance_used_up": "$oisy_short が取引の署名に必要なサイクルを一時的にカバーできないため、署名に失敗する可能性があります。現在、解決に向けて対応しています。",
-			"oisy_allowance_used_up_own_cycles": "$oisy_short が取引の署名に必要なサイクルを一時的にカバーできないため、当面はご自身のICP Cyclesでカバーします。現在、解決に向けて対応しています。",
+			"oisy_allowance_used_up_own_cycles": "$oisy_short が取引の署名に必要なサイクルを一時的にカバーできないため、当面は予備の利用クレジットでカバーします。現在、解決に向けて対応しています。",
 			"oisy_allowance_used_up_short": "$oisy_short が署名の費用を一時的にカバーできないため、署名に失敗する可能性があります。現在、解決に向けて対応しています。",
-			"oisy_allowance_used_up_own_cycles_short": "$oisy_short が署名の費用を一時的にカバーできないため、当面は<a href=\"$url\">ご自身のICP Cycles</a>でカバーします。",
-			"oisy_allowance_tools_link": "支出上限は<a href=\"$url\">ツール</a>で管理できます。",
-			"oisy_allowance_tools_link_urgent": "急ぎの取引では、<a href=\"$url\">ツール</a>でご自身のICP Cyclesを使って署名の費用をカバーできます。",
+			"oisy_allowance_used_up_own_cycles_short": "$oisy_short が署名の費用を一時的にカバーできないため、当面は<a href=\"$url\">予備の利用クレジット</a>でカバーします。",
+			"oisy_allowance_tools_link": "予備の利用クレジットは<a href=\"$url\">ツール</a>で管理できます。",
+			"oisy_allowance_tools_link_urgent": "急ぎの取引では、<a href=\"$url\">ツール</a>で予備の利用クレジットを追加できます。",
 			"oisy_allowance_exceeded": "この取引の署名には、$oisy_short がカバーする以上のサイクルが必要です。"
 		},
 		"error": {
@@ -1007,24 +1007,24 @@
 	"usage_credits": {
 		"text": {
 			"title": "利用クレジット",
-			"description": "通常、署名に必要なサイクルは $oisy_short がカバーします。それが制限されている場合は、ここで設定した支出上限まで、ご自身のICP Cyclesが代わりに使われます。",
-			"own_credits": "支出上限",
+			"description": "通常、署名に必要なサイクルは $oisy_short がカバーします。それが制限されている場合は、予備の利用クレジットが代わりに使われます。",
+			"own_credits": "予備の利用クレジット",
 			"balance": "ICP Cyclesの残高",
-			"add_more": "支出上限を設定",
+			"add_more": "追加または引き出し",
 			"get_cycles": "ICP Cyclesを入手",
-			"add_title": "支出上限を設定",
-			"add_description": "署名では、ご自身のICP Cyclesからこの額まで引き落とされることがあります。ICP Cyclesは残高に残ります。",
-			"own_credits_after": "残り",
-			"added": "支出上限を$amount $tokenに設定しました。",
+			"add_title": "追加または引き出し",
+			"add_description": "ご自身のICP Cyclesのうち、予備の利用クレジットとして確保する量を設定します。差額はICP Cyclesの残高と予備の間で移動します。",
+			"own_credits_after": "現在の予備額",
+			"added": "予備の利用クレジットが$amount $tokenになりました。",
 			"free_signatures": "残りの無料署名",
 			"signatures_one": "~1回分の署名",
 			"signatures_other": "~$count回分の署名",
-			"new_limit": "新しい支出上限",
-			"set": "設定"
+			"new_limit": "新しい予備額",
+			"set": "確認"
 		},
 		"error": {
 			"load": "利用クレジットを読み込めませんでした。",
-			"add": "支出上限を設定できませんでした。もう一度お試しください。"
+			"add": "予備の利用クレジットを変更できませんでした。もう一度お試しください。"
 		}
 	},
 	"shortcuts": {

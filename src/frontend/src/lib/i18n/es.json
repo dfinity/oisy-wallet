@@ -109,11 +109,11 @@
 			"video_not_supported": "",
 			"oisy_allowance_used_up_title": "Problema temporal con la firma",
 			"oisy_allowance_used_up": "$oisy_short temporalmente no puede cubrir los ciclos necesarios para firmar transacciones, así que la firma puede fallar. Estamos trabajando en una solución.",
-			"oisy_allowance_used_up_own_cycles": "$oisy_short temporalmente no puede cubrir los ciclos necesarios para firmar transacciones, así que por ahora los cubren tus propios ICP Cycles. Estamos trabajando en una solución.",
+			"oisy_allowance_used_up_own_cycles": "$oisy_short temporalmente no puede cubrir los ciclos necesarios para firmar transacciones, así que por ahora los cubren tus créditos de uso de reserva. Estamos trabajando en una solución.",
 			"oisy_allowance_used_up_short": "$oisy_short temporalmente no puede cubrir el costo de firmar, así que la firma puede fallar. Estamos trabajando en una solución.",
-			"oisy_allowance_used_up_own_cycles_short": "$oisy_short temporalmente no puede cubrir el costo de firmar, así que por ahora lo cubren <a href=\"$url\">tus propios ICP Cycles</a>.",
-			"oisy_allowance_tools_link": "Gestiona tu límite de gasto en&nbsp;<a href=\"$url\">Herramientas</a>.",
-			"oisy_allowance_tools_link_urgent": "Para transacciones urgentes, puedes cubrir el costo de firmar con tus propios ICP Cycles en&nbsp;<a href=\"$url\">Herramientas</a>.",
+			"oisy_allowance_used_up_own_cycles_short": "$oisy_short temporalmente no puede cubrir el costo de firmar, así que por ahora lo cubren <a href=\"$url\">tus créditos de uso de reserva</a>.",
+			"oisy_allowance_tools_link": "Gestiona tus créditos de uso de reserva en&nbsp;<a href=\"$url\">Herramientas</a>.",
+			"oisy_allowance_tools_link_urgent": "Para transacciones urgentes, puedes añadir créditos de uso de reserva en&nbsp;<a href=\"$url\">Herramientas</a>.",
 			"oisy_allowance_exceeded": "Esta transacción necesita más ciclos para firmarse de los que cubre $oisy_short."
 		},
 		"error": {
@@ -1007,24 +1007,24 @@
 	"usage_credits": {
 		"text": {
 			"title": "Créditos de uso",
-			"description": "$oisy_short normalmente cubre los ciclos necesarios para firmar. Cuando eso está limitado, tus propios ICP Cycles toman el relevo, hasta el límite de gasto que fijes aquí.",
-			"own_credits": "Límite de gasto",
+			"description": "$oisy_short normalmente cubre los ciclos necesarios para firmar. Cuando eso está limitado, tus créditos de uso de reserva toman el relevo.",
+			"own_credits": "Créditos de uso de reserva",
 			"balance": "Saldo de ICP Cycles",
-			"add_more": "Fijar límite de gasto",
+			"add_more": "Añadir o retirar",
 			"get_cycles": "Obtener ICP Cycles",
-			"add_title": "Fija tu límite de gasto",
-			"add_description": "La firma puede cobrar hasta este importe de tus ICP Cycles. Se quedan en tu saldo.",
-			"own_credits_after": "Restante",
-			"added": "Tu límite de gasto es ahora de $amount $token.",
+			"add_title": "Añadir o retirar",
+			"add_description": "Fija cuántos de tus ICP Cycles quieres mantener como créditos de uso de reserva. La diferencia se mueve entre tu saldo de ICP Cycles y la reserva.",
+			"own_credits_after": "Reserva actual",
+			"added": "Tus créditos de uso de reserva son ahora $amount $token.",
 			"free_signatures": "Firmas gratuitas restantes",
 			"signatures_one": "~1 firma",
 			"signatures_other": "~$count firmas",
-			"new_limit": "Nuevo límite de gasto",
-			"set": "Fijar"
+			"new_limit": "Nueva reserva",
+			"set": "Confirmar"
 		},
 		"error": {
 			"load": "No se pudieron cargar tus créditos de uso.",
-			"add": "No se pudo fijar tu límite de gasto. Inténtalo de nuevo."
+			"add": "No se pudieron cambiar tus créditos de uso de reserva. Inténtalo de nuevo."
 		}
 	},
 	"shortcuts": {
