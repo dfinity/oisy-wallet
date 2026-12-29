@@ -13,6 +13,7 @@ describe('btc-post-message.schema', () => {
 			const validData = {
 				wallet: {
 					balance: mockValidBalance,
+					balanceUnverified: false,
 					newTransactions: mockValidTransactions
 				}
 			};
@@ -23,7 +24,31 @@ describe('btc-post-message.schema', () => {
 		it('should fail if newTransactions is missing', () => {
 			const invalidData = {
 				wallet: {
-					balance: mockValidBalance
+					balance: mockValidBalance,
+					balanceUnverified: false
+				}
+			};
+
+			expect(() => BtcPostMessageDataResponseWalletSchema.parse(invalidData)).toThrow();
+		});
+
+		it('should validate a balance marked as unverified', () => {
+			const validData = {
+				wallet: {
+					balance: { ...mockValidBalance, certified: false },
+					balanceUnverified: true,
+					newTransactions: mockValidTransactions
+				}
+			};
+
+			expect(BtcPostMessageDataResponseWalletSchema.parse(validData)).toEqual(validData);
+		});
+
+		it('should fail if balanceUnverified is missing', () => {
+			const invalidData = {
+				wallet: {
+					balance: mockValidBalance,
+					newTransactions: mockValidTransactions
 				}
 			};
 
@@ -34,6 +59,7 @@ describe('btc-post-message.schema', () => {
 			const validData = {
 				wallet: {
 					balance: 'not_a_bigint',
+					balanceUnverified: false,
 					newTransactions: mockValidTransactions
 				}
 			};
@@ -45,6 +71,7 @@ describe('btc-post-message.schema', () => {
 			const validData = {
 				wallet: {
 					balance: mockValidBalance,
+					balanceUnverified: false,
 					newTransactions: 'invalid_json'
 				}
 			};
