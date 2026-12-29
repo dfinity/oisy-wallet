@@ -1,7 +1,11 @@
 import { CYCLES_LEDGER_CANISTER_ID } from '$env/networks/networks.icrc.env';
 import * as ownCyclesEnv from '$env/own-cycles.env';
 import * as icrcLedgerApi from '$icp/api/icrc-ledger.api';
-import { OWN_CYCLES_SIGNER_APPROVAL, OWN_CYCLES_SUBACCOUNT } from '$lib/canisters/signer.constants';
+import {
+	OWN_CYCLES_SIGNER_APPROVAL,
+	OWN_CYCLES_SUBACCOUNT,
+	SIGNER_PAYMENT_SUBACCOUNT
+} from '$lib/canisters/signer.constants';
 import { BACKEND_CANISTER_PRINCIPAL, SIGNER_CANISTER_ID, ZERO } from '$lib/constants/app.constants';
 import {
 	canPayWithOwnCycles,
@@ -40,8 +44,8 @@ describe('own-cycles.services', () => {
 			await expect(loadFreeAllowance({ identity: mockIdentity })).resolves.toBe(2_430_000_000_000n);
 		});
 
-		// As the backend keys it: its main account approves the signer, with the user's ICP account
-		// identifier as the spender's subaccount.
+		// As the backend keys it: its signer-payment subaccount approves the signer, with the user's ICP
+		// account identifier as the spender's subaccount.
 		it('reads the backend’s approval to the signer for the user, with a query', async () => {
 			await loadFreeAllowance({ identity: mockIdentity });
 
@@ -49,7 +53,7 @@ describe('own-cycles.services', () => {
 				identity: mockIdentity,
 				certified: false,
 				ledgerCanisterId: CYCLES_LEDGER_CANISTER_ID,
-				owner: { owner: BACKEND_CANISTER_PRINCIPAL },
+				owner: { owner: BACKEND_CANISTER_PRINCIPAL, subaccount: SIGNER_PAYMENT_SUBACCOUNT },
 				spender: {
 					owner: Principal.fromText(SIGNER_CANISTER_ID),
 					subaccount: AccountIdentifier.fromPrincipal({ principal: mockPrincipal }).toUint8Array()

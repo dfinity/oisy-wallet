@@ -14,7 +14,7 @@ use shared::types::{
             MAX_PERCENTAGE, MIN_PERCENTAGE,
         },
         AllowSigningError, AllowSigningRequest, AllowSigningResponse, GetAllowedCyclesError,
-        GetAllowedCyclesResponse, RateLimitError,
+        GetAllowedCyclesResponse, RateLimitError, SIGNER_PAYMENT_SUBACCOUNT,
     },
     user_profile::{CreateUserProfileError, UserProfile},
     Stats,
@@ -75,13 +75,18 @@ fn principal_to_subaccount(principal: &Principal) -> ByteBuf {
     ByteBuf::from(hex::decode(hex_str).expect("valid account hex"))
 }
 
+/// The backend's cycles-ledger account that pays for signer calls.
+fn signer_payment_account(backend: Principal) -> Account {
+    Account {
+        owner: backend,
+        subaccount: Some(ByteBuf::from(SIGNER_PAYMENT_SUBACCOUNT.to_vec())),
+    }
+}
+
 /// Reads the allowance the backend granted the signer for `user`, straight from the cycles ledger.
 fn signer_allowance(pic_setup: &PicBackend, user: Principal) -> Allowance {
     let args = AllowanceArgs {
-        account: Account {
-            owner: pic_setup.canister_id,
-            subaccount: None,
-        },
+        account: signer_payment_account(pic_setup.canister_id),
         spender: Account {
             owner: Principal::from_text(crate::utils::mock::SIGNER_CANISTER_ID).expect("signer id"),
             subaccount: Some(principal_to_subaccount(&user)),
@@ -400,7 +405,6 @@ fn test_housekeeping_resumes_after_cycles_ledger_becomes_available() {
 #[test]
 fn test_housekeeping_timer_deposits_into_cycles_ledger() {
     use candid::{decode_one, encode_one};
-    use ic_cycles_ledger_client::Account;
 
     let pic_setup = BackendBuilder::default().with_cycles_ledger(true).deploy();
     let backend_id = pic_setup.canister_id;
@@ -409,11 +413,7 @@ fn test_housekeeping_timer_deposits_into_cycles_ledger() {
         Principal::from_text("um5iw-rqaaa-aaaaq-qaaba-cai").expect("cycles ledger id");
 
     let balance_of = || -> Nat {
-        let arg = encode_one(Account {
-            owner: backend_id,
-            subaccount: None,
-        })
-        .unwrap();
+        let arg = encode_one(signer_payment_account(backend_id)).unwrap();
         let reply = pic_setup
             .pic
             .query_call(cycles_ledger_id, controller(), "icrc1_balance_of", arg)
@@ -550,10 +550,7 @@ fn test_signer_fee_pull_fails_when_patron_drained_and_recovers_after_topup() {
         pic_setup.pic.tick();
     }
 
-    let patron = ClAccount {
-        owner: backend_id,
-        subaccount: None,
-    };
+    let patron = signer_payment_account(backend_id);
     let signer_account = ClAccount {
         owner: signer,
         subaccount: None,
@@ -654,6 +651,306 @@ fn test_signer_fee_pull_fails_when_patron_drained_and_recovers_after_topup() {
         "housekeeping top-up should refill the pool (got {refilled})"
     );
     signer_pull(&user, op_fee).expect("signing-fee pull should succeed after top-up");
+}
+
+/// Signer calls are paid from the backend's signer-payment subaccount: housekeeping funds it and
+/// `allow_signing` grants from it. Nothing funds the default account any more, so the allowances
+/// granted from it before this change have nothing left to pay with once it is spent.
+#[test]
+fn test_signer_is_paid_from_the_signer_payment_subaccount_only() {
+    use ic_cycles_ledger_client::{TransferFromArgs, TransferFromError};
+
+    let (pic_setup, ii) = setup_with_ii_and_cycles_ledger();
+    let backend_id = pic_setup.canister_id;
+    let signer = Principal::from_text(crate::utils::mock::SIGNER_CANISTER_ID).expect("signer id");
+    let cycles_ledger_id =
+        Principal::from_text("um5iw-rqaaa-aaaaq-qaaba-cai").expect("cycles ledger id");
+    let (user, chain) = register_ii_caller(&ii, b"signer-payment-subaccount-device");
+
+    call_create_user_profile(&pic_setup, user).expect("create user profile");
+    call_allow_signing_with_delegation(&pic_setup, user, Some(chain))
+        .expect("allow_signing should succeed");
+    // Includes an hourly housekeeping run on top of the one at start-up.
+    pic_setup.pic.advance_time(Duration::from_hours(1));
+    for _ in 0..20 {
+        pic_setup.pic.tick();
+    }
+
+    let default_account = Account {
+        owner: backend_id,
+        subaccount: None,
+    };
+    let balance_of = |account: &Account| -> Nat {
+        let reply = pic_setup
+            .pic
+            .query_call(
+                cycles_ledger_id,
+                signer,
+                "icrc1_balance_of",
+                encode_one(account).unwrap(),
+            )
+            .expect("icrc1_balance_of query");
+        decode_one(&reply).expect("decode balance")
+    };
+    // One signing operation's worth of cycles, pulled the way the signer charges its fee.
+    let signer_pull = |from: Account| -> std::result::Result<Nat, TransferFromError> {
+        let args = TransferFromArgs {
+            to: Account {
+                owner: signer,
+                subaccount: None,
+            },
+            fee: None,
+            spender_subaccount: Some(principal_to_subaccount(&user)),
+            from,
+            memo: None,
+            created_at_time: None,
+            amount: Nat::from(81_000_000_000u64),
+        };
+        let reply = pic_setup
+            .pic
+            .update_call(
+                cycles_ledger_id,
+                signer,
+                "icrc2_transfer_from",
+                encode_one(args).unwrap(),
+            )
+            .expect("icrc2_transfer_from ingress");
+        decode_one(&reply).expect("decode transfer_from result")
+    };
+
+    assert_eq!(
+        balance_of(&default_account),
+        Nat::from(0u64),
+        "housekeeping must not fund the default account"
+    );
+    assert!(
+        balance_of(&signer_payment_account(backend_id)) > 81_000_000_000u64,
+        "housekeeping should fund the signer-payment subaccount"
+    );
+    signer_pull(signer_payment_account(backend_id))
+        .expect("the signer should be paid from the signer-payment subaccount");
+    let from_default = signer_pull(default_account);
+    assert!(
+        matches!(
+            from_default,
+            Err(TransferFromError::InsufficientAllowance { .. }
+                | TransferFromError::InsufficientFunds { .. })
+        ),
+        "the default account should pay nothing, got {from_default:?}"
+    );
+}
+
+/// The balance of `account` on the cycles ledger.
+fn cycles_ledger_balance(pic_setup: &PicBackend, account: &Account) -> Nat {
+    let reply = pic_setup
+        .pic
+        .query_call(
+            Principal::from_text("um5iw-rqaaa-aaaaq-qaaba-cai").expect("cycles ledger id"),
+            Principal::anonymous(),
+            "icrc1_balance_of",
+            encode_one(account).unwrap(),
+        )
+        .expect("icrc1_balance_of query");
+    decode_one(&reply).expect("decode balance")
+}
+
+/// Charges `user`'s allowance on the signer-payment subaccount the way the signer charges its fee,
+/// into the signer's own account.
+fn signer_pull(
+    pic_setup: &PicBackend,
+    user: Principal,
+    amount: u64,
+) -> std::result::Result<Nat, ic_cycles_ledger_client::TransferFromError> {
+    let signer = Principal::from_text(crate::utils::mock::SIGNER_CANISTER_ID).expect("signer id");
+    let args = ic_cycles_ledger_client::TransferFromArgs {
+        to: Account {
+            owner: signer,
+            subaccount: None,
+        },
+        fee: None,
+        spender_subaccount: Some(principal_to_subaccount(&user)),
+        from: signer_payment_account(pic_setup.canister_id),
+        memo: None,
+        created_at_time: None,
+        amount: Nat::from(amount),
+    };
+    let reply = pic_setup
+        .pic
+        .update_call(
+            Principal::from_text("um5iw-rqaaa-aaaaq-qaaba-cai").expect("cycles ledger id"),
+            signer,
+            "icrc2_transfer_from",
+            encode_one(args).unwrap(),
+        )
+        .expect("icrc2_transfer_from ingress");
+    decode_one(&reply).expect("decode transfer_from result")
+}
+
+/// Sends `amount` from the signer's own account to `to`.
+fn signer_transfer(
+    pic_setup: &PicBackend,
+    to: Account,
+    amount: u64,
+) -> std::result::Result<Nat, ic_cycles_ledger_client::TransferError> {
+    let signer = Principal::from_text(crate::utils::mock::SIGNER_CANISTER_ID).expect("signer id");
+    let args = ic_cycles_ledger_client::TransferArgs {
+        to,
+        fee: None,
+        memo: None,
+        from_subaccount: None,
+        created_at_time: None,
+        amount: Nat::from(amount),
+    };
+    let reply = pic_setup
+        .pic
+        .update_call(
+            Principal::from_text("um5iw-rqaaa-aaaaq-qaaba-cai").expect("cycles ledger id"),
+            signer,
+            "icrc1_transfer",
+            encode_one(args).unwrap(),
+        )
+        .expect("icrc1_transfer ingress");
+    decode_one(&reply).expect("decode transfer result")
+}
+
+/// A controller's top-up, which should succeed.
+fn controller_top_up(pic_setup: &PicBackend) {
+    let response = pic_setup
+        .update::<TopUpCyclesLedgerResult>(controller(), "top_up_cycles_ledger", ())
+        .expect("top_up_cycles_ledger should be callable");
+    assert!(
+        matches!(response, TopUpCyclesLedgerResult::Ok(_)),
+        "top-up failed: {response:?}"
+    );
+}
+
+/// A backend whose default account holds more than 5T, as it held before the signer-payment
+/// subaccount, and whose subaccount is funded. Returns it with what the default account holds.
+fn setup_with_default_account_above_5t() -> (PicBackend, u64) {
+    const T: u64 = 1_000_000_000_000;
+    const FEE: u64 = 100_000_000;
+    // What one 1T allowance lets the signer take, the fee included.
+    const PULL: u64 = T - FEE;
+    let (pic_setup, ii) = setup_with_ii_and_cycles_ledger();
+    let backend_id = pic_setup.canister_id;
+    // Let the start-up housekeeping top-up settle, then fund the subaccount for six pulls.
+    for _ in 0..20 {
+        pic_setup.pic.tick();
+    }
+    pic_setup.pic.add_cycles(backend_id, u128::from(30 * T));
+    controller_top_up(&pic_setup);
+
+    // The signer charges users' allowances, two each, and hands the cycles on to the default
+    // account.
+    for device in [
+        b"default-move-device-1".as_slice(),
+        b"default-move-device-2".as_slice(),
+        b"default-move-device-3".as_slice(),
+    ] {
+        let (user, chain) = register_ii_caller(&ii, device);
+        call_create_user_profile(&pic_setup, user).expect("create user profile");
+        for _ in 0..2 {
+            let response =
+                call_allow_signing_with_delegation(&pic_setup, user, Some(chain.clone()))
+                    .expect("allow_signing should succeed");
+            assert_eq!(response.status, AllowSigningStatus::Executed);
+            signer_pull(&pic_setup, user, PULL)
+                .expect("the signer should be paid from the signer-payment subaccount");
+        }
+    }
+    let held = 6 * PULL - FEE;
+    let default_account = Account {
+        owner: backend_id,
+        subaccount: None,
+    };
+    signer_transfer(&pic_setup, default_account.clone(), held)
+        .expect("the signer should hand the cycles on to the default account");
+    assert_eq!(
+        cycles_ledger_balance(&pic_setup, &default_account),
+        Nat::from(held)
+    );
+    (pic_setup, held)
+}
+
+/// The top-up moves what the default account, which paid for signer calls before, holds above 5T
+/// to the signer-payment subaccount, and leaves 5T there for tabs still running a frontend that
+/// pays from it.
+#[test]
+fn test_top_up_moves_the_default_account_balance_above_5t_to_the_payment_subaccount() {
+    const T: u64 = 1_000_000_000_000;
+    const FEE: u64 = 100_000_000;
+    let (pic_setup, held) = setup_with_default_account_above_5t();
+    let backend_id = pic_setup.canister_id;
+    let default_account = Account {
+        owner: backend_id,
+        subaccount: None,
+    };
+
+    let before = cycles_ledger_balance(&pic_setup, &signer_payment_account(backend_id));
+    controller_top_up(&pic_setup);
+
+    assert_eq!(
+        cycles_ledger_balance(&pic_setup, &default_account),
+        Nat::from(5 * T),
+        "the top-up should leave 5T on the default account"
+    );
+    let after = cycles_ledger_balance(&pic_setup, &signer_payment_account(backend_id));
+    assert!(
+        after >= before.clone() + Nat::from(held - 5 * T - FEE),
+        "the subaccount should receive the default account's balance above 5T less the fee \
+         (before={before}, after={after})"
+    );
+}
+
+/// Two top-ups that overlap move the default account's balance once: the second finds the move
+/// in flight and skips it, so the 5T kept for the previous frontend stay.
+#[test]
+fn test_overlapping_top_ups_move_the_default_account_balance_once() {
+    use candid::{decode_one, encode_args};
+
+    const T: u64 = 1_000_000_000_000;
+    let (pic_setup, _) = setup_with_default_account_above_5t();
+    let backend_id = pic_setup.canister_id;
+    let submit_top_up = || {
+        pic_setup
+            .pic
+            .submit_call(
+                backend_id,
+                controller(),
+                "top_up_cycles_ledger",
+                encode_args(()).unwrap(),
+            )
+            .expect("top_up_cycles_ledger should be accepted")
+    };
+
+    let first = submit_top_up();
+    // A round apart, so the two transfers would carry different `created_at_time`s and the cycles
+    // ledger would not refuse the second as a duplicate of the first.
+    pic_setup.pic.tick();
+    let second = submit_top_up();
+    for call in [first, second] {
+        let reply = pic_setup
+            .pic
+            .await_call(call)
+            .expect("top_up_cycles_ledger should reply");
+        let result: TopUpCyclesLedgerResult = decode_one(&reply).unwrap();
+        assert!(
+            matches!(result, TopUpCyclesLedgerResult::Ok(_)),
+            "top-up failed: {result:?}"
+        );
+    }
+
+    assert_eq!(
+        cycles_ledger_balance(
+            &pic_setup,
+            &Account {
+                owner: backend_id,
+                subaccount: None,
+            }
+        ),
+        Nat::from(5 * T),
+        "overlapping top-ups should leave 5T on the default account"
+    );
 }
 
 /// `allow_signing` is the only path to a cycles allowance — creating a user profile grants
@@ -889,7 +1186,7 @@ fn test_allow_signing_renews_an_allowance_that_expires_within_an_hour() {
     );
 }
 
-/// The signer spends `amount` of `user`'s allowance from the backend's cycles-ledger account,
+/// The signer spends `amount` of `user`'s allowance from the backend's signer-payment subaccount,
 /// as it does to charge a signing fee.
 fn signer_spends(pic_setup: &PicBackend, user: &Principal, amount: u64) {
     use candid::{decode_one, encode_one};
@@ -905,10 +1202,7 @@ fn signer_spends(pic_setup: &PicBackend, user: &Principal, amount: u64) {
         },
         fee: None,
         spender_subaccount: Some(principal_to_subaccount(user)),
-        from: ClAccount {
-            owner: pic_setup.canister_id,
-            subaccount: None,
-        },
+        from: signer_payment_account(pic_setup.canister_id),
         memo: None,
         created_at_time: None,
         amount: Nat::from(amount),
