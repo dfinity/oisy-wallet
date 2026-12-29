@@ -1,5 +1,5 @@
 //! Code for interacting with the chain fusion signer.
-use std::{cell::RefCell, collections::BTreeSet};
+use std::{cell::RefCell, collections::BTreeSet, future::Future};
 
 use bitcoin::{Address, CompressedPublicKey, Network};
 use candid::{Nat, Principal};
@@ -184,6 +184,43 @@ impl AllowSigningSlot {
 impl Drop for AllowSigningSlot {
     fn drop(&mut self) {
         ALLOW_SIGNING_IN_FLIGHT.with(|in_flight| in_flight.borrow_mut().remove(&self.caller));
+    }
+}
+
+/// How waiting for another call's [`AllowSigningSlot`] ends when this call does not take it.
+pub enum AllowSigningWaitEnd {
+    /// The other call set an allowance that is high enough: this one.
+    AllowanceSet(Nat),
+    /// The other call still holds the slot after the last waiting read.
+    StillRunning,
+}
+
+/// Takes `caller`'s [`AllowSigningSlot`]. While another call of `caller` holds it, waits for that
+/// call by reading the allowance with `read_allowance`, at most
+/// [`MAX_ALLOW_SIGNING_WAITING_READS`] times: that call either sets a new allowance, which
+/// `read_allowance` returns, or finishes without one and frees the slot.
+///
+/// # Errors
+/// Returns how the wait ended when this call does not take the slot: see [`AllowSigningWaitEnd`].
+pub async fn wait_for_allow_signing_slot<Fut>(
+    caller: Principal,
+    mut read_allowance: impl FnMut() -> Fut,
+) -> Result<AllowSigningSlot, AllowSigningWaitEnd>
+where
+    Fut: Future<Output = Option<Nat>>,
+{
+    let mut waiting_reads = 0;
+    loop {
+        if let Some(slot) = AllowSigningSlot::take(caller) {
+            return Ok(slot);
+        }
+        if waiting_reads == MAX_ALLOW_SIGNING_WAITING_READS {
+            return Err(AllowSigningWaitEnd::StillRunning);
+        }
+        waiting_reads += 1;
+        if let Some(current) = read_allowance().await {
+            return Err(AllowSigningWaitEnd::AllowanceSet(current));
+        }
     }
 }
 
@@ -702,16 +739,20 @@ pub async fn top_up_cycles_ledger(request: TopUpCyclesLedgerRequest) -> TopUpCyc
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
+
     use bitcoin::{Address, CompressedPublicKey, Network};
     use candid::{Nat, Principal};
+    use futures::executor::block_on;
     use ic_ledger_types::{AccountIdentifier, DEFAULT_SUBACCOUNT};
     use pretty_assertions::assert_eq;
 
     use super::{
         cycles_to_send, derive_cfs_ecdsa_pubkey, derive_cfs_ed25519_pubkey,
         eth_address_from_ecdsa_pubkey, frozen_reserve_cycles, kept_reserve_cycles,
-        principal_to_account_identifier_hex, sol_address_from_ed25519_pubkey, AllowSigningSlot,
-        LEDGER_FEE, SCHEMA_BTC, SCHEMA_ETH,
+        principal_to_account_identifier_hex, sol_address_from_ed25519_pubkey,
+        wait_for_allow_signing_slot, AllowSigningSlot, AllowSigningWaitEnd, LEDGER_FEE,
+        MAX_ALLOW_SIGNING_WAITING_READS, SCHEMA_BTC, SCHEMA_ETH,
     };
 
     /// 1 trillion cycles (1T), the unit the examples are written in.
@@ -1029,5 +1070,20 @@ mod tests {
         drop(bob_slot);
         assert!(AllowSigningSlot::take(alice).is_some());
         assert!(AllowSigningSlot::take(bob).is_some());
+    }
+
+    #[test]
+    fn waiting_for_a_held_allow_signing_slot_stops_after_the_last_read() {
+        let caller = Principal::from_slice(&[3]);
+        let _held = AllowSigningSlot::take(caller).expect("a free slot is taken");
+        let reads = Cell::new(0);
+
+        let waited = block_on(wait_for_allow_signing_slot(caller, || {
+            reads.set(reads.get() + 1);
+            async { None }
+        }));
+
+        assert!(matches!(waited, Err(AllowSigningWaitEnd::StillRunning)));
+        assert_eq!(reads.get(), MAX_ALLOW_SIGNING_WAITING_READS);
     }
 }
