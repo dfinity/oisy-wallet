@@ -329,12 +329,15 @@ describe('AllowanceToasts', () => {
 		const toolsLink = replacePlaceholders(en.core.warning.oisy_allowance_tools_link, {
 			$url: '/tools/#usage-credits'
 		});
+		const urgentToolsLink = replacePlaceholders(en.core.warning.oisy_allowance_tools_link_urgent, {
+			$url: '/tools/#usage-credits'
+		});
 
 		beforeEach(() => {
 			vi.spyOn(ownCyclesEnv, 'OWN_CYCLES_ENABLED', 'get').mockReturnValue(true);
 		});
 
-		it('should end the allowance-issue toast with a link to the Usage credits card', async () => {
+		it('should end the allowance-issue toast by offering own cycles, with a link to the Usage credits card', async () => {
 			render(AllowanceToasts);
 
 			allowanceIssueStore.setRefused();
@@ -343,12 +346,12 @@ describe('AllowanceToasts', () => {
 
 			expect(toastsShowSpy).toHaveBeenCalledExactlyOnceWith({
 				...issueToast,
-				text: `${issueToast.text} ${toolsLink}`,
+				text: `${issueToast.text} ${urgentToolsLink}`,
 				renderAsHtml: true
 			});
 		});
 
-		it('should link to the card when own credits pay too', async () => {
+		it('should link to the spending limit on the card when own credits pay', async () => {
 			render(AllowanceToasts);
 
 			allowanceIssueStore.setRefused();
@@ -376,7 +379,7 @@ describe('AllowanceToasts', () => {
 				screensStore.set('md');
 			});
 
-			it('should end the short text with the link to the Usage credits card', async () => {
+			it('should end the short text by offering own cycles, with a link to the Usage credits card', async () => {
 				render(AllowanceToasts);
 
 				allowanceIssueStore.setRefused();
@@ -385,7 +388,7 @@ describe('AllowanceToasts', () => {
 
 				expect(toastsShowSpy).toHaveBeenCalledExactlyOnceWith({
 					...phoneIssueToast,
-					text: `${phoneIssueToast.text} ${toolsLink}`,
+					text: `${phoneIssueToast.text} ${urgentToolsLink}`,
 					renderAsHtml: true
 				});
 			});
@@ -399,9 +402,10 @@ describe('AllowanceToasts', () => {
 
 				expect(toastsShowSpy).toHaveBeenCalledExactlyOnceWith({
 					...phoneIssueToast,
-					text: replacePlaceholders(en.core.warning.oisy_allowance_used_up_own_cycles_short, {
-						$url: '/tools/#usage-credits'
-					}),
+					text: replacePlaceholders(
+						replaceOisyPlaceholders(en.core.warning.oisy_allowance_used_up_own_cycles_short),
+						{ $url: '/tools/#usage-credits' }
+					),
 					renderAsHtml: true
 				});
 			});
