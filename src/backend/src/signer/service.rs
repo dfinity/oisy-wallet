@@ -167,7 +167,7 @@ impl DefaultAccountMove {
     fn take() -> Option<Self> {
         DEFAULT_ACCOUNT_MOVE_IN_FLIGHT
             .with(|in_flight| !in_flight.replace(true))
-            .then_some(Self)
+            .then(|| Self)
     }
 }
 
@@ -1058,6 +1058,10 @@ mod tests {
         assert!(
             DefaultAccountMove::take().is_none(),
             "an overlapping top-up skips the move"
+        );
+        assert!(
+            DefaultAccountMove::take().is_none(),
+            "a refused take leaves the held move in place"
         );
 
         drop(first);
