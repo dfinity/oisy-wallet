@@ -177,7 +177,7 @@ impl AllowSigningSlot {
     pub fn take(caller: Principal) -> Option<Self> {
         ALLOW_SIGNING_IN_FLIGHT
             .with(|in_flight| in_flight.borrow_mut().insert(caller))
-            .then_some(Self { caller })
+            .then(|| Self { caller })
     }
 }
 
@@ -1011,6 +1011,10 @@ mod tests {
         assert!(
             AllowSigningSlot::take(alice).is_none(),
             "a second call of the same caller waits"
+        );
+        assert!(
+            AllowSigningSlot::take(alice).is_none(),
+            "a refused take leaves the held slot in place"
         );
         let bob_slot = AllowSigningSlot::take(bob).expect("another caller has its own slot");
 
