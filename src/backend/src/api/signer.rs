@@ -109,6 +109,26 @@ pub async fn allow_signing(request: Option<AllowSigningRequest>) -> AllowSigning
         )
         .map_err(|msg| AllowSigningError::InvalidDelegationChain { msg })?;
 
+        // A read made while waiting for the slot may predate the other call's approval, so the
+        // allowance is read again below once this call holds the slot.
+        let _slot =
+            match signer::wait_for_allow_signing_slot(principal, signer::has_sufficient_allowance)
+                .await
+            {
+                Ok(slot) => slot,
+                Err(signer::AllowSigningWaitEnd::AllowanceSet(current)) => {
+                    return Ok(AllowSigningResponse {
+                        status: AllowSigningStatus::Skipped,
+                        allowed_cycles: current,
+                    });
+                }
+                Err(signer::AllowSigningWaitEnd::StillRunning) => {
+                    return Err(AllowSigningError::Other(
+                        "Another allow_signing call of this caller is still running".to_string(),
+                    ));
+                }
+            };
+
         if let Some(current) = signer::has_sufficient_allowance().await {
             return Ok(AllowSigningResponse {
                 status: AllowSigningStatus::Skipped,

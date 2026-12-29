@@ -889,6 +889,132 @@ fn test_allow_signing_renews_an_allowance_that_expires_within_an_hour() {
     );
 }
 
+/// The signer spends `amount` of `user`'s allowance from the backend's cycles-ledger account,
+/// as it does to charge a signing fee.
+fn signer_spends(pic_setup: &PicBackend, user: &Principal, amount: u64) {
+    use candid::{decode_one, encode_one};
+    use ic_cycles_ledger_client::{Account as ClAccount, TransferFromArgs, TransferFromError};
+
+    let signer = Principal::from_text(crate::utils::mock::SIGNER_CANISTER_ID).expect("signer id");
+    let cycles_ledger_id =
+        Principal::from_text("um5iw-rqaaa-aaaaq-qaaba-cai").expect("cycles ledger id");
+    let args = TransferFromArgs {
+        to: ClAccount {
+            owner: signer,
+            subaccount: None,
+        },
+        fee: None,
+        spender_subaccount: Some(principal_to_subaccount(user)),
+        from: ClAccount {
+            owner: pic_setup.canister_id,
+            subaccount: None,
+        },
+        memo: None,
+        created_at_time: None,
+        amount: Nat::from(amount),
+    };
+    let reply = pic_setup
+        .pic
+        .update_call(
+            cycles_ledger_id,
+            signer,
+            "icrc2_transfer_from",
+            encode_one(args).unwrap(),
+        )
+        .expect("icrc2_transfer_from ingress");
+    let result: Result<Nat, TransferFromError> = decode_one(&reply).expect("decode result");
+    result.expect("the signer should be able to spend the allowance");
+}
+
+/// Two `allow_signing` calls of one caller that arrive together, one from each of two browser
+/// tabs, set the allowance once and use one of the caller's two daily approvals: the second call
+/// waits for the first and returns the allowance it set. Sequential calls go on as before: the
+/// next low allowance gets the second approval, and the one after that is refused.
+#[test]
+fn test_allow_signing_calls_that_arrive_together_use_one_daily_approval() {
+    use candid::{decode_one, encode_one};
+    use shared::types::pow::AllowSigningStatus;
+
+    let (pic_setup, ii) = setup_with_ii_and_cycles_ledger();
+    let (user_number, device_principal) = ii.register_identity(b"two-tabs-device");
+    // Each tab signs in with its own session key: the calls differ, the caller is the same.
+    let chains = [b"two-tabs-session-1", b"two-tabs-session-2"].map(|session_pubkey| {
+        ii.get_delegation_chain(
+            user_number,
+            device_principal,
+            session_pubkey,
+            "https://oisy.com",
+            None,
+        )
+    });
+    let caller = Principal::self_authenticating(&chains[0].public_key);
+    assert_eq!(
+        Principal::self_authenticating(&chains[1].public_key),
+        caller,
+        "both tabs call as one principal"
+    );
+    call_create_user_profile(&pic_setup, caller).expect("Failed to create user profile");
+    let allowance = Nat::from(1_000_000_000_000_u64);
+
+    let submitted: Vec<_> = chains
+        .iter()
+        .map(|chain| {
+            let request = Some(AllowSigningRequest {
+                ii_delegation_chain: Some(chain.clone()),
+            });
+            pic_setup
+                .pic
+                .submit_call(
+                    pic_setup.canister_id(),
+                    caller,
+                    "allow_signing",
+                    encode_one(request).unwrap(),
+                )
+                .expect("allow_signing should be accepted")
+        })
+        .collect();
+    let statuses: Vec<_> = submitted
+        .into_iter()
+        .map(|call| {
+            let reply = pic_setup
+                .pic
+                .await_call(call)
+                .expect("allow_signing should reach the handler");
+            let result: Result<AllowSigningResponse, AllowSigningError> =
+                decode_one(&reply).unwrap();
+            let response = result.expect("allow_signing should succeed in both tabs");
+            assert_eq!(
+                response.allowed_cycles, allowance,
+                "each tab learns the allowance that was set"
+            );
+            response.status
+        })
+        .collect();
+    // The calls run in either order.
+    assert!(
+        matches!(
+            statuses.as_slice(),
+            [AllowSigningStatus::Executed, AllowSigningStatus::Skipped]
+                | [AllowSigningStatus::Skipped, AllowSigningStatus::Executed]
+        ),
+        "one call sets the allowance and the other returns it; got {statuses:?}"
+    );
+
+    // Spending 600B leaves 399B (the ledger fee comes on top), below the 500B threshold.
+    signer_spends(&pic_setup, &caller, 600_000_000_000);
+    let second = call_allow_signing_with_delegation(&pic_setup, caller, Some(chains[0].clone()))
+        .expect("the second daily approval is still left");
+    assert_eq!(second.status, AllowSigningStatus::Executed);
+    assert_eq!(second.allowed_cycles, allowance);
+
+    signer_spends(&pic_setup, &caller, 600_000_000_000);
+    let third = call_allow_signing_with_delegation(&pic_setup, caller, Some(chains[0].clone()));
+    assert!(
+        matches!(third, Err(AllowSigningError::RateLimited(_))),
+        "both daily approvals are used; got {third:?}"
+    );
+}
+
 /// After the one-day window elapses, the same principal should be able to
 /// call `allow_signing` again without being rate-limited.
 #[test]

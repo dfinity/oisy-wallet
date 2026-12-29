@@ -109,11 +109,11 @@
 			"video_not_supported": "",
 			"oisy_allowance_used_up_title": "Problema temporaneo con la firma",
 			"oisy_allowance_used_up": "$oisy_short temporaneamente non può coprire i cicli necessari per firmare le transazioni, quindi la firma potrebbe non riuscire. Stiamo lavorando a una soluzione.",
-			"oisy_allowance_used_up_own_cycles": "$oisy_short temporaneamente non può coprire i cicli necessari per firmare le transazioni, quindi per ora li coprono i tuoi ICP Cycles. Stiamo lavorando a una soluzione.",
+			"oisy_allowance_used_up_own_cycles": "$oisy_short temporaneamente non può coprire i cicli necessari per firmare le transazioni, quindi per ora li coprono i tuoi crediti di utilizzo di riserva. Stiamo lavorando a una soluzione.",
 			"oisy_allowance_used_up_short": "$oisy_short temporaneamente non può coprire i costi della firma, quindi la firma potrebbe non riuscire. Stiamo lavorando a una soluzione.",
-			"oisy_allowance_used_up_own_cycles_short": "$oisy_short temporaneamente non può coprire i costi della firma, quindi per ora li coprono <a href=\"$url\">i tuoi ICP Cycles</a>.",
-			"oisy_allowance_tools_link": "Gestisci il tuo limite di spesa in&nbsp;<a href=\"$url\">Strumenti</a>.",
-			"oisy_allowance_tools_link_urgent": "Per le transazioni urgenti, puoi coprire i costi della firma con i tuoi ICP Cycles in&nbsp;<a href=\"$url\">Strumenti</a>.",
+			"oisy_allowance_used_up_own_cycles_short": "$oisy_short temporaneamente non può coprire i costi della firma, quindi per ora li coprono <a href=\"$url\">i tuoi crediti di utilizzo di riserva</a>.",
+			"oisy_allowance_tools_link": "Gestisci i tuoi crediti di utilizzo di riserva in&nbsp;<a href=\"$url\">Strumenti</a>.",
+			"oisy_allowance_tools_link_urgent": "Per le transazioni urgenti, puoi aggiungere crediti di utilizzo di riserva in&nbsp;<a href=\"$url\">Strumenti</a>.",
 			"oisy_allowance_exceeded": "Questa transazione richiede più cicli per la firma di quanti ne copra $oisy_short."
 		},
 		"error": {
@@ -1007,24 +1007,24 @@
 	"usage_credits": {
 		"text": {
 			"title": "Crediti di utilizzo",
-			"description": "$oisy_short di solito copre i cicli necessari per la firma. Quando questo è limitato, subentrano i tuoi ICP Cycles, fino al limite di spesa che imposti qui.",
-			"own_credits": "Limite di spesa",
+			"description": "$oisy_short di solito copre i cicli necessari per la firma. Quando questo è limitato, subentrano i tuoi crediti di utilizzo di riserva.",
+			"own_credits": "Crediti di utilizzo di riserva",
 			"balance": "Saldo ICP Cycles",
-			"add_more": "Imposta limite di spesa",
+			"add_more": "Aggiungi o preleva",
 			"get_cycles": "Ottieni ICP Cycles",
-			"add_title": "Imposta il tuo limite di spesa",
-			"add_description": "La firma può addebitare fino a questo importo sui tuoi ICP Cycles. Restano nel tuo saldo.",
-			"own_credits_after": "Rimanente",
-			"added": "Il tuo limite di spesa è impostato a $amount $token.",
+			"add_title": "Aggiungi o preleva",
+			"add_description": "Imposta quanti dei tuoi ICP Cycles tenere come crediti di utilizzo di riserva. La differenza si sposta tra il tuo saldo ICP Cycles e la riserva.",
+			"own_credits_after": "Riserva attuale",
+			"added": "I tuoi crediti di utilizzo di riserva ora sono $amount $token.",
 			"free_signatures": "Firme gratuite rimanenti",
 			"signatures_one": "~1 firma",
 			"signatures_other": "~$count firme",
-			"new_limit": "Nuovo limite di spesa",
-			"set": "Imposta"
+			"new_limit": "Nuova riserva",
+			"set": "Conferma"
 		},
 		"error": {
 			"load": "Impossibile caricare i tuoi crediti di utilizzo.",
-			"add": "Impossibile impostare il limite di spesa. Riprova."
+			"add": "Impossibile modificare i tuoi crediti di utilizzo di riserva. Riprova."
 		}
 	},
 	"shortcuts": {
