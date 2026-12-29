@@ -109,11 +109,11 @@
 			"video_not_supported": "Váš prohlížeč nepodporuje přehrávání videa.",
 			"oisy_allowance_used_up_title": "Dočasný problém s podepisováním",
 			"oisy_allowance_used_up": "$oisy_short dočasně nemůže pokrýt cykly potřebné k podepisování transakcí, takže podepisování může selhat. Pracujeme na řešení.",
-			"oisy_allowance_used_up_own_cycles": "$oisy_short dočasně nemůže pokrýt cykly potřebné k podepisování transakcí, takže je zatím pokrývají vaše vlastní ICP Cycles. Pracujeme na řešení.",
+			"oisy_allowance_used_up_own_cycles": "$oisy_short dočasně nemůže pokrýt cykly potřebné k podepisování transakcí, takže je zatím pokrývají vaše rezervní kredity za používání. Pracujeme na řešení.",
 			"oisy_allowance_used_up_short": "$oisy_short dočasně nemůže pokrýt náklady na podepisování, takže podepisování může selhat. Pracujeme na řešení.",
-			"oisy_allowance_used_up_own_cycles_short": "$oisy_short dočasně nemůže pokrýt náklady na podepisování, takže je zatím pokrývají <a href=\"$url\">vaše vlastní ICP Cycles</a>.",
-			"oisy_allowance_tools_link": "Svůj limit výdajů spravujte v sekci&nbsp;<a href=\"$url\">Nástroje</a>.",
-			"oisy_allowance_tools_link_urgent": "Pro naléhavé transakce můžete náklady na podepisování pokrýt vlastními ICP Cycles v sekci&nbsp;<a href=\"$url\">Nástroje</a>.",
+			"oisy_allowance_used_up_own_cycles_short": "$oisy_short dočasně nemůže pokrýt náklady na podepisování, takže je zatím pokrývají <a href=\"$url\">vaše rezervní kredity za používání</a>.",
+			"oisy_allowance_tools_link": "Své rezervní kredity za používání spravujte v sekci&nbsp;<a href=\"$url\">Nástroje</a>.",
+			"oisy_allowance_tools_link_urgent": "Pro naléhavé transakce můžete přidat rezervní kredity za používání v sekci&nbsp;<a href=\"$url\">Nástroje</a>.",
 			"oisy_allowance_exceeded": "Tato transakce potřebuje k podepsání víc cyklů, než $oisy_short pokrývá."
 		},
 		"error": {
@@ -1007,24 +1007,24 @@
 	"usage_credits": {
 		"text": {
 			"title": "Kredity za používání",
-			"description": "$oisy_short běžně pokrývá cykly potřebné k podepisování. Když je to omezené, nastoupí vaše vlastní ICP Cycles, až do limitu výdajů, který zde nastavíte.",
-			"own_credits": "Limit výdajů",
+			"description": "$oisy_short běžně pokrývá cykly potřebné k podepisování. Když je to omezené, nastoupí vaše rezervní kredity za používání.",
+			"own_credits": "Rezervní kredity za používání",
 			"balance": "Zůstatek ICP Cycles",
-			"add_more": "Nastavit limit výdajů",
+			"add_more": "Přidat nebo vybrat",
 			"get_cycles": "Získat ICP Cycles",
-			"add_title": "Nastavte limit výdajů",
-			"add_description": "Podepisování může z vašich ICP Cycles strhnout nejvýše tuto částku. Zůstávají na vašem zůstatku.",
-			"own_credits_after": "Zbývá",
-			"added": "Váš limit výdajů je nastaven na $amount $token.",
+			"add_title": "Přidat nebo vybrat",
+			"add_description": "Nastavte, kolik svých ICP Cycles chcete držet jako rezervní kredity za používání. Rozdíl se přesune mezi vaším zůstatkem ICP Cycles a rezervou.",
+			"own_credits_after": "Aktuální rezerva",
+			"added": "Vaše rezervní kredity za používání nyní činí $amount $token.",
 			"free_signatures": "Zbývající bezplatné podpisy",
 			"signatures_one": "~1 podpis",
 			"signatures_other": "Počet podpisů: ~$count",
-			"new_limit": "Nový limit výdajů",
-			"set": "Nastavit"
+			"new_limit": "Nová rezerva",
+			"set": "Potvrdit"
 		},
 		"error": {
 			"load": "Kredity za používání se nepodařilo načíst.",
-			"add": "Limit výdajů se nepodařilo nastavit. Zkuste to prosím znovu."
+			"add": "Rezervní kredity za používání se nepodařilo změnit. Zkuste to prosím znovu."
 		}
 	},
 	"shortcuts": {

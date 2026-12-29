@@ -109,11 +109,11 @@
 			"video_not_supported": "",
 			"oisy_allowance_used_up_title": "Vorübergehendes Problem beim Signieren",
 			"oisy_allowance_used_up": "$oisy_short kann die zum Signieren von Transaktionen nötigen Cycles vorübergehend nicht abdecken, daher kann das Signieren fehlschlagen. Wir arbeiten an einer Lösung.",
-			"oisy_allowance_used_up_own_cycles": "$oisy_short kann die zum Signieren von Transaktionen nötigen Cycles vorübergehend nicht abdecken, daher übernehmen das vorerst deine eigenen ICP Cycles. Wir arbeiten an einer Lösung.",
+			"oisy_allowance_used_up_own_cycles": "$oisy_short kann die zum Signieren von Transaktionen nötigen Cycles vorübergehend nicht abdecken, daher übernimmt das vorerst dein Reserve-Nutzungsguthaben. Wir arbeiten an einer Lösung.",
 			"oisy_allowance_used_up_short": "$oisy_short kann das Signieren vorübergehend nicht abdecken, daher kann es fehlschlagen. Wir arbeiten an einer Lösung.",
-			"oisy_allowance_used_up_own_cycles_short": "$oisy_short kann das Signieren vorübergehend nicht abdecken, daher übernehmen das vorerst <a href=\"$url\">deine eigenen ICP Cycles</a>.",
-			"oisy_allowance_tools_link": "Verwalte dein Ausgabelimit unter&nbsp;<a href=\"$url\">Werkzeuge</a>.",
-			"oisy_allowance_tools_link_urgent": "Für dringende Transaktionen kannst du das Signieren unter&nbsp;<a href=\"$url\">Werkzeuge</a> mit deinen eigenen ICP Cycles abdecken.",
+			"oisy_allowance_used_up_own_cycles_short": "$oisy_short kann das Signieren vorübergehend nicht abdecken, daher übernimmt das vorerst <a href=\"$url\">dein Reserve-Nutzungsguthaben</a>.",
+			"oisy_allowance_tools_link": "Verwalte dein Reserve-Nutzungsguthaben unter&nbsp;<a href=\"$url\">Werkzeuge</a>.",
+			"oisy_allowance_tools_link_urgent": "Für dringende Transaktionen kannst du unter&nbsp;<a href=\"$url\">Werkzeuge</a> Reserve-Nutzungsguthaben hinzufügen.",
 			"oisy_allowance_exceeded": "Diese Transaktion braucht zum Signieren mehr Cycles, als $oisy_short abdeckt."
 		},
 		"error": {
@@ -1007,24 +1007,24 @@
 	"usage_credits": {
 		"text": {
 			"title": "Nutzungsguthaben",
-			"description": "$oisy_short deckt die zum Signieren nötigen Cycles normalerweise ab. Wenn das eingeschränkt ist, springen deine eigenen ICP Cycles ein, bis zu dem Ausgabelimit, das du hier festlegst.",
-			"own_credits": "Ausgabelimit",
+			"description": "$oisy_short deckt die zum Signieren nötigen Cycles normalerweise ab. Wenn das eingeschränkt ist, springt dein Reserve-Nutzungsguthaben ein.",
+			"own_credits": "Reserve-Nutzungsguthaben",
 			"balance": "ICP Cycles-Guthaben",
-			"add_more": "Ausgabelimit festlegen",
+			"add_more": "Hinzufügen oder abheben",
 			"get_cycles": "ICP Cycles holen",
-			"add_title": "Ausgabelimit festlegen",
-			"add_description": "Das Signieren kann bis zu diesem Betrag von deinen ICP Cycles abbuchen. Sie bleiben in deinem Guthaben.",
-			"own_credits_after": "Verbleibend",
-			"added": "Dein Ausgabelimit ist auf $amount $token festgelegt.",
+			"add_title": "Hinzufügen oder abheben",
+			"add_description": "Lege fest, wie viele deiner ICP Cycles du als Reserve-Nutzungsguthaben behalten möchtest. Die Differenz wird zwischen deinem ICP Cycles-Guthaben und der Reserve verschoben.",
+			"own_credits_after": "Aktuelle Reserve",
+			"added": "Dein Reserve-Nutzungsguthaben beträgt jetzt $amount $token.",
 			"free_signatures": "Verbleibende Gratis-Signaturen",
 			"signatures_one": "~1 Signatur",
 			"signatures_other": "~$count Signaturen",
-			"new_limit": "Neues Ausgabelimit",
-			"set": "Festlegen"
+			"new_limit": "Neue Reserve",
+			"set": "Bestätigen"
 		},
 		"error": {
 			"load": "Dein Nutzungsguthaben konnte nicht geladen werden.",
-			"add": "Ausgabelimit konnte nicht festgelegt werden. Bitte versuche es erneut."
+			"add": "Dein Reserve-Nutzungsguthaben konnte nicht geändert werden. Bitte versuche es erneut."
 		}
 	},
 	"shortcuts": {
