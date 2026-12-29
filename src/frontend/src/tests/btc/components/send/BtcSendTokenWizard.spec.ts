@@ -28,13 +28,12 @@ import { mockBtcAddress, mockUtxo, mockUtxosFee } from '$tests/mocks/btc.mock';
 import en from '$tests/mocks/i18n.mock';
 import { mockIdentity, mockPrincipal } from '$tests/mocks/identity.mock';
 import { mockPage } from '$tests/mocks/page.store.mock';
-import { btcSendViaBackend } from '$tests/utils/btc-env.test-utils';
 import { mockContextMap } from '$tests/utils/context.test-utils';
 import { mockUtxosFeeContextEntry } from '$tests/utils/fee.context.test-utils';
 import { mockSendContextEntry } from '$tests/utils/send.context.test-utils';
 import { assertNonNullish, toNullable } from '@dfinity/utils';
 import { fireEvent, render, waitFor } from '@testing-library/svelte';
-import { readable } from 'svelte/store';
+import { get, readable } from 'svelte/store';
 
 describe('BtcSendTokenWizard', () => {
 	const sendAmount = 0.001;
@@ -269,9 +268,21 @@ describe('BtcSendTokenWizard', () => {
 			expect(onClose).not.toHaveBeenCalled();
 		});
 
-		// Only on the backend path: a `btc_caller_send` can cost more than any renewed approval.
-		it('should go back to the form, saying to sign in again, after a spent signing approval', async () => {
-			btcSendViaBackend.enabled = true;
+		it('should go back to the form with its own message for any other failure', async () => {
+			const err = new BtcBroadcastTransactionCanisterError({ FeeTooLow: null }, 'fee');
+
+			const toastsErrorSpy = await sendAndFail(err);
+
+			expect(toastsErrorSpy).toHaveBeenCalledExactlyOnceWith({
+				msg: { text: en.send.error.unexpected },
+				err
+			});
+			expect(onBack).toHaveBeenCalledOnce();
+			expect(onClose).not.toHaveBeenCalled();
+		});
+
+		it('should go back to the form with the usage-credits text after an insufficient allowance', async () => {
+			toastsStore.toastsStore.reset();
 
 			const err = new SignerCanisterPaymentError({
 				LedgerWithdrawFromError: {
@@ -283,21 +294,12 @@ describe('BtcSendTokenWizard', () => {
 			const toastsErrorSpy = await sendAndFail(err);
 
 			expect(toastsErrorSpy).toHaveBeenCalledExactlyOnceWith({
-				msg: { text: en.send.error.btc_signing_allowance_spent }
-			});
-			expect(onBack).toHaveBeenCalledOnce();
-			expect(onClose).not.toHaveBeenCalled();
-		});
-
-		it('should go back to the form with its own message for any other failure', async () => {
-			const err = new BtcBroadcastTransactionCanisterError({ FeeTooLow: null }, 'fee');
-
-			const toastsErrorSpy = await sendAndFail(err);
-
-			expect(toastsErrorSpy).toHaveBeenCalledExactlyOnceWith({
 				msg: { text: en.send.error.unexpected },
 				err
 			});
+			expect(get(toastsStore.toastsStore).map(({ text }) => text)).toEqual([
+				en.core.error.usage_credits_insufficient
+			]);
 			expect(onBack).toHaveBeenCalledOnce();
 			expect(onClose).not.toHaveBeenCalled();
 		});

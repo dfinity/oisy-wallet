@@ -20,14 +20,11 @@ import { calculateFeeSatoshis, extractUtxoOutpoints } from '$btc/utils/btc-utxos
 import type { SendBtcResponse, SignBtcResponse } from '$declarations/signer/signer.did';
 import { BTC_SEND_VIA_BACKEND_ENABLED } from '$env/btc.env';
 import { getPendingTransactionUtxoOutpoints, txidStringToUint8Array } from '$icp/utils/btc.utils';
-import {
-	addPendingBtcTransaction,
-	allowSigning,
-	broadcastBtcTransaction
-} from '$lib/api/backend.api';
+import { addPendingBtcTransaction, broadcastBtcTransaction } from '$lib/api/backend.api';
 import { sendBtc as sendBtcApi, signBtc as signBtcApi } from '$lib/api/signer.api';
 import { BtcBroadcastTransactionCanisterError } from '$lib/canisters/errors';
 import { ZERO } from '$lib/constants/app.constants';
+import { requestAllowanceBeforeBtcSigning } from '$lib/services/allowance-request.services';
 import { i18n } from '$lib/stores/i18n.store';
 import { toastsError } from '$lib/stores/toasts.store';
 import type { Amount } from '$lib/types/send';
@@ -294,14 +291,9 @@ export const validateBtcSend = async ({
 // The signer charges a BTC signature to the approval the backend grants at sign-in, which balance polls
 // and other signatures spend in the meantime. `allow_signing` approves afresh only below its
 // threshold, which signing `BTC_SEND_MAX_INPUTS` inputs always fits in.
-const renewSigningAllowance = async (identity: Identity): Promise<void> => {
-	try {
-		await allowSigning({ identity, iiDelegationChain: extractIIDelegationChain(identity) });
-	} catch (err: unknown) {
-		// The signing still runs: the signer's payment check decides whether what is left covers it.
-		consoleError(err);
-	}
-};
+// The AR goes through the allowance request service, so it is counted like any other.
+const renewSigningAllowance = (identity: Identity): Promise<void> =>
+	requestAllowanceBeforeBtcSigning(identity);
 
 export const signBtc = async ({
 	utxosFee,
