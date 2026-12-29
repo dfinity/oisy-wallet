@@ -109,11 +109,11 @@
 			"video_not_supported": "你的浏览器不支持视频播放。",
 			"oisy_allowance_used_up_title": "签名暂时出现问题",
 			"oisy_allowance_used_up": "$oisy_short 暂时无法承担签署交易所需的 Cycles，签名可能失败。我们正在努力解决。",
-			"oisy_allowance_used_up_own_cycles": "$oisy_short 暂时无法承担签署交易所需的 Cycles，目前由你自己的 ICP Cycles 承担。我们正在努力解决。",
+			"oisy_allowance_used_up_own_cycles": "$oisy_short 暂时无法承担签署交易所需的 Cycles，目前由你的储备使用额度承担。我们正在努力解决。",
 			"oisy_allowance_used_up_short": "$oisy_short 暂时无法承担签名所需的 Cycles，签名可能失败。我们正在努力解决。",
-			"oisy_allowance_used_up_own_cycles_short": "$oisy_short 暂时无法承担签名所需的 Cycles，目前由<a href=\"$url\">你自己的 ICP Cycles</a> 承担。",
-			"oisy_allowance_tools_link": "在<a href=\"$url\">工具</a>中管理你的支出上限。",
-			"oisy_allowance_tools_link_urgent": "对于紧急交易，你可以在<a href=\"$url\">工具</a>中改用你自己的 ICP Cycles 来签名。",
+			"oisy_allowance_used_up_own_cycles_short": "$oisy_short 暂时无法承担签名所需的 Cycles，目前由<a href=\"$url\">你的储备使用额度</a>承担。",
+			"oisy_allowance_tools_link": "在<a href=\"$url\">工具</a>中管理你的储备使用额度。",
+			"oisy_allowance_tools_link_urgent": "对于紧急交易，你可以在<a href=\"$url\">工具</a>中添加储备使用额度。",
 			"oisy_allowance_exceeded": "此交易签名所需的 Cycles 超出了 $oisy_short 承担的额度。"
 		},
 		"error": {
@@ -1007,24 +1007,24 @@
 	"usage_credits": {
 		"text": {
 			"title": "使用额度",
-			"description": "$oisy_short 通常会承担签名所需的 Cycles。当此受到限制时，将改用你自己的 ICP Cycles，以你在此设置的支出上限为限。",
-			"own_credits": "支出上限",
+			"description": "$oisy_short 通常会承担签名所需的 Cycles。当此受到限制时，将改用你的储备使用额度。",
+			"own_credits": "储备使用额度",
 			"balance": "ICP Cycles 余额",
-			"add_more": "设置支出上限",
+			"add_more": "添加或提取",
 			"get_cycles": "获取 ICP Cycles",
-			"add_title": "设置你的支出上限",
-			"add_description": "签名最多可从你的 ICP Cycles 中扣除此金额。它们仍保留在你的余额中。",
-			"own_credits_after": "剩余",
-			"added": "你的支出上限已设置为 $amount $token。",
+			"add_title": "添加或提取",
+			"add_description": "设置要将多少 ICP Cycles 保留为储备使用额度。差额会在你的 ICP Cycles 余额和储备之间转移。",
+			"own_credits_after": "当前储备",
+			"added": "你的储备使用额度现在为 $amount $token。",
 			"free_signatures": "剩余免费签名",
 			"signatures_one": "~1 次签名",
 			"signatures_other": "~$count 次签名",
-			"new_limit": "新支出上限",
-			"set": "设置"
+			"new_limit": "新储备",
+			"set": "确认"
 		},
 		"error": {
 			"load": "无法加载你的使用额度。",
-			"add": "无法设置你的支出上限。请重试。"
+			"add": "无法更改你的储备使用额度。请重试。"
 		}
 	},
 	"shortcuts": {
