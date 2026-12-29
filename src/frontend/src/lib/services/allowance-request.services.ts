@@ -1,5 +1,9 @@
 import { allowSigning } from '$lib/api/backend.api';
 import { ALLOWANCE_REQUEST_COOLDOWN_MILLIS } from '$lib/constants/app.constants';
+import {
+	type AllowanceRequestTrigger,
+	trackOisyAllowanceRequest
+} from '$lib/services/allowance-analytics.services';
 import { trackRateLimited } from '$lib/services/analytics.services';
 import { allowanceIssueStore } from '$lib/stores/allowance-issue.store';
 import { allowanceToastStore } from '$lib/stores/allowance-toast.store';
@@ -20,7 +24,7 @@ const inCooldown = (): boolean => {
 	);
 };
 
-const sendAllowanceRequest = async (identity: NullishIdentity): Promise<AllowanceRequestAnswer> => {
+const askForAllowance = async (identity: NullishIdentity): Promise<AllowanceRequestAnswer> => {
 	try {
 		const { response, rateLimitInfo } = await allowSigning({
 			identity,
@@ -52,16 +56,39 @@ const sendAllowanceRequest = async (identity: NullishIdentity): Promise<Allowanc
 };
 
 /**
- * Sends an allowance request (AR), or joins the one in flight, the AR at load included. A granted
- * or skipped answer clears the allowance issue. A refused one sets it only if a charged call (CC)
- * that failed with an insufficient allowance joined: a refused AR at load alone stays silent, since
- * the user may still have enough OISY allowance left.
+ * Sends one allowance request (AR) and counts it, with what triggered it. It sets no state:
+ * `shareAllowanceRequest` handles the allowance issue.
+ *
+ * It never throws: a request that fails counts as refused.
+ */
+const sendAllowanceRequest = async ({
+	identity,
+	trigger
+}: {
+	identity: NullishIdentity;
+	trigger: AllowanceRequestTrigger;
+}): Promise<AllowanceRequestAnswer> => {
+	const result = await askForAllowance(identity);
+
+	trackOisyAllowanceRequest({ trigger, answer: result.answer });
+
+	return result;
+};
+
+/**
+ * Sends an allowance request (AR), or joins the one in flight, the AR at load included. The AR is
+ * counted with the trigger of the caller that sent it. A granted or skipped answer clears the
+ * allowance issue. A refused one sets it only if a charged call (CC) that failed with an insufficient
+ * allowance joined: a refused AR at load alone stays silent, since the user may still have enough
+ * OISY allowance left.
  */
 const shareAllowanceRequest = ({
 	identity,
+	trigger,
 	afterInsufficientAllowance = false
 }: {
 	identity: NullishIdentity;
+	trigger: AllowanceRequestTrigger;
 	afterInsufficientAllowance?: boolean;
 }): Promise<AllowanceRequestAnswer> => {
 	// The cooldown blocks new requests, not joins to one that is already in flight.
@@ -71,7 +98,7 @@ const shareAllowanceRequest = ({
 
 	joinedAfterInsufficientAllowance ||= afterInsufficientAllowance;
 
-	pendingRequest ??= sendAllowanceRequest(identity).then((result) => {
+	pendingRequest ??= sendAllowanceRequest({ identity, trigger }).then((result) => {
 		const shouldSetIssue = joinedAfterInsufficientAllowance;
 		pendingRequest = undefined;
 		joinedAfterInsufficientAllowance = false;
@@ -99,7 +126,11 @@ const shareAllowanceRequest = ({
  * It never throws: a request that fails counts as refused.
  */
 export const requestAllowance = (identity: NullishIdentity): Promise<AllowanceRequestAnswer> =>
-	shareAllowanceRequest({ identity, afterInsufficientAllowance: true });
+	shareAllowanceRequest({
+		identity,
+		trigger: 'insufficient_allowance',
+		afterInsufficientAllowance: true
+	});
 
 /**
  * Sends the AR at load, or joins the one in flight, and none during the AR cooldown. A granted or
@@ -109,7 +140,20 @@ export const requestAllowance = (identity: NullishIdentity): Promise<AllowanceRe
  * It never throws: a request that fails counts as refused.
  */
 export const requestAllowanceAtLoad = async (identity: NullishIdentity): Promise<void> => {
-	await shareAllowanceRequest({ identity });
+	await shareAllowanceRequest({ identity, trigger: 'load' });
+};
+
+/**
+ * Sends the AR a BTC send makes before it signs, or joins the one in flight, so the two can't both
+ * be granted. As at load, a granted or skipped answer clears the allowance issue and a refused one is
+ * silent: the signer's payment check still decides whether what is left covers the signature.
+ *
+ * It never throws: a request that fails counts as refused.
+ */
+export const requestAllowanceBeforeBtcSigning = async (
+	identity: NullishIdentity
+): Promise<void> => {
+	await shareAllowanceRequest({ identity, trigger: 'btc_signing' });
 };
 
 /**

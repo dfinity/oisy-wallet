@@ -1,10 +1,12 @@
 import * as api from '$lib/api/backend.api';
 import { ALLOWANCE_REQUEST_COOLDOWN_MILLIS, ZERO } from '$lib/constants/app.constants';
+import { trackOisyAllowanceRequest } from '$lib/services/allowance-analytics.services';
 import {
 	reportOisyCyclesShort,
 	requestAllowance,
 	requestAllowanceAfterInsufficientAllowance,
-	requestAllowanceAtLoad
+	requestAllowanceAtLoad,
+	requestAllowanceBeforeBtcSigning
 } from '$lib/services/allowance-request.services';
 import { trackRateLimited } from '$lib/services/analytics.services';
 import { allowanceIssueStore } from '$lib/stores/allowance-issue.store';
@@ -13,6 +15,10 @@ import type { AllowSigningOutcome } from '$lib/types/api';
 import { mockIdentity } from '$tests/mocks/identity.mock';
 import { get } from 'svelte/store';
 import type { MockInstance } from 'vitest';
+
+vi.mock('$lib/services/allowance-analytics.services', () => ({
+	trackOisyAllowanceRequest: vi.fn()
+}));
 
 vi.mock('$lib/services/analytics.services', () => ({
 	trackEvent: vi.fn(),
@@ -161,6 +167,72 @@ describe('allowance-request.services', () => {
 			await requestAllowance(mockIdentity);
 
 			expect(spy).toHaveBeenCalledTimes(2);
+		});
+	});
+
+	describe('the allowance request event', () => {
+		it('should count a request after an insufficient allowance with its answer', async () => {
+			vi.spyOn(api, 'allowSigning').mockResolvedValueOnce(grantedOutcome);
+
+			await requestAllowance(mockIdentity);
+
+			expect(trackOisyAllowanceRequest).toHaveBeenCalledExactlyOnceWith({
+				trigger: 'insufficient_allowance',
+				answer: 'granted'
+			});
+		});
+
+		it('should count a refused request once, after the rate limit event', async () => {
+			vi.spyOn(api, 'allowSigning').mockResolvedValueOnce(rateLimitedOutcome);
+
+			await requestAllowance(mockIdentity);
+
+			expect(trackOisyAllowanceRequest).toHaveBeenCalledExactlyOnceWith({
+				trigger: 'insufficient_allowance',
+				answer: 'refused'
+			});
+			expect(vi.mocked(trackRateLimited).mock.invocationCallOrder[0]).toBeLessThan(
+				vi.mocked(trackOisyAllowanceRequest).mock.invocationCallOrder[0]
+			);
+		});
+
+		it('should count one request for callers that share it', async () => {
+			vi.spyOn(api, 'allowSigning').mockResolvedValueOnce(grantedOutcome);
+
+			await Promise.all([requestAllowance(mockIdentity), requestAllowance(mockIdentity)]);
+
+			expect(trackOisyAllowanceRequest).toHaveBeenCalledOnce();
+		});
+
+		it('should count nothing during the cooldown, when no request is sent', async () => {
+			vi.spyOn(api, 'allowSigning').mockResolvedValueOnce(rateLimitedOutcome);
+
+			await requestAllowance(mockIdentity);
+			await requestAllowance(mockIdentity);
+
+			expect(trackOisyAllowanceRequest).toHaveBeenCalledOnce();
+		});
+
+		it('should count a request at load with its trigger', async () => {
+			vi.spyOn(api, 'allowSigning').mockResolvedValueOnce(rateLimitedOutcome);
+
+			await requestAllowanceAtLoad(mockIdentity);
+
+			expect(trackOisyAllowanceRequest).toHaveBeenCalledExactlyOnceWith({
+				trigger: 'load',
+				answer: 'refused'
+			});
+		});
+
+		it('should count a request before a BTC signature with its trigger', async () => {
+			vi.spyOn(api, 'allowSigning').mockResolvedValueOnce(grantedOutcome);
+
+			await requestAllowanceBeforeBtcSigning(mockIdentity);
+
+			expect(trackOisyAllowanceRequest).toHaveBeenCalledExactlyOnceWith({
+				trigger: 'btc_signing',
+				answer: 'granted'
+			});
 		});
 	});
 
@@ -397,6 +469,47 @@ describe('allowance-request.services', () => {
 			expect(get(allowanceIssueStore)).toEqual({ refusedAt: performance.now() });
 			expect(toastSpy).toHaveBeenCalledExactlyOnceWith({ toast: 'issue' });
 			expect(spy).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('requestAllowanceBeforeBtcSigning', () => {
+		it('should clear the allowance issue when granted', async () => {
+			allowanceIssueStore.setRefused();
+			vi.advanceTimersByTime(ALLOWANCE_REQUEST_COOLDOWN_MILLIS);
+			vi.spyOn(api, 'allowSigning').mockResolvedValueOnce(grantedOutcome);
+
+			await requestAllowanceBeforeBtcSigning(mockIdentity);
+
+			expect(get(allowanceIssueStore)).toBeUndefined();
+		});
+
+		it('should set no allowance issue, and count the rate limit, when refused', async () => {
+			vi.spyOn(api, 'allowSigning').mockResolvedValueOnce(rateLimitedOutcome);
+
+			await requestAllowanceBeforeBtcSigning(mockIdentity);
+
+			expect(get(allowanceIssueStore)).toBeUndefined();
+			expect(trackRateLimited).toHaveBeenCalledExactlyOnceWith(rateLimitedOutcome.rateLimitInfo);
+		});
+
+		it('should not throw when the request fails', async () => {
+			vi.spyOn(api, 'allowSigning').mockRejectedValueOnce(new Error('test'));
+
+			await expect(requestAllowanceBeforeBtcSigning(mockIdentity)).resolves.toBeUndefined();
+		});
+
+		it('should join the request in flight instead of sending a second one', async () => {
+			const pending = Promise.withResolvers<AllowSigningOutcome>();
+			const spy = vi.spyOn(api, 'allowSigning').mockReturnValueOnce(pending.promise);
+
+			const atLoad = requestAllowanceAtLoad(mockIdentity);
+			const beforeSigning = requestAllowanceBeforeBtcSigning(mockIdentity);
+
+			pending.resolve(grantedOutcome);
+
+			await Promise.all([atLoad, beforeSigning]);
+
+			expect(spy).toHaveBeenCalledOnce();
 		});
 	});
 });
