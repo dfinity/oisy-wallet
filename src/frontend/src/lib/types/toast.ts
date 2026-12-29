@@ -13,10 +13,12 @@ export interface ToastMsgUI {
 	spinner?: boolean;
 	duration?: number;
 	position?: ToastPosition;
-	overflow?: 'scroll' | 'truncate' | 'clamp';
+	overflow?: 'scroll' | 'truncate' | 'clamp' | 'visible';
 	icon?: Component;
 	theme?: ToastTheme;
 	renderAsHtml?: boolean;
+	// A "Learn more" style link after the text, like the app's other links to its docs.
+	link?: { href: string; label: string };
 }
 
 // The shape callers pass to `toastsShow` / `toastsError` — the store assigns the `id`.
