@@ -1,10 +1,11 @@
+import * as ownCyclesEnv from '$env/own-cycles.env';
 import AllowanceToasts from '$lib/components/core/AllowanceToasts.svelte';
 import IconFuelPump from '$lib/components/icons/IconFuelPump.svelte';
-import { OISY_DOCS_URL } from '$lib/constants/oisy.constants';
+import { OISY_USAGE_CREDITS_DOCS_URL } from '$lib/constants/oisy.constants';
 import { allowanceIssueStore } from '$lib/stores/allowance-issue.store';
 import { allowanceToastStore } from '$lib/stores/allowance-toast.store';
 import * as toasts from '$lib/stores/toasts.store';
-import { replaceOisyPlaceholders } from '$lib/utils/i18n.utils';
+import { replaceOisyPlaceholders, replacePlaceholders } from '$lib/utils/i18n.utils';
 import en from '$tests/mocks/i18n.mock';
 import { render } from '@testing-library/svelte';
 import { tick } from 'svelte';
@@ -18,7 +19,7 @@ describe('AllowanceToasts', () => {
 		icon: IconFuelPump,
 		title: replaceOisyPlaceholders(en.core.warning.oisy_allowance_used_up_title),
 		text: replaceOisyPlaceholders(en.core.warning.oisy_allowance_used_up),
-		link: { href: OISY_DOCS_URL, label: en.core.text.learn_more }
+		link: { href: OISY_USAGE_CREDITS_DOCS_URL, label: en.core.text.learn_more }
 	};
 
 	const exceededToast = {
@@ -38,6 +39,9 @@ describe('AllowanceToasts', () => {
 
 		toastsShowSpy = vi.spyOn(toasts, 'toastsShow');
 		hideSpy = vi.spyOn(toasts.toastsStore, 'hide');
+
+		// The flag follows the network the tests are built for, so the tests set it.
+		vi.spyOn(ownCyclesEnv, 'OWN_CYCLES_ENABLED', 'get').mockReturnValue(false);
 	});
 
 	it('should show no toast until a failed charged call asks for one', async () => {
@@ -221,5 +225,52 @@ describe('AllowanceToasts', () => {
 		await tick();
 
 		expect(hideSpy).not.toHaveBeenCalled();
+	});
+
+	describe('while paying with own cycles is on', () => {
+		const toolsLink = replacePlaceholders(en.core.warning.oisy_allowance_tools_link, {
+			$url: '/tools/#usage-credits'
+		});
+
+		beforeEach(() => {
+			vi.spyOn(ownCyclesEnv, 'OWN_CYCLES_ENABLED', 'get').mockReturnValue(true);
+		});
+
+		it('should end the allowance-issue toast with a link to the Usage credits card', async () => {
+			render(AllowanceToasts);
+
+			allowanceIssueStore.setRefused();
+			allowanceToastStore.set({ toast: 'issue' });
+			await tick();
+
+			expect(toastsShowSpy).toHaveBeenCalledExactlyOnceWith({
+				...issueToast,
+				text: `${issueToast.text} ${toolsLink}`,
+				renderAsHtml: true
+			});
+		});
+
+		it('should link to the card when own credits pay too', async () => {
+			render(AllowanceToasts);
+
+			allowanceIssueStore.setRefused();
+			allowanceToastStore.set({ toast: 'issue', ownCycles: true });
+			await tick();
+
+			expect(toastsShowSpy).toHaveBeenCalledExactlyOnceWith({
+				...issueToast,
+				text: `${replaceOisyPlaceholders(en.core.warning.oisy_allowance_used_up_own_cycles)} ${toolsLink}`,
+				renderAsHtml: true
+			});
+		});
+
+		it('should not link from the warning that a call costs more than the allowance', async () => {
+			render(AllowanceToasts);
+
+			allowanceToastStore.set({ toast: 'exceeded' });
+			await tick();
+
+			expect(toastsShowSpy).toHaveBeenCalledExactlyOnceWith(exceededToast);
+		});
 	});
 });

@@ -6,6 +6,7 @@ import type { IcrcCustomToken } from '$icp/types/icrc-custom-token';
 import ToolsUsageCredits from '$lib/components/tools/ToolsUsageCredits.svelte';
 import { ZERO } from '$lib/constants/app.constants';
 import { OISY_USAGE_CREDITS_DOCS_URL } from '$lib/constants/oisy.constants';
+import { TOOLS_USAGE_CREDITS_ANCHOR } from '$lib/constants/routes.constants';
 import {
 	CONVERT_AMOUNT_EXCHANGE_VALUE,
 	TOKEN_INPUT_CURRENCY_TOKEN,
@@ -78,6 +79,53 @@ describe('ToolsUsageCredits', () => {
 			'href',
 			OISY_USAGE_CREDITS_DOCS_URL
 		);
+	});
+
+	// The allowance-issue toast links here.
+	it('carries the anchor the allowance-issue toast links to', () => {
+		const { container } = render(ToolsUsageCredits);
+
+		expect(container.querySelector(`#${TOOLS_USAGE_CREDITS_ANCHOR}`)).toHaveTextContent(
+			en.usage_credits.text.title
+		);
+	});
+
+	describe('opened with its anchor in the URL', () => {
+		const { scrollIntoView } = Element.prototype;
+		const scrollSpy = vi.fn();
+
+		beforeEach(() => {
+			Element.prototype.scrollIntoView = scrollSpy;
+		});
+
+		afterEach(() => {
+			Element.prototype.scrollIntoView = scrollIntoView;
+			window.location.hash = '';
+		});
+
+		it('scrolls to its title when it mounts once the token has loaded', async () => {
+			window.location.hash = `#${TOOLS_USAGE_CREDITS_ANCHOR}`;
+			const tokens = writable<IcrcCustomToken[]>([]);
+			vi.spyOn(icrcDerived, 'icrcTokens', 'get').mockReturnValue(tokens);
+
+			const { container } = render(ToolsUsageCredits);
+
+			expect(scrollSpy).not.toHaveBeenCalled();
+
+			tokens.set([token]);
+			await tick();
+
+			expect(scrollSpy).toHaveBeenCalledOnce();
+			expect(scrollSpy.mock.contexts[0]).toBe(
+				container.querySelector(`#${TOOLS_USAGE_CREDITS_ANCHOR}`)
+			);
+		});
+
+		it('does not scroll without its anchor in the URL', () => {
+			render(ToolsUsageCredits);
+
+			expect(scrollSpy).not.toHaveBeenCalled();
+		});
 	});
 
 	it('shows the free signatures left, the spending limit and the ICP Cycles balance it reads', async () => {
