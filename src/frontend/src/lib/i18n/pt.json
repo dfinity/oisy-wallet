@@ -106,10 +106,19 @@
 		"warning": {
 			"do_not_close": "Não feche esta aba até que a transação esteja concluída",
 			"standalone_mode": "Há problemas de conexão conhecidos quando um aplicativo e o $oisy_short estão instalados na tela inicial. Se você tiver problemas para conectar o $oisy_short ou assinar transações, inicie o aplicativo em um navegador comum. Estamos trabalhando em uma correção que será resolvida em breve. <a class='no-underline blue-link' href=\"https://docs.oisy.com/using-oisy-wallet/how-tos/saving-oisy-web-app-to-your-device#having-issues-with-web-app\" target=\"_blank\">Leia mais</a>",
-			"video_not_supported": ""
+			"video_not_supported": "",
+			"oisy_allowance_used_up_title": "Problema temporário com a assinatura",
+			"oisy_allowance_used_up": "O $oisy_short temporariamente não consegue cobrir os ciclos necessários para assinar transações, então a assinatura pode falhar. Estamos trabalhando em uma solução.",
+			"oisy_allowance_used_up_own_cycles": "O $oisy_short temporariamente não consegue cobrir os ciclos necessários para assinar transações, então seus próprios ICP Cycles os cobrem por enquanto. Estamos trabalhando em uma solução.",
+			"oisy_allowance_used_up_short": "O $oisy_short temporariamente não consegue cobrir o custo da assinatura, então a assinatura pode falhar. Estamos trabalhando em uma solução.",
+			"oisy_allowance_used_up_own_cycles_short": "O $oisy_short temporariamente não consegue cobrir o custo da assinatura, então <a href=\"$url\">seus próprios ICP Cycles</a> o cobrem por enquanto.",
+			"oisy_allowance_tools_link": "Gerencie seu limite de gastos em&nbsp;<a href=\"$url\">Ferramentas</a>.",
+			"oisy_allowance_tools_link_urgent": "Para transações urgentes, você pode cobrir o custo da assinatura com seus próprios ICP Cycles em&nbsp;<a href=\"$url\">Ferramentas</a>.",
+			"oisy_allowance_exceeded": "Esta transação precisa de mais ciclos para ser assinada do que o $oisy_short cobre."
 		},
 		"error": {
-			"copy_failed": ""
+			"copy_failed": "",
+			"usage_credits_insufficient": "Não foi possível assinar sua transação agora."
 		}
 	},
 	"progress": {
@@ -858,7 +867,6 @@
 			"icrc7_custom_tokens": "",
 			"custom_tokens": "",
 			"loading_wallet_timeout": "Sua carteira requer alguns dados iniciais que ainda não foram carregados. Por favor, tente novamente.",
-			"allow_signing": "Ocorreu um problema ao configurar sua carteira para assinar. Você foi desconectado. Se o problema persistir, entre em contato com o suporte.",
 			"waiting_for_allowed_cycles_aborted": "",
 			"btc_wallet_error": "Erro ao carregar informações da carteira BTC.",
 			"sol_wallet_error": "Erro ao carregar informações da carteira SOL.",
@@ -994,6 +1002,29 @@
 		"text": {
 			"title": "Ferramentas",
 			"top_up_canister": "Recarregar um canister com ICP ou TCYCLES"
+		}
+	},
+	"usage_credits": {
+		"text": {
+			"title": "Créditos de uso",
+			"description": "O $oisy_short normalmente cobre os ciclos necessários para a assinatura. Quando isso está limitado, seus próprios ICP Cycles entram em ação, até o limite de gastos que você definir aqui.",
+			"own_credits": "Limite de gastos",
+			"balance": "Saldo de ICP Cycles",
+			"add_more": "Definir limite de gastos",
+			"get_cycles": "Obter ICP Cycles",
+			"add_title": "Defina seu limite de gastos",
+			"add_description": "A assinatura pode cobrar até este valor dos seus ICP Cycles. Eles continuam no seu saldo.",
+			"own_credits_after": "Restante",
+			"added": "Seu limite de gastos foi definido para $amount $token.",
+			"free_signatures": "Assinaturas gratuitas restantes",
+			"signatures_one": "~1 assinatura",
+			"signatures_other": "~$count assinaturas",
+			"new_limit": "Novo limite de gastos",
+			"set": "Definir"
+		},
+		"error": {
+			"load": "Não foi possível carregar seus créditos de uso.",
+			"add": "Não foi possível definir seu limite de gastos. Tente novamente."
 		}
 	},
 	"shortcuts": {
@@ -1231,7 +1262,6 @@
 			"ethereum_transaction_unconfirmed": "Não conseguimos confirmar se a transação chegou à rede. Ela ainda pode ser concluída, portanto aguarde um ou dois minutos e verifique sua atividade antes de enviá-la novamente.",
 			"btc_transaction_unconfirmed": "",
 			"btc_send_rate_limited": "",
-			"btc_signing_allowance_spent": "",
 			"btc_transaction_never_landed": "",
 			"solana_transaction_expired": "Sua transação não foi processada pela rede Solana e expirou, provavelmente porque a taxa de prioridade fornecida não era suficiente. Atualizamos para o valor recomendado mais recente, por isso tente novamente.",
 			"solana_confirmation_failed": "Não recebemos uma confirmação para a transação que você acabou de criar. Aguarde alguns segundos e verifique a lista de transações do seu token para ver se a sua transação foi criada corretamente.",
@@ -1722,6 +1752,10 @@
 			"missing_index_canister_id_button": "Definir índice de recipiente"
 		},
 		"balance": {
+			"info": {
+				"unverified_title": "Saldo não verificado",
+				"unverified_description": "Por enquanto, este saldo é exibido sem verificação. Ele costuma ser preciso, e seus fundos estão seguros. O saldo verificado volta automaticamente."
+			},
 			"error": {
 				"not_applicable": "não aplicável"
 			}

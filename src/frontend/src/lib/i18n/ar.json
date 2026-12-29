@@ -106,10 +106,19 @@
 		"warning": {
 			"do_not_close": "لا تغلق هذه النافذة حتى تكتمل المعاملة",
 			"standalone_mode": "",
-			"video_not_supported": ""
+			"video_not_supported": "",
+			"oisy_allowance_used_up_title": "",
+			"oisy_allowance_used_up": "",
+			"oisy_allowance_used_up_own_cycles": "",
+			"oisy_allowance_used_up_short": "",
+			"oisy_allowance_used_up_own_cycles_short": "",
+			"oisy_allowance_tools_link": "",
+			"oisy_allowance_tools_link_urgent": "",
+			"oisy_allowance_exceeded": ""
 		},
 		"error": {
-			"copy_failed": ""
+			"copy_failed": "",
+			"usage_credits_insufficient": ""
 		}
 	},
 	"progress": {
@@ -858,7 +867,6 @@
 			"icrc7_custom_tokens": "",
 			"custom_tokens": "",
 			"loading_wallet_timeout": "تتطلب محفظتك بعض البيانات الأولية التي لم يتم تحميلها بعد. يرجى المحاولة مرة أخرى.",
-			"allow_signing": "حدثت مشكلة أثناء إعداد محفظتك للتوقيع. تم تسجيل خروجك. إذا استمرت المشكلة، يرجى الاتصال بالدعم.",
 			"waiting_for_allowed_cycles_aborted": "",
 			"btc_wallet_error": "خطأ أثناء تحميل معلومات محفظة BTC.",
 			"sol_wallet_error": "خطأ أثناء تحميل معلومات محفظة SOL.",
@@ -994,6 +1002,29 @@
 		"text": {
 			"title": "",
 			"top_up_canister": ""
+		}
+	},
+	"usage_credits": {
+		"text": {
+			"title": "",
+			"description": "",
+			"own_credits": "",
+			"balance": "",
+			"add_more": "",
+			"get_cycles": "",
+			"add_title": "",
+			"add_description": "",
+			"own_credits_after": "",
+			"added": "",
+			"free_signatures": "",
+			"signatures_one": "",
+			"signatures_other": "",
+			"new_limit": "",
+			"set": ""
+		},
+		"error": {
+			"load": "",
+			"add": ""
 		}
 	},
 	"shortcuts": {
@@ -1231,7 +1262,6 @@
 			"ethereum_transaction_unconfirmed": "",
 			"btc_transaction_unconfirmed": "",
 			"btc_send_rate_limited": "",
-			"btc_signing_allowance_spent": "",
 			"btc_transaction_never_landed": "",
 			"solana_transaction_expired": "لم تتم معالجة معاملتك بواسطة شبكة Solana وانتهت صلاحيتها، على الأرجح لأن رسوم الأولوية المقدمة لم تكن كافية. لقد قمنا بتحديثها إلى أحدث مبلغ موصى به، لذا يرجى المحاولة مرة أخرى.",
 			"solana_confirmation_failed": "لم نتلق تأكيدًا للمعاملة التي أنشأتها للتو. يرجى الانتظار بضع ثوانٍ ثم التحقق من قائمة معاملات التوكن الخاصة بك إذا تم إنشاء معاملتك بشكل صحيح.",
@@ -1722,6 +1752,10 @@
 			"missing_index_canister_id_button": "تعيين حاوية الفهرس"
 		},
 		"balance": {
+			"info": {
+				"unverified_title": "",
+				"unverified_description": ""
+			},
 			"error": {
 				"not_applicable": "غير منطبق"
 			}
