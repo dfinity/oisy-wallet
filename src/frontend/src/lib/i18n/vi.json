@@ -106,10 +106,19 @@
 		"warning": {
 			"do_not_close": "Đừng đóng tab này cho đến khi giao dịch hoàn tất",
 			"standalone_mode": "Có các sự cố kết nối đã biết khi cả ứng dụng và $oisy_short đều được cài đặt trên màn hình chính. Nếu gặp sự cố khi kết nối $oisy_short hoặc ký giao dịch, vui lòng khởi động ứng dụng từ trình duyệt thông thường. Chúng tôi đang khắc phục sự cố này và sẽ sớm được giải quyết. <a class='no-underline blue-link' href=\"https://docs.oisy.com/using-oisy-wallet/how-tos/saving-oisy-web-app-to-your-device#having-issues-with-web-app\" target=\"_blank\">Đọc thêm</a>",
-			"video_not_supported": ""
+			"video_not_supported": "",
+			"oisy_allowance_used_up_title": "Sự cố tạm thời khi ký",
+			"oisy_allowance_used_up": "$oisy_short tạm thời không thể trang trải cycles cần thiết để ký giao dịch, nên việc ký có thể thất bại. Chúng tôi đang khắc phục.",
+			"oisy_allowance_used_up_own_cycles": "$oisy_short tạm thời không thể trang trải cycles cần thiết để ký giao dịch, nên hiện tại chúng được trang trải bằng ICP Cycles của chính bạn. Chúng tôi đang khắc phục.",
+			"oisy_allowance_used_up_short": "$oisy_short tạm thời không thể trang trải chi phí ký, nên việc ký có thể thất bại. Chúng tôi đang khắc phục.",
+			"oisy_allowance_used_up_own_cycles_short": "$oisy_short tạm thời không thể trang trải chi phí ký, nên hiện tại chi phí này được trang trải bằng <a href=\"$url\">ICP Cycles của chính bạn</a>.",
+			"oisy_allowance_tools_link": "Quản lý hạn mức chi tiêu của bạn trong&nbsp;<a href=\"$url\">Công cụ</a>.",
+			"oisy_allowance_tools_link_urgent": "Với giao dịch khẩn cấp, bạn có thể trang trải chi phí ký bằng ICP Cycles của chính bạn trong&nbsp;<a href=\"$url\">Công cụ</a>.",
+			"oisy_allowance_exceeded": "Giao dịch này cần nhiều cycles để ký hơn mức $oisy_short trang trải."
 		},
 		"error": {
-			"copy_failed": ""
+			"copy_failed": "",
+			"usage_credits_insufficient": "Hiện không thể ký giao dịch của bạn."
 		}
 	},
 	"progress": {
@@ -858,7 +867,6 @@
 			"icrc7_custom_tokens": "",
 			"custom_tokens": "",
 			"loading_wallet_timeout": "Ví của bạn yêu cầu một số dữ liệu ban đầu chưa được tải. Vui lòng thử lại.",
-			"allow_signing": "Đã xảy ra sự cố khi thiết lập ví của bạn để ký. Bạn đã bị đăng xuất. Nếu sự cố vẫn tiếp diễn, hãy liên hệ bộ phận hỗ trợ.",
 			"waiting_for_allowed_cycles_aborted": "Đã hủy bỏ quá trình chuẩn bị cycles ledger. Vui lòng thử đăng nhập lại sau.",
 			"btc_wallet_error": "Lỗi khi tải thông tin ví BTC.",
 			"sol_wallet_error": "Lỗi khi tải thông tin ví SOL.",
@@ -994,6 +1002,29 @@
 		"text": {
 			"title": "Công cụ",
 			"top_up_canister": "Nạp cho canister bằng ICP hoặc TCYCLES"
+		}
+	},
+	"usage_credits": {
+		"text": {
+			"title": "Tín dụng sử dụng",
+			"description": "$oisy_short thường trang trải cycles cần thiết để ký. Khi việc này bị giới hạn, ICP Cycles của chính bạn sẽ được dùng thay, tối đa bằng hạn mức chi tiêu bạn đặt ở đây.",
+			"own_credits": "Hạn mức chi tiêu",
+			"balance": "Số dư ICP Cycles",
+			"add_more": "Đặt hạn mức chi tiêu",
+			"get_cycles": "Nhận ICP Cycles",
+			"add_title": "Đặt hạn mức chi tiêu của bạn",
+			"add_description": "Việc ký có thể trừ tối đa số tiền này từ ICP Cycles của bạn. Chúng vẫn nằm trong số dư của bạn.",
+			"own_credits_after": "Còn lại",
+			"added": "Hạn mức chi tiêu của bạn được đặt là $amount $token.",
+			"free_signatures": "Chữ ký miễn phí còn lại",
+			"signatures_one": "~1 chữ ký",
+			"signatures_other": "~$count chữ ký",
+			"new_limit": "Hạn mức chi tiêu mới",
+			"set": "Đặt"
+		},
+		"error": {
+			"load": "Không thể tải tín dụng sử dụng của bạn.",
+			"add": "Không thể đặt hạn mức chi tiêu của bạn. Vui lòng thử lại."
 		}
 	},
 	"shortcuts": {
@@ -1231,7 +1262,6 @@
 			"ethereum_transaction_unconfirmed": "Chúng tôi không thể xác nhận giao dịch đã đến mạng hay chưa. Giao dịch vẫn có thể thành công, nên hãy đợi một hai phút và kiểm tra hoạt động của bạn trước khi gửi lại.",
 			"btc_transaction_unconfirmed": "",
 			"btc_send_rate_limited": "",
-			"btc_signing_allowance_spent": "",
 			"btc_transaction_never_landed": "",
 			"solana_transaction_expired": "Giao dịch của bạn không được mạng Solana xử lý và đã hết hạn, rất có thể là do phí ưu tiên được cung cấp không đủ. Chúng tôi đã cập nhật lên số tiền được khuyến nghị mới nhất, vì vậy vui lòng thử lại.",
 			"solana_confirmation_failed": "Chúng tôi không nhận được xác nhận cho giao dịch bạn vừa tạo. Vui lòng đợi vài giây rồi kiểm tra danh sách giao dịch của token để xem giao dịch của bạn có được tạo chính xác không.",
@@ -1722,6 +1752,10 @@
 			"missing_index_canister_id_button": "Đặt index canister"
 		},
 		"balance": {
+			"info": {
+				"unverified_title": "Số dư chưa được xác minh",
+				"unverified_description": "Hiện tại số dư này được hiển thị mà chưa được xác minh. Số dư thường chính xác và tiền của bạn vẫn an toàn. Số dư đã xác minh sẽ tự động hiển thị lại."
+			},
 			"error": {
 				"not_applicable": "không có"
 			}
