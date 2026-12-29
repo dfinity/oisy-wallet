@@ -813,38 +813,35 @@ fn signer_transfer(
     decode_one(&reply).expect("decode transfer result")
 }
 
-/// The top-up moves what the default account, which paid for signer calls before, holds to the
-/// signer-payment subaccount and leaves nothing there.
-#[test]
-fn test_top_up_moves_the_default_account_balance_to_the_payment_subaccount() {
+/// A controller's top-up, which should succeed.
+fn controller_top_up(pic_setup: &PicBackend) {
+    let response = pic_setup
+        .update::<TopUpCyclesLedgerResult>(controller(), "top_up_cycles_ledger", ())
+        .expect("top_up_cycles_ledger should be callable");
+    assert!(
+        matches!(response, TopUpCyclesLedgerResult::Ok(_)),
+        "top-up failed: {response:?}"
+    );
+}
+
+/// A backend whose default account holds more than 5T, as it held before the signer-payment
+/// subaccount, and whose subaccount is funded. Returns it with what the default account holds.
+fn setup_with_default_account_above_5t() -> (PicBackend, u64) {
     const T: u64 = 1_000_000_000_000;
     const FEE: u64 = 100_000_000;
     // What one 1T allowance lets the signer take, the fee included.
     const PULL: u64 = T - FEE;
     let (pic_setup, ii) = setup_with_ii_and_cycles_ledger();
     let backend_id = pic_setup.canister_id;
-    let default_account = || Account {
-        owner: backend_id,
-        subaccount: None,
-    };
-    let top_up = || {
-        let response = pic_setup
-            .update::<TopUpCyclesLedgerResult>(controller(), "top_up_cycles_ledger", ())
-            .expect("top_up_cycles_ledger should be callable");
-        assert!(
-            matches!(response, TopUpCyclesLedgerResult::Ok(_)),
-            "top-up failed: {response:?}"
-        );
-    };
     // Let the start-up housekeeping top-up settle, then fund the subaccount for six pulls.
     for _ in 0..20 {
         pic_setup.pic.tick();
     }
     pic_setup.pic.add_cycles(backend_id, u128::from(30 * T));
-    top_up();
+    controller_top_up(&pic_setup);
 
-    // Give the default account a balance, as it held before the payment subaccount: the signer
-    // charges users' allowances, two each, and hands the cycles on to it.
+    // The signer charges users' allowances, two each, and hands the cycles on to the default
+    // account.
     for device in [
         b"default-move-device-1".as_slice(),
         b"default-move-device-2".as_slice(),
@@ -862,18 +859,36 @@ fn test_top_up_moves_the_default_account_balance_to_the_payment_subaccount() {
         }
     }
     let held = 6 * PULL - FEE;
-    signer_transfer(&pic_setup, default_account(), held)
+    let default_account = Account {
+        owner: backend_id,
+        subaccount: None,
+    };
+    signer_transfer(&pic_setup, default_account.clone(), held)
         .expect("the signer should hand the cycles on to the default account");
     assert_eq!(
-        cycles_ledger_balance(&pic_setup, &default_account()),
+        cycles_ledger_balance(&pic_setup, &default_account),
         Nat::from(held)
     );
+    (pic_setup, held)
+}
+
+/// The top-up moves what the default account, which paid for signer calls before, holds to the
+/// signer-payment subaccount and leaves nothing there.
+#[test]
+fn test_top_up_moves_the_default_account_balance_to_the_payment_subaccount() {
+    const FEE: u64 = 100_000_000;
+    let (pic_setup, held) = setup_with_default_account_above_5t();
+    let backend_id = pic_setup.canister_id;
+    let default_account = Account {
+        owner: backend_id,
+        subaccount: None,
+    };
 
     let before = cycles_ledger_balance(&pic_setup, &signer_payment_account(backend_id));
-    top_up();
+    controller_top_up(&pic_setup);
 
     assert_eq!(
-        cycles_ledger_balance(&pic_setup, &default_account()),
+        cycles_ledger_balance(&pic_setup, &default_account),
         Nat::from(0u64),
         "the top-up should empty the default account"
     );
@@ -882,6 +897,56 @@ fn test_top_up_moves_the_default_account_balance_to_the_payment_subaccount() {
         after >= before.clone() + Nat::from(held - FEE),
         "the subaccount should receive the default account's balance less the fee \
          (before={before}, after={after})"
+    );
+}
+
+/// Two top-ups that overlap move the default account's balance once and leave it empty: the
+/// second finds the move in flight and skips it.
+#[test]
+fn test_overlapping_top_ups_move_the_default_account_balance_once() {
+    use candid::{decode_one, encode_args};
+
+    let (pic_setup, _) = setup_with_default_account_above_5t();
+    let backend_id = pic_setup.canister_id;
+    let submit_top_up = || {
+        pic_setup
+            .pic
+            .submit_call(
+                backend_id,
+                controller(),
+                "top_up_cycles_ledger",
+                encode_args(()).unwrap(),
+            )
+            .expect("top_up_cycles_ledger should be accepted")
+    };
+
+    let first = submit_top_up();
+    // A round apart, so the two transfers would carry different `created_at_time`s and the cycles
+    // ledger would not refuse the second as a duplicate of the first.
+    pic_setup.pic.tick();
+    let second = submit_top_up();
+    for call in [first, second] {
+        let reply = pic_setup
+            .pic
+            .await_call(call)
+            .expect("top_up_cycles_ledger should reply");
+        let result: TopUpCyclesLedgerResult = decode_one(&reply).unwrap();
+        assert!(
+            matches!(result, TopUpCyclesLedgerResult::Ok(_)),
+            "top-up failed: {result:?}"
+        );
+    }
+
+    assert_eq!(
+        cycles_ledger_balance(
+            &pic_setup,
+            &Account {
+                owner: backend_id,
+                subaccount: None,
+            }
+        ),
+        Nat::from(0u64),
+        "overlapping top-ups should empty the default account"
     );
 }
 
