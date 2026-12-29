@@ -1,5 +1,9 @@
 //! Code for interacting with the chain fusion signer.
-use std::{cell::RefCell, collections::BTreeSet, future::Future};
+use std::{
+    cell::{Cell, RefCell},
+    collections::BTreeSet,
+    future::Future,
+};
 
 use bitcoin::{Address, CompressedPublicKey, Network};
 use candid::{Nat, Principal};
@@ -108,11 +112,13 @@ fn signer_payment_account() -> Account {
 /// The default account paid for signer calls before [`signer_payment_account`], and allowances
 /// granted from it have no expiry, so moving its balance leaves them only what is kept there.
 ///
-/// Returns the amount moved, or `None` when there was nothing to move or a call failed.
+/// Returns the amount moved, or `None` when there was nothing to move, a call failed, or another
+/// top-up holds the [`DefaultAccountMove`]: the next top-up moves what is left.
 async fn move_default_account_balance(
     cycles_ledger: &CyclesLedgerService,
     to: &Account,
 ) -> Option<Nat> {
+    let _move = DefaultAccountMove::take()?;
     let default_account = Account {
         owner: ic_cdk::api::canister_self(),
         subaccount: None,
@@ -141,6 +147,33 @@ async fn move_default_account_balance(
         .0
         .ok()?;
     Some(amount)
+}
+
+thread_local! {
+    /// Whether a top-up holds the [`DefaultAccountMove`]. Heap only: an upgrade starts it clear.
+    static DEFAULT_ACCOUNT_MOVE_IN_FLIGHT: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Lets one top-up at a time move the default account's balance, from reading it until the
+/// transfer ends, so two top-ups that overlap (the timer's and a controller's) cannot both read
+/// the same balance and both move what is above [`DEFAULT_ACCOUNT_KEPT_CYCLES`].
+///
+/// Dropping it frees the move on every path, as for [`AllowSigningSlot`].
+struct DefaultAccountMove;
+
+impl DefaultAccountMove {
+    /// Takes the move, or returns `None` while another top-up holds it.
+    fn take() -> Option<Self> {
+        DEFAULT_ACCOUNT_MOVE_IN_FLIGHT
+            .with(|in_flight| !in_flight.replace(true))
+            .then_some(Self)
+    }
+}
+
+impl Drop for DefaultAccountMove {
+    fn drop(&mut self) {
+        DEFAULT_ACCOUNT_MOVE_IN_FLIGHT.with(|in_flight| in_flight.set(false));
+    }
 }
 
 /// What a transfer can move out of an account holding `balance` while `kept` stays on it: the
@@ -723,7 +756,8 @@ pub async fn top_up_cycles_ledger(request: TopUpCyclesLedgerRequest) -> TopUpCyc
     let cycles_ledger = CyclesLedgerService(*CYCLES_LEDGER);
     let account = signer_payment_account();
 
-    // A failed move leaves the balance on the default account for the next top-up to move.
+    // A failed or skipped move leaves the balance on the default account for the next top-up to
+    // move.
     let _ = move_default_account_balance(&cycles_ledger, &account).await;
 
     // Backend balance on the cycles ledger:
@@ -848,7 +882,7 @@ mod tests {
         eth_address_from_ecdsa_pubkey, frozen_reserve_cycles, is_sufficient_allowance,
         kept_reserve_cycles, principal_to_account_identifier_hex, sol_address_from_ed25519_pubkey,
         wait_for_allow_signing_slot, AllowSigningSlot, AllowSigningWaitEnd, Allowance,
-        ALLOWANCE_MIN_REMAINING_VALIDITY_NS, ALLOWANCE_VALIDITY_NS, LEDGER_FEE,
+        DefaultAccountMove, ALLOWANCE_MIN_REMAINING_VALIDITY_NS, ALLOWANCE_VALIDITY_NS, LEDGER_FEE,
         MAX_ALLOW_SIGNING_WAITING_READS, PER_USER_CYCLES_ALLOWANCE, SCHEMA_BTC, SCHEMA_ETH,
         SUFFICIENT_CYCLES_THRESHOLD,
     };
@@ -1014,6 +1048,21 @@ mod tests {
         assert_eq!(
             amount_movable(&Nat::from(T), &Nat::from(0u64), &fee),
             Some(Nat::from(T - 100_000_000))
+        );
+    }
+
+    #[test]
+    fn default_account_move_admits_one_top_up_at_a_time() {
+        let first = DefaultAccountMove::take().expect("a free move is taken");
+        assert!(
+            DefaultAccountMove::take().is_none(),
+            "an overlapping top-up skips the move"
+        );
+
+        drop(first);
+        assert!(
+            DefaultAccountMove::take().is_some(),
+            "dropping frees the move"
         );
     }
 
