@@ -109,11 +109,11 @@
 			"video_not_supported": "Votre navigateur ne prend pas en charge la lecture vidéo.",
 			"oisy_allowance_used_up_title": "Problème temporaire de signature",
 			"oisy_allowance_used_up": "$oisy_short ne peut temporairement pas couvrir les cycles nécessaires à la signature des transactions, la signature peut donc échouer. Nous travaillons à une solution.",
-			"oisy_allowance_used_up_own_cycles": "$oisy_short ne peut temporairement pas couvrir les cycles nécessaires à la signature des transactions, vos propres ICP Cycles les couvrent donc pour l'instant. Nous travaillons à une solution.",
+			"oisy_allowance_used_up_own_cycles": "$oisy_short ne peut temporairement pas couvrir les cycles nécessaires à la signature des transactions, vos crédits d'utilisation en réserve les couvrent donc pour l'instant. Nous travaillons à une solution.",
 			"oisy_allowance_used_up_short": "$oisy_short ne peut temporairement pas couvrir les coûts de signature, la signature peut donc échouer. Nous travaillons à une solution.",
-			"oisy_allowance_used_up_own_cycles_short": "$oisy_short ne peut temporairement pas couvrir les coûts de signature, <a href=\"$url\">vos propres ICP Cycles</a> les couvrent donc pour l'instant.",
-			"oisy_allowance_tools_link": "Gérez votre limite de dépense dans&nbsp;<a href=\"$url\">Outils</a>.",
-			"oisy_allowance_tools_link_urgent": "Pour les transactions urgentes, vous pouvez couvrir les coûts de signature avec vos propres ICP Cycles dans&nbsp;<a href=\"$url\">Outils</a>.",
+			"oisy_allowance_used_up_own_cycles_short": "$oisy_short ne peut temporairement pas couvrir les coûts de signature, <a href=\"$url\">vos crédits d'utilisation en réserve</a> les couvrent donc pour l'instant.",
+			"oisy_allowance_tools_link": "Gérez vos crédits d'utilisation en réserve dans&nbsp;<a href=\"$url\">Outils</a>.",
+			"oisy_allowance_tools_link_urgent": "Pour les transactions urgentes, vous pouvez ajouter des crédits d'utilisation en réserve dans&nbsp;<a href=\"$url\">Outils</a>.",
 			"oisy_allowance_exceeded": "Pour être signée, cette transaction nécessite plus de cycles que n'en couvre $oisy_short."
 		},
 		"error": {
@@ -1007,24 +1007,24 @@
 	"usage_credits": {
 		"text": {
 			"title": "Crédits d'utilisation",
-			"description": "$oisy_short couvre normalement les cycles nécessaires à la signature. Lorsque c'est limité, vos propres ICP Cycles prennent le relais, jusqu'à la limite de dépense que vous fixez ici.",
-			"own_credits": "Limite de dépense",
+			"description": "$oisy_short couvre normalement les cycles nécessaires à la signature. Lorsque c'est limité, vos crédits d'utilisation en réserve prennent le relais.",
+			"own_credits": "Crédits d'utilisation en réserve",
 			"balance": "Solde ICP Cycles",
-			"add_more": "Définir la limite de dépense",
+			"add_more": "Ajouter ou retirer",
 			"get_cycles": "Obtenir des ICP Cycles",
-			"add_title": "Définissez votre limite de dépense",
-			"add_description": "La signature peut prélever jusqu'à ce montant sur vos ICP Cycles. Ils restent dans votre solde.",
-			"own_credits_after": "Restant",
-			"added": "Votre limite de dépense est fixée à $amount $token.",
+			"add_title": "Ajouter ou retirer",
+			"add_description": "Définissez combien de vos ICP Cycles garder comme crédits d'utilisation en réserve. La différence est transférée entre votre solde ICP Cycles et la réserve.",
+			"own_credits_after": "Réserve actuelle",
+			"added": "Vos crédits d'utilisation en réserve s'élèvent désormais à $amount $token.",
 			"free_signatures": "Signatures gratuites restantes",
 			"signatures_one": "~1 signature",
 			"signatures_other": "~$count signatures",
-			"new_limit": "Nouvelle limite de dépense",
-			"set": "Définir"
+			"new_limit": "Nouvelle réserve",
+			"set": "Confirmer"
 		},
 		"error": {
 			"load": "Impossible de charger vos crédits d'utilisation.",
-			"add": "Impossible de définir votre limite de dépense. Veuillez réessayer."
+			"add": "Impossible de modifier vos crédits d'utilisation en réserve. Veuillez réessayer."
 		}
 	},
 	"shortcuts": {
