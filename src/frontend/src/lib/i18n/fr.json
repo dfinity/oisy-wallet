@@ -1020,11 +1020,7 @@
 			"signatures_one": "~1 signature",
 			"signatures_other": "~$count signatures",
 			"new_limit": "Nouvelle limite de dépense",
-			"set": "Définir",
-			"previous_limit": "Limite de dépense précédente",
-			"limit_left": "Il reste $remaining sur $limit $token",
-			"balance_short": "Votre solde ne couvre que $amount $token de votre limite restante.",
-			"balance_empty": "Votre solde est vide."
+			"set": "Définir"
 		},
 		"error": {
 			"load": "Impossible de charger vos crédits d'utilisation.",

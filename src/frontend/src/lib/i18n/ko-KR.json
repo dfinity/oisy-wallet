@@ -1020,11 +1020,7 @@
 			"signatures_one": "서명 ~1회",
 			"signatures_other": "서명 ~$count회",
 			"new_limit": "새 지출 한도",
-			"set": "설정",
-			"previous_limit": "이전 지출 한도",
-			"limit_left": "$limit $token 중 $remaining 남음",
-			"balance_short": "잔액으로는 남은 한도 중 $amount $token만 충당할 수 있습니다.",
-			"balance_empty": "잔액이 없습니다."
+			"set": "설정"
 		},
 		"error": {
 			"load": "사용 크레딧을 불러올 수 없습니다.",

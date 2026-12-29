@@ -163,6 +163,18 @@ describe('icrc-ledger.api', () => {
 			});
 		});
 
+		it('reads the balance of a subaccount when given', async () => {
+			const subaccount = new Uint8Array(32).fill(7);
+
+			await balance({ ...params, subaccount });
+
+			expect(ledgerCanisterMock.balance).toHaveBeenCalledExactlyOnceWith({
+				certified: true,
+				...account,
+				subaccount
+			});
+		});
+
 		it('throws an error if identity is undefined', async () => {
 			await expect(balance({ ...params, identity: undefined })).rejects.toThrow();
 		});
@@ -219,6 +231,19 @@ describe('icrc-ledger.api', () => {
 				amount,
 				to: toAccount,
 				created_at_time: 987_654_321n
+			});
+		});
+
+		it('transfers from a subaccount when given', async () => {
+			const fromSubaccount = new Uint8Array(32).fill(7);
+
+			await transfer({ ...params, fromSubaccount });
+
+			expect(ledgerCanisterMock.transfer).toHaveBeenCalledExactlyOnceWith({
+				amount,
+				to: toAccount,
+				from_subaccount: fromSubaccount,
+				created_at_time: createdAt
 			});
 		});
 
@@ -282,6 +307,20 @@ describe('icrc-ledger.api', () => {
 				spender: spenderAccount,
 				expires_at: expiresAt,
 				created_at_time: 987_654_321n
+			});
+		});
+
+		it('approves from a subaccount when given', async () => {
+			const fromSubaccount = new Uint8Array(32).fill(7);
+
+			await approve({ ...params, fromSubaccount });
+
+			expect(ledgerCanisterMock.approve).toHaveBeenCalledExactlyOnceWith({
+				amount,
+				spender: spenderAccount,
+				from_subaccount: fromSubaccount,
+				expires_at: expiresAt,
+				created_at_time: createdAt
 			});
 		});
 

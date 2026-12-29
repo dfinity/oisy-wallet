@@ -18,8 +18,8 @@ import type { EthAddress } from '$eth/types/address';
 import { getAgent } from '$lib/actors/agents.ic';
 import {
 	P2WPKH,
-	SIGNER_OWN_CYCLES_PAYMENT_TYPE,
-	SIGNER_PAYMENT_TYPE
+	SIGNER_PAYMENT_TYPE,
+	signerOwnCyclesPaymentType
 } from '$lib/canisters/signer.constants';
 import {
 	mapSignerCanisterBtcError,
@@ -50,8 +50,10 @@ export class SignerCanister extends Canister<SignerService> {
 		id: Principal,
 		service: SignerService,
 		certifiedService: SignerService,
-		// How every call of this instance pays: from the OISY allowance, or from the caller's own
-		// cycles for the instance `payingWithOwnCycles` returns.
+		// Who calls: the owner of the reserve usage credits that `payingWithOwnCycles` charges.
+		private readonly callerPrincipal: Principal,
+		// How every call of this instance pays: from the OISY allowance, or from the caller's reserve
+		// usage credits for the instance `payingWithOwnCycles` returns.
 		private readonly paymentType: PaymentType = SIGNER_PAYMENT_TYPE
 	) {
 		super(id, service, certifiedService);
@@ -72,16 +74,17 @@ export class SignerCanister extends Canister<SignerService> {
 			certifiedIdlFactory: idlCertifiedFactorySigner
 		});
 
-		return new SignerCanister(canisterId, service, certifiedService);
+		return new SignerCanister(canisterId, service, certifiedService, identity.getPrincipal());
 	}
 
-	// The same canister, with every call charged to the caller's own cycles.
+	// The same canister, with every call charged to the caller's reserve usage credits.
 	payingWithOwnCycles = (): SignerCanister =>
 		new SignerCanister(
 			this.canisterId,
 			this.service,
 			this.certifiedService,
-			SIGNER_OWN_CYCLES_PAYMENT_TYPE
+			this.callerPrincipal,
+			signerOwnCyclesPaymentType(this.callerPrincipal)
 		);
 
 	getBtcAddress = async ({ network }: { network: BitcoinNetwork }): Promise<BtcAddress> => {

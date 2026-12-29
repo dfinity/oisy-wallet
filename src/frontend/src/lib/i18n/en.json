@@ -109,11 +109,11 @@
 			"video_not_supported": "Your browser does not support video playback.",
 			"oisy_allowance_used_up_title": "Temporary issue with signing",
 			"oisy_allowance_used_up": "$oisy_short temporarily can't cover the cycles needed to sign transactions, so signing may fail. We're working on a fix.",
-			"oisy_allowance_used_up_own_cycles": "$oisy_short temporarily can't cover the cycles needed to sign transactions, so your own ICP Cycles cover them for now. We're working on a fix.",
+			"oisy_allowance_used_up_own_cycles": "$oisy_short temporarily can't cover the cycles needed to sign transactions, so your reserve usage credits cover them for now. We're working on a fix.",
 			"oisy_allowance_used_up_short": "$oisy_short temporarily can't cover signing, so it may fail. We're working on a fix.",
-			"oisy_allowance_used_up_own_cycles_short": "$oisy_short temporarily can't cover signing, so <a href=\"$url\">your own ICP Cycles</a> cover it for now.",
-			"oisy_allowance_tools_link": "Manage your spending limit in&nbsp;<a href=\"$url\">Tools</a>.",
-			"oisy_allowance_tools_link_urgent": "For urgent transactions, you can cover signing with your own ICP Cycles in&nbsp;<a href=\"$url\">Tools</a>.",
+			"oisy_allowance_used_up_own_cycles_short": "$oisy_short temporarily can't cover signing, so <a href=\"$url\">your reserve usage credits</a> cover it for now.",
+			"oisy_allowance_tools_link": "Manage your reserve usage credits in&nbsp;<a href=\"$url\">Tools</a>.",
+			"oisy_allowance_tools_link_urgent": "For urgent transactions, you can add reserve usage credits in&nbsp;<a href=\"$url\">Tools</a>.",
 			"oisy_allowance_exceeded": "This transaction needs more cycles to sign than $oisy_short covers."
 		},
 		"error": {
@@ -1007,28 +1007,24 @@
 	"usage_credits": {
 		"text": {
 			"title": "Usage credits",
-			"description": "$oisy_short normally covers the cycles needed for signing. When that's limited, your own ICP Cycles step in, up to the spending limit you set here.",
-			"own_credits": "Spending limit",
+			"description": "$oisy_short normally covers the cycles needed for signing. When that's limited, your reserve usage credits step in.",
+			"own_credits": "Reserve usage credits",
 			"balance": "ICP Cycles balance",
-			"add_more": "Set spending limit",
+			"add_more": "Add or withdraw",
 			"get_cycles": "Get ICP Cycles",
-			"add_title": "Set your spending limit",
-			"add_description": "Signing can charge up to this amount to your ICP Cycles. They stay in your balance.",
-			"own_credits_after": "Remaining",
-			"added": "Your spending limit is set to $amount $token.",
+			"add_title": "Add or withdraw",
+			"add_description": "Set how many of your ICP Cycles to keep as reserve usage credits. The difference moves between your ICP Cycles balance and the reserve.",
+			"own_credits_after": "Current reserve",
+			"added": "Your reserve usage credits are now $amount $token.",
 			"free_signatures": "Free signatures left",
 			"signatures_one": "~1 signature",
 			"signatures_other": "~$count signatures",
-			"new_limit": "New spending limit",
-			"set": "Set",
-			"previous_limit": "Previous spending limit",
-			"limit_left": "$remaining of $limit $token left",
-			"balance_short": "Your balance covers only $amount $token of your remaining limit.",
-			"balance_empty": "Your balance is empty."
+			"new_limit": "New reserve",
+			"set": "Confirm"
 		},
 		"error": {
 			"load": "Couldn't load your usage credits.",
-			"add": "Couldn't set your spending limit. Please try again."
+			"add": "Couldn't change your reserve usage credits. Please try again."
 		}
 	},
 	"shortcuts": {

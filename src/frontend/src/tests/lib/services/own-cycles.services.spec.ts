@@ -1,22 +1,28 @@
 import { CYCLES_LEDGER_CANISTER_ID } from '$env/networks/networks.icrc.env';
 import * as ownCyclesEnv from '$env/own-cycles.env';
-import * as icrcIndexNgApi from '$icp/api/icrc-index-ng.api';
 import * as icrcLedgerApi from '$icp/api/icrc-ledger.api';
+import { OWN_CYCLES_SIGNER_APPROVAL, OWN_CYCLES_SUBACCOUNT } from '$lib/canisters/signer.constants';
 import { BACKEND_CANISTER_PRINCIPAL, SIGNER_CANISTER_ID, ZERO } from '$lib/constants/app.constants';
 import {
 	canPayWithOwnCycles,
 	loadFreeAllowance,
 	loadOwnCycles,
-	loadPreviousSpendingLimit,
-	setSpendingLimit
+	needsSignerApproval,
+	setReserve
 } from '$lib/services/own-cycles.services';
 import { mockIdentity, mockPrincipal } from '$tests/mocks/identity.mock';
 import { AccountIdentifier } from '@icp-sdk/canisters/ledger/icp';
-import type { IcrcIndexDid } from '@icp-sdk/canisters/ledger/icrc';
 import { Principal } from '@icp-sdk/core/principal';
 
 describe('own-cycles.services', () => {
-	const signer = { owner: Principal.fromText(SIGNER_CANISTER_ID) };
+	// The signer charges "patron pays" through an approval with the caller's ICP account identifier
+	// as the spender's subaccount.
+	const signerSpender = {
+		owner: Principal.fromText(SIGNER_CANISTER_ID),
+		subaccount: AccountIdentifier.fromPrincipal({ principal: mockPrincipal }).toUint8Array()
+	};
+	const reserveAccount = { owner: mockPrincipal, subaccount: OWN_CYCLES_SUBACCOUNT };
+	const fee = 100_000_000n;
 
 	beforeEach(() => {
 		vi.clearAllMocks();
@@ -69,45 +75,58 @@ describe('own-cycles.services', () => {
 	describe('loadOwnCycles', () => {
 		beforeEach(() => {
 			vi.spyOn(icrcLedgerApi, 'allowance').mockResolvedValue({
-				allowance: 2_000_000_000_000n,
+				allowance: OWN_CYCLES_SIGNER_APPROVAL,
 				expires_at: []
 			});
-			vi.spyOn(icrcLedgerApi, 'balance').mockResolvedValue(5_000_000_000_000n);
+			vi.spyOn(icrcLedgerApi, 'balance').mockImplementation(({ subaccount }) =>
+				Promise.resolve(
+					subaccount === OWN_CYCLES_SUBACCOUNT ? 800_000_000_000n : 5_000_000_000_000n
+				)
+			);
 		});
 
-		it('returns the approval left for the signer and the TCYCLES balance', async () => {
+		it('returns the reserve, the ICP Cycles balance and the signer’s approval on the reserve', async () => {
 			await expect(loadOwnCycles({ identity: mockIdentity })).resolves.toEqual({
-				approved: 2_000_000_000_000n,
-				balance: 5_000_000_000_000n
+				reserve: 800_000_000_000n,
+				balance: 5_000_000_000_000n,
+				approved: OWN_CYCLES_SIGNER_APPROVAL
 			});
 		});
 
-		it('reads both from the cycles ledger with queries, for the main accounts', async () => {
+		it('reads them from the cycles ledger with queries', async () => {
 			await loadOwnCycles({ identity: mockIdentity });
 
-			expect(icrcLedgerApi.allowance).toHaveBeenCalledExactlyOnceWith({
+			expect(icrcLedgerApi.balance).toHaveBeenCalledTimes(2);
+			expect(icrcLedgerApi.balance).toHaveBeenCalledWith({
 				identity: mockIdentity,
 				certified: false,
 				ledgerCanisterId: CYCLES_LEDGER_CANISTER_ID,
-				owner: { owner: mockPrincipal },
-				spender: signer
+				owner: mockPrincipal,
+				subaccount: OWN_CYCLES_SUBACCOUNT
 			});
-			expect(icrcLedgerApi.balance).toHaveBeenCalledExactlyOnceWith({
+			expect(icrcLedgerApi.balance).toHaveBeenCalledWith({
 				identity: mockIdentity,
 				certified: false,
 				ledgerCanisterId: CYCLES_LEDGER_CANISTER_ID,
 				owner: mockPrincipal
 			});
+			expect(icrcLedgerApi.allowance).toHaveBeenCalledExactlyOnceWith({
+				identity: mockIdentity,
+				certified: false,
+				ledgerCanisterId: CYCLES_LEDGER_CANISTER_ID,
+				owner: reserveAccount,
+				spender: signerSpender
+			});
 		});
 
-		it('reads both certified when asked', async () => {
+		it('reads them certified when asked', async () => {
 			await loadOwnCycles({ identity: mockIdentity, certified: true });
 
 			expect(icrcLedgerApi.allowance).toHaveBeenCalledWith(
 				expect.objectContaining({ certified: true })
 			);
-			expect(icrcLedgerApi.balance).toHaveBeenCalledWith(
-				expect.objectContaining({ certified: true })
+			expect(icrcLedgerApi.balance).not.toHaveBeenCalledWith(
+				expect.objectContaining({ certified: false })
 			);
 		});
 
@@ -127,292 +146,255 @@ describe('own-cycles.services', () => {
 		});
 	});
 
-	describe('loadPreviousSpendingLimit', () => {
-		const indexCanisterId = 'ul4oc-4iaaa-aaaaq-qaabq-cai';
-
-		const transaction = ({
-			id,
-			approve
-		}: {
-			id: bigint;
-			approve?: Partial<IcrcIndexDid.Approve>;
-		}): IcrcIndexDid.TransactionWithId => ({
-			id,
-			transaction: {
-				kind: approve === undefined ? 'transfer' : 'approve',
-				timestamp: id,
-				burn: [],
-				mint: [],
-				transfer: [],
-				fee_collector: [],
-				approve:
-					approve === undefined
-						? []
-						: [
-								{
-									fee: [],
-									memo: [],
-									created_at_time: [],
-									expected_allowance: [],
-									expires_at: [],
-									from: { owner: mockPrincipal, subaccount: [] },
-									spender: { owner: signer.owner, subaccount: [] },
-									amount: ZERO,
-									...approve
-								}
-							]
-			}
+	describe('needsSignerApproval', () => {
+		it('is true for a reserve the approval left can’t cover, as the first time', () => {
+			expect(needsSignerApproval({ approved: ZERO, reserve: 1n })).toBeTruthy();
 		});
 
-		// Other transactions, newest first, from `newest` down.
-		const others = ({ newest, count }: { newest: bigint; count: number }) =>
-			Array.from({ length: count }, (_, i) => transaction({ id: newest - BigInt(i) }));
-
-		const page = ({
-			transactions,
-			oldest = ZERO
-		}: {
-			transactions: IcrcIndexDid.TransactionWithId[];
-			oldest?: bigint;
-		}): IcrcIndexDid.GetTransactions => ({
-			balance: ZERO,
-			transactions,
-			oldest_tx_id: [oldest]
+		it('is false once the signer is approved', () => {
+			expect(
+				needsSignerApproval({ approved: OWN_CYCLES_SIGNER_APPROVAL, reserve: 1_000_000_000_000n })
+			).toBeFalsy();
 		});
 
-		it('returns the amount of the last approval to the signer, read with a query', async () => {
-			vi.spyOn(icrcIndexNgApi, 'getTransactions').mockResolvedValue(
-				page({
-					transactions: [
-						transaction({ id: 9n }),
-						transaction({ id: 8n, approve: { amount: 2_000_000_000_000n } }),
-						transaction({ id: 5n, approve: { amount: 1_000_000_000_000n } })
-					]
-				})
-			);
-
-			await expect(
-				loadPreviousSpendingLimit({ identity: mockIdentity, indexCanisterId })
-			).resolves.toBe(2_000_000_000_000n);
-
-			expect(icrcIndexNgApi.getTransactions).toHaveBeenCalledExactlyOnceWith({
-				identity: mockIdentity,
-				owner: mockPrincipal,
-				indexCanisterId,
-				start: undefined,
-				maxResults: 100n,
-				certified: false
-			});
-		});
-
-		it('skips approvals to others, from a subaccount or to a signer subaccount', async () => {
-			const subaccount: [Uint8Array] = [new Uint8Array(32).fill(1)];
-
-			vi.spyOn(icrcIndexNgApi, 'getTransactions').mockResolvedValue(
-				page({
-					transactions: [
-						transaction({
-							id: 9n,
-							approve: { amount: 1n, spender: { owner: mockPrincipal, subaccount: [] } }
-						}),
-						transaction({
-							id: 8n,
-							approve: { amount: 2n, from: { owner: mockPrincipal, subaccount } }
-						}),
-						transaction({
-							id: 7n,
-							approve: { amount: 3n, spender: { owner: signer.owner, subaccount } }
-						}),
-						transaction({ id: 6n, approve: { amount: 4n } })
-					]
-				})
-			);
-
-			await expect(
-				loadPreviousSpendingLimit({ identity: mockIdentity, indexCanisterId })
-			).resolves.toBe(4n);
-		});
-
-		it('counts an all-zero subaccount as the main account', async () => {
-			const zeros: [Uint8Array] = [new Uint8Array(32)];
-
-			vi.spyOn(icrcIndexNgApi, 'getTransactions').mockResolvedValue(
-				page({
-					transactions: [
-						transaction({
-							id: 9n,
-							approve: {
-								amount: 5n,
-								from: { owner: mockPrincipal, subaccount: zeros },
-								spender: { owner: signer.owner, subaccount: zeros }
-							}
-						})
-					]
-				})
-			);
-
-			await expect(
-				loadPreviousSpendingLimit({ identity: mockIdentity, indexCanisterId })
-			).resolves.toBe(5n);
-		});
-
-		it('pages back through the history until it finds one', async () => {
-			vi.spyOn(icrcIndexNgApi, 'getTransactions')
-				.mockResolvedValueOnce(page({ transactions: others({ newest: 300n, count: 100 }) }))
-				.mockResolvedValueOnce(
-					page({ transactions: [transaction({ id: 150n, approve: { amount: 6n } })] })
-				);
-
-			await expect(
-				loadPreviousSpendingLimit({ identity: mockIdentity, indexCanisterId })
-			).resolves.toBe(6n);
-
-			expect(icrcIndexNgApi.getTransactions).toHaveBeenCalledTimes(2);
-			expect(icrcIndexNgApi.getTransactions).toHaveBeenLastCalledWith(
-				expect.objectContaining({ start: 201n })
-			);
-		});
-
-		it('returns undefined when the history holds none', async () => {
-			vi.spyOn(icrcIndexNgApi, 'getTransactions').mockResolvedValue(
-				page({ transactions: others({ newest: 3n, count: 3 }), oldest: 1n })
-			);
-
-			await expect(
-				loadPreviousSpendingLimit({ identity: mockIdentity, indexCanisterId })
-			).resolves.toBeUndefined();
-
-			expect(icrcIndexNgApi.getTransactions).toHaveBeenCalledOnce();
-		});
-
-		it('returns undefined for an empty history', async () => {
-			vi.spyOn(icrcIndexNgApi, 'getTransactions').mockResolvedValue({
-				balance: ZERO,
-				transactions: [],
-				oldest_tx_id: []
-			});
-
-			await expect(
-				loadPreviousSpendingLimit({ identity: mockIdentity, indexCanisterId })
-			).resolves.toBeUndefined();
-		});
-
-		it('stops after 5 pages', async () => {
-			let newest = 1_000n;
-
-			vi.spyOn(icrcIndexNgApi, 'getTransactions').mockImplementation(() => {
-				const transactions = others({ newest, count: 100 });
-
-				newest -= 100n;
-
-				return Promise.resolve(page({ transactions }));
-			});
-
-			await expect(
-				loadPreviousSpendingLimit({ identity: mockIdentity, indexCanisterId })
-			).resolves.toBeUndefined();
-
-			expect(icrcIndexNgApi.getTransactions).toHaveBeenCalledTimes(5);
-		});
-
-		it('reads certified when asked', async () => {
-			vi.spyOn(icrcIndexNgApi, 'getTransactions').mockResolvedValue(page({ transactions: [] }));
-
-			await loadPreviousSpendingLimit({ identity: mockIdentity, indexCanisterId, certified: true });
-
-			expect(icrcIndexNgApi.getTransactions).toHaveBeenCalledWith(
-				expect.objectContaining({ certified: true })
-			);
-		});
-
-		it('throws without an identity', async () => {
-			vi.spyOn(icrcIndexNgApi, 'getTransactions');
-
-			await expect(
-				loadPreviousSpendingLimit({ identity: undefined, indexCanisterId })
-			).rejects.toThrow();
-
-			expect(icrcIndexNgApi.getTransactions).not.toHaveBeenCalled();
+		it('is false for an empty reserve', () => {
+			expect(needsSignerApproval({ approved: ZERO, reserve: ZERO })).toBeFalsy();
 		});
 	});
 
-	describe('setSpendingLimit', () => {
+	describe('setReserve', () => {
+		const approved = OWN_CYCLES_SIGNER_APPROVAL;
+
+		// What the ledger answers when `setReserve` reads the reserve and the approval just before it
+		// moves anything.
+		const readOnLedger = ({ reserve, approved }: { reserve: bigint; approved: bigint }) => {
+			vi.spyOn(icrcLedgerApi, 'balance').mockResolvedValue(reserve);
+			vi.spyOn(icrcLedgerApi, 'allowance').mockResolvedValue({
+				allowance: approved,
+				expires_at: []
+			});
+		};
+
 		beforeEach(() => {
-			vi.spyOn(icrcLedgerApi, 'approve').mockResolvedValue(1n);
+			vi.spyOn(icrcLedgerApi, 'transfer').mockResolvedValue(1n);
+			vi.spyOn(icrcLedgerApi, 'approve').mockResolvedValue(2n);
 		});
 
-		it('sets the approval to the new limit, stating the one it replaces, with no expiry', async () => {
-			await setSpendingLimit({
+		it('the first time, moves the reserve and the approval’s fee in, then approves the signer for as much as the ledger allows', async () => {
+			readOnLedger({ reserve: ZERO, approved: ZERO });
+
+			await setReserve({
 				identity: mockIdentity,
-				approved: 2_000_000_000_000n,
-				limit: 1_500_000_000_000n
+				reserve: 1_000_000_000_000n,
+				fee
 			});
 
+			expect(icrcLedgerApi.transfer).toHaveBeenCalledExactlyOnceWith({
+				identity: mockIdentity,
+				ledgerCanisterId: CYCLES_LEDGER_CANISTER_ID,
+				to: reserveAccount,
+				amount: 1_000_000_000_000n + fee
+			});
 			expect(icrcLedgerApi.approve).toHaveBeenCalledExactlyOnceWith({
 				identity: mockIdentity,
 				ledgerCanisterId: CYCLES_LEDGER_CANISTER_ID,
-				spender: signer,
-				amount: 1_500_000_000_000n,
-				expectedAllowance: 2_000_000_000_000n
+				fromSubaccount: OWN_CYCLES_SUBACCOUNT,
+				spender: signerSpender,
+				amount: OWN_CYCLES_SIGNER_APPROVAL
 			});
-		});
-
-		it('revokes the limit with 0', async () => {
-			await setSpendingLimit({ identity: mockIdentity, approved: 2_000_000_000_000n, limit: ZERO });
-
-			expect(icrcLedgerApi.approve).toHaveBeenCalledExactlyOnceWith(
-				expect.objectContaining({ amount: ZERO, expectedAllowance: 2_000_000_000_000n })
+			expect(vi.mocked(icrcLedgerApi.transfer).mock.invocationCallOrder[0]).toBeLessThan(
+				vi.mocked(icrcLedgerApi.approve).mock.invocationCallOrder[0]
 			);
 		});
 
-		it('states a zero approval when none is left', async () => {
-			await setSpendingLimit({ identity: mockIdentity, approved: ZERO, limit: 1_000_000_000_000n });
+		it('reads the reserve and the approval certified before it moves anything', async () => {
+			readOnLedger({ reserve: ZERO, approved: ZERO });
 
-			expect(icrcLedgerApi.approve).toHaveBeenCalledExactlyOnceWith(
-				expect.objectContaining({ amount: 1_000_000_000_000n, expectedAllowance: ZERO })
+			await setReserve({ identity: mockIdentity, reserve: 1_000_000_000_000n, fee });
+
+			expect(icrcLedgerApi.balance).toHaveBeenCalledExactlyOnceWith({
+				identity: mockIdentity,
+				certified: true,
+				ledgerCanisterId: CYCLES_LEDGER_CANISTER_ID,
+				owner: mockPrincipal,
+				subaccount: OWN_CYCLES_SUBACCOUNT
+			});
+			expect(icrcLedgerApi.allowance).toHaveBeenCalledExactlyOnceWith({
+				identity: mockIdentity,
+				certified: true,
+				ledgerCanisterId: CYCLES_LEDGER_CANISTER_ID,
+				owner: reserveAccount,
+				spender: signerSpender
+			});
+			expect(vi.mocked(icrcLedgerApi.balance).mock.invocationCallOrder[0]).toBeLessThan(
+				vi.mocked(icrcLedgerApi.transfer).mock.invocationCallOrder[0]
 			);
 		});
 
-		it('throws when the ledger refuses the approval', async () => {
-			const err = new Error('Allowance changed');
-
-			vi.spyOn(icrcLedgerApi, 'approve').mockRejectedValue(err);
+		// A move that went through, then an approval that failed: a retry must not move it again.
+		it('only approves on a retry after the move went through and the approval failed', async () => {
+			readOnLedger({ reserve: 1_000_000_000_000n + fee, approved: ZERO });
 
 			await expect(
-				setSpendingLimit({ identity: mockIdentity, approved: 1n, limit: 1_000_000_000_000n })
+				setReserve({ identity: mockIdentity, reserve: 1_000_000_000_000n, fee })
+			).resolves.toBe(1_000_000_000_000n);
+
+			expect(icrcLedgerApi.transfer).not.toHaveBeenCalled();
+			expect(icrcLedgerApi.approve).toHaveBeenCalledOnce();
+		});
+
+		it('moves the difference from the reserve as it is now, not as the review showed it', async () => {
+			readOnLedger({ reserve: 700_000_000_000n, approved });
+
+			await setReserve({ identity: mockIdentity, reserve: 1_000_000_000_000n, fee });
+
+			expect(icrcLedgerApi.transfer).toHaveBeenCalledExactlyOnceWith(
+				expect.objectContaining({ to: reserveAccount, amount: 300_000_000_000n })
+			);
+		});
+
+		it('moves the difference in, without a new approval, once the signer is approved', async () => {
+			readOnLedger({ reserve: 500_000_000_000n, approved });
+
+			await setReserve({
+				identity: mockIdentity,
+				reserve: 1_000_000_000_000n,
+				fee
+			});
+
+			expect(icrcLedgerApi.transfer).toHaveBeenCalledExactlyOnceWith(
+				expect.objectContaining({ to: reserveAccount, amount: 500_000_000_000n })
+			);
+			expect(icrcLedgerApi.approve).not.toHaveBeenCalled();
+		});
+
+		it('moves the difference back to the main account, less the fee it takes from the reserve', async () => {
+			readOnLedger({ reserve: 1_000_000_000_000n, approved });
+
+			await setReserve({
+				identity: mockIdentity,
+				reserve: 400_000_000_000n,
+				fee
+			});
+
+			expect(icrcLedgerApi.transfer).toHaveBeenCalledExactlyOnceWith({
+				identity: mockIdentity,
+				ledgerCanisterId: CYCLES_LEDGER_CANISTER_ID,
+				fromSubaccount: OWN_CYCLES_SUBACCOUNT,
+				to: { owner: mockPrincipal },
+				amount: 600_000_000_000n - fee
+			});
+			expect(icrcLedgerApi.approve).not.toHaveBeenCalled();
+		});
+
+		it('withdraws it all with 0, less the fee', async () => {
+			readOnLedger({ reserve: 800_000_000_000n, approved });
+
+			await setReserve({
+				identity: mockIdentity,
+				reserve: ZERO,
+				fee
+			});
+
+			expect(icrcLedgerApi.transfer).toHaveBeenCalledExactlyOnceWith(
+				expect.objectContaining({
+					fromSubaccount: OWN_CYCLES_SUBACCOUNT,
+					amount: 800_000_000_000n - fee
+				})
+			);
+		});
+
+		it('moves nothing back for a difference of one fee or less, and returns the reserve as it is', async () => {
+			readOnLedger({ reserve: 1_000_000_000_000n, approved });
+
+			await expect(
+				setReserve({ identity: mockIdentity, reserve: 1_000_000_000_000n - fee, fee })
+			).resolves.toBe(1_000_000_000_000n);
+
+			expect(icrcLedgerApi.transfer).not.toHaveBeenCalled();
+			expect(icrcLedgerApi.approve).not.toHaveBeenCalled();
+		});
+
+		it('returns the reserve less the approval’s fee when it only approves', async () => {
+			readOnLedger({ reserve: 1_000_000_000_000n, approved: ZERO });
+
+			await expect(
+				setReserve({
+					identity: mockIdentity,
+					reserve: 1_000_000_000_000n - fee - fee / 2n,
+					fee
+				})
+			).resolves.toBe(1_000_000_000_000n - fee);
+
+			expect(icrcLedgerApi.transfer).not.toHaveBeenCalled();
+			expect(icrcLedgerApi.approve).toHaveBeenCalledOnce();
+		});
+
+		it('returns the reserve entered after a move', async () => {
+			readOnLedger({ reserve: 1_000_000_000_000n, approved });
+
+			await expect(
+				setReserve({ identity: mockIdentity, reserve: 400_000_000_000n, fee })
+			).resolves.toBe(400_000_000_000n);
+		});
+
+		it('throws, without approving, when the move fails', async () => {
+			const err = new Error('Insufficient funds');
+
+			vi.spyOn(icrcLedgerApi, 'transfer').mockRejectedValue(err);
+
+			readOnLedger({ reserve: ZERO, approved: ZERO });
+
+			await expect(
+				setReserve({
+					identity: mockIdentity,
+					reserve: 1_000_000_000_000n,
+					fee
+				})
 			).rejects.toThrow(err);
+
+			expect(icrcLedgerApi.approve).not.toHaveBeenCalled();
+		});
+
+		it('throws without an identity', async () => {
+			await expect(
+				setReserve({
+					identity: undefined,
+					reserve: 1n,
+					fee
+				})
+			).rejects.toThrow();
+
+			expect(icrcLedgerApi.transfer).not.toHaveBeenCalled();
 		});
 	});
 
 	describe('canPayWithOwnCycles', () => {
 		beforeEach(() => {
 			vi.spyOn(ownCyclesEnv, 'OWN_CYCLES_ENABLED', 'get').mockReturnValue(true);
-			vi.spyOn(icrcLedgerApi, 'allowance').mockResolvedValue({
-				allowance: 1n,
-				expires_at: []
-			});
+			vi.spyOn(icrcLedgerApi, 'balance').mockResolvedValue(1n);
 		});
 
-		it('is true with any approval left for the signer', async () => {
+		it('is true while the reserve isn’t empty', async () => {
 			await expect(canPayWithOwnCycles({ identity: mockIdentity })).resolves.toBeTruthy();
 
-			expect(icrcLedgerApi.allowance).toHaveBeenCalledExactlyOnceWith({
+			expect(icrcLedgerApi.balance).toHaveBeenCalledExactlyOnceWith({
 				identity: mockIdentity,
 				certified: false,
 				ledgerCanisterId: CYCLES_LEDGER_CANISTER_ID,
-				owner: { owner: mockPrincipal },
-				spender: signer
+				owner: mockPrincipal,
+				subaccount: OWN_CYCLES_SUBACCOUNT
 			});
 		});
 
-		it('is false with no approval left', async () => {
-			vi.spyOn(icrcLedgerApi, 'allowance').mockResolvedValue({ allowance: ZERO, expires_at: [] });
+		it('is false with an empty reserve', async () => {
+			vi.spyOn(icrcLedgerApi, 'balance').mockResolvedValue(ZERO);
 
 			await expect(canPayWithOwnCycles({ identity: mockIdentity })).resolves.toBeFalsy();
 		});
 
-		it('is false when the approval cannot be read', async () => {
-			vi.spyOn(icrcLedgerApi, 'allowance').mockRejectedValue(new Error('Ledger unreachable'));
+		it('is false when the reserve cannot be read', async () => {
+			vi.spyOn(icrcLedgerApi, 'balance').mockRejectedValue(new Error('Ledger unreachable'));
 
 			await expect(canPayWithOwnCycles({ identity: mockIdentity })).resolves.toBeFalsy();
 		});
@@ -422,13 +404,13 @@ describe('own-cycles.services', () => {
 
 			await expect(canPayWithOwnCycles({ identity: mockIdentity })).resolves.toBeFalsy();
 
-			expect(icrcLedgerApi.allowance).not.toHaveBeenCalled();
+			expect(icrcLedgerApi.balance).not.toHaveBeenCalled();
 		});
 
 		it('is false, without a read, while signed out', async () => {
 			await expect(canPayWithOwnCycles({ identity: undefined })).resolves.toBeFalsy();
 
-			expect(icrcLedgerApi.allowance).not.toHaveBeenCalled();
+			expect(icrcLedgerApi.balance).not.toHaveBeenCalled();
 		});
 	});
 });

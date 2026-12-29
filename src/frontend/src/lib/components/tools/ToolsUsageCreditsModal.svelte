@@ -22,7 +22,11 @@
 	import { authIdentity } from '$lib/derived/auth.derived';
 	import { exchanges } from '$lib/derived/exchange.derived';
 	import { WizardStepsUsageCredits } from '$lib/enums/wizard-steps';
-	import { setSpendingLimit, type OwnCycles } from '$lib/services/own-cycles.services';
+	import {
+		needsSignerApproval,
+		setReserve,
+		type OwnCycles
+	} from '$lib/services/own-cycles.services';
 	import { i18n } from '$lib/stores/i18n.store';
 	import { modalStore } from '$lib/stores/modal.store';
 	import { toastsError, toastsShow } from '$lib/stores/toasts.store';
@@ -38,29 +42,23 @@
 	interface Props {
 		// The TCYCLES token, enabled or not: its symbol, decimals and ledger fee.
 		token: IcToken;
-		// What is left of the spending limit (the approval) and the TCYCLES balance, as the card read
-		// them.
+		// The reserve usage credits, the ICP Cycles balance and the signer's approval on the reserve, as
+		// the card read them.
 		ownCycles: OwnCycles;
-		// The limit the user set last, when the card found it.
-		previousLimit?: bigint;
-		// Called when the approval fails, so the card reads both again before the user retries:
-		// the approval states the one it replaces, which may have changed.
+		// Called when the change fails, so the card reads them again before the user retries.
 		onError: () => void;
-		// Called with the new limit once the ledger took it.
-		onSet: (limit: bigint) => void;
 	}
 
-	let { token, ownCycles, previousLimit, onError, onSet }: Props = $props();
+	let { token, ownCycles, onError }: Props = $props();
 
 	const format = (value: bigint): string =>
 		formatToken({ value, unitName: token.decimals, displayDecimals: token.decimals });
 
-	// The amount is the new limit, not one added to it. 0 revokes it. It starts at the limit set
-	// last, so filling it up again takes one click: seeded once, as the card doesn't read while the
-	// modal is open.
+	// The amount is the new reserve, not one added to it: 0 withdraws it all. It starts at the reserve
+	// as read, seeded once, as the card doesn't read while the modal is open.
 	// svelte-ignore state_referenced_locally
 	let amount = $state<OptionAmount>(
-		nonNullish(previousLimit) && previousLimit > ZERO ? format(previousLimit) : undefined
+		ownCycles.reserve > ZERO ? format(ownCycles.reserve) : undefined
 	);
 	let amountSetToMax = $state(false);
 	let setting = $state(false);
@@ -70,7 +68,7 @@
 
 	let exchangeRate = $derived($exchanges?.[token.id]?.usd);
 
-	// Setting the limit costs one ledger fee, paid from the balance.
+	// The cycles ledger's fee for one call.
 	let fee = $derived(getTokenFee(token) ?? ZERO);
 
 	let parsedAmount = $derived(
@@ -79,19 +77,61 @@
 			: undefined
 	);
 
+	// The first time, the signer is approved on the reserve too, a second fee, paid from the reserve
+	// and so moved in with the rest.
+	const approvalFee = (reserve: bigint): bigint =>
+		needsSignerApproval({ approved: ownCycles.approved, reserve }) ? fee : ZERO;
+
+	// Whether cycles move in from the ICP Cycles balance: for a new reserve above the current one, and,
+	// while the signer isn't approved yet, for one less than a fee below it, as the approval's fee
+	// moves in with it.
+	const movesIn = (reserve: bigint): boolean => reserve + approvalFee(reserve) > ownCycles.reserve;
+
+	// What leaves the ICP Cycles balance when cycles move in, fees included.
+	const added = (reserve: bigint): bigint =>
+		reserve + approvalFee(reserve) - ownCycles.reserve + fee;
+
+	// What the change costs: one fee per ledger call, one until a change is entered. A withdrawal of
+	// one fee or less moves nothing.
+	let totalFee = $derived.by(() => {
+		if (isNullish(parsedAmount) || parsedAmount === ownCycles.reserve) {
+			return fee;
+		}
+
+		const target = parsedAmount + approvalFee(parsedAmount);
+		const moves = target > ownCycles.reserve || ownCycles.reserve - target > fee;
+
+		return (moves ? fee : ZERO) + approvalFee(parsedAmount);
+	});
+
 	// The input's own check runs 300 ms after typing stops, so Review checks the balance itself.
 	let invalid = $derived(
 		isNullish(parsedAmount) ||
-			parsedAmount === ownCycles.approved ||
-			parsedAmount + fee > ownCycles.balance
+			parsedAmount === ownCycles.reserve ||
+			(movesIn(parsedAmount) && added(parsedAmount) > ownCycles.balance)
 	);
 
 	const validateAmount = (userAmount: bigint): Error | undefined =>
-		userAmount > ownCycles.balance
-			? new Error($i18n.send.assertion.insufficient_funds)
-			: userAmount + fee > ownCycles.balance
-				? new Error($i18n.fee.assertion.insufficient_funds_for_fee)
-				: undefined;
+		!movesIn(userAmount)
+			? undefined
+			: userAmount - ownCycles.reserve > ownCycles.balance
+				? new Error($i18n.send.assertion.insufficient_funds)
+				: added(userAmount) > ownCycles.balance
+					? new Error($i18n.fee.assertion.insufficient_funds_for_fee)
+					: undefined;
+
+	// A balance no larger than the transfer fee cannot increase the reserve.
+	let maxFee = $derived.by(() => {
+		const total = ownCycles.reserve + ownCycles.balance;
+		const available =
+			ownCycles.reserve + (ownCycles.balance > fee ? ownCycles.balance - fee : ZERO);
+		const signerFee = approvalFee(available);
+		const withApproval = available > signerFee ? available - signerFee : ZERO;
+		const withoutApproval = available < ownCycles.approved ? available : ownCycles.approved;
+		const maximum = withApproval > withoutApproval ? withApproval : withoutApproval;
+
+		return total - maximum;
+	});
 
 	let currentStep = $state<WizardStep<WizardStepsUsageCredits> | undefined>();
 	let modal = $state<WizardModal<WizardStepsUsageCredits>>();
@@ -111,17 +151,16 @@
 		setting = true;
 
 		try {
-			await setSpendingLimit({
+			// A difference of one fee or less doesn't move, so the toast names the reserve it leaves.
+			const reserve = await setReserve({
 				identity: $authIdentity,
-				approved: ownCycles.approved,
-				limit: parsedAmount
+				reserve: parsedAmount,
+				fee
 			});
-
-			onSet(parsedAmount);
 
 			toastsShow({
 				text: replacePlaceholders($i18n.usage_credits.text.added, {
-					$amount: format(parsedAmount),
+					$amount: format(reserve),
 					$token: token.symbol
 				}),
 				level: 'success',
@@ -146,16 +185,9 @@
 	</ConvertAmountDisplay>
 {/snippet}
 
-{#snippet limitRows()}
-	{#if nonNullish(previousLimit)}
-		{@render limitRow(previousLimit, $i18n.usage_credits.text.previous_limit)}
-	{/if}
-	{@render limitRow(ownCycles.approved, $i18n.usage_credits.text.own_credits_after)}
-{/snippet}
-
-{#snippet approvalFee()}
-	<FeeDisplay decimals={token.decimals} {exchangeRate} feeAmount={fee} symbol={token.symbol}>
-		{#snippet label()}{$i18n.fee.text.approval_fee}{/snippet}
+{#snippet feeRow()}
+	<FeeDisplay decimals={token.decimals} {exchangeRate} feeAmount={totalFee} symbol={token.symbol}>
+		{#snippet label()}{$i18n.fee.text.fee}{/snippet}
 	</FeeDisplay>
 {/snippet}
 
@@ -172,9 +204,9 @@
 	{#key currentStep?.name}
 		{#if currentStep?.name === WizardStepsUsageCredits.REVIEW && nonNullish(parsedAmount)}
 			<ContentWithToolbar>
-				{@render limitRows()}
+				{@render limitRow(ownCycles.reserve, $i18n.usage_credits.text.own_credits_after)}
 				{@render limitRow(parsedAmount, $i18n.usage_credits.text.new_limit)}
-				{@render approvalFee()}
+				{@render feeRow()}
 
 				{#snippet toolbar()}
 					<ButtonGroup>
@@ -221,8 +253,8 @@
 
 						{#snippet balance()}
 							<MaxBalanceButton
-								balance={ownCycles.balance}
-								{fee}
+								balance={ownCycles.reserve + ownCycles.balance}
+								fee={maxFee}
 								{token}
 								bind:amount
 								bind:amountSetToMax
@@ -231,8 +263,8 @@
 					</TokenInput>
 				</div>
 
-				{@render limitRows()}
-				{@render approvalFee()}
+				{@render limitRow(ownCycles.reserve, $i18n.usage_credits.text.own_credits_after)}
+				{@render feeRow()}
 
 				{#snippet toolbar()}
 					<ButtonGroup>

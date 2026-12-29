@@ -1020,11 +1020,7 @@
 			"signatures_one": "~1 podpis",
 			"signatures_other": "Počet podpisů: ~$count",
 			"new_limit": "Nový limit výdajů",
-			"set": "Nastavit",
-			"previous_limit": "Předchozí limit výdajů",
-			"limit_left": "Zbývá $remaining z $limit $token",
-			"balance_short": "Váš zůstatek pokryje jen $amount $token z vašeho zbývajícího limitu.",
-			"balance_empty": "Váš zůstatek je nulový."
+			"set": "Nastavit"
 		},
 		"error": {
 			"load": "Kredity za používání se nepodařilo načíst.",

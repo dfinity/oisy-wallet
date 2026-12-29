@@ -1020,11 +1020,7 @@
 			"signatures_one": "~1 firma",
 			"signatures_other": "~$count firme",
 			"new_limit": "Nuovo limite di spesa",
-			"set": "Imposta",
-			"previous_limit": "Limite di spesa precedente",
-			"limit_left": "$remaining su $limit $token rimanenti",
-			"balance_short": "Il tuo saldo copre solo $amount $token del tuo limite rimanente.",
-			"balance_empty": "Il tuo saldo è a zero."
+			"set": "Imposta"
 		},
 		"error": {
 			"load": "Impossibile caricare i tuoi crediti di utilizzo.",

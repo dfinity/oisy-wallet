@@ -16,8 +16,8 @@ The rest of the spec uses these terms with exactly this meaning.
   - **Refused:** the backend returns an error and sets no new OISY allowance.
 - **Allowance issue:** a global state. It's set when the AR that follows an Insufficient allowance is Refused, and cleared when an AR is Granted or Skipped.
 - **AR cooldown:** while Allowance issue is set, the minute after each Refused AR. During it, OISY sends no AR.
-- **Usage credits:** the app's word, in its texts, for what a user can spend on CCs: the OISY allowance and, from phase 3, the user's own approval, which phase 2 replaces with the own-cycles subaccount's balance.
-- **Own-cycles subaccount:** from phase 2, a subaccount of the user's own cycles-ledger account that holds the cycles their CCs may use (see 5.1).
+- **Usage credits:** the app's word, in its texts, for what a user can spend on CCs: the free OISY allowance and, from phase 3, the user's **reserve usage credits**, the own-cycles subaccount's balance.
+- **Own-cycles subaccount:** from phase 3, a subaccount of the user's own cycles-ledger account that holds the cycles their CCs may use, shown as the reserve usage credits (see 6.1).
 
 ## 2. Goal
 
@@ -102,45 +102,39 @@ This spec leaves out the certified BTC balance through the Chain Fusion Signer, 
 - **One allowance.** A user-triggered backend call that costs cycles beyond its execution (for example a Bitcoin canister call, a vetKD key derivation or an HTTP outcall) becomes a CC, charged to the same OISY allowance.
 - When the OISY allowance can't cover such a CC, the backend returns Insufficient allowance. The frontend handles it like a signer CC: the AR, the repeat, Allowance issue and the toasts.
 - The certified BTC balance through the backend becomes a CC too, one without a form. When the read still fails with Insufficient allowance after the AR, the wallet falls back to the free unverified read from the Bitcoin canister, which the scheduler already makes, and shows that the balance is unverified.
-- **Own cycles for backend CCs.** A user who pays with their own cycles (phase 3) also lets the backend's CCs use them, within one limit shared with the signer (see 5.1).
+- **Own cycles for backend CCs.** A user who pays with their own cycles (phase 3) also lets the backend's CCs use them, from the same reserve as the signer (see 5.1).
 - How the backend charges a CC to the OISY allowance, and the exact list of calls, are still open (see [Open questions](#10-open-questions-facts-to-confirm)).
 
 ### 5.1 Own cycles in a subaccount
 
-Phase 3 comes first, with one spender: the signer charges the user's main account, through an approval (see 6.1). Phase 2 adds the backend as a second spender. An approval is per spender and reserves nothing, so a second approval from the main account would be a second limit: 1 TCYCLES to each lets them charge up to 2 together. So phase 2 moves own cycles into the own-cycles subaccount, whose balance is the one limit for both.
+Phase 3 already keeps own cycles in the own-cycles subaccount, with the signer as its one spender (see 6.1). Phase 2 adds the backend as a second spender on it. An approval is per spender and reserves nothing, so a second approval from the main account would be a second limit: 1 TCYCLES to each lets them charge up to 2 together. On the subaccount, its balance is the one limit for both.
 
 - **The subaccount** is fixed: the same for every user, and known to the frontend and the backend. It belongs to the user like their main account: only they can move cycles out of it or change its approvals. OISY holds none of their cycles.
-- **Setting the limit** sets the subaccount's balance to the amount the user enters. It approves the signer and the backend on the subaccount, each for the new limit plus one fee, which covers what can stay above the limit, and moves cycles between the main account and the subaccount: up to three ledger calls, with a fee each. The ledger takes a move's fee from the sending account, on top of the amount, and an approval's fee from the subaccount. So the move aims at the new limit plus the two approvals' fees: below it, the gap moves in from the main account; above it, the excess less one fee moves back. An excess of one fee or less stays, so the balance can end up to one fee above the new limit. Setting 0 moves back the balance less one fee and leaves the approvals, since an empty subaccount pays nothing. A balance of one fee or less stays in the subaccount, still the user's.
-- **One balance, one limit.** The signer and the backend charge the same balance, so what one takes, the other can't. An approval only goes down with its own spender's charges, so it never runs out before the balance.
+- **One balance, one limit.** The signer and the backend charge the same balance, so what one takes, the other can't. Their approvals are as large as the ledger allows, so only the balance limits them.
 - **Charged first.** Each charge is taken from the subaccount before the call runs. When the balance can't cover it, the charge fails with `InsufficientFunds` and nothing runs. As in phase 3, the flow's error toast shows the usage-credits error text (see 6.1).
-- **The signer** charges the subaccount with "patron pays" (`PatronPaysIcrc2Cycles`), the subaccount as the patron, the way it charges the OISY allowance. Patron pays draws on an approval to the signer with a spender subaccount per user, the same spender account the OISY allowance approves, so that's the approval the user gives. The signer accepts any patron except its own account, so it needs no change.
+- **The signer** charges the subaccount with "patron pays" since phase 3 (see 6.1).
 - **The backend** charges the subaccount the same way (`withdraw_from` on the cycles ledger), before each of its CCs, through an approval with a spender subaccount per user too. That adds one ledger call and one ledger fee to each backend CC paid with own cycles. Backend CCs offer the same two ways to pay as signer CCs, and the frontend repeats them with own cycles in the same cases (see 6.1).
-- **What changes from phase 3:**
-  - The approval step becomes setting the subaccount's balance, and the payment type for own cycles switches from "caller pays" to "patron pays" with the subaccount.
-  - A CC is repeated with own cycles while the subaccount has a balance left, instead of while an approval is left.
-  - The Tools card shows the subaccount's balance in place of the approval left. The TCYCLES balance no longer limits own cycles, since the limit's cycles are set aside.
-- **The assets page.** When TCYCLES is enabled, it shows the subaccount's balance next to the TCYCLES balance, not inside it, since send and Max use only the main account. The USD totals include it, the way they already include a token's staked balance. It's read on its own, with a query on the cycles ledger: at load, after setting the limit and after each CC that own cycles paid.
-- **Phase 3's approvals.** Own cycles are on only in local and staging builds. If they're turned on in production before phase 2, phase 2 also has to handle the approvals users gave in phase 3.
+- **The backend's approval** is given once, like the signer's, for as much as the ledger allows. A reserve set up after phase 2 ships gets it with its first move, a third ledger fee then. How a reserve set up before gets it is open (see open question 4).
 
 ## 6. Phase 3: pay with your own cycles
 
 ### 6.1 How it works
 
-- The signer accepts "caller pays" (`CallerPaysIcrc2Cycles`): its charge comes from the caller's main cycles-ledger account, through an approval the caller gave the signer. Phase 3 covers signer CCs only; the backend's CCs use the user's cycles from phase 2, which also moves them into the own-cycles subaccount (see 5.1).
-- An approval reserves nothing: it only caps what the signer may charge from the user's TCYCLES balance.
-- **Allowing.** In one approval, the user sets the spending limit from their TCYCLES balance and confirms it on a review step. A user without TCYCLES gets some first, for example through [Mint TCYCLES](../../PRODUCT.md#mint-tcycles). The approval costs one ledger fee.
-- **The approval is the switch.** Approving turns it on, and setting the approval to zero turns it off. There is no separate setting.
-- **Automatic use.** Every CC is charged to the OISY allowance first. When a CC returns Insufficient allowance and its AR is Refused, the shared signer module repeats it once, charged to the user's own cycles, if an approval is left; so does a CC that costs more than the OISY allowance covers, with no warning. A CC that OISY's cycles account can't cover is handled like a Refused AR, without one, and repeated on own cycles the same way. During the AR cooldown too, a CC tries the OISY allowance first, since what is left of it may still cover a cheaper CC, and one it can't cover is repeated on own cycles with no new AR. If the repeat succeeds, the flow never sees the failure. After the cooldown, the next CC tries the OISY allowance first again, so OISY pays again as soon as its allowance covers a CC, without a reload, and phase 1's AR, at most one a minute, serves as the recheck. Before each such repeat, one CC fails at no charge. The approval is the consent, and its amount caps what can be charged.
+- The signer accepts "patron pays" (`PatronPaysIcrc2Cycles`) with any account as the patron but its own: its charge comes from that account, through an approval to the signer with the caller's ICP account identifier as the spender's subaccount. Phase 3 pays signer CCs from the user's **own-cycles subaccount**, whose balance the app calls the **reserve usage credits**. Phase 2 lets the backend's CCs use the same reserve (see 5.1).
+- **Why a subaccount from the start.** Phase 2 needs one limit for two spenders, which only a balance gives. Starting with the main account and an approval would mean moving users' cycles once phase 2 ships, or running both ways side by side. The cycles in the reserve show only on the Tools card, not on the assets page: a user adds them only when needed.
+- **Adding and withdrawing.** The user sets the reserve to an amount and confirms it on a review step: the difference moves between their ICP Cycles balance (the main account) and the reserve, one ledger fee. The first time, the app also approves the signer on the reserve, for as much as the ledger allows (u128), a second fee. The ledger takes a move's fee from the account it moves from, on top of the amount, and the approval's fee from the reserve, so the first move adds it. A move back keeps its own fee in the reserve: a difference of one fee or less stays, so the reserve can end up to one fee above what the user set, and withdrawing it all leaves at most one fee. A user without TCYCLES gets some first, for example through [Mint TCYCLES](../../PRODUCT.md#mint-tcycles).
+- **The reserve is the switch.** A reserve above 0 turns paying with own cycles on, and withdrawing it all turns it off. There is no separate setting.
+- **Automatic use.** Every CC is charged to the OISY allowance first. When a CC returns Insufficient allowance and its AR is Refused, the shared signer module repeats it once, charged to the reserve, if it isn't empty; so does a CC that costs more than the OISY allowance covers, with no warning. A CC that OISY's cycles account can't cover is handled like a Refused AR, without one, and repeated on the reserve the same way. During the AR cooldown too, a CC tries the OISY allowance first, since what is left of it may still cover a cheaper CC, and one it can't cover is repeated on own cycles with no new AR. If the repeat succeeds, the flow never sees the failure. After the cooldown, the next CC tries the OISY allowance first again, so OISY pays again as soon as its allowance covers a CC, without a reload, and phase 1's AR, at most one a minute, serves as the recheck. Before each such repeat, one CC fails at no charge. The reserve is the consent, and its balance caps what can be charged.
 - **No prompt per transaction**: no warning and no checkbox.
-- The approval left and the TCYCLES balance are read with free queries on the cycles ledger.
-- **Own cycles running low.** A CC paid with the user's own cycles fails when the approval is used up (`InsufficientAllowance`) or the TCYCLES balance is (`InsufficientFunds`). Both show phase 1's usage-credits error text in the flow's error toast, in place of its usual text (see 4.4).
+- The reserve, the ICP Cycles balance and the signer's approval are read with free queries on the cycles ledger.
+- **Own cycles running low.** A CC paid with own cycles fails when the reserve can't cover it (`InsufficientFunds`), or when the signer's approval is gone (`InsufficientAllowance`). Both show phase 1's usage-credits error text in the flow's error toast, in place of its usual text (see 4.4).
 
 ### 6.2 Entry points and state
 
-- **An allowance card on the Tools page** shows the free signatures left (the OISY allowance left), the spending limit (the approval left, of the limit set last: "1.2 of 2 TCYCLES left") and the ICP Cycles balance, since either can run low, with **Set spending limit** and **Get ICP Cycles**. The ledger keeps only the approval left, so the limit set last comes from the cycles ledger's index. Allowances are also given in signatures, estimated at the backend's cost per signature; the spending limit's counts only what the balance can pay, with a warning while the balance covers less than the approval left. It stays out of the top row: users should rarely need it.
-- **Set spending limit** sets the approval to the amount the user enters, starting at the limit set last, up to their TCYCLES balance, 0 to revoke it, after a review step that shows the previous limit, the remaining and the new limit. **Get ICP Cycles** opens Mint TCYCLES. The card reads the cycles ledger itself, so it works whether or not TCYCLES is enabled.
+- **A usage credits card on the Tools page** shows the free signatures left (the OISY allowance left), the **reserve usage credits** and the ICP Cycles balance, with **Add or withdraw** and **Get ICP Cycles**. Both kinds of credits are also given in signatures, estimated at the signer's price per signature. It stays out of the top row: users should rarely need it.
+- **Add or withdraw** sets the reserve to the amount the user enters, starting at the reserve, from 0, which withdraws it all, up to the reserve plus the ICP Cycles balance less the fees, after a review step that shows the current reserve, the new one and the fee. **Get ICP Cycles** opens Mint TCYCLES. The card reads the cycles ledger itself, so it works whether or not TCYCLES is enabled.
 - **From the toast.** The allowance-issue toast links to the Tools card, next to its Learn more link, as the Activity info box links to Settings.
-- **Showing it.** Until own cycles pay, the allowance-issue toast offers them for urgent transactions. When own cycles pay the CC after a Refused AR, the toast keeps its title, and its text says the user's own ICP Cycles cover signing for now (see pending decision 10).
+- **Showing it.** Until own cycles pay, the allowance-issue toast offers them for urgent transactions. When own cycles pay the CC after a Refused AR, the toast keeps its title, and its text says the user's reserve usage credits cover signing for now (see pending decision 10).
 
 ## 7. Phase 4: bound the total
 
@@ -159,8 +153,8 @@ This spec lands in its own PR, at the bottom of a GitHub stack. The phases follo
    2. The AR after Insufficient allowance, the repeat, the AR cooldown, Allowance issue and the toasts (#14739).
    3. Translations (#14754).
    4. The Plausible events (see 4.8).
-2. **Phase 2:** the backend's costly calls become CCs, the frontend handles their Insufficient allowance, and the backend accepts the user's own cycles for them, from the own-cycles subaccount, which the signer then charges too (see 5.1).
-3. **Phase 3**, which comes before phase 2: the approval step, the Tools card, the payment-type switch and the toast's link to the Tools card, for signer CCs.
+2. **Phase 2:** the backend's costly calls become CCs, the frontend handles their Insufficient allowance, and the backend accepts the user's own cycles for them, from the own-cycles subaccount the signer already charges (see 5.1).
+3. **Phase 3**, which comes before phase 2: the Tools card with the reserve usage credits, paying signer CCs from the own-cycles subaccount, and the toast's link to the Tools card.
 4. **Phase 4:** the cap, the smaller OISY allowance per Granted AR and the new-user pool.
 
 ## 9. Acceptance criteria
@@ -186,17 +180,16 @@ This spec lands in its own PR, at the bottom of a GitHub stack. The phases follo
 
 ### Phase 2: own cycles
 
-1. Setting the limit leaves the own-cycles subaccount's balance, after the ledger fees, at the new limit or up to one fee above it, with the signer and the backend each approved on it for that limit plus one fee. Setting 0 leaves at most one fee in it.
+1. The backend is approved on the own-cycles subaccount once, for as much as the ledger allows, like the signer.
 2. Signer and backend CCs paid with own cycles are charged to the subaccount before they run, and together never take more than its balance.
 3. A CC paid with own cycles that the subaccount can't cover runs nothing, and the flow's error toast shows the usage-credits error text.
-4. When TCYCLES is enabled, the assets page shows the subaccount's balance next to the TCYCLES balance, the USD totals include it, and send and Max use only the main account.
 
 ### Phase 3
 
-1. A user can approve an amount of their TCYCLES for CCs from the Tools card, in one step.
-2. Every CC is charged to the OISY allowance first. A CC whose AR is Refused, that falls in the AR cooldown with no AR to join, or that OISY's cycles account can't cover, is repeated once on the user's own cycles if an approval is left, with no prompt per transaction.
-3. The Tools card shows the approval left, of the limit set last, and the TCYCLES balance, with **Set spending limit** and **Get ICP Cycles**.
-4. A CC paid with the user's own cycles that fails for the approval or the TCYCLES balance shows the usage-credits error text in the flow's error toast, in place of its usual text.
+1. From the Tools card, in one step, a user can add ICP Cycles to their reserve usage credits, the own-cycles subaccount's balance, or withdraw them. After the ledger fees, the reserve ends at the amount they set, or up to one fee above it, and withdrawing it all leaves at most one fee.
+2. Every CC is charged to the OISY allowance first. A CC whose AR is Refused, that falls in the AR cooldown with no AR to join, or that OISY's cycles account can't cover, is repeated once on the reserve if it isn't empty, with no prompt per transaction.
+3. The Tools card shows the free signatures left, the reserve usage credits and the ICP Cycles balance, with **Add or withdraw** and **Get ICP Cycles**.
+4. A CC paid with own cycles that the reserve can't cover, or whose approval is gone, shows the usage-credits error text in the flow's error toast, in place of its usual text.
 5. The allowance-issue toast links to the Tools card.
 6. Without a reload, OISY pays CCs again as soon as the OISY allowance covers them, for example after the daily limit resets or another device gets a Granted AR.
 
@@ -205,6 +198,7 @@ This spec lands in its own PR, at the bottom of a GitHub stack. The phases follo
 1. **Phase 2 calls.** Which user-triggered backend calls cost cycles beyond their execution, and how much each?
 2. _Answered:_ **BTC balance route.** Yes: the certified BTC balance through the Chain Fusion Signer is turned off in every build before phase 1 ships, and the wallet reads it only through the backend (see 4.6).
 3. _Answered:_ **Backend CCs with own cycles (phase 2).** Through the own-cycles subaccount, which the signer and the backend both charge, so its balance is one limit for both and the backend holds none of the user's cycles (see 5.1). A second approval from the main account would be a second limit. This no longer depends on pending decision 3, which only covers the OISY allowance.
+4. **The backend's approval for reserves set up before phase 2.** Such a reserve has no approval for the backend. The app could give it on the user's next change of the reserve, so their backend CCs use own cycles only from then on, or at load, which spends a ledger fee from the reserve without the user's action.
 
 ## 11. Pending decisions (facts are clear — we just need to decide)
 
@@ -220,8 +214,9 @@ Numbers stay fixed: a resolved decision keeps its number, and a new one gets the
 8. _Resolved:_ **Skipped while Allowance issue is set.** A Skipped AR clears Allowance issue too, since the OISY allowance is then at or above the OISY allowance threshold (see 1 and 4.5).
 9. _Resolved:_ **Where the outcome shows.** Not in the forms. After a Granted AR the CC repeats once; otherwise the allowance-issue toast and the warning toast say what happened, next to the form's usual error. The earlier design, an outcome box and a disabled main button in every form plus a banner, needed changes in every flow that makes CCs and made them all depend on this feature (#14740 and #14741, closed).
 10. _Resolved:_ **Phase 3 with toasts.** The allowance-issue toast links to the Tools card (see 6.2). When own cycles pay the CC after a Refused AR, the toast keeps its title, and its text says the user's own ICP Cycles cover signing for now.
-11. _Resolved:_ **The toast on phones.** Below 768 px, where the app has its phone layout, the allowance-issue toast has no title and a shorter text that still says OISY temporarily can't cover signing, so it stays a few lines tall. Its own-credits text links to the Tools card from "your own ICP Cycles". At every width the toast shows its whole text instead of scrolling after three lines.
+11. _Resolved:_ **The toast on phones.** Below 768 px, where the app has its phone layout, the allowance-issue toast has no title and a shorter text that still says OISY temporarily can't cover signing, so it stays a few lines tall. Its own-credits text links to the Tools card from "your reserve usage credits". At every width the toast shows its whole text instead of scrolling after three lines.
 12. _Resolved:_ **How the texts describe a limited OISY allowance.** As a temporary limit OISY is working on, not as free daily credits that are used up: OISY limits what it grants only in unusual situations, so the texts say OISY temporarily can't cover the cycles needed for signing, and, where own cycles are on, offer them for urgent transactions. They say "cover", not "pay".
+13. _Resolved:_ **Own cycles in a subaccount from phase 3.** Phase 3 keeps own cycles in the own-cycles subaccount instead of an approval on the main account, so phase 2 needs no move of users' cycles. The app calls its balance the **reserve usage credits**: they step in only when the free ones can't, and a user adds or withdraws them on the Tools card. The cycles in the reserve show only there, not on the assets page.
 
 ## 12. Non-goals
 

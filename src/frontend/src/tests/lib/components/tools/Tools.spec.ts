@@ -128,8 +128,9 @@ describe('Tools', () => {
 				readable([{ ...mockTcyclesToken, enabled: true }])
 			);
 			vi.spyOn(ownCyclesServices, 'loadOwnCycles').mockResolvedValue({
-				approved: ZERO,
-				balance: ZERO
+				reserve: ZERO,
+				balance: ZERO,
+				approved: ZERO
 			});
 		});
 
