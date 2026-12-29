@@ -2,7 +2,11 @@ import { CYCLES_LEDGER_CANISTER_ID } from '$env/networks/networks.icrc.env';
 import { OWN_CYCLES_ENABLED } from '$env/own-cycles.env';
 import { allowance, approve, balance, transfer } from '$icp/api/icrc-ledger.api';
 import { getAccountIdentifier } from '$icp/utils/icp-account.utils';
-import { OWN_CYCLES_SIGNER_APPROVAL, OWN_CYCLES_SUBACCOUNT } from '$lib/canisters/signer.constants';
+import {
+	OWN_CYCLES_SIGNER_APPROVAL,
+	OWN_CYCLES_SUBACCOUNT,
+	SIGNER_PAYMENT_SUBACCOUNT
+} from '$lib/canisters/signer.constants';
 import { BACKEND_CANISTER_PRINCIPAL, SIGNER_CANISTER_ID, ZERO } from '$lib/constants/app.constants';
 import type { NullishIdentity } from '$lib/types/identity';
 import { assertNonNullish, isNullish } from '@dfinity/utils';
@@ -90,8 +94,9 @@ export const loadOwnCycles = async ({
 
 /**
  * What is left of the free OISY allowance, read with a query unless `certified`, as it is only
- * shown. The backend's main account approves the signer, with the user's ICP account identifier as
- * the spender's subaccount (`principal2account` in the backend). A granted allowance request can
+ * shown. The backend's signer-payment subaccount (`SIGNER_PAYMENT_SUBACCOUNT`) approves the signer,
+ * with the user's ICP account identifier as the spender's subaccount (`principal2account` in the
+ * backend). A granted allowance request can
  * still raise it.
  */
 export const loadFreeAllowance = async ({
@@ -107,7 +112,7 @@ export const loadFreeAllowance = async ({
 		identity,
 		certified,
 		ledgerCanisterId: CYCLES_LEDGER_CANISTER_ID,
-		owner: { owner: BACKEND_CANISTER_PRINCIPAL },
+		owner: { owner: BACKEND_CANISTER_PRINCIPAL, subaccount: SIGNER_PAYMENT_SUBACCOUNT },
 		spender: signerSpender(identity.getPrincipal())
 	});
 
