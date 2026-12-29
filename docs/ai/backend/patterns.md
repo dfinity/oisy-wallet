@@ -309,6 +309,13 @@ allowance already consumed by the spender and charges another approval fee.
 for replenishing signing allowances; do not generalise this to retries of a
 one-shot approval, which should preserve their transaction identity.
 
+`allow_signing` decides from a read made before an `.await` (allowance low →
+approve), so it lets one call per caller run that read and the approval at a
+time: it takes an `AllowSigningSlot` before the first read, and the slot's
+`Drop` frees it on every path. A second call of the same caller waits for the
+first by reading the allowance again, up to `MAX_ALLOW_SIGNING_WAITING_READS`
+times, and returns the allowance the first one set instead of approving again.
+
 ## Calls to a canister the caller names — short deadline, capped, small reply
 
 While a call waits for its reply, the system holds the cycles set aside for that
