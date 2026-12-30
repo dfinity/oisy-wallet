@@ -5,6 +5,7 @@
 		WalletConnectBtcDecodedPsbtOutput
 	} from '$btc/types/wallet-connect';
 	import { BTC_DECIMALS } from '$env/tokens/tokens.btc.env';
+	import SendDataApplication from '$lib/components/send/SendDataApplication.svelte';
 	import ContentWithToolbar from '$lib/components/ui/ContentWithToolbar.svelte';
 	import LoaderSpinner from '$lib/components/ui/LoaderSpinner.svelte';
 	import WalletConnectActions from '$lib/components/wallet-connect/WalletConnectActions.svelte';
@@ -57,8 +58,7 @@
 		<WalletConnectScamWarning />
 	{/if}
 
-	<p class="mb-0.5 font-bold">{$i18n.wallet_connect.text.application}</p>
-	<p class="mb-4 font-normal">{application}</p>
+	<SendDataApplication {application} />
 
 	<p class="mb-0.5 font-bold">{$i18n.wallet_connect.text.signing_address}</p>
 	<p class="mb-4 font-normal"><output class="break-all">{source}</output></p>
