@@ -23,6 +23,21 @@ describe('Toasts', () => {
 		expect(getByTestId('toast-message').textContent).toContain('Hello toast');
 	});
 
+	it('renders a Learn more link after the text', () => {
+		toastsStore.show({
+			level: 'warn',
+			text: 'Hello toast',
+			link: { href: 'https://docs.oisy.com', label: 'Learn more' }
+		});
+
+		const { getByRole } = render(ToastsTest);
+
+		expect(getByRole('link', { name: 'Learn more' })).toHaveAttribute(
+			'href',
+			'https://docs.oisy.com'
+		);
+	});
+
 	it('stays reachable by keyboard while an overlay is open', () => {
 		toastsStore.show({ level: 'info', text: 'Hello toast' });
 
@@ -82,6 +97,23 @@ describe('Toasts', () => {
 
 		expect(container.querySelector('.title')?.textContent).toBe('A title');
 		expect(container.querySelector('.msg b')?.textContent).toBe('bold');
+	});
+
+	it('scrolls a long text by default', () => {
+		toastsStore.show({ level: 'info', text: 'long' });
+
+		const { getByTestId } = render(ToastsTest);
+
+		expect(getByTestId('toast-message')).toHaveClass('scroll');
+	});
+
+	it('shows the whole text when its overflow is visible', () => {
+		toastsStore.show({ level: 'info', text: 'long', overflow: 'visible' });
+
+		const { getByTestId } = render(ToastsTest);
+
+		expect(getByTestId('toast-message')).toHaveClass('visible');
+		expect(getByTestId('toast-message')).not.toHaveClass('scroll');
 	});
 
 	it('filters by position', () => {

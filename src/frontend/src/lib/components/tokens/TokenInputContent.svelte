@@ -62,10 +62,14 @@
 		balance: Snippet;
 	}
 
+	// One per field: a screen can hold two (the limit order's pair), and the title's label finds
+	// its input by this id.
+	const uid = $props.id();
+
 	let {
 		token,
 		amount = $bindable(),
-		name = 'token-input',
+		name = `token-input-${uid}`,
 		displayUnit = 'token',
 		exchangeRate,
 		disabled = false,
@@ -149,7 +153,11 @@
 </script>
 
 <div class="space-between mb-2 flex justify-between text-sm font-bold">
-	{@render title?.()}
+	<!-- The title names the amount field (the input's id is `name`), so screen
+		 readers announce it and a click on it moves the caret into the field. -->
+	{#if nonNullish(title)}
+		<label for={name}>{@render title()}</label>
+	{/if}
 	{#if showTokenNetwork && nonNullish(token)}
 		<div class="flex text-xs font-normal text-tertiary">
 			<span class="mr-1 text-sm"

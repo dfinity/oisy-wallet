@@ -2820,7 +2820,7 @@ export interface TopUpCyclesLedgerRequest {
 	threshold: [] | [bigint];
 	/**
 	 * The most to send to the cycles ledger, as a percentage of the backend canister's cycles
-	 * above its frozen reserve.
+	 * above its frozen reserve plus a margin: 20% of the reserve, at least 5T.
 	 */
 	percentage: [] | [number];
 }
@@ -3158,7 +3158,7 @@ export interface _SERVICE {
 	 * Two rate limiters are applied in order:
 	 * 1. **Guard limiter** – a high-frequency limiter (10 calls/min) checked *before* any
 	 * inter-canister call to cheaply reject bursts that would drain cycles.
-	 * 2. **Business limiter** – the stricter per-caller limit (3 calls/hour) for normal usage.
+	 * 2. **Business limiter** – the stricter per-caller limit (2 calls/day) for normal usage.
 	 *
 	 * # Errors
 	 * Errors are enumerated by: `AllowSigningError`.

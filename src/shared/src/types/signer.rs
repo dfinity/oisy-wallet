@@ -8,6 +8,16 @@ use serde::Serialize;
 
 use crate::types::pow::AllowSigningStatus;
 
+/// The subaccount of the backend's cycles-ledger account that pays for signer calls: the backend
+/// funds it and approves the signer from it, and the frontend names it in `SIGNER_PAYMENT_TYPE`
+/// (`signer.constants.ts`), which must match. The default account is no longer funded, so
+/// allowances granted from it before can spend only what is left there.
+pub const SIGNER_PAYMENT_SUBACCOUNT: [u8; 32] = {
+    let mut subaccount = [0; 32];
+    subaccount[31] = 1;
+    subaccount
+};
+
 /// Errors that can occur when retrieving the allowed cycles from the cycles ledger.
 #[derive(CandidType, Deserialize, Debug, Clone, Eq, PartialEq)]
 pub enum GetAllowedCyclesError {
@@ -71,7 +81,7 @@ pub mod topup {
         /// If the cycles ledger account balance is below this threshold, top it up.
         pub threshold: Option<Nat>,
         /// The most to send to the cycles ledger, as a percentage of the backend canister's cycles
-        /// above its frozen reserve.
+        /// above its frozen reserve plus a margin: 20% of the reserve, at least 5T.
         pub percentage: Option<u8>,
     }
     impl TopUpCyclesLedgerRequest {
@@ -125,7 +135,7 @@ pub mod topup {
     /// threshold is the smallest top-up, so a small gap keeps each deposit small.
     pub const DEFAULT_CYCLES_LEDGER_TOP_UP_TARGET: u128 = 70_000_000_000_000; // 70T
     /// The most a top-up sends by default, as a percentage of the backend canister's cycles above
-    /// its frozen reserve.
+    /// its frozen reserve plus a margin: 20% of the reserve, at least 5T.
     pub const DEFAULT_CYCLES_LEDGER_TOP_UP_PERCENTAGE: u8 = 50;
     /// The minimum sensible percentage to send to the cycles ledger.
     /// - Note: With 0% the backend canister would never top up the cycles ledger.
