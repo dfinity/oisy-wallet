@@ -263,10 +263,16 @@ await runInParallel(
 			return;
 		}
 
-		const content = decode(await readContent({ actor, key, encoding }));
+		try {
+			const content = decode(await readContent({ actor, key, encoding }));
 
-		if (!content.equals(readFileSync(path))) {
-			differences.push(`${key}: the ${encoding} encoding differs from the build`);
+			if (!content.equals(readFileSync(path))) {
+				differences.push(`${key}: the ${encoding} encoding differs from the build`);
+			}
+		} catch (err) {
+			differences.push(
+				`${key}: could not check the ${encoding} encoding: ${err instanceof Error ? err.message : String(err)}`
+			);
 		}
 
 		checked++;
