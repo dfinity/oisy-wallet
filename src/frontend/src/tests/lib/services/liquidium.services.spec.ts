@@ -7,6 +7,7 @@ import {
 	loadLiquidiumInflowPool,
 	loadLiquidiumSupplyFlow
 } from '$lib/services/liquidium.services';
+import { solAddressMainnetStore } from '$lib/stores/address.store';
 import { liquidiumStore } from '$lib/stores/liquidium.store';
 import {
 	LiquidiumDestinationNotConfirmedError,
@@ -22,6 +23,7 @@ import {
 	mockLiquidiumSupplySubaccount,
 	mockLiquidiumUsdtPoolId
 } from '$tests/mocks/liquidium-inflow.mock';
+import { mockSolAddress, mockSolAddress2 } from '$tests/mocks/sol.mock';
 import { Principal } from '@icp-sdk/core/principal';
 import { USDT_CONTRACT_ADDRESS, type Pool } from '@liquidium/client';
 import { get } from 'svelte/store';
@@ -78,11 +80,22 @@ describe('liquidium.services', () => {
 		vi.mocked(liquidiumApi.listLiquidiumProfileWallets).mockResolvedValue([
 			{ chain: [{ Wallet: { ETH: null } }], address: ethAddress }
 		]);
+		solAddressMainnetStore.set({ data: mockSolAddress, certified: true });
 	});
+
+	const ownEthWallet: LiquidiumLendingWallet = {
+		chain: [{ Wallet: { ETH: null } }],
+		address: ethAddress
+	};
 
 	const otherEthWallet = {
 		chain: [{ Wallet: { ETH: null } }] as [{ Wallet: { ETH: null } }],
 		address: '0x3333333333333333333333333333333333333333'
+	};
+
+	const ownSolWallet: LiquidiumLendingWallet = {
+		chain: [{ Wallet: { SOL: null } }],
+		address: mockSolAddress
 	};
 
 	describe('getOrCreateLiquidiumProfile', () => {
@@ -267,6 +280,15 @@ describe('liquidium.services', () => {
 			await expect(loadLiquidiumInflowPool(params)).resolves.toBeUndefined();
 		});
 
+		it('returns the pool when the other wallet of the profile is the Solana address of the user', async () => {
+			vi.mocked(liquidiumApi.listLiquidiumProfileWallets).mockResolvedValue([
+				ownEthWallet,
+				ownSolWallet
+			]);
+
+			await expect(loadLiquidiumInflowPool(params)).resolves.toEqual(pool);
+		});
+
 		it('returns undefined when the certified pools do not list the pool', async () => {
 			vi.mocked(liquidiumApi.listLiquidiumPools).mockResolvedValue([
 				{ principal: Principal.fromText('ryjl3-tyaaa-aaaaa-aaaba-cai'), asset: [{ USDT: null }] }
@@ -408,6 +430,33 @@ describe('liquidium.services', () => {
 			});
 		});
 
+		it('keeps a profile whose other wallet is the Solana address of the user', async () => {
+			vi.mocked(liquidiumApi.listLiquidiumProfileWallets).mockResolvedValue([
+				ownEthWallet,
+				ownSolWallet
+			]);
+
+			await expect(loadLiquidiumSupplyFlow(params)).resolves.toEqual({
+				profileId: mockLiquidiumProfileId.toText(),
+				flow: icpFlow
+			});
+		});
+
+		it('sends nothing to a profile with a Solana wallet while the Solana address of the user is not loaded', async () => {
+			solAddressMainnetStore.reset();
+
+			vi.mocked(liquidiumApi.listLiquidiumProfileWallets).mockResolvedValue([
+				ownEthWallet,
+				ownSolWallet
+			]);
+
+			await expect(loadLiquidiumSupplyFlow(params)).rejects.toBeInstanceOf(
+				LiquidiumProfileWithOtherWalletsError
+			);
+
+			expect(supply).not.toHaveBeenCalled();
+		});
+
 		it.each([
 			{
 				description: 'another Ethereum wallet besides the address',
@@ -423,6 +472,21 @@ describe('liquidium.services', () => {
 						address: 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq'
 					}
 				]
+			},
+			{
+				description: 'another Solana wallet',
+				wallets: [ownEthWallet, { chain: [{ Wallet: { SOL: null } }], address: mockSolAddress2 }]
+			},
+			{
+				description: 'the Solana address of the user in another letter case',
+				wallets: [
+					ownEthWallet,
+					{ chain: [{ Wallet: { SOL: null } }], address: mockSolAddress.toLowerCase() }
+				]
+			},
+			{
+				description: 'the Solana address of the user as an Ethereum wallet',
+				wallets: [ownEthWallet, { chain: [{ Wallet: { ETH: null } }], address: mockSolAddress }]
 			},
 			{
 				description: 'a wallet on a chain OISY does not know',
