@@ -252,6 +252,79 @@ describe('SolWalletConnectSimulationPreview', () => {
 	});
 
 	// An authority change moves nothing, so it has to be named in its own right or it is invisible.
+	// A mint declares its decimals in one byte, so up to 255, and the run returns them as the mint
+	// declares them. Every change is stated beside such a token's, whatever their number.
+	describe('a token with more decimals than most', () => {
+		const otherMint = 'notAKnownMint11111111111111111111111111111';
+
+		it('should render every change beside a token with 81 decimals', () => {
+			enableSplToken();
+
+			const { getByTestId, getAllByTestId } = render(
+				SolWalletConnectSimulationPreview,
+				props({
+					solDelta: -5_000n,
+					tokenDeltas: [
+						{
+							account: mockAtaAddress,
+							tokenAddress: mockSplAddress,
+							decimals: mockValidSplToken.decimals,
+							delta: -(1000n * 10n ** BigInt(mockValidSplToken.decimals))
+						},
+						{ account: mockAtaAddress, tokenAddress: otherMint, decimals: 81, delta: 1000n }
+					],
+					controlChanges: []
+				})
+			);
+
+			const [listed, unlisted] = getAllByTestId('simulated-token-delta');
+
+			expect(getByTestId('simulated-sol-delta')).toHaveTextContent('-0.000005 SOL');
+			expect(listed).toHaveTextContent(`-1000 ${mockValidSplToken.symbol}`);
+			expect(unlisted).toHaveTextContent(
+				`+0.${'0'.repeat(77)}1 ${en.transaction.text.unknown_token}`
+			);
+		});
+
+		it('should render a change of a token with 255 decimals', () => {
+			const { getByTestId } = render(
+				SolWalletConnectSimulationPreview,
+				props({
+					tokenDeltas: [
+						{ account: mockAtaAddress, tokenAddress: otherMint, decimals: 255, delta: -1n }
+					],
+					controlChanges: []
+				})
+			);
+
+			expect(getByTestId('simulated-token-delta')).toHaveTextContent(`-0.${'0'.repeat(254)}1`);
+		});
+
+		it('should render an allowance of a token with 255 decimals', () => {
+			const { getByTestId } = render(
+				SolWalletConnectSimulationPreview,
+				props({
+					tokenDeltas: [],
+					controlChanges: [
+						{
+							account: mockAtaAddress,
+							field: 'allowance',
+							to: mockSolAddress2,
+							allowance: { tokenAddress: otherMint, decimals: 255, amount: 10n ** 255n }
+						}
+					]
+				})
+			);
+
+			expect(getByTestId('simulated-allowance')).toHaveTextContent(
+				replacePlaceholders(en.wallet_connect.text.simulation_allowance, {
+					$amount: '1',
+					$symbol: en.transaction.text.unknown_token
+				})
+			);
+		});
+	});
+
 	it('should render a control change even with no amounts at all', () => {
 		const { getByTestId } = render(
 			SolWalletConnectSimulationPreview,
