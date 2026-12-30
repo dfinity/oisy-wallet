@@ -47,13 +47,8 @@
 			return address ?? $i18n.wallet_connect.text.psbt_unknown_address;
 		}
 
-		// The app writes the text, at any length and with any spacing. A run of spaces is shown as one,
-		// so the text cannot lay itself out as lines of its own, and the template gives the data at
-		// most three lines, so the outputs, total and fee below it stay in view.
 		return 'text' in data
-			? replacePlaceholders($i18n.wallet_connect.text.psbt_output_data, {
-					$data: data.text.replace(/ {2,}/g, ' ')
-				})
+			? replacePlaceholders($i18n.wallet_connect.text.psbt_output_data, { $data: data.text })
 			: replacePlaceholders($i18n.wallet_connect.text.psbt_output_data_hex, { $data: data.hex });
 	};
 </script>
@@ -109,7 +104,16 @@
 		<ul class="mb-4 list-none p-0">
 			{#each decoded.outputs as output, index (index)}
 				<li class="mb-1 break-all">
-					<output class:line-clamp-3={nonNullish(output.data)}>{outputRecipient(output)}</output>
+					<!-- The app writes an OP_RETURN output's data, at any length. It is shown in full and with
+					     its spacing, in a box three lines high that scrolls on its own, so the outputs, total
+					     and fee below it stay in view. -->
+					<output
+						class={nonNullish(output.data)
+							? 'box-content block max-h-[3lh] overflow-y-auto rounded-lg border border-tertiary px-2 py-1 whitespace-pre-wrap'
+							: undefined}
+						data-tid={nonNullish(output.data) ? 'btc-wallet-connect-psbt-output-data' : undefined}
+						>{outputRecipient(output)}</output
+					>
 					— {formatBtc(output.value)}
 				</li>
 			{/each}

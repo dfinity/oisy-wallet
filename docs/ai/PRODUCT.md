@@ -1029,7 +1029,7 @@ The scanner's own reviews count too: while it shows a payment review, the token 
 
 Approve on every WalletConnect review, the connection review included, stays disabled for one second after the review opens, so a tap meant for the screen before it does not confirm it. The second starts again whenever Approve appears or becomes usable later, for example once the review's details have loaded or a confirmation box is ticked, and when a new connection proposal replaces the one on screen. Reject can be pressed at once.
 
-Text the app writes itself takes a fixed small space on the reviews, so what the request does stays in view below it. The **Application** row, which is the app's own URL whenever WalletConnect cannot verify where a request comes from, shows one line on every request review, cut with "…". So does the name a typed-data signature gives under **Interacting with**. The data of an `OP_RETURN` output in the `signPsbt` review shows at most three lines, with each run of spaces shown as one.
+Text the app writes itself takes a fixed small space on the reviews, so what the request does stays in view below it. The **Application** row, which is the app's own URL whenever WalletConnect cannot verify where a request comes from, shows one line on every request review, cut with "…". So does the name a typed-data signature gives under **Interacting with**. The data of an `OP_RETURN` output in the `signPsbt` review is shown in full and with its spacing, in a box three lines high that scrolls on its own, so the whole note can be read before approving.
 
 ---
 

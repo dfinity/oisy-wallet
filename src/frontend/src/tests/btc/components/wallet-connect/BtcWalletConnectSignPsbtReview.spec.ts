@@ -97,10 +97,10 @@ describe('BtcWalletConnectSignPsbtReview', () => {
 		expect(getByRole('button', { name: en.core.text.approve })).toBeInTheDocument();
 	});
 
-	it('shows a run of spaces in the text an OP_RETURN output carries as one space, in at most three lines', () => {
+	it('shows the text an OP_RETURN output carries in full, spaces included, in a box that scrolls on its own', () => {
 		const memo = `Sign in to continue.${' '.repeat(400)}${mockBtcAddress} — 0.09 BTC`;
 
-		const { container } = render(BtcWalletConnectSignPsbtReview, {
+		const { getByTestId, container } = render(BtcWalletConnectSignPsbtReview, {
 			props: {
 				...props,
 				decoded: {
@@ -113,23 +113,32 @@ describe('BtcWalletConnectSignPsbtReview', () => {
 			}
 		});
 
-		const [data, address] = Array.from(container.querySelectorAll('ul:last-of-type output'));
+		const data = getByTestId('btc-wallet-connect-psbt-output-data');
 
 		expect(data.textContent).toBe(
-			replacePlaceholders(en.wallet_connect.text.psbt_output_data, {
-				$data: `Sign in to continue. ${mockBtcAddress} — 0.09 BTC`
-			})
+			replacePlaceholders(en.wallet_connect.text.psbt_output_data, { $data: memo })
 		);
-		expect(data).toHaveClass('line-clamp-3');
-		expect(data).not.toHaveClass('whitespace-pre-wrap');
-		expect(address.textContent).toBe(mockBtcAddress);
-		expect(address).not.toHaveClass('line-clamp-3');
+		expect(data).toHaveClass(
+			'box-content',
+			'block',
+			'max-h-[3lh]',
+			'overflow-y-auto',
+			'border',
+			'whitespace-pre-wrap'
+		);
+
+		const address = Array.from(container.querySelectorAll('ul:last-of-type output')).find(
+			({ textContent }) => textContent === mockBtcAddress
+		);
+
+		expect(address).not.toHaveClass('max-h-[3lh]');
+		expect(address).not.toHaveAttribute('data-tid');
 	});
 
-	it('shows the data in hex of an OP_RETURN output in at most three lines', () => {
+	it('shows the data in hex of an OP_RETURN output in full, in a box that scrolls on its own', () => {
 		const hex = 'ab'.repeat(5_000);
 
-		const { getByText } = render(BtcWalletConnectSignPsbtReview, {
+		const { getByTestId } = render(BtcWalletConnectSignPsbtReview, {
 			props: {
 				...props,
 				decoded: {
@@ -139,9 +148,12 @@ describe('BtcWalletConnectSignPsbtReview', () => {
 			}
 		});
 
-		expect(
-			getByText(replacePlaceholders(en.wallet_connect.text.psbt_output_data_hex, { $data: hex }))
-		).toHaveClass('line-clamp-3');
+		const data = getByTestId('btc-wallet-connect-psbt-output-data');
+
+		expect(data.textContent).toBe(
+			replacePlaceholders(en.wallet_connect.text.psbt_output_data_hex, { $data: hex })
+		);
+		expect(data).toHaveClass('max-h-[3lh]', 'overflow-y-auto');
 	});
 
 	it('only offers to reject a request with an output it cannot name, and says why', () => {
