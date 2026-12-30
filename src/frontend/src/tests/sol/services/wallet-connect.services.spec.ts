@@ -81,7 +81,8 @@ import {
 import type { WalletKitTypes } from '@reown/walletkit';
 import {
 	getCreateAccountInstruction,
-	getCreateAccountWithSeedInstruction
+	getCreateAccountWithSeedInstruction,
+	getTransferSolInstruction
 } from '@solana-program/system';
 import {
 	getApproveCheckedInstruction,
@@ -431,10 +432,32 @@ describe('wallet-connect.services', () => {
 			it.each(mockSolAdvanceNonceLayouts.slice(1))(
 				'should say so when the nonce instruction comes $layout',
 				async ({ instruction }) => {
-					vi.spyOn(solTransactionsUtils, 'parseSolBase64TransactionMessage').mockResolvedValue({
-						...mockSolParsedTransactionMessage,
-						instructions: [instruction, ...mockSolParsedTransactionMessage.instructions]
-					});
+					vi.spyOn(solTransactionsUtils, 'parseSolBase64TransactionMessage').mockResolvedValue(
+						pipe(
+							createTransactionMessage({ version: 0 }),
+							(tx) => setTransactionMessageFeePayer(address(mockSolAddress), tx),
+							(tx) =>
+								setTransactionMessageLifetimeUsingBlockhash(
+									{
+										blockhash: blockhash('HSR6rNUUeh6Grf2mVzP6u33wEfvXeLt7rNaTqkQoFLtN'),
+										lastValidBlockHeight: 100n
+									},
+									tx
+								),
+							(tx) =>
+								appendTransactionMessageInstructions(
+									[
+										instruction,
+										getTransferSolInstruction({
+											source: createNoopSigner(address(mockSolAddress)),
+											destination: address(mockSolAddress2),
+											amount: 1n
+										})
+									],
+									tx
+								)
+						)
+					);
 
 					const result = await decode({
 						base64EncodedTransactionMessage,
