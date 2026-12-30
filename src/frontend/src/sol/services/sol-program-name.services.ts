@@ -66,13 +66,21 @@ const readName = ({
 
 	const read = (async () => {
 		try {
-			return await loadName({ programAddress, network });
+			// A name is a label the review can do without, so it waits for the names no longer than it
+			// waits for the simulation. A read that has not answered by then leaves its program unnamed,
+			// as a failed one does.
+			return await withDeadline<string | undefined>({
+				operation: loadName({ programAddress, network }),
+				fallback: undefined,
+				milliseconds: SOLANA_SIMULATION_TIMEOUT_MILLISECONDS
+			});
 		} catch (err: unknown) {
 			consoleWarn(`Could not read the interface Solana program ${programAddress} publishes`, err);
 
 			return undefined;
 		} finally {
-			// Settled either way: a failed read is asked again by the next review, as before.
+			// Settled either way, at the deadline at the latest: a read that failed or did not answer is
+			// asked again by the next review, as before.
 			pendingNames.delete(key);
 		}
 	})();
@@ -110,17 +118,8 @@ export const loadSolProgramNames = async ({
 	const missing = [...new Set(programAddresses)].filter((address) => !(address in known));
 
 	if (missing.length > 0) {
-		// A name is a label the review can do without, so it waits for the names no longer than it
-		// waits for the simulation. A read that has not answered by then leaves its program unnamed in
-		// this review, as a failed one does.
 		const names = await Promise.all(
-			missing.map((programAddress) =>
-				withDeadline({
-					operation: readName({ programAddress, network }),
-					fallback: undefined,
-					milliseconds: SOLANA_SIMULATION_TIMEOUT_MILLISECONDS
-				})
-			)
+			missing.map((programAddress) => readName({ programAddress, network }))
 		);
 
 		solProgramNameStore.set({

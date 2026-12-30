@@ -256,6 +256,24 @@ describe('sol-program-name.services', () => {
 
 				await expect(names).resolves.toStrictEqual([{ ...route, programName: 'jupiter' }, unread]);
 			});
+
+			it('should ask again in the next review once a read has timed out', async () => {
+				vi.mocked(getAccountData).mockImplementationOnce(unanswered);
+
+				const first = loadSolProgramNames({ instructions: [route], network });
+
+				await vi.advanceTimersByTimeAsync(SOLANA_SIMULATION_TIMEOUT_MILLISECONDS);
+
+				await expect(first).resolves.toStrictEqual([route]);
+
+				const second = loadSolProgramNames({ instructions: [route], network });
+
+				await vi.advanceTimersByTimeAsync(0);
+
+				expect(getAccountData).toHaveBeenCalledTimes(2);
+
+				await expect(second).resolves.toStrictEqual([{ ...route, programName: 'jupiter' }]);
+			});
 		});
 	});
 });
