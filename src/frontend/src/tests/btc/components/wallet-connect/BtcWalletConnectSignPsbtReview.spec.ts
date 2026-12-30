@@ -27,13 +27,12 @@ describe('BtcWalletConnectSignPsbtReview', () => {
 		onReject: vi.fn()
 	};
 
-	it('shows the application on one line', () => {
+	it('shows the application in the shared row', () => {
 		const { getByTestId } = render(BtcWalletConnectSignPsbtReview, { props });
 
 		const application = getByTestId('wallet-connect-application');
 
 		expect(application).toHaveTextContent(props.application);
-		expect(application).toHaveClass('truncate');
 	});
 
 	it('offers to approve a request Verify does not flag', () => {

@@ -1,6 +1,7 @@
 import { BIP122_CHAINS } from '$env/bip122-chains.env';
 import { CAIP10_CHAINS } from '$env/caip10-chains.env';
 import { EIP155_CHAINS } from '$env/eip155-chains.env';
+import { shortenWithMiddleEllipsis } from '$lib/utils/format.utils';
 import type { Verify } from '@walletconnect/types';
 
 /**
@@ -35,3 +36,25 @@ const MESSAGE_CONTROL_CHARACTERS = /(?![\t\n])[\p{Cc}\p{Bidi_Control}]/gu;
  */
 export const visibleMessageText = (message: string): string =>
 	message.replace(/\r\n?/gu, '\n').replace(MESSAGE_CONTROL_CHARACTERS, '');
+
+// Characters kept on each side of a shortened origin: about one line of the review on a phone.
+const APPLICATION_SITE_SPLIT_LENGTH = 20;
+
+/**
+ * The site a WalletConnect request comes from, as the review's Application row names it, or
+ * `undefined` when the value is no web address. A web address is shown as its origin, without the
+ * path, and shortened in the middle: the end of the host names the site, so it always shows, while
+ * a host made long on purpose takes no more than about one line. Any other value names no site, and
+ * the row shows the app's own text cut at the end of one line.
+ */
+export const walletConnectApplicationSite = (application: string): string | undefined => {
+	try {
+		const { protocol, origin } = new URL(application);
+
+		return protocol === 'https:' || protocol === 'http:'
+			? shortenWithMiddleEllipsis({ text: origin, splitLength: APPLICATION_SITE_SPLIT_LENGTH })
+			: undefined;
+	} catch (_: unknown) {
+		return undefined;
+	}
+};

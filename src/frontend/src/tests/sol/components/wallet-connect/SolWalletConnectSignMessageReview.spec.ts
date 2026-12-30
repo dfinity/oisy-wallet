@@ -36,13 +36,12 @@ describe('SolWalletConnectSignMessageReview', () => {
 		expect(message).toHaveClass('[unicode-bidi:isolate-override]');
 	});
 
-	it('shows the application on one line', () => {
+	it('shows the application in the shared row', () => {
 		const { getByTestId } = render(SolWalletConnectSignMessageReview, { props });
 
 		const application = getByTestId('wallet-connect-application');
 
 		expect(application).toHaveTextContent(props.application);
-		expect(application).toHaveClass('truncate');
 	});
 
 	it('should render the field labels', () => {

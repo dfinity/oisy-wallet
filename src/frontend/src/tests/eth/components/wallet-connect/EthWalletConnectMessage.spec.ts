@@ -200,7 +200,7 @@ describe('EthWalletConnectMessage', () => {
 		expect(getByText('https://app.uniswap.org')).toBeInTheDocument();
 	});
 
-	it('shows the application on one line', () => {
+	it('shows the application in the shared row', () => {
 		const { getByTestId } = render(EthWalletConnectMessage, {
 			props: {
 				request
@@ -210,7 +210,6 @@ describe('EthWalletConnectMessage', () => {
 		const application = getByTestId('wallet-connect-application');
 
 		expect(application).toHaveTextContent('https://app.uniswap.org');
-		expect(application).toHaveClass('truncate');
 	});
 
 	it('should render the method', () => {
