@@ -24,6 +24,7 @@ import { addPendingBtcTransaction, broadcastBtcTransaction } from '$lib/api/back
 import { sendBtc as sendBtcApi, signBtc as signBtcApi } from '$lib/api/signer.api';
 import { BtcBroadcastTransactionCanisterError } from '$lib/canisters/errors';
 import { ZERO } from '$lib/constants/app.constants';
+import { requestAllowanceBeforeBtcSigning } from '$lib/services/allowance-request.services';
 import { i18n } from '$lib/stores/i18n.store';
 import { toastsError } from '$lib/stores/toasts.store';
 import type { Amount } from '$lib/types/send';
@@ -287,6 +288,13 @@ export const validateBtcSend = async ({
 	// }
 };
 
+// The signer charges a BTC signature to the approval the backend grants at sign-in, which balance polls
+// and other signatures spend in the meantime. `allow_signing` approves afresh only below its
+// threshold, which signing `BTC_SEND_MAX_INPUTS` inputs always fits in.
+// The AR goes through the allowance request service, so it is counted like any other.
+const renewSigningAllowance = (identity: Identity): Promise<void> =>
+	requestAllowanceBeforeBtcSigning(identity);
+
 export const signBtc = async ({
 	utxosFee,
 	network,
@@ -294,6 +302,8 @@ export const signBtc = async ({
 	satoshisAmount,
 	destination
 }: SignBtcParams): Promise<SignBtcResponse> => {
+	await renewSigningAllowance(identity);
+
 	const signerBitcoinNetwork = mapToSignerBitcoinNetwork({ network });
 
 	return await signBtcApi({
@@ -426,6 +436,8 @@ const sendBtcViaSigner = async ({
 	beforeBroadcast: _beforeBroadcast,
 	...rest
 }: SendBtcParams): Promise<string> => {
+	await renewSigningAllowance(identity);
+
 	const { txid } = await send({ onProgress, utxosFee, network, identity, ...rest });
 
 	// Best-effort by contract: the bookkeeping below protects this flow's own

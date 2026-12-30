@@ -106,10 +106,19 @@
 		"warning": {
 			"do_not_close": "Nie zamykaj tej karty, dopóki transakcja nie zostanie zakończona",
 			"standalone_mode": "Znane są problemy z połączeniem, gdy zarówno aplikacja, jak i $oisy_short są zainstalowane na ekranie głównym. Jeśli napotkasz problemy z połączeniem z $oisy_short lub podpisywaniem transakcji, uruchom aplikację z poziomu zwykłej przeglądarki. Pracujemy nad poprawką, która zostanie wkrótce wdrożona. <a class='no-underline blue-link' href=\"https://docs.oisy.com/using-oisy-wallet/how-tos/saving-oisy-web-app-to-your-device#having-issues-with-web-app\" target=\"_blank\">Dowiedz się więcej</a>",
-			"video_not_supported": ""
+			"video_not_supported": "",
+			"oisy_allowance_used_up_title": "Tymczasowy problem z podpisywaniem",
+			"oisy_allowance_used_up": "$oisy_short tymczasowo nie może pokryć cykli potrzebnych do podpisywania transakcji, więc podpisywanie może się nie powieść. Pracujemy nad rozwiązaniem.",
+			"oisy_allowance_used_up_own_cycles": "$oisy_short tymczasowo nie może pokryć cykli potrzebnych do podpisywania transakcji, więc na razie pokrywają je Twoje rezerwowe kredyty użytkowania. Pracujemy nad rozwiązaniem.",
+			"oisy_allowance_used_up_short": "$oisy_short tymczasowo nie może pokryć kosztów podpisywania, więc podpisywanie może się nie powieść. Pracujemy nad rozwiązaniem.",
+			"oisy_allowance_used_up_own_cycles_short": "$oisy_short tymczasowo nie może pokryć kosztów podpisywania, więc na razie pokrywają je <a href=\"$url\">Twoje rezerwowe kredyty użytkowania</a>.",
+			"oisy_allowance_tools_link": "Zarządzaj rezerwowymi kredytami użytkowania w&nbsp;<a href=\"$url\">Narzędziach</a>.",
+			"oisy_allowance_tools_link_urgent": "W przypadku pilnych transakcji możesz dodać rezerwowe kredyty użytkowania w&nbsp;<a href=\"$url\">Narzędziach</a>.",
+			"oisy_allowance_exceeded": "Ta transakcja potrzebuje do podpisania więcej cykli, niż pokrywa $oisy_short."
 		},
 		"error": {
-			"copy_failed": ""
+			"copy_failed": "",
+			"usage_credits_insufficient": "Nie udało się teraz podpisać Twojej transakcji."
 		}
 	},
 	"progress": {
@@ -858,7 +867,6 @@
 			"icrc7_custom_tokens": "",
 			"custom_tokens": "",
 			"loading_wallet_timeout": "Twój portfel wymaga danych początkowych, które nie zostały jeszcze załadowane. Spróbuj ponownie.",
-			"allow_signing": "Wystąpił problem podczas konfigurowania portfela do podpisywania. Zostałeś wylogowany. Jeśli problem będzie się powtarzał, skontaktuj się z pomocą techniczną.",
 			"waiting_for_allowed_cycles_aborted": "",
 			"btc_wallet_error": "Błąd podczas ładowania informacji o portfelu BTC.",
 			"sol_wallet_error": "Błąd podczas ładowania informacji o portfelu SOL.",
@@ -994,6 +1002,29 @@
 		"text": {
 			"title": "Narzędzia",
 			"top_up_canister": "Doładuj kanister za pomocą ICP lub TCYCLES"
+		}
+	},
+	"usage_credits": {
+		"text": {
+			"title": "Kredyty użytkowania",
+			"description": "$oisy_short zwykle pokrywa cykle potrzebne do podpisywania. Gdy jest to ograniczone, wkraczają Twoje rezerwowe kredyty użytkowania.",
+			"own_credits": "Rezerwowe kredyty użytkowania",
+			"balance": "Saldo ICP Cycles",
+			"add_more": "Dodaj lub wypłać",
+			"get_cycles": "Zdobądź ICP Cycles",
+			"add_title": "Dodaj lub wypłać",
+			"add_description": "Ustaw, ile swoich ICP Cycles chcesz trzymać jako rezerwowe kredyty użytkowania. Różnica jest przenoszona między Twoim saldem ICP Cycles a rezerwą.",
+			"own_credits_after": "Obecna rezerwa",
+			"added": "Twoje rezerwowe kredyty użytkowania wynoszą teraz $amount $token.",
+			"free_signatures": "Pozostałe darmowe podpisy",
+			"signatures_one": "~1 podpis",
+			"signatures_other": "Liczba podpisów: ~$count",
+			"new_limit": "Nowa rezerwa",
+			"set": "Potwierdź"
+		},
+		"error": {
+			"load": "Nie udało się wczytać Twoich kredytów użytkowania.",
+			"add": "Nie udało się zmienić rezerwowych kredytów użytkowania. Spróbuj ponownie."
 		}
 	},
 	"shortcuts": {
@@ -1231,7 +1262,6 @@
 			"ethereum_transaction_unconfirmed": "Nie mogliśmy potwierdzić, czy transakcja dotarła do sieci. Może jeszcze przejść, więc odczekaj minutę lub dwie i przed ponownym wysłaniem sprawdź swoją aktywność.",
 			"btc_transaction_unconfirmed": "",
 			"btc_send_rate_limited": "",
-			"btc_signing_allowance_spent": "",
 			"btc_transaction_never_landed": "",
 			"solana_transaction_expired": "Twoja transakcja nie została przetworzona przez sieć Solana i wygasła, najprawdopodobniej dlatego, że podana opłata priorytetowa była niewystarczająca. Zaktualizowaliśmy ją do najnowszej zalecanej kwoty, więc spróbuj ponownie.",
 			"solana_confirmation_failed": "Nie otrzymaliśmy potwierdzenia dla właśnie utworzonej transakcji. Poczekaj kilka sekund, a następnie sprawdź listę transakcji swojego tokena, czy Twoja transakcja została utworzona poprawnie.",
@@ -1722,6 +1752,10 @@
 			"missing_index_canister_id_button": "Ustaw kanister indeksu"
 		},
 		"balance": {
+			"info": {
+				"unverified_title": "Niezweryfikowane saldo",
+				"unverified_description": "To saldo jest na razie wyświetlane bez weryfikacji. Zwykle jest dokładne, a Twoje środki są bezpieczne. Zweryfikowane saldo wróci automatycznie."
+			},
 			"error": {
 				"not_applicable": "niedostępne"
 			}

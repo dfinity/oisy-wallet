@@ -1,16 +1,24 @@
 //! Code for interacting with the chain fusion signer.
-use std::cell::RefCell;
+use std::{
+    cell::{Cell, RefCell},
+    collections::BTreeSet,
+    future::Future,
+};
 
 use bitcoin::{Address, CompressedPublicKey, Network};
 use candid::{Nat, Principal};
-use ic_cdk::{api::msg_caller, call::Call};
+use ic_cdk::{
+    api::{msg_caller, time},
+    call::Call,
+};
 use ic_cdk_bitcoin_canister::Network as BitcoinNetwork;
 use ic_cdk_management_canister::{
     canister_status, ecdsa_public_key, schnorr_public_key, CanisterStatusArgs, EcdsaCurve,
     EcdsaKeyId, EcdsaPublicKeyArgs, SchnorrAlgorithm, SchnorrKeyId, SchnorrPublicKeyArgs,
 };
 use ic_cycles_ledger_client::{
-    Account, AllowanceArgs, ApproveArgs, CyclesLedgerService, DepositArgs, DepositResult,
+    Account, Allowance, AllowanceArgs, ApproveArgs, CyclesLedgerService, DepositArgs,
+    DepositResult, TransferArgs,
 };
 use ic_ledger_types::Subaccount;
 use serde_bytes::ByteBuf;
@@ -19,7 +27,7 @@ use shared::types::signer::{
         TopUpCyclesLedgerError, TopUpCyclesLedgerRequest, TopUpCyclesLedgerResponse,
         TopUpCyclesLedgerResult,
     },
-    AllowSigningError, GetAllowedCyclesError,
+    AllowSigningError, GetAllowedCyclesError, SIGNER_PAYMENT_SUBACCOUNT,
 };
 use tiny_keccak::{Hasher, Keccak};
 
@@ -30,48 +38,50 @@ use crate::state::read_config;
 ///
 /// <https://github.com/dfinity/cycles-ledger/blob/1de0e55c6d4fba4bde3e81547e5726df92b881dc/cycles-ledger/src/config.rs#L6>
 const LEDGER_FEE: u64 = 1_000_000_000u64;
-/// Typical signer fee in cycles.  Unstable and subject to change.
-/// Note:
-/// - The endpoint prices can be seen here: <https://github.com/dfinity/chain-fusion-signer/blob/main/src/signer/canister/src/lib.rs>
-/// - At the time of writing, the endpoint prices in the chain fusion signer repo are placeholders.
-///   Initial measurements indicate that a typical real fee will be about 80T.
-/// - PAPI is likely to offer an endpoint returning a pricelist in future, so we can periodically
-///   check the price and adjust this value.
-const SIGNER_FEE: u64 = 80_000_000_000;
-/// A reasonable number of signing operations per user per login.
+/// Cycles the signer may spend on one user's behalf per approval: 1T.
 ///
-/// Projected uses:
-/// - Getting Ethereum address (1x per login)
-/// - Getting Bitcoin address (1x per login)
-/// - Signing operations (10x per login)
-///
-/// Margin of error: 3x (given  that the signer fee is subject to change in the next few days and
-/// weeks)
-const SIGNING_OPS_PER_LOGIN: u64 = 36;
-const fn per_user_cycles_allowance() -> u64 {
-    // Creating the allowance costs 1 ledger fee.
-    // Every usage costs 1 ledger fee + 1 signer fee.
-    LEDGER_FEE + (LEDGER_FEE + SIGNER_FEE) * SIGNING_OPS_PER_LOGIN
-}
+/// At the chain fusion signer's price of 37B per signature
+/// (<https://github.com/dfinity/chain-fusion-signer/blob/main/src/signer/api/src/methods.rs>) this
+/// covers about 26 signatures, more than a typical day of wallet use. `allow_signing` grants at
+/// most `ALLOW_SIGNING_RATE_LIMITER`'s number of approvals per user and day, bounding the
+/// newly granted allowance. Unused allowance expires 25 hours after it is granted
+/// ([`ALLOWANCE_VALIDITY_NS`]), so it carries over into the next day at most.
+const PER_USER_CYCLES_ALLOWANCE: u64 = 1_000_000_000_000;
 
-/// Minimum cycles allowance below which a new approve is warranted.
+/// Minimum cycles allowance below which a new approve is warranted: half of
+/// [`PER_USER_CYCLES_ALLOWANCE`].
 ///
 /// If the caller already has at least this many cycles, the `allow_signing`
 /// endpoint skips the `icrc_2_approve` call.  This avoids:
 /// - Unnecessary inter-canister calls when the user still has plenty of cycles.
 /// - Accidentally **reducing** an existing higher allowance, since `icrc_2_approve` *sets* (not
 ///   adds) the value.
+/// - Spending one of the user's daily approvals on every sign-in.
 ///
-/// Set to roughly 18 signing operations worth of cycles.
-const SUFFICIENT_CYCLES_THRESHOLD: u64 = (LEDGER_FEE + SIGNER_FEE) * 18;
+/// What a sign-in leaves covers the largest BTC send the wallet makes, 10 inputs
+/// (`BTC_SEND_MAX_INPUTS` in the frontend): the signer charges `btc_caller_send` 95B, plus 37B per
+/// input and 1B per output, from the same allowance.
+const SUFFICIENT_CYCLES_THRESHOLD: u64 = PER_USER_CYCLES_ALLOWANCE / 2;
+
+/// How long an allowance granted by `allow_signing` stays valid: the 24 hours over which
+/// `ALLOW_SIGNING_RATE_LIMITER` counts approvals, plus [`ALLOWANCE_MIN_REMAINING_VALIDITY_NS`].
+/// Expiry then makes a renewal due only once the latest approval has left the limiter's window,
+/// so the limit cannot refuse that renewal.
+const ALLOWANCE_VALIDITY_NS: u64 =
+    24 * 60 * 60 * 1_000_000_000 + ALLOWANCE_MIN_REMAINING_VALIDITY_NS;
+
+/// The validity an allowance must have left for `allow_signing` to keep it instead of granting a
+/// new one. One hour is the longest frontend session (`AUTH_MAX_TIME_TO_LIVE`), and the frontend
+/// calls `allow_signing` when a session starts, so a kept allowance outlasts that session.
+const ALLOWANCE_MIN_REMAINING_VALIDITY_NS: u64 = 60 * 60 * 1_000_000_000;
 
 /// Retrieves the amount of cycles that the signer canister is allowed to spend
 /// on behalf of the current canister.
 ///
 /// This function calls `icrc_2_allowance` on the cycles ledger to get the
-/// current allowance. The allowance is queried using the current canister
-/// identity as the account owner, and the signer canister as the spender,
-/// with the caller's principal encoded as the subaccount.
+/// current allowance. The allowance is queried using the backend's
+/// [`signer_payment_account`] as the account, and the signer canister as the
+/// spender, with the caller's principal encoded as the subaccount.
 ///
 /// # Returns
 /// - On success: `Ok(Nat)` containing the number of cycles that are allowed to be spent
@@ -80,16 +90,111 @@ const SUFFICIENT_CYCLES_THRESHOLD: u64 = (LEDGER_FEE + SIGNER_FEE) * 18;
 /// # Errors
 /// - `FailedToContactCyclesLedger`: If the call to the cycles ledger canister failed
 pub async fn get_allowed_cycles() -> Result<Nat, GetAllowedCyclesError> {
+    get_allowance().await.map(|allowance| allowance.allowance)
+}
+
+/// What [`move_default_account_balance`] leaves on the backend's default cycles-ledger account:
+/// 5T, about 135 signatures, for tabs still running a frontend that pays from it until they reload.
+const DEFAULT_ACCOUNT_KEPT_CYCLES: u64 = 5_000_000_000_000;
+
+/// The backend's cycles-ledger account that pays for signer calls: it is funded by
+/// [`top_up_cycles_ledger`], and the signer's allowances are granted from it.
+fn signer_payment_account() -> Account {
+    Account {
+        owner: ic_cdk::api::canister_self(),
+        subaccount: Some(ByteBuf::from(SIGNER_PAYMENT_SUBACCOUNT.to_vec())),
+    }
+}
+
+/// Moves what the backend's default cycles-ledger account holds above
+/// [`DEFAULT_ACCOUNT_KEPT_CYCLES`], less the ledger fee, to `to`.
+///
+/// The default account paid for signer calls before [`signer_payment_account`], and allowances
+/// granted from it have no expiry, so moving its balance leaves them only what is kept there.
+///
+/// Returns the amount moved, or `None` when there was nothing to move, a call failed, or another
+/// top-up holds the [`DefaultAccountMove`]: the next top-up moves what is left.
+async fn move_default_account_balance(
+    cycles_ledger: &CyclesLedgerService,
+    to: &Account,
+) -> Option<Nat> {
+    let _move = DefaultAccountMove::take()?;
+    let default_account = Account {
+        owner: ic_cdk::api::canister_self(),
+        subaccount: None,
+    };
+    let (balance,) = cycles_ledger
+        .icrc_1_balance_of(&default_account)
+        .await
+        .ok()?;
+    let kept = Nat::from(DEFAULT_ACCOUNT_KEPT_CYCLES);
+    if balance <= kept {
+        return None;
+    }
+    let (fee,) = cycles_ledger.icrc_1_fee().await.ok()?;
+    let amount = amount_movable(&balance, &kept, &fee)?;
+    cycles_ledger
+        .icrc_1_transfer(&TransferArgs {
+            to: to.clone(),
+            fee: Some(fee),
+            memo: None,
+            from_subaccount: None,
+            created_at_time: Some(time()),
+            amount: amount.clone(),
+        })
+        .await
+        .ok()?
+        .0
+        .ok()?;
+    Some(amount)
+}
+
+thread_local! {
+    /// Whether a top-up holds the [`DefaultAccountMove`]. Heap only: an upgrade starts it clear.
+    static DEFAULT_ACCOUNT_MOVE_IN_FLIGHT: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Lets one top-up at a time move the default account's balance, from reading it until the
+/// transfer ends, so two top-ups that overlap (the timer's and a controller's) cannot both read
+/// the same balance and both move what is above [`DEFAULT_ACCOUNT_KEPT_CYCLES`].
+///
+/// Dropping it frees the move on every path, as for [`AllowSigningSlot`].
+struct DefaultAccountMove;
+
+impl DefaultAccountMove {
+    /// Takes the move, or returns `None` while another top-up holds it.
+    fn take() -> Option<Self> {
+        DEFAULT_ACCOUNT_MOVE_IN_FLIGHT
+            .with(|in_flight| !in_flight.replace(true))
+            .then(|| Self)
+    }
+}
+
+impl Drop for DefaultAccountMove {
+    fn drop(&mut self) {
+        DEFAULT_ACCOUNT_MOVE_IN_FLIGHT.with(|in_flight| in_flight.set(false));
+    }
+}
+
+/// What a transfer can move out of an account holding `balance` while `kept` stays on it: the
+/// balance above `kept` less the ledger `fee`, or nothing when that is not positive.
+fn amount_movable(balance: &Nat, kept: &Nat, fee: &Nat) -> Option<Nat> {
+    let floor = kept.clone() + fee.clone();
+    (*balance > floor).then(|| balance.clone() - floor)
+}
+
+/// Retrieves the caller's allowance (amount and expiry) from the cycles ledger.
+///
+/// # Errors
+/// - `FailedToContactCyclesLedger`: If the call to the cycles ledger canister failed
+async fn get_allowance() -> Result<Allowance, GetAllowedCyclesError> {
     let cycles_ledger: Principal = *CYCLES_LEDGER;
     let signer: Principal = *SIGNER;
     let caller = msg_caller();
 
     // Create the AllowanceArgs structure as specified in the JSON
     let allowance_args = AllowanceArgs {
-        account: Account {
-            owner: ic_cdk::api::canister_self(),
-            subaccount: None,
-        },
+        account: signer_payment_account(),
         spender: Account {
             owner: signer,
             subaccount: Some(principal2account(&caller)),
@@ -102,20 +207,30 @@ pub async fn get_allowed_cycles() -> Result<Nat, GetAllowedCyclesError> {
         .await
         .map_err(|_| GetAllowedCyclesError::FailedToContactCyclesLedger)?;
 
-    Ok(allowance.allowance)
+    Ok(allowance)
 }
 
 /// Returns `Some(allowance)` when the caller's current cycles allowance is
-/// at or above [`SUFFICIENT_CYCLES_THRESHOLD`], meaning a new `icrc_2_approve`
+/// at or above [`SUFFICIENT_CYCLES_THRESHOLD`] and stays valid for at least
+/// [`ALLOWANCE_MIN_REMAINING_VALIDITY_NS`], meaning a new `icrc_2_approve`
 /// is unnecessary.
 ///
-/// Returns `None` when the allowance is below threshold **or** when the
-/// cycles ledger cannot be contacted (conservative fallback).
+/// Returns `None` when the allowance is below threshold, has no expiry, expires
+/// sooner, **or** when the cycles ledger cannot be contacted (conservative fallback).
 pub async fn has_sufficient_allowance() -> Option<Nat> {
-    match get_allowed_cycles().await {
-        Ok(current) if current >= SUFFICIENT_CYCLES_THRESHOLD => Some(current),
+    match get_allowance().await {
+        Ok(allowance) if is_sufficient_allowance(&allowance, time()) => Some(allowance.allowance),
         _ => None,
     }
+}
+
+/// An allowance without an expiry dates from before `approve_signing` set one, so it is replaced
+/// too.
+fn is_sufficient_allowance(allowance: &Allowance, now_ns: u64) -> bool {
+    allowance.allowance >= SUFFICIENT_CYCLES_THRESHOLD
+        && allowance.expires_at.is_some_and(|expires_at| {
+            expires_at >= now_ns.saturating_add(ALLOWANCE_MIN_REMAINING_VALIDITY_NS)
+        })
 }
 
 /// Unconditionally creates a new `icrc_2_approve` for signing operations,
@@ -132,7 +247,7 @@ pub async fn approve_signing() -> Result<(), AllowSigningError> {
     let signer: Principal = *SIGNER;
     let caller = msg_caller();
 
-    let amount = Nat::from(per_user_cycles_allowance());
+    let amount = Nat::from(PER_USER_CYCLES_ALLOWANCE);
 
     CyclesLedgerService(cycles_ledger)
         .icrc_2_approve(&ApproveArgs {
@@ -143,9 +258,9 @@ pub async fn approve_signing() -> Result<(), AllowSigningError> {
             amount,
             created_at_time: None,
             expected_allowance: None,
-            expires_at: None,
+            expires_at: Some(time().saturating_add(ALLOWANCE_VALIDITY_NS)),
             fee: None,
-            from_subaccount: None,
+            from_subaccount: signer_payment_account().subaccount,
             memo: None,
         })
         .await
@@ -154,6 +269,85 @@ pub async fn approve_signing() -> Result<(), AllowSigningError> {
         .map_err(AllowSigningError::ApproveError)?;
 
     Ok(())
+}
+
+/// Most allowance reads an `allow_signing` call makes while it waits for another call of the
+/// same caller to finish.
+///
+/// The call it waits for makes at most two more cycles-ledger calls after its first read, and
+/// the ledger answers the backend's calls in the order they were sent. So by its second read,
+/// the waiting call sees either the new allowance or a free [`AllowSigningSlot`]. The third read
+/// is a margin for answers that come back out of order, such as a bounded wait that times out.
+pub const MAX_ALLOW_SIGNING_WAITING_READS: u32 = 3;
+
+thread_local! {
+    /// Callers that have an `allow_signing` call reading or setting their allowance. Each
+    /// entry belongs to one [`AllowSigningSlot`], which removes it when dropped.
+    /// Heap only, like the rate limiters: an upgrade starts it empty.
+    static ALLOW_SIGNING_IN_FLIGHT: RefCell<BTreeSet<Principal>> =
+        const { RefCell::new(BTreeSet::new()) };
+}
+
+/// Lets one `allow_signing` call per caller read the allowance and set it, so two calls that
+/// arrive together (two browser tabs) cannot both find it low and both use a daily approval.
+///
+/// Dropping the slot frees it on every path: a return, an error after an `.await`, and a trap
+/// in a later callback, since the call's future is dropped in the cleanup. Freeing it never
+/// repeats an approval that took effect: the next call reads the allowance again first.
+pub struct AllowSigningSlot {
+    caller: Principal,
+}
+
+impl AllowSigningSlot {
+    /// Takes the slot for `caller`, or returns `None` while another call of `caller` holds it.
+    pub fn take(caller: Principal) -> Option<Self> {
+        ALLOW_SIGNING_IN_FLIGHT
+            .with(|in_flight| in_flight.borrow_mut().insert(caller))
+            .then(|| Self { caller })
+    }
+}
+
+impl Drop for AllowSigningSlot {
+    fn drop(&mut self) {
+        ALLOW_SIGNING_IN_FLIGHT.with(|in_flight| in_flight.borrow_mut().remove(&self.caller));
+    }
+}
+
+/// How waiting for another call's [`AllowSigningSlot`] ends when this call does not take it.
+pub enum AllowSigningWaitEnd {
+    /// The other call set an allowance that is high enough: this one.
+    AllowanceSet(Nat),
+    /// The other call still holds the slot after the last waiting read.
+    StillRunning,
+}
+
+/// Takes `caller`'s [`AllowSigningSlot`]. While another call of `caller` holds it, waits for that
+/// call by reading the allowance with `read_allowance`, at most
+/// [`MAX_ALLOW_SIGNING_WAITING_READS`] times: that call either sets a new allowance, which
+/// `read_allowance` returns, or finishes without one and frees the slot.
+///
+/// # Errors
+/// Returns how the wait ended when this call does not take the slot: see [`AllowSigningWaitEnd`].
+pub async fn wait_for_allow_signing_slot<Fut>(
+    caller: Principal,
+    mut read_allowance: impl FnMut() -> Fut,
+) -> Result<AllowSigningSlot, AllowSigningWaitEnd>
+where
+    Fut: Future<Output = Option<Nat>>,
+{
+    let mut waiting_reads = 0;
+    loop {
+        if let Some(slot) = AllowSigningSlot::take(caller) {
+            return Ok(slot);
+        }
+        if waiting_reads == MAX_ALLOW_SIGNING_WAITING_READS {
+            return Err(AllowSigningWaitEnd::StillRunning);
+        }
+        waiting_reads += 1;
+        if let Some(current) = read_allowance().await {
+            return Err(AllowSigningWaitEnd::AllowanceSet(current));
+        }
+    }
 }
 
 const SUB_ACCOUNT_ZERO: Subaccount = Subaccount([0; 32]);
@@ -472,31 +666,52 @@ fn frozen_reserve_cycles(freezing_threshold_secs: &Nat, idle_cycles_burned_per_d
         / Nat::from(SECONDS_PER_DAY)
 }
 
+/// The margin over the frozen reserve that the top-up never sends to the cycles ledger, in percent
+/// of the reserve; at least [`TOP_UP_MIN_RESERVE_MARGIN`].
+///
+/// The margin keeps the canister clear of its freeze line, where its own calls already fail, and
+/// lets controllers add cycles that the hourly top-up does not move to the cycles ledger: cycles up
+/// to the reserve plus the margin stay in the canister.
+const TOP_UP_RESERVE_MARGIN_PERCENT: u32 = 20;
+
+/// The smallest margin the top-up keeps over the frozen reserve: 5T. A canister with a short
+/// freezing threshold has a small reserve, of which 20% would leave almost nothing to work with.
+const TOP_UP_MIN_RESERVE_MARGIN: u64 = 5_000_000_000_000;
+
+/// The cycles the top-up leaves in the canister: its frozen reserve plus a margin of
+/// [`TOP_UP_RESERVE_MARGIN_PERCENT`] of it, at least [`TOP_UP_MIN_RESERVE_MARGIN`].
+fn kept_reserve_cycles(frozen_reserve: &Nat) -> Nat {
+    let margin = (frozen_reserve.clone() * Nat::from(TOP_UP_RESERVE_MARGIN_PERCENT)
+        / Nat::from(100u32))
+    .max(Nat::from(TOP_UP_MIN_RESERVE_MARGIN));
+    frozen_reserve.clone() + margin
+}
+
 /// How many cycles to send to the cycles ledger: what brings `ledger_balance` up to `target` once
 /// the ledger has taken its deposit fee, but at most `percentage`% of the backend's balance
-/// available *above* the frozen reserve.
+/// available *above* the reserve it keeps (`kept_reserve`, see [`kept_reserve_cycles`]).
 ///
 /// Filling only the gap keeps each deposit small however many cycles the backend holds; the
 /// percentage only limits what a backend low on cycles gives away.
 ///
 /// Returns zero when the ledger balance is already at or above `target`, when the canister is at or
-/// below its frozen reserve — a canister must never spend into the reserve, so in that case it
-/// sends nothing at all — or when the amount would not exceed the fee, a deposit the ledger
-/// rejects.  Because the result is at most `backend_cycles - frozen_reserve`, the canister always
-/// retains at least `frozen_reserve`.
+/// below the reserve it keeps — a canister must never spend into it, so in that case it sends
+/// nothing at all — or when the amount would not exceed the fee, a deposit the ledger rejects.
+/// Because the result is at most `backend_cycles - kept_reserve`, the canister always retains at
+/// least `kept_reserve`.
 fn cycles_to_send(
     ledger_balance: &Nat,
     target: &Nat,
     backend_cycles: &Nat,
-    frozen_reserve: &Nat,
+    kept_reserve: &Nat,
     percentage: u8,
 ) -> Nat {
-    if ledger_balance >= target || backend_cycles <= frozen_reserve {
+    if ledger_balance >= target || backend_cycles <= kept_reserve {
         return Nat::from(0u32);
     }
     let fee = Nat::from(LEDGER_FEE);
     let gap_to_target = target.clone() + fee.clone() - ledger_balance.clone();
-    let available_above_reserve = backend_cycles.clone() - frozen_reserve.clone();
+    let available_above_reserve = backend_cycles.clone() - kept_reserve.clone();
     let limit = available_above_reserve * Nat::from(percentage) / Nat::from(100u32);
     let to_send = gap_to_target.min(limit);
     if to_send <= fee {
@@ -514,7 +729,7 @@ fn cycles_to_send(
 ///   - Cycles in the ledger are like money held in a bank.  You can perform fancy protocols with
 ///     these funds.
 ///   - These cycles are used to pay external running costs.  Specifically, the chain fusion signer
-///     is paid from the backend cycles ledger account via ICRC approvals.
+///     is paid from the backend's [`signer_payment_account`] via ICRC approvals.
 /// - Cycles attached to the canister itself.
 ///   - Cycles attached to the canister itself are like cash in your pocket.  You can use it to pay
 ///     for a coffee but a typical canister cannot do anything complicated with it.
@@ -523,8 +738,11 @@ fn cycles_to_send(
 ///     - Storage and execution costs for the canister, paid to the Internet Computer.
 ///     - Funds sent to the cycles ledger account to pay for external costs.
 ///
-/// This function checks the backend account balance on the cycles ledger and, if it is below the
-/// threshold, tops it up to the target with cycles taken from the backend canister itself.
+/// This function first moves what the backend's default cycles-ledger account holds above
+/// [`DEFAULT_ACCOUNT_KEPT_CYCLES`] to the [`signer_payment_account`]
+/// ([`move_default_account_balance`]). It then checks the balance of the [`signer_payment_account`]
+/// on the cycles ledger and, if it is below the threshold, tops it up to the target with cycles
+/// taken from the backend canister itself.
 ///
 /// # Errors
 /// Errors are enumerated by: `TopUpCyclesLedgerError`
@@ -536,10 +754,11 @@ pub async fn top_up_cycles_ledger(request: TopUpCyclesLedgerRequest) -> TopUpCyc
 
     // Cycles ledger account details:
     let cycles_ledger = CyclesLedgerService(*CYCLES_LEDGER);
-    let account = Account {
-        owner: ic_cdk::api::canister_self(),
-        subaccount: None,
-    };
+    let account = signer_payment_account();
+
+    // A failed or skipped move leaves the balance on the default account for the next top-up to
+    // move.
+    let _ = move_default_account_balance(&cycles_ledger, &account).await;
 
     // Backend balance on the cycles ledger:
     let (ledger_balance,): (Nat,) = match cycles_ledger
@@ -575,21 +794,21 @@ pub async fn top_up_cycles_ledger(request: TopUpCyclesLedgerRequest) -> TopUpCyc
             Ok(status) => status,
             Err(err) => return TopUpCyclesLedgerResult::Err(err),
         };
-        let frozen_reserve = frozen_reserve_cycles(
+        let kept_reserve = kept_reserve_cycles(&frozen_reserve_cycles(
             &status.settings.freezing_threshold,
             &status.idle_cycles_burned_per_day,
-        );
+        ));
 
         // Decide how many cycles to keep and how many to send to the cycles ledger.
         let to_send = cycles_to_send(
             &ledger_balance,
             &request.target(),
             &backend_cycles,
-            &frozen_reserve,
+            &kept_reserve,
             request.percentage(),
         );
 
-        // Nothing safe to send (at or below the frozen reserve), or too little to cover the ledger
+        // Nothing safe to send (at or below the kept reserve), or too little to cover the ledger
         // fee: skip the deposit entirely rather than making a call the ledger would reject.
         let zero = Nat::from(0u32);
         if to_send == zero {
@@ -650,15 +869,22 @@ pub async fn top_up_cycles_ledger(request: TopUpCyclesLedgerRequest) -> TopUpCyc
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
+
     use bitcoin::{Address, CompressedPublicKey, Network};
     use candid::{Nat, Principal};
+    use futures::executor::block_on;
     use ic_ledger_types::{AccountIdentifier, DEFAULT_SUBACCOUNT};
     use pretty_assertions::assert_eq;
 
     use super::{
-        cycles_to_send, derive_cfs_ecdsa_pubkey, derive_cfs_ed25519_pubkey,
-        eth_address_from_ecdsa_pubkey, frozen_reserve_cycles, principal_to_account_identifier_hex,
-        sol_address_from_ed25519_pubkey, LEDGER_FEE, SCHEMA_BTC, SCHEMA_ETH,
+        amount_movable, cycles_to_send, derive_cfs_ecdsa_pubkey, derive_cfs_ed25519_pubkey,
+        eth_address_from_ecdsa_pubkey, frozen_reserve_cycles, is_sufficient_allowance,
+        kept_reserve_cycles, principal_to_account_identifier_hex, sol_address_from_ed25519_pubkey,
+        wait_for_allow_signing_slot, AllowSigningSlot, AllowSigningWaitEnd, Allowance,
+        DefaultAccountMove, ALLOWANCE_MIN_REMAINING_VALIDITY_NS, ALLOWANCE_VALIDITY_NS, LEDGER_FEE,
+        MAX_ALLOW_SIGNING_WAITING_READS, PER_USER_CYCLES_ALLOWANCE, SCHEMA_BTC, SCHEMA_ETH,
+        SUFFICIENT_CYCLES_THRESHOLD,
     };
 
     /// 1 trillion cycles (1T), the unit the examples are written in.
@@ -802,6 +1028,65 @@ mod tests {
     }
 
     #[test]
+    fn amount_movable_is_the_balance_above_what_is_kept_less_the_fee() {
+        const T: u64 = 1_000_000_000_000;
+        let fee = Nat::from(100_000_000u64);
+        let kept = Nat::from(5 * T);
+        assert_eq!(
+            amount_movable(&Nat::from(60 * T), &kept, &fee),
+            Some(Nat::from(55 * T - 100_000_000))
+        );
+        assert_eq!(
+            amount_movable(&Nat::from(5 * T + 100_000_001), &kept, &fee),
+            Some(Nat::from(1u64))
+        );
+        assert_eq!(
+            amount_movable(&Nat::from(5 * T + 100_000_000), &kept, &fee),
+            None
+        );
+        assert_eq!(amount_movable(&Nat::from(T), &kept, &fee), None);
+        assert_eq!(
+            amount_movable(&Nat::from(T), &Nat::from(0u64), &fee),
+            Some(Nat::from(T - 100_000_000))
+        );
+    }
+
+    #[test]
+    fn default_account_move_admits_one_top_up_at_a_time() {
+        let first = DefaultAccountMove::take().expect("a free move is taken");
+        assert!(
+            DefaultAccountMove::take().is_none(),
+            "an overlapping top-up skips the move"
+        );
+        assert!(
+            DefaultAccountMove::take().is_none(),
+            "a refused take leaves the held move in place"
+        );
+
+        drop(first);
+        assert!(
+            DefaultAccountMove::take().is_some(),
+            "dropping frees the move"
+        );
+    }
+
+    #[test]
+    fn kept_reserve_adds_the_larger_of_20_percent_and_5t() {
+        // A 60T frozen reserve: 20% (12T) is the larger margin → 72T kept.
+        assert_eq!(
+            kept_reserve_cycles(&Nat::from(60u128 * T)),
+            Nat::from(72u128 * T)
+        );
+        // A 10T frozen reserve: 5T is the larger margin → 15T kept.
+        assert_eq!(
+            kept_reserve_cycles(&Nat::from(10u128 * T)),
+            Nat::from(15u128 * T)
+        );
+        // No frozen reserve: the 5T margin alone.
+        assert_eq!(kept_reserve_cycles(&Nat::from(0u32)), Nat::from(5u128 * T));
+    }
+
+    #[test]
     fn frozen_reserve_is_zero_when_threshold_or_burn_rate_is_zero() {
         assert_eq!(
             frozen_reserve_cycles(&Nat::from(0u32), &Nat::from(2u128 * T)),
@@ -931,5 +1216,100 @@ mod tests {
         // 40T + 10T surplus, 50% → 5T sent, reserve fully retained.
         let to_send = to_send_with_empty_ledger(50 * T, 40 * T, 50);
         assert_eq!(to_send, Nat::from(5u128 * T));
+    }
+
+    const NOW_NS: u64 = 1_000 * 24 * 60 * 60 * 1_000_000_000;
+
+    fn allowance(amount: u64, expires_at: Option<u64>) -> Allowance {
+        Allowance {
+            allowance: Nat::from(amount),
+            expires_at,
+        }
+    }
+
+    #[test]
+    fn allowance_is_kept_when_enough_and_valid_for_the_minimum_time() {
+        let fresh = allowance(
+            PER_USER_CYCLES_ALLOWANCE,
+            Some(NOW_NS + ALLOWANCE_VALIDITY_NS),
+        );
+        let at_the_minimum = allowance(
+            SUFFICIENT_CYCLES_THRESHOLD,
+            Some(NOW_NS + ALLOWANCE_MIN_REMAINING_VALIDITY_NS),
+        );
+
+        assert!(is_sufficient_allowance(&fresh, NOW_NS));
+        assert!(is_sufficient_allowance(&at_the_minimum, NOW_NS));
+    }
+
+    #[test]
+    fn allowance_is_renewed_when_below_the_threshold() {
+        let low = allowance(
+            SUFFICIENT_CYCLES_THRESHOLD - 1,
+            Some(NOW_NS + ALLOWANCE_VALIDITY_NS),
+        );
+
+        assert!(!is_sufficient_allowance(&low, NOW_NS));
+    }
+
+    #[test]
+    fn allowance_is_renewed_when_it_expires_within_the_minimum_time() {
+        let expiring = allowance(
+            PER_USER_CYCLES_ALLOWANCE,
+            Some(NOW_NS + ALLOWANCE_MIN_REMAINING_VALIDITY_NS - 1),
+        );
+
+        assert!(!is_sufficient_allowance(&expiring, NOW_NS));
+    }
+
+    #[test]
+    fn allowance_without_expiry_is_renewed() {
+        let without_expiry = allowance(PER_USER_CYCLES_ALLOWANCE, None);
+
+        assert!(!is_sufficient_allowance(&without_expiry, NOW_NS));
+    }
+
+    #[test]
+    fn allow_signing_slot_admits_one_call_per_caller() {
+        let alice = Principal::from_slice(&[1]);
+        let bob = Principal::from_slice(&[2]);
+
+        let alice_slot = AllowSigningSlot::take(alice).expect("a free slot is taken");
+        assert!(
+            AllowSigningSlot::take(alice).is_none(),
+            "a second call of the same caller waits"
+        );
+        assert!(
+            AllowSigningSlot::take(alice).is_none(),
+            "a refused take leaves the held slot in place"
+        );
+        let bob_slot = AllowSigningSlot::take(bob).expect("another caller has its own slot");
+
+        drop(alice_slot);
+        let alice_again = AllowSigningSlot::take(alice).expect("dropping frees the slot");
+        assert!(
+            AllowSigningSlot::take(bob).is_none(),
+            "freeing one caller's slot leaves the others held"
+        );
+
+        drop(alice_again);
+        drop(bob_slot);
+        assert!(AllowSigningSlot::take(alice).is_some());
+        assert!(AllowSigningSlot::take(bob).is_some());
+    }
+
+    #[test]
+    fn waiting_for_a_held_allow_signing_slot_stops_after_the_last_read() {
+        let caller = Principal::from_slice(&[3]);
+        let _held = AllowSigningSlot::take(caller).expect("a free slot is taken");
+        let reads = Cell::new(0);
+
+        let waited = block_on(wait_for_allow_signing_slot(caller, || {
+            reads.set(reads.get() + 1);
+            async { None }
+        }));
+
+        assert!(matches!(waited, Err(AllowSigningWaitEnd::StillRunning)));
+        assert_eq!(reads.get(), MAX_ALLOW_SIGNING_WAITING_READS);
     }
 }

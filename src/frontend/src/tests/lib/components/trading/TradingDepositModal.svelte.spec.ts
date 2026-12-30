@@ -168,7 +168,7 @@ describe('TradingDepositModal', () => {
 			return Promise.resolve();
 		});
 
-		const { getAllByText, getByPlaceholderText, getByTestId, getByText } =
+		const { getAllByText, getByLabelText, getByPlaceholderText, getByTestId, getByText } =
 			render(TradingDepositModal);
 
 		// Pick a token first — the wizard opens with none selected.
@@ -182,11 +182,9 @@ describe('TradingDepositModal', () => {
 			expect(getByTestId(TRADING_DEPOSIT_FORM_REVIEW_BUTTON)).toBeInTheDocument()
 		);
 
-		const amountInput = document.querySelector<HTMLInputElement>('input[name="token-input"]');
+		const amountInput = getByLabelText(en.trading.deposit.you_deposit);
 
-		expect(amountInput).not.toBeNull();
-
-		await fireEvent.input(amountInput as HTMLInputElement, { target: { value: '1' } });
+		await fireEvent.input(amountInput, { target: { value: '1' } });
 
 		await waitFor(() => expect(getByTestId(TRADING_DEPOSIT_FORM_REVIEW_BUTTON)).toBeEnabled());
 		await fireEvent.click(getByTestId(TRADING_DEPOSIT_FORM_REVIEW_BUTTON));

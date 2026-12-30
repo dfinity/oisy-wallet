@@ -16,6 +16,11 @@ export enum PLAUSIBLE_EVENTS {
 	PAY = 'pay',
 	SIGN_IN_CANCELLED_HELP = 'sign_in_cancelled_help',
 	RATE_LIMITED = 'rate_limited',
+	// Every allowance request (AR) for a new OISY allowance: what triggered it and its answer.
+	OISY_ALLOWANCE_REQUEST = 'oisy_allowance_request',
+	// A charged call (CC), a call that costs cycles, that failed because its allowance did not cover
+	// it.
+	CHARGED_CALL = 'charged_call',
 	STAKE = 'stake',
 	UNSTAKE = 'unstake',
 	LOAD_TRANSACTIONS = 'load_transactions',
@@ -99,6 +104,11 @@ export enum PLAUSIBLE_EVENT_ONRAMPER_ERROR_TYPES {
 	SECRET_NOT_CONFIGURED = 'secret_not_configured',
 	RATE_LIMITED = 'rate_limited',
 	SIGNING_FAILED = 'signing_failed'
+}
+
+export enum PLAUSIBLE_EVENT_CHARGED_CALL_ERROR_TYPES {
+	INSUFFICIENT_ALLOWANCE = 'insufficient_allowance',
+	INSUFFICIENT_FUNDS = 'insufficient_funds'
 }
 
 // ICPSwap writes free text into its `InternalError` variant and `mapIcpSwapFactoryError`
