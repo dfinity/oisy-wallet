@@ -12,6 +12,13 @@ import { ZERO_ETH_ADDRESS } from '$lib/constants/app.constants';
 import type { NftMetadata } from '$lib/types/nft';
 import { replacePlaceholders } from '$lib/utils/i18n.utils';
 import { parseNftId } from '$lib/validation/nft.validation';
+import {
+	mockEthCallMissingResponse,
+	mockEthCallNodeFailure,
+	mockEthCallRevertWithData,
+	mockEthCallRevertWithoutData,
+	mockEthCallUndecodableResult
+} from '$tests/mocks/eth-call-errors.mock';
 import { mockEthAddress3 } from '$tests/mocks/eth.mock';
 import en from '$tests/mocks/i18n.mock';
 import { Contract } from 'ethers/contract';
@@ -252,11 +259,9 @@ describe('infura-erc721.providers', () => {
 			});
 
 			it.each([
-				{ answer: 'refuses the call', error: makeError('execution reverted', 'CALL_EXCEPTION') },
-				{
-					answer: 'answers with no address',
-					error: makeError('could not decode result data', 'BAD_DATA')
-				}
+				{ answer: 'refuses the call with data', error: mockEthCallRevertWithData() },
+				{ answer: 'refuses the call without data', error: mockEthCallRevertWithoutData() },
+				{ answer: 'answers with no address', error: mockEthCallUndecodableResult() }
 			])('should name no owner for a contract that $answer', async ({ error }) => {
 				mockOwnerOf.mockRejectedValue(error);
 
@@ -265,12 +270,16 @@ describe('infura-erc721.providers', () => {
 				await expect(provider.hasOwner(mockParams)).resolves.toBeFalsy();
 			});
 
-			it('should reject an answer that did not arrive', async () => {
-				mockOwnerOf.mockRejectedValue(makeError('timeout', 'TIMEOUT'));
+			it.each([
+				{ answer: 'a node that failed the call', error: mockEthCallNodeFailure() },
+				{ answer: 'a response missing from the node', error: mockEthCallMissingResponse() },
+				{ answer: 'a timeout', error: makeError('timeout', 'TIMEOUT') }
+			])('should reject an answer that did not arrive: $answer', async ({ error }) => {
+				mockOwnerOf.mockRejectedValue(error);
 
 				const provider = new InfuraErc721Provider(ETHEREUM_NETWORK);
 
-				await expect(provider.hasOwner(mockParams)).rejects.toThrow('timeout');
+				await expect(provider.hasOwner(mockParams)).rejects.toBe(error);
 			});
 		});
 
