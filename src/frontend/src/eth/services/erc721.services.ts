@@ -36,6 +36,35 @@ export const isInterfaceErc721 = async ({
 	return await isInterfaceErc721({ address });
 };
 
+/**
+ * Whether `approve(address,uint256)` on this contract approves one of its NFTs rather than an
+ * allowance of a token. The call is the same in both standards, and a contract can be both, such as
+ * an ERC-404 token or an NFT collection that also answers `decimals()`: the second argument is then a
+ * token ID, and the approval hands over that NFT with whatever is tied to it.
+ *
+ * True when the contract states that it is an ERC-721, or names an owner for the second argument
+ * read as a token ID. Rejects when the contract's answer did not arrive, so that a caller holds the
+ * approval rather than state it as an amount.
+ */
+export const isErc721Approval = async ({
+	networkId,
+	address,
+	tokenId
+}: {
+	networkId: NetworkId;
+	address: Erc721ContractAddress['address'];
+	tokenId: bigint;
+}): Promise<boolean> => {
+	const { isInterfaceErc721, hasOwner } = infuraErc721Providers(networkId);
+
+	const [erc721, owned] = await Promise.all([
+		isInterfaceErc721({ address }),
+		hasOwner({ address, tokenId })
+	]);
+
+	return erc721 || owned;
+};
+
 const safeLoadMetadata = async ({
 	networkId,
 	address

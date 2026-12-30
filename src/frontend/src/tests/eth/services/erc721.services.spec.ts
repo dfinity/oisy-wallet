@@ -3,7 +3,9 @@ import { POLYGON_AMOY_NETWORK } from '$env/networks/networks-evm/networks.evm.po
 import { ETHEREUM_NETWORK } from '$env/networks/networks.eth.env';
 import type { AlchemyProvider } from '$eth/providers/alchemy.providers';
 import * as alchemyProvidersModule from '$eth/providers/alchemy.providers';
-import { processCustomTokens } from '$eth/services/erc721.services';
+import type { InfuraErc721Provider } from '$eth/providers/infura-erc721.providers';
+import * as infuraErc721ProvidersModule from '$eth/providers/infura-erc721.providers';
+import { isErc721Approval, processCustomTokens } from '$eth/services/erc721.services';
 import { erc721CustomTokensStore } from '$eth/stores/erc721-custom-tokens.store';
 import type { Erc721Metadata } from '$eth/types/erc721';
 import { listCustomTokens } from '$lib/api/backend.api';
@@ -102,6 +104,65 @@ describe('erc721.services', () => {
 			}
 		}
 	];
+
+	describe('isErc721Approval', () => {
+		const mockIsInterfaceErc721 = vi.fn();
+		const mockHasOwner = vi.fn();
+
+		const params = {
+			networkId: BASE_NETWORK.id,
+			address: mockEthAddress3,
+			tokenId: 1n
+		};
+
+		beforeEach(() => {
+			vi.clearAllMocks();
+
+			mockIsInterfaceErc721.mockResolvedValue(false);
+			mockHasOwner.mockResolvedValue(false);
+
+			vi.spyOn(infuraErc721ProvidersModule, 'infuraErc721Providers').mockReturnValue({
+				isInterfaceErc721: mockIsInterfaceErc721,
+				hasOwner: mockHasOwner
+			} as unknown as InfuraErc721Provider);
+		});
+
+		it('should ask the contract of the network', async () => {
+			await isErc721Approval(params);
+
+			expect(infuraErc721ProvidersModule.infuraErc721Providers).toHaveBeenCalledWith(
+				BASE_NETWORK.id
+			);
+			expect(mockIsInterfaceErc721).toHaveBeenCalledExactlyOnceWith({ address: mockEthAddress3 });
+			expect(mockHasOwner).toHaveBeenCalledExactlyOnceWith({
+				address: mockEthAddress3,
+				tokenId: 1n
+			});
+		});
+
+		it('should not count a token whose contract is no ERC-721 and names no owner', async () => {
+			await expect(isErc721Approval(params)).resolves.toBeFalsy();
+		});
+
+		it('should count a contract that states it is an ERC-721', async () => {
+			mockIsInterfaceErc721.mockResolvedValue(true);
+
+			await expect(isErc721Approval(params)).resolves.toBeTruthy();
+		});
+
+		// A contract that is both a token and an NFT collection need not state either through ERC-165.
+		it('should count a contract that names an owner for the token ID', async () => {
+			mockHasOwner.mockResolvedValue(true);
+
+			await expect(isErc721Approval(params)).resolves.toBeTruthy();
+		});
+
+		it('should reject when the owner could not be read', async () => {
+			mockHasOwner.mockRejectedValue(new Error('timeout'));
+
+			await expect(isErc721Approval(params)).rejects.toThrow('timeout');
+		});
+	});
 
 	describe('processCustomTokens token mapping', () => {
 		let alchemyProvidersSpy: MockInstance;
