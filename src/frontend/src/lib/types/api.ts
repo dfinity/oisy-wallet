@@ -70,6 +70,17 @@ export interface AllowSigningOutcome {
 	rateLimitInfo?: RateLimitInfo;
 }
 
+// The answer to an allowance request (AR), with the OISY allowance the backend states.
+export type AllowanceRequestAnswer =
+	| { answer: 'granted'; allowance: bigint }
+	| { answer: 'skipped'; allowance: bigint }
+	| { answer: 'refused' };
+
+// What follows a charged call that failed with an insufficient allowance, once the allowance request
+// (AR) answered: repeating it with the new OISY allowance; or not, because the AR was refused, or
+// because the call costs more than the OISY allowance covers.
+export type InsufficientAllowanceOutcome = 'repeat' | 'refused' | 'exceeded';
+
 export interface BtcGetPendingTransactionParams {
 	network: BitcoinNetwork;
 	iiDelegationChain: Nullable<IIDelegationChain>;

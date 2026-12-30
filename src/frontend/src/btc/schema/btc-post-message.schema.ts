@@ -8,6 +8,7 @@ import * as z from 'zod';
 
 const BtcPostMessageWalletDataSchema = z.object({
 	balance: z.custom<CertifiedData<BtcWalletBalance | null>>(),
+	balanceUnverified: z.boolean(),
 	newTransactions: JsonTransactionsTextSchema
 });
 

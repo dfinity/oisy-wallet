@@ -106,10 +106,19 @@
 		"warning": {
 			"do_not_close": "Nezavírejte tuto kartu, dokud není transakce dokončena",
 			"standalone_mode": "Při instalaci aplikace i $oisy_short na domovskou obrazovku jsou známy problémy s připojením. Pokud narazíte na problémy s připojením $oisy_short nebo podepisováním transakcí, spusťte prosím aplikaci z běžného prohlížeče. Pracujeme na opravě, která bude brzy k dispozici. <a class='no-underline blue-link' href=\"https://docs.oisy.com/using-oisy-wallet/how-tos/saving-oisy-web-app-to-your-device#having-issues-with-web-app\" target=\"_blank\">Více informací</a>",
-			"video_not_supported": "Váš prohlížeč nepodporuje přehrávání videa."
+			"video_not_supported": "Váš prohlížeč nepodporuje přehrávání videa.",
+			"oisy_allowance_used_up_title": "Dočasný problém s podepisováním",
+			"oisy_allowance_used_up": "$oisy_short dočasně nemůže pokrýt cykly potřebné k podepisování transakcí, takže podepisování může selhat. Pracujeme na řešení.",
+			"oisy_allowance_used_up_own_cycles": "$oisy_short dočasně nemůže pokrýt cykly potřebné k podepisování transakcí, takže je zatím pokrývají vaše rezervní kredity za používání. Pracujeme na řešení.",
+			"oisy_allowance_used_up_short": "$oisy_short dočasně nemůže pokrýt náklady na podepisování, takže podepisování může selhat. Pracujeme na řešení.",
+			"oisy_allowance_used_up_own_cycles_short": "$oisy_short dočasně nemůže pokrýt náklady na podepisování, takže je zatím pokrývají <a href=\"$url\">vaše rezervní kredity za používání</a>.",
+			"oisy_allowance_tools_link": "Své rezervní kredity za používání spravujte v sekci&nbsp;<a href=\"$url\">Nástroje</a>.",
+			"oisy_allowance_tools_link_urgent": "Pro naléhavé transakce můžete přidat rezervní kredity za používání v sekci&nbsp;<a href=\"$url\">Nástroje</a>.",
+			"oisy_allowance_exceeded": "Tato transakce potřebuje k podepsání víc cyklů, než $oisy_short pokrývá."
 		},
 		"error": {
-			"copy_failed": ""
+			"copy_failed": "",
+			"usage_credits_insufficient": "Vaši transakci teď nebylo možné podepsat."
 		}
 	},
 	"progress": {
@@ -858,7 +867,6 @@
 			"icrc7_custom_tokens": "",
 			"custom_tokens": "",
 			"loading_wallet_timeout": "Vaše peněženka vyžaduje některá počáteční data, která ještě nebyla načtena. Zkuste to prosím znovu.",
-			"allow_signing": "Při nastavování vaší peněženky pro podepisování došlo k problému. Byli jste odhlášeni. Pokud problém přetrvává, obraťte se na podporu.",
 			"waiting_for_allowed_cycles_aborted": "Příprava cyklů účetní knihy byla přerušena. Zkuste se prosím přihlásit později.",
 			"btc_wallet_error": "Chyba při načítání informací o peněžence BTC.",
 			"sol_wallet_error": "Chyba při načítání informací o peněžence SOL.",
@@ -994,6 +1002,29 @@
 		"text": {
 			"title": "Nástroje",
 			"top_up_canister": "Dobít kanistr pomocí ICP nebo TCYCLES"
+		}
+	},
+	"usage_credits": {
+		"text": {
+			"title": "Kredity za používání",
+			"description": "$oisy_short běžně pokrývá cykly potřebné k podepisování. Když je to omezené, nastoupí vaše rezervní kredity za používání.",
+			"own_credits": "Rezervní kredity za používání",
+			"balance": "Zůstatek ICP Cycles",
+			"add_more": "Přidat nebo vybrat",
+			"get_cycles": "Získat ICP Cycles",
+			"add_title": "Přidat nebo vybrat",
+			"add_description": "Nastavte, kolik svých ICP Cycles chcete držet jako rezervní kredity za používání. Rozdíl se přesune mezi vaším zůstatkem ICP Cycles a rezervou.",
+			"own_credits_after": "Aktuální rezerva",
+			"added": "Vaše rezervní kredity za používání nyní činí $amount $token.",
+			"free_signatures": "Zbývající bezplatné podpisy",
+			"signatures_one": "~1 podpis",
+			"signatures_other": "Počet podpisů: ~$count",
+			"new_limit": "Nová rezerva",
+			"set": "Potvrdit"
+		},
+		"error": {
+			"load": "Kredity za používání se nepodařilo načíst.",
+			"add": "Rezervní kredity za používání se nepodařilo změnit. Zkuste to prosím znovu."
 		}
 	},
 	"shortcuts": {
@@ -1231,7 +1262,6 @@
 			"ethereum_transaction_unconfirmed": "Nepodařilo se nám potvrdit, zda transakce dorazila do sítě. Stále může projít, proto počkejte minutu nebo dvě a před dalším odesláním zkontrolujte svou aktivitu.",
 			"btc_transaction_unconfirmed": "",
 			"btc_send_rate_limited": "",
-			"btc_signing_allowance_spent": "",
 			"btc_transaction_never_landed": "",
 			"solana_transaction_expired": "Vaše transakce nebyla zpracována sítí Solana a vypršela, nejpravděpodobněji proto, že zadaný prioritní poplatek nebyl dostatečný. Aktualizovali jsme ho na nejnovější doporučenou částku, zkuste to prosím znovu.",
 			"solana_confirmation_failed": "Neobdrželi jsme potvrzení pro transakci, kterou jste právě vytvořili. Počkejte prosím několik sekund a poté zkontrolujte seznam transakcí vašeho tokenu, zda byla vaše transakce vytvořena správně.",
@@ -1722,6 +1752,10 @@
 			"missing_index_canister_id_button": "Nastavit indexový kanystr"
 		},
 		"balance": {
+			"info": {
+				"unverified_title": "Neověřený zůstatek",
+				"unverified_description": "Tento zůstatek se zatím zobrazuje bez ověření. Obvykle je přesný a vaše prostředky jsou v bezpečí. Ověřený zůstatek se automaticky znovu zobrazí."
+			},
 			"error": {
 				"not_applicable": "není k dispozici"
 			}
