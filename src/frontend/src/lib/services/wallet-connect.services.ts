@@ -23,6 +23,7 @@ import {
 } from '$lib/stores/wallet-connect.store';
 import type { ResultSuccess } from '$lib/types/utils';
 import type { OptionWalletConnectListener, WalletConnectListener } from '$lib/types/wallet-connect';
+import { isWalletConnectRequestExpired } from '$lib/utils/wallet-connect.utils';
 import { isNullish, nonNullish } from '@dfinity/utils';
 import type { WalletKitTypes } from '@reown/walletkit';
 import type { SessionTypes } from '@walletconnect/types';
@@ -49,7 +50,12 @@ export const execute = async ({
 }): Promise<ResultSuccess> => {
 	const {
 		wallet_connect: {
-			error: { no_connection_opened, request_not_defined, unexpected_processing_request }
+			error: {
+				no_connection_opened,
+				request_not_defined,
+				request_expired,
+				unexpected_processing_request
+			}
 		}
 	} = get(i18n);
 
@@ -63,6 +69,15 @@ export const execute = async ({
 	if (isNullish(request)) {
 		toastsError({
 			msg: { text: request_not_defined }
+		});
+		return { success: false };
+	}
+
+	// Whatever OISY signed or sent for an expired request could not be answered, so the app would
+	// never learn of it and could ask for it again.
+	if (isWalletConnectRequestExpired({ request })) {
+		toastsError({
+			msg: { text: request_expired }
 		});
 		return { success: false };
 	}

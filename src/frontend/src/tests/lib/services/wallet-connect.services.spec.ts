@@ -37,7 +37,24 @@ describe('wallet-connect.services', () => {
 		disconnectSession: vi.fn(),
 		disconnect: vi.fn()
 	} as WalletConnectListener;
-	const mockRequest = {} as WalletKitTypes.SessionRequest;
+	const mockRequest = {
+		id: 1,
+		topic: 'mock-topic',
+		params: {
+			chainId: 'eip155:1',
+			request: { method: 'eth_sendTransaction', params: [] }
+		}
+	} as unknown as WalletKitTypes.SessionRequest;
+
+	// A request whose app set it to stay open until `expiryTimestamp`, in seconds.
+	const requestExpiringAt = (expiryTimestamp: number): WalletKitTypes.SessionRequest =>
+		({
+			...mockRequest,
+			params: {
+				...mockRequest.params,
+				request: { ...mockRequest.params.request, expiryTimestamp }
+			}
+		}) as WalletKitTypes.SessionRequest;
 	const mockParams = {
 		request: mockRequest,
 		listener: mockListener
@@ -116,6 +133,39 @@ describe('wallet-connect.services', () => {
 			expect(spyToastsError).toHaveBeenNthCalledWith(2, {
 				msg: { text: en.wallet_connect.error.request_not_defined }
 			});
+		});
+
+		it('should refuse a request whose expiry has passed, without running the callback', async () => {
+			const result = await execute({
+				...mockExecuteParams,
+				params: {
+					...mockParams,
+					request: requestExpiringAt(Math.floor(Date.now() / 1000) - 1)
+				}
+			});
+
+			expect(result).toEqual({ success: false });
+			expect(mockCallback).not.toHaveBeenCalled();
+			expect(spyToastsError).toHaveBeenCalledExactlyOnceWith({
+				msg: { text: en.wallet_connect.error.request_expired }
+			});
+			expect(mockListener.approveRequest).not.toHaveBeenCalled();
+			expect(mockListener.rejectRequest).not.toHaveBeenCalled();
+		});
+
+		it('should run the callback for a request whose expiry is still ahead', async () => {
+			mockCallback.mockResolvedValueOnce({ success: true });
+
+			const request = requestExpiringAt(Math.floor(Date.now() / 1000) + 300);
+
+			const result = await execute({
+				...mockExecuteParams,
+				params: { ...mockParams, request }
+			});
+
+			expect(result).toEqual({ success: true });
+			expect(mockCallback).toHaveBeenCalledExactlyOnceWith({ request, listener: mockListener });
+			expect(spyToastsError).not.toHaveBeenCalled();
 		});
 
 		it('should execute callback and show success toast on successful operation', async () => {
@@ -208,6 +258,17 @@ describe('wallet-connect.services', () => {
 				level: 'info',
 				duration: 2000
 			});
+		});
+
+		it('should neither reject nor start the busy store for a request whose expiry has passed', async () => {
+			const result = await reject({
+				...mockParams,
+				request: requestExpiringAt(Math.floor(Date.now() / 1000) - 1)
+			});
+
+			expect(result).toEqual({ success: false });
+			expect(mockListener.rejectRequest).not.toHaveBeenCalled();
+			expect(spyBusyStart).not.toHaveBeenCalled();
 		});
 
 		it('should stop the busy store even if the listener throws', async () => {
