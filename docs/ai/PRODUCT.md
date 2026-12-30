@@ -1029,6 +1029,8 @@ The scanner's own reviews count too: while it shows a payment review, the token 
 
 Approve on every WalletConnect review, the connection review included, stays disabled for one second after the review opens, so a tap meant for the screen before it does not confirm it. The second starts again whenever Approve appears or becomes usable later, for example once the review's details have loaded or a confirmation box is ticked, and when a new connection proposal replaces the one on screen. Reject can be pressed at once.
 
+Once the user approves a WalletConnect request, its modal cannot be closed while OISY signs or sends it: the close button is hidden, and neither the backdrop nor Escape closes it. The modal closes by itself when that ends, whether it went through or not. On the review, closing the modal rejects the request, as Reject does.
+
 ---
 
 ## Ethereum
