@@ -2431,10 +2431,21 @@ describe('wallet-connect.services', () => {
 			} as WalletKitTypes.SessionRequest;
 
 			const mockFirstInstruction = (instruction: Instruction) =>
-				vi.spyOn(solTransactionsUtils, 'parseSolBase64TransactionMessage').mockResolvedValue({
-					...mockParsedTransaction,
-					instructions: [instruction]
-				} as unknown as CompilableTransactionMessage);
+				vi.spyOn(solTransactionsUtils, 'parseSolBase64TransactionMessage').mockResolvedValue(
+					pipe(
+						createTransactionMessage({ version: 0 }),
+						(tx) => setTransactionMessageFeePayer(address(mockSolAddress), tx),
+						(tx) =>
+							setTransactionMessageLifetimeUsingBlockhash(
+								{
+									blockhash: blockhash('HSR6rNUUeh6Grf2mVzP6u33wEfvXeLt7rNaTqkQoFLtN'),
+									lastValidBlockHeight: 100n
+								},
+								tx
+							),
+						(tx) => appendTransactionMessageInstructions([instruction], tx)
+					)
+				);
 
 			it.each(mockSolAdvanceNonceLayouts)(
 				'should refuse to sign one whose nonce instruction comes $layout when the review did not confirm it',
