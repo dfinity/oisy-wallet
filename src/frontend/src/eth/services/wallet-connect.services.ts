@@ -1,8 +1,10 @@
+import { isErc721Approval } from '$eth/services/erc721.services';
 import { send as executeSend } from '$eth/services/send.services';
 import type { FeeStoreData } from '$eth/stores/eth-fee.store';
 import type { OptionEthAddress } from '$eth/types/address';
 import type { SendParams } from '$eth/types/send';
 import { toastEthereumTransactionError } from '$eth/utils/eth-error.utils';
+import { decodeErc20AbiDataValue } from '$eth/utils/transactions.utils';
 import type { GetUniswapSwapParams } from '$eth/utils/uniswap.utils';
 import {
 	classifyWalletConnectEthCall,
@@ -37,6 +39,7 @@ import {
 import { authStore } from '$lib/stores/auth.store';
 import { i18n } from '$lib/stores/i18n.store';
 import { toastsError } from '$lib/stores/toasts.store';
+import type { NetworkId } from '$lib/types/network';
 import type { ResultSuccess } from '$lib/types/utils';
 import type { OptionWalletConnectListener } from '$lib/types/wallet-connect';
 import { formatToken } from '$lib/utils/format.utils';
@@ -63,6 +66,32 @@ type WalletConnectSignMessageParams = WalletConnectExecuteParams & {
 	progress: (step: ProgressStepsSign) => void;
 	// Whether the user ticked the confirmation the review asks for before Approve.
 	acknowledged: boolean;
+};
+
+// The review holds an approval that names one of the user's NFTs, and one whose contract did not
+// answer, rather than state it as an amount. Signing asks the same question of the same contract.
+const isWalletConnectEthNftApproval = async ({
+	networkId,
+	to,
+	data
+}: {
+	networkId: NetworkId;
+	to: string;
+	data: string | undefined;
+}): Promise<boolean> => {
+	if (isNullish(data)) {
+		return true;
+	}
+
+	try {
+		return await isErc721Approval({
+			networkId,
+			address: to,
+			tokenId: decodeErc20AbiDataValue({ data })
+		});
+	} catch (_: unknown) {
+		return true;
+	}
 };
 
 export const send = ({
@@ -251,6 +280,19 @@ export const send = ({
 			});
 
 			if (call.type === 'unknown' && !unknownCallAcknowledged) {
+				toastsError({
+					msg: { text: get(i18n).wallet_connect.error.unexplained_request_unconfirmed }
+				});
+
+				await listener.rejectRequest({ topic, id, error: UNEXPECTED_ERROR });
+
+				return { success: false };
+			}
+
+			if (
+				call.type === 'erc20Approve' &&
+				(await isWalletConnectEthNftApproval({ networkId: sourceNetwork.id, to, data }))
+			) {
 				toastsError({
 					msg: { text: get(i18n).wallet_connect.error.unexplained_request_unconfirmed }
 				});
