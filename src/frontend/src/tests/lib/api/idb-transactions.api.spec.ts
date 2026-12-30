@@ -415,7 +415,7 @@ describe('idb-transactions.api', () => {
 		});
 	});
 
-	it('keeps IC transactions in a versioned database, so caches saved by symbol or with an older top-up label are not read', async () => {
+	it('keeps IC transactions in a versioned database, so caches saved by symbol, with an older top-up label or with rows not certified are not read', async () => {
 		vi.resetModules();
 
 		const { createStore: createStoreOnImport } = await import('idb-keyval');
@@ -423,6 +423,10 @@ describe('idb-transactions.api', () => {
 		await import('$lib/api/idb-transactions.api');
 
 		expect(createStoreOnImport).toHaveBeenCalledWith(
+			'oisy-icp-v5-transactions',
+			'icp-v5-transactions'
+		);
+		expect(createStoreOnImport).not.toHaveBeenCalledWith(
 			'oisy-icp-v4-transactions',
 			'icp-v4-transactions'
 		);
@@ -505,6 +509,87 @@ describe('idb-transactions.api', () => {
 				mockIcTransactions,
 				expect.any(Object)
 			);
+		});
+
+		it('should set nothing while the newest transactions are not certified', async () => {
+			const [newest, next, ...older] = mockIcTransactions;
+
+			icTransactionsStore.set({
+				tokenId: mockToken4.id,
+				transactions: [
+					{ data: newest, certified: false },
+					{ data: next, certified: false },
+					...older.map((data) => ({ data, certified: true }))
+				]
+			});
+
+			await setIdbIcTransactions({
+				identity: mockIdentity,
+				tokens: [mockToken4],
+				transactionsStoreData: get(icTransactionsStore)
+			});
+
+			expect(idbKeyval.set).toHaveBeenCalledExactlyOnceWith(
+				expect.any(Array),
+				[],
+				expect.any(Object)
+			);
+		});
+
+		it('should stop at a page that is not certified below certified transactions', async () => {
+			const [newest, notCertified, ...older] = mockIcTransactions;
+
+			icTransactionsStore.set({
+				tokenId: mockToken4.id,
+				transactions: [
+					{ data: newest, certified: true },
+					{ data: notCertified, certified: false },
+					...older.map((data) => ({ data, certified: true }))
+				]
+			});
+
+			await setIdbIcTransactions({
+				identity: mockIdentity,
+				tokens: [mockToken4],
+				transactionsStoreData: get(icTransactionsStore)
+			});
+
+			expect(idbKeyval.set).toHaveBeenCalledExactlyOnceWith(
+				expect.any(Array),
+				[newest],
+				expect.any(Object)
+			);
+		});
+
+		it('should set an empty history when no transaction is certified yet', async () => {
+			icTransactionsStore.set({
+				tokenId: mockToken4.id,
+				transactions: mockIcTransactions.map((data) => ({ data, certified: false }))
+			});
+
+			await setIdbIcTransactions({
+				identity: mockIdentity,
+				tokens: [mockToken4],
+				transactionsStoreData: get(icTransactionsStore)
+			});
+
+			expect(idbKeyval.set).toHaveBeenCalledExactlyOnceWith(
+				expect.any(Array),
+				[],
+				expect.any(Object)
+			);
+		});
+
+		it('should not set the transactions of a token whose history is nullish', async () => {
+			icTransactionsStore.nullify(mockToken4.id);
+
+			await setIdbIcTransactions({
+				identity: mockIdentity,
+				tokens: [mockToken4],
+				transactionsStoreData: get(icTransactionsStore)
+			});
+
+			expect(idbKeyval.set).not.toHaveBeenCalled();
 		});
 
 		it('should skip tokens that are not IC tokens', async () => {

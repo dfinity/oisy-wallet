@@ -91,8 +91,20 @@ interface I18nCore {
 		learn_more: string;
 		up_one_level: string;
 	};
-	warning: { do_not_close: string; standalone_mode: string; video_not_supported: string };
-	error: { copy_failed: string };
+	warning: {
+		do_not_close: string;
+		standalone_mode: string;
+		video_not_supported: string;
+		oisy_allowance_used_up_title: string;
+		oisy_allowance_used_up: string;
+		oisy_allowance_used_up_own_cycles: string;
+		oisy_allowance_used_up_short: string;
+		oisy_allowance_used_up_own_cycles_short: string;
+		oisy_allowance_tools_link: string;
+		oisy_allowance_tools_link_urgent: string;
+		oisy_allowance_exceeded: string;
+	};
+	error: { copy_failed: string; usage_credits_insufficient: string };
 }
 
 interface I18nProgress {
@@ -599,7 +611,6 @@ interface I18nInit {
 		icrc7_custom_tokens: string;
 		custom_tokens: string;
 		loading_wallet_timeout: string;
-		allow_signing: string;
 		waiting_for_allowed_cycles_aborted: string;
 		btc_wallet_error: string;
 		sol_wallet_error: string;
@@ -732,6 +743,27 @@ interface I18nSettings {
 
 interface I18nTools {
 	text: { title: string; top_up_canister: string };
+}
+
+interface I18nUsage_credits {
+	text: {
+		title: string;
+		description: string;
+		own_credits: string;
+		balance: string;
+		add_more: string;
+		get_cycles: string;
+		add_title: string;
+		add_description: string;
+		own_credits_after: string;
+		added: string;
+		free_signatures: string;
+		signatures_one: string;
+		signatures_other: string;
+		new_limit: string;
+		set: string;
+	};
+	error: { load: string; add: string };
 }
 
 interface I18nShortcuts {
@@ -961,7 +993,6 @@ interface I18nSend {
 		ethereum_transaction_unconfirmed: string;
 		btc_transaction_unconfirmed: string;
 		btc_send_rate_limited: string;
-		btc_signing_allowance_spent: string;
 		btc_transaction_never_landed: string;
 		solana_transaction_expired: string;
 		solana_confirmation_failed: string;
@@ -1433,7 +1464,10 @@ interface I18nTokens {
 		missing_index_canister_id_warning: string;
 		missing_index_canister_id_button: string;
 	};
-	balance: { error: { not_applicable: string } };
+	balance: {
+		info: { unverified_title: string; unverified_description: string };
+		error: { not_applicable: string };
+	};
 	import: {
 		text: {
 			title: string;
@@ -1787,6 +1821,8 @@ interface I18nWallet_connect {
 		psbt_outputs: string;
 		psbt_total_signed_inputs: string;
 		psbt_unknown_address: string;
+		psbt_output_data: string;
+		psbt_output_data_hex: string;
 		psbt_unknown_value: string;
 		psbt_fee_unknown: string;
 		psbt_signed_by_wallet: string;
@@ -1843,6 +1879,7 @@ interface I18nWallet_connect {
 		btc_psbt_input_not_owned: string;
 		btc_psbt_input_ambiguous: string;
 		btc_psbt_input_unverified: string;
+		btc_psbt_output_undescribed: string;
 		from_address_not_wallet: string;
 		unknown_destination: string;
 		cketh_deposit_refused: string;
@@ -2977,6 +3014,7 @@ interface I18n {
 	help: I18nHelp;
 	settings: I18nSettings;
 	tools: I18nTools;
+	usage_credits: I18nUsage_credits;
 	shortcuts: I18nShortcuts;
 	networks: I18nNetworks;
 	receive: I18nReceive;

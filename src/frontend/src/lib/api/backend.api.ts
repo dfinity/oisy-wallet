@@ -44,7 +44,6 @@ import type {
 	CreateUserProfileResponse,
 	DeleteContactParams,
 	GetContactImagesParams,
-	GetContactParams,
 	GetContactsPageParams,
 	GetEncryptedVetkeyParams,
 	GetFrontendApiKeysParams,
@@ -295,14 +294,6 @@ export const updateProviderAgreements = async ({
 	const { updateProviderAgreements } = await backendCanister({ identity });
 
 	return updateProviderAgreements(params);
-};
-
-export const getContact = async ({
-	contactId,
-	identity
-}: CanisterApiFunctionParams<GetContactParams>): Promise<Contact> => {
-	const { getContact } = await backendCanister({ identity });
-	return getContact(contactId);
 };
 
 export const getContactsPage = async ({

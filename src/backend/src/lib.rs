@@ -147,6 +147,10 @@ pub fn post_upgrade(arg: Option<Arg>) {
     // `contacts::migration`.
     contacts::start_inline_image_migration();
 
+    // TODO: remove only after every upgraded canister has logged cleanup completion; see
+    // `contacts::size_cleanup`.
+    contacts::start_size_cleanup();
+
     // TODO: remove once every canister has been upgraded past the release that ships it; see
     // `user_profile::migration`.
     user_profile::start_long_qualifier_cleanup();
@@ -175,7 +179,7 @@ mod tests {
     };
 
     use candid_parser::utils::{service_compatible, CandidSource};
-    use shared::ingress::ANONYMOUS_METHODS;
+    use shared::ingress::{ANONYMOUS_METHODS, QUERY_ONLY_METHODS};
 
     /// Every Rust source file under `dir`.
     fn rust_sources(dir: &Path) -> Vec<PathBuf> {
@@ -283,11 +287,41 @@ mod tests {
         pretty_assertions::assert_eq!(without_caller_guard, listed);
     }
 
-    /// The ingress list names methods by string, so a renamed method would drop out of it.
+    /// Message inspection refuses every ingress message to `QUERY_ONLY_METHODS`, so each has to be
+    /// a query whose `called_as_query` guard also refuses the calls from other canisters.
+    #[test]
+    fn query_only_ingress_methods_are_guarded_queries() {
+        let mut guarded_queries = BTreeSet::new();
+        for path in rust_sources(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src")) {
+            let source = std::fs::read_to_string(&path).unwrap();
+            let mut is_guarded_query = None;
+            for line in source.lines().map(str::trim) {
+                if line.starts_with("#[update") || line.starts_with("#[query") {
+                    is_guarded_query = Some(
+                        line.starts_with("#[query") && line.contains("guard = \"called_as_query\""),
+                    );
+                } else if let (Some(guarded), Some(name)) = (is_guarded_query, declared_fn(line)) {
+                    if guarded {
+                        guarded_queries.insert(name.to_string());
+                    }
+                    is_guarded_query = None;
+                }
+            }
+        }
+
+        for method in QUERY_ONLY_METHODS {
+            assert!(
+                guarded_queries.contains(method),
+                "{method} should be a query with the `called_as_query` guard."
+            );
+        }
+    }
+
+    /// The ingress lists name methods by string, so a renamed method would drop out of them.
     #[test]
     fn anonymous_ingress_methods_are_canister_methods() {
         let interface = super::__export_service();
-        for method in ANONYMOUS_METHODS {
+        for method in ANONYMOUS_METHODS.iter().chain(QUERY_ONLY_METHODS.iter()) {
             assert!(
                 interface.contains(&format!("{method} : (")),
                 "{method} is not a method of the canister."

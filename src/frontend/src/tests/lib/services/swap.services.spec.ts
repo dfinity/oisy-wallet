@@ -2953,7 +2953,9 @@ describe('swap.services', () => {
 				{ case: 'pays another beneficiary', order: { beneficiary: mockEthAddress2 } },
 				{ case: 'belongs to another owner', order: { owner: mockEthAddress2 } },
 				{ case: 'sells another amount', order: { srcAmount: '1' } },
-				{ case: 'carries a permit OISY did not sign', order: { permit: '0xpermitdata' } }
+				{ case: 'carries a permit OISY did not sign', order: { permit: '0xpermitdata' } },
+				// The mock quote names a 0.25% partner fee; the order may still carry none.
+				{ case: 'takes the partner fee the quote names', order: { partnerAndFee: `${512n | 25n}` } }
 			])('refuses to sign an order that $case', async ({ order }) => {
 				mockDeltaContractBuildDeltaOrder.mockResolvedValue(mockBuiltDeltaOrder(order));
 
@@ -3033,9 +3035,11 @@ describe('swap.services', () => {
 		// cap (`AugustusFees.IS_CAP_SURPLUS_MASK`) as its only fee flag.
 		const mockTransaction = ({
 			sale,
+			partnerAndFee = 1n << 92n,
 			...transaction
 		}: {
 			sale?: Record<string, unknown>;
+			partnerAndFee?: bigint;
 			to?: string;
 			chainId?: number;
 			value?: string;
@@ -3060,7 +3064,7 @@ describe('swap.services', () => {
 					}),
 					...sale
 				},
-				1n << 92n,
+				partnerAndFee,
 				'0x'
 			]),
 			...transaction
@@ -3399,6 +3403,11 @@ describe('swap.services', () => {
 				{
 					case: 'measures the surplus from less than the quote',
 					transaction: { sale: { quotedAmount: 899999999n } }
+				},
+				{
+					// The mock quote names a 0.25% partner fee; the transaction may still carry none.
+					case: 'takes the partner fee the quote names',
+					transaction: { partnerAndFee: (1n << 92n) | 25n }
 				},
 				{
 					case: 'takes another token through its pools',

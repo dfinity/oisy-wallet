@@ -13,7 +13,7 @@ use crate::{
     delegation,
     personal_notes::service,
     utils::{
-        guards::{caller_is_not_anonymous, caller_is_registered_user},
+        guards::{called_as_query, caller_is_not_anonymous, caller_is_registered_user},
         rate_limiter::{
             self, VerifiedCallRefusal, DELETE_PERSONAL_NOTE_RATE_LIMITER,
             GET_PERSONAL_NOTES_ENCRYPTED_VETKEY_RATE_LIMITER,
@@ -54,9 +54,12 @@ pub fn delete_personal_note(request: DeletePersonalNoteRequest) -> DeletePersona
 
 /// Returns all of the caller's (encrypted) personal notes, decrypted client-side.
 ///
+/// Refuses update calls (see [`called_as_query`]): the app reads it as a query
+/// only.
+///
 /// # Errors
 /// Errors are enumerated by `PersonalNoteError`.
-#[query(guard = "caller_is_not_anonymous")]
+#[query(guard = "called_as_query", guard = "caller_is_not_anonymous")]
 #[must_use]
 pub fn get_personal_notes() -> GetPersonalNotesResult {
     service::get_personal_notes().into()
@@ -64,9 +67,12 @@ pub fn get_personal_notes() -> GetPersonalNotesResult {
 
 /// Returns the caller's total note count (drives the client-side capacity gate).
 ///
+/// Refuses update calls (see [`called_as_query`]): the app reads it as a query
+/// only.
+///
 /// # Errors
 /// Errors are enumerated by `PersonalNoteError`.
-#[query(guard = "caller_is_not_anonymous")]
+#[query(guard = "called_as_query", guard = "caller_is_not_anonymous")]
 #[must_use]
 pub fn get_personal_notes_count() -> GetPersonalNotesCountResult {
     service::get_personal_notes_count().into()

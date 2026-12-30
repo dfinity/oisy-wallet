@@ -51,8 +51,15 @@ export interface WalletConnectBtcDecodedPsbtInput {
 	signedByWallet: boolean;
 }
 
+// What an `OP_RETURN` output carries: text when it is one push of printable ASCII, otherwise every
+// byte after `OP_RETURN` in hex. The two are kept apart so a text never reads as hex, or the reverse.
+export type WalletConnectBtcPsbtOutputData = { text: string } | { hex: string };
+
 export interface WalletConnectBtcDecodedPsbtOutput {
+	// Undefined for an output that pays no address, such as one carrying `OP_RETURN` data.
 	address: string | undefined;
+	// Set for an `OP_RETURN` output only.
+	data?: WalletConnectBtcPsbtOutputData;
 	value: bigint;
 }
 
@@ -75,6 +82,9 @@ export interface WalletConnectBtcDecodedPsbt {
 	// input it signs only, so signatures over different stated values of the same transaction can be
 	// combined: the request must be neither displayed nor signed.
 	unverified: boolean;
+	// `true` when an output neither pays an address OISY can name nor carries `OP_RETURN` data, so the
+	// review could not say where its value goes: the request must be neither displayed nor signed.
+	undescribed: boolean;
 }
 
 // Reown bitcoin `signPsbt` response — https://docs.reown.com/advanced/multichain/rpc-reference/bitcoin-rpc

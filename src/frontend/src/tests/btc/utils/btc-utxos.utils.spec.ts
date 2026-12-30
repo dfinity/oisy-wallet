@@ -1194,8 +1194,8 @@ describe('btc-utxos.utils', () => {
 				createMockUtxo({ value, txid: Uint8Array.from([7, (from + i) % 256, (from + i) >> 8]) })
 			);
 
-		it('should cap a send only with the flag on', () => {
-			expect(btcSendMaxInputs()).toBeUndefined();
+		it('should cap every send, with the flag off or on', () => {
+			expect(btcSendMaxInputs()).toBe(BTC_SEND_MAX_INPUTS);
 
 			btcSendViaBackend.enabled = true;
 

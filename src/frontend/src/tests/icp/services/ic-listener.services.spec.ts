@@ -301,7 +301,7 @@ describe('ic-listener', () => {
 			});
 
 			expect(get(icTransactionsStore)?.[tokenId]).toEqual(
-				mockCachedTransactions.map((data) => ({ data, certified: false }))
+				mockCachedTransactions.map((data) => ({ data, certified: true }))
 			);
 		});
 

@@ -106,10 +106,19 @@
 		"warning": {
 			"do_not_close": "Don't close this tab until the transaction is done",
 			"standalone_mode": "There are known connection issues when both an app and $oisy_short are installed on a home&nbsp;screen. If you encounter issues connecting $oisy_short or signing transactions, please start the app from a regular browser. We are working on a fix and it will be resolved soon. <a class='no-underline blue-link' href=\"https://docs.oisy.com/using-oisy-wallet/how-tos/saving-oisy-web-app-to-your-device#having-issues-with-web-app\" target=\"_blank\">Read more</a>",
-			"video_not_supported": "Your browser does not support video playback."
+			"video_not_supported": "Your browser does not support video playback.",
+			"oisy_allowance_used_up_title": "Temporary issue with signing",
+			"oisy_allowance_used_up": "$oisy_short temporarily can't cover the cycles needed to sign transactions, so signing may fail. We're working on a fix.",
+			"oisy_allowance_used_up_own_cycles": "$oisy_short temporarily can't cover the cycles needed to sign transactions, so your reserve usage credits cover them for now. We're working on a fix.",
+			"oisy_allowance_used_up_short": "$oisy_short temporarily can't cover signing, so it may fail. We're working on a fix.",
+			"oisy_allowance_used_up_own_cycles_short": "$oisy_short temporarily can't cover signing, so <a href=\"$url\">your reserve usage credits</a> cover it for now.",
+			"oisy_allowance_tools_link": "Manage your reserve usage credits in&nbsp;<a href=\"$url\">Tools</a>.",
+			"oisy_allowance_tools_link_urgent": "For urgent transactions, you can add reserve usage credits in&nbsp;<a href=\"$url\">Tools</a>.",
+			"oisy_allowance_exceeded": "This transaction needs more cycles to sign than $oisy_short covers."
 		},
 		"error": {
-			"copy_failed": "Couldn't copy. Your browser blocked access to the clipboard. Try again."
+			"copy_failed": "Couldn't copy. Your browser blocked access to the clipboard. Try again.",
+			"usage_credits_insufficient": "Your transaction couldn't be signed right now."
 		}
 	},
 	"progress": {
@@ -858,7 +867,6 @@
 			"icrc7_custom_tokens": "Error while loading the ICRC-7 custom tokens.",
 			"custom_tokens": "Error while loading the custom tokens.",
 			"loading_wallet_timeout": "Your wallet requires some initial data which has not been loaded yet. Please try again.",
-			"allow_signing": "An issue occurred while setting up your wallet for signing. You've been signed out. If the issue persists, contact support.",
 			"waiting_for_allowed_cycles_aborted": "Aborted cycles ledger preparation. Please try to log in later.",
 			"btc_wallet_error": "Error while loading BTC wallet information.",
 			"sol_wallet_error": "Error while loading SOL wallet information.",
@@ -994,6 +1002,29 @@
 		"text": {
 			"title": "Tools",
 			"top_up_canister": "Top up a canister with ICP or TCYCLES"
+		}
+	},
+	"usage_credits": {
+		"text": {
+			"title": "Usage credits",
+			"description": "$oisy_short normally covers the cycles needed for signing. When that's limited, your reserve usage credits step in.",
+			"own_credits": "Reserve usage credits",
+			"balance": "ICP Cycles balance",
+			"add_more": "Add or withdraw",
+			"get_cycles": "Get ICP Cycles",
+			"add_title": "Add or withdraw",
+			"add_description": "Set how many of your ICP Cycles to keep as reserve usage credits. The difference moves between your ICP Cycles balance and the reserve.",
+			"own_credits_after": "Current reserve",
+			"added": "Your reserve usage credits are now $amount $token.",
+			"free_signatures": "Free signatures left",
+			"signatures_one": "~1 signature",
+			"signatures_other": "~$count signatures",
+			"new_limit": "New reserve",
+			"set": "Confirm"
+		},
+		"error": {
+			"load": "Couldn't load your usage credits.",
+			"add": "Couldn't change your reserve usage credits. Please try again."
 		}
 	},
 	"shortcuts": {
@@ -1231,7 +1262,6 @@
 			"ethereum_transaction_unconfirmed": "We could not confirm whether the transaction reached the network. It may still go through, so wait a minute or two and check your activity before you send it again.",
 			"btc_transaction_unconfirmed": "We could not confirm whether the transaction reached the Bitcoin network. It may still go through, so check your activity before you send it again.",
 			"btc_send_rate_limited": "You have tried to send Bitcoin several times in a short while, so this transaction was not sent. Wait about $duration, then try again.",
-			"btc_signing_allowance_spent": "The signing allowance OISY grants when you sign in is used up, so this transaction was not sent. Sign out and back in to renew it, then try again. It renews only a few times an hour, so if this message comes back, wait up to an hour before you sign in again.",
 			"btc_transaction_never_landed": "The Bitcoin network does not know this transaction, so it most likely never went out. It could still arrive later, so check your balance before you try again.",
 			"solana_transaction_expired": "Your transaction was not processed by the Solana network and expired, most likely because the provided priority fee was not sufficient. We updated it to the latest recommended amount, so please try again.",
 			"solana_confirmation_failed": "We did not receive a confirmation for the transaction you just created. Please wait a few seconds and then check your token’s transaction list if your transaction was created correctly.",
@@ -1722,6 +1752,10 @@
 			"missing_index_canister_id_button": "Set Index Canister"
 		},
 		"balance": {
+			"info": {
+				"unverified_title": "Unverified balance",
+				"unverified_description": "This balance is shown without verification for now. It is usually accurate, and your funds are safe. The verified balance returns automatically."
+			},
 			"error": {
 				"not_applicable": "n/a"
 			}
@@ -2111,6 +2145,8 @@
 			"psbt_outputs": "Outputs",
 			"psbt_total_signed_inputs": "Total signed input value",
 			"psbt_unknown_address": "Unknown address",
+			"psbt_output_data": "Data: $data",
+			"psbt_output_data_hex": "Data (hex): $data",
 			"psbt_unknown_value": "Unknown",
 			"psbt_fee_unknown": "Unknown",
 			"psbt_signed_by_wallet": "your address",
@@ -2170,6 +2206,7 @@
 			"btc_psbt_input_not_owned": "This transaction includes an input that does not belong to this wallet's address, which OISY cannot sign. For your security, it was not signed.",
 			"btc_psbt_input_ambiguous": "OISY cannot tell which previous output one of this transaction's inputs refers to, so the amounts shown for review could differ from the amounts being signed. For your security, it was not signed.",
 			"btc_psbt_input_unverified": "OISY couldn't check the amount of one of the inputs in this transaction, so the amounts shown for review could differ from the amounts being signed. Nothing was signed. If the input is yours, try again once your latest Bitcoin transactions have confirmed. Otherwise, the app needs to include the previous transaction of each input.",
+			"btc_psbt_output_undescribed": "This transaction includes an output whose recipient OISY cannot show. For your security, it was not signed.",
 			"from_address_not_wallet": "From address requested for the transaction is not the address of this wallet.",
 			"unknown_destination": "Unknown destination address.",
 			"cketh_deposit_refused": "This request calls the ckETH conversion contract for an Internet Computer principal that isn't yours, or with data OISY can't read. For your security, it was not signed.",
