@@ -133,24 +133,25 @@ describe('erc721.services', () => {
 			expect(infuraErc721ProvidersModule.infuraErc721Providers).toHaveBeenCalledWith(
 				BASE_NETWORK.id
 			);
-			expect(mockIsInterfaceErc721).toHaveBeenCalledExactlyOnceWith({ address: mockEthAddress3 });
 			expect(mockHasOwner).toHaveBeenCalledExactlyOnceWith({
 				address: mockEthAddress3,
 				tokenId: 1n
 			});
 		});
 
-		it('should not count a token whose contract is no ERC-721 and names no owner', async () => {
+		it('should not count a token whose contract names no owner', async () => {
 			await expect(isErc721Approval(params)).resolves.toBeFalsy();
 		});
 
-		it('should count a contract that states it is an ERC-721', async () => {
+		// The interface lookup reads a failed call as "not an ERC-721", so it must not decide.
+		it('should not ask whether the contract states it is an ERC-721', async () => {
 			mockIsInterfaceErc721.mockResolvedValue(true);
 
-			await expect(isErc721Approval(params)).resolves.toBeTruthy();
+			await expect(isErc721Approval(params)).resolves.toBeFalsy();
+
+			expect(mockIsInterfaceErc721).not.toHaveBeenCalled();
 		});
 
-		// A contract that is both a token and an NFT collection need not state either through ERC-165.
 		it('should count a contract that names an owner for the token ID', async () => {
 			mockHasOwner.mockResolvedValue(true);
 
