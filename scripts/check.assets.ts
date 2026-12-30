@@ -256,7 +256,7 @@ let checked = 0;
 
 await runInParallel(
 	checks.map(({ key, path, encoding }) => async () => {
-		const decode = DECODERS[encoding];
+		const decode = Object.hasOwn(DECODERS, encoding) ? DECODERS[encoding] : undefined;
 
 		if (decode === undefined) {
 			differences.push(`${key}: unknown encoding ${encoding}`);
