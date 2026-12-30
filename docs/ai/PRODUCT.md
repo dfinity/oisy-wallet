@@ -1013,6 +1013,8 @@ It also describes the structs that let tokens leave the wallet on a signature al
 
 Any other valid struct is not summarized: the review says OISY doesn't recognise the content, lists the structs the signature hashes, and holds Approve until the confirmation box is ticked. Typed data that would not sign (it fails to parse or validate, or its domain is on a chain the session was not granted) is refused, with Approve disabled.
 
+OISY signs typed data only when every address in it, the domain's verifying contract included, is written as `0x` followed by 40 hex digits, the one form the review reads as the address that is signed. Written in any other form that still names an address, without the prefix or in the ICAP form (`XE…`), it is refused the same way, with Approve disabled, and the signing step refuses it too.
+
 ### Starting a pairing from the scanner
 
 A WalletConnect pairing is started from the universal scanner by scanning (or pasting) a pairing code. The scanner accepts two forms: a bare `wc:` URI, and an OISY WalletConnect deep-link URL that wraps it — `<OISY host>/wc/?uri=<url-encoded wc: uri>`. When a deep-link URL is scanned, OISY unwraps the inner `uri` and pairs with it. The URL form is only unwrapped when its host is **OISY's own domain** for the running environment (`oisy.com` in production); a `uri` param carried by any other host is never treated as a pairing. A well-formed WalletConnect deep-link URL whose host is a different domain shows a dedicated "this link is for a different domain" error rather than the generic invalid-code message, so the user understands the link was valid but pointed elsewhere.
