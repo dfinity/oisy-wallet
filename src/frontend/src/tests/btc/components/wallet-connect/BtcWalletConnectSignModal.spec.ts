@@ -16,7 +16,7 @@ describe('BtcWalletConnectSignModal', () => {
 	);
 	assertNonNullish(mainnetChainId);
 
-	const request = {
+	const request: WalletKitTypes.SessionRequest = {
 		id: 1,
 		topic: 'mock-topic',
 		params: {
@@ -34,7 +34,7 @@ describe('BtcWalletConnectSignModal', () => {
 				isScam: false
 			}
 		}
-	} as unknown as WalletKitTypes.SessionRequest;
+	};
 
 	const props = { listener: undefined, request, address: mockBtcAddress };
 
