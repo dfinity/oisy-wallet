@@ -1258,7 +1258,7 @@
 			"ethereum_out_of_gas_gas_sent": "Gás enviado: $gasSent",
 			"ethereum_transaction_hash": "Hash da transação: $hash",
 			"ethereum_unsigned_transaction": "Transação não assinada: $transaction",
-			"solana_transaction_signature": "",
+			"solana_transaction_signature": "Assinatura da transação: $signature",
 			"ethereum_transaction_not_sent": "A transação não foi enviada: não conseguimos acessar a rede para prepará-la. É seguro tentar novamente.",
 			"ethereum_transaction_unconfirmed": "Não conseguimos confirmar se a transação chegou à rede. Ela ainda pode ser concluída, portanto aguarde um ou dois minutos e verifique sua atividade antes de enviá-la novamente.",
 			"btc_transaction_unconfirmed": "",
@@ -2227,9 +2227,9 @@
 			"liquidium_message_unconfirmed": "Esta mensagem atua na sua conta Liquidium e não foi confirmada na revisão. Para a sua segurança, não foi assinada.",
 			"sol_transaction_as_message": "Esta mensagem é uma transação Solana, que só pode ser aprovada por meio de uma revisão de transação. Por sua segurança, ela não foi assinada.",
 			"request_not_defined": "Erro inesperado: A solicitação não está definida, portanto, não pode ser processada.",
-			"request_expired": "",
+			"request_expired": "Esta solicitação expirou. Nada foi assinado nem enviado.",
 			"unexpected_processing_request": "Erro inesperado ao processar a solicitação com WalletConnect.",
-			"sent_not_answered": ""
+			"sent_not_answered": "A transação foi enviada, mas a OISY não conseguiu avisar o aplicativo. Verifique sua atividade antes de enviá-la novamente."
 		}
 	},
 	"trading": {

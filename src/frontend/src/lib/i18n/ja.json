@@ -1258,7 +1258,7 @@
 			"ethereum_out_of_gas_gas_sent": "送信したガス: $gasSent",
 			"ethereum_transaction_hash": "トランザクションハッシュ: $hash",
 			"ethereum_unsigned_transaction": "未署名のトランザクション: $transaction",
-			"solana_transaction_signature": "",
+			"solana_transaction_signature": "トランザクション署名: $signature",
 			"ethereum_transaction_not_sent": "トランザクションは送信されませんでした。準備のためにネットワークに接続できなかったためです。もう一度お試しいただいても安全です。",
 			"ethereum_transaction_unconfirmed": "トランザクションがネットワークに届いたかどうかを確認できませんでした。まだ成立する可能性があるため、1〜2分ほど待ち、再送する前に履歴を確認してください。",
 			"btc_transaction_unconfirmed": "",
@@ -2227,9 +2227,9 @@
 			"liquidium_message_unconfirmed": "このメッセージはあなたの Liquidium アカウントに作用するもので、レビューで確認されませんでした。安全のため、署名されませんでした。",
 			"sol_transaction_as_message": "このメッセージはSolanaのトランザクションであり、トランザクションレビューを通じてのみ承認できます。安全のため、署名されませんでした。",
 			"request_not_defined": "予期しないエラー: リクエストが定義されていないため、処理できません。",
-			"request_expired": "",
+			"request_expired": "このリクエストは期限切れです。署名も送信も行われていません。",
 			"unexpected_processing_request": "WalletConnectでリクエストを処理中に予期しないエラーが発生しました。",
-			"sent_not_answered": ""
+			"sent_not_answered": "トランザクションは送信されましたが、OISYはアプリに通知できませんでした。再送する前に履歴を確認してください。"
 		}
 	},
 	"trading": {
