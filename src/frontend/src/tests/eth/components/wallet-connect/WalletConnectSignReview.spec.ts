@@ -11,11 +11,13 @@ import { loadErc20ScaledUiAmount } from '$eth/services/erc20-scaled-ui-amount.se
 import { erc20CustomTokensStore } from '$eth/stores/erc20-custom-tokens.store';
 import { erc20DefaultTokensStore } from '$eth/stores/erc20-default-tokens.store';
 import { erc20ScaledUiAmountStore } from '$eth/stores/erc20-scaled-ui-amount.store';
+import type { WalletConnectEthSignTypedDataV4 } from '$eth/types/wallet-connect';
 import { formatToken } from '$lib/utils/format.utils';
 import en from '$tests/mocks/i18n.mock';
 import { mockLiquidiumLinkWalletMessageHex } from '$tests/mocks/liquidium-message.mock';
 import type { WalletKitTypes } from '@reown/walletkit';
 import { fireEvent, render } from '@testing-library/svelte';
+import { getIcapAddress } from 'ethers/address';
 import { hexlify, toUtf8Bytes } from 'ethers/utils';
 
 vi.mock('$eth/services/erc20-scaled-ui-amount.services', async (importOriginal) => ({
@@ -359,6 +361,66 @@ describe('WalletConnectSignReview', () => {
 
 		expect(getByText(en.wallet_connect.text.invalid_typed_data)).toBeInTheDocument();
 		expect(getByRole('button', { name: en.core.text.approve })).toBeDisabled();
+	});
+
+	// `ethers` hashes an address written without `0x`, or in the ICAP form, as the `0x` one, so the
+	// request would sign the permit over the token while the review named none.
+	describe.each([
+		{ form: 'without the 0x prefix', write: (address: string) => address.slice(2) },
+		{ form: 'in the ICAP form', write: getIcapAddress }
+	])('with an address written $form', ({ write }) => {
+		const rewriteTypedData = ({
+			request,
+			rewrite
+		}: {
+			request: WalletKitTypes.SessionRequest;
+			rewrite: (typedData: WalletConnectEthSignTypedDataV4) => void;
+		}): WalletKitTypes.SessionRequest => {
+			const [holder, json] = request.params.request.params;
+			const typedData: WalletConnectEthSignTypedDataV4 = JSON.parse(json);
+			rewrite(typedData);
+
+			return {
+				...request,
+				params: {
+					...request.params,
+					request: { ...request.params.request, params: [holder, JSON.stringify(typedData)] }
+				}
+			};
+		};
+
+		it('warns and disables approval for a Permit2 batch whose token is written so', () => {
+			const request = rewriteTypedData({
+				request: permit2BatchRequest(),
+				rewrite: ({ message }) => {
+					const [, second] = message.details as Record<string, string>[];
+					second.token = write(second.token);
+				}
+			});
+
+			const { getByText, getByRole } = render(WalletConnectSignReview, {
+				props: { ...props, request }
+			});
+
+			expect(getByText(en.wallet_connect.text.invalid_typed_data)).toBeInTheDocument();
+			expect(getByRole('button', { name: en.core.text.approve })).toBeDisabled();
+		});
+
+		it('warns and disables approval for an authorization whose token contract is written so', () => {
+			const request = rewriteTypedData({
+				request: transferWithAuthorizationRequest(),
+				rewrite: ({ domain }) => {
+					domain.verifyingContract = write(`${domain.verifyingContract}`);
+				}
+			});
+
+			const { getByText, getByRole } = render(WalletConnectSignReview, {
+				props: { ...props, request }
+			});
+
+			expect(getByText(en.wallet_connect.text.invalid_typed_data)).toBeInTheDocument();
+			expect(getByRole('button', { name: en.core.text.approve })).toBeDisabled();
+		});
 	});
 
 	it('does not warn and keeps approval enabled for a valid permit', () => {

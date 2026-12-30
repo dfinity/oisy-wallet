@@ -51,6 +51,7 @@ import { encodePrincipalToEthAddress } from '@icp-sdk/canisters/cketh';
 import { Principal } from '@icp-sdk/core/principal';
 import type { WalletKitTypes } from '@reown/walletkit';
 import { Interface } from 'ethers/abi';
+import { getIcapAddress } from 'ethers/address';
 import { SigningKey } from 'ethers/crypto';
 import { Transaction } from 'ethers/transaction';
 import { hexlify, toUtf8Bytes } from 'ethers/utils';
@@ -266,6 +267,37 @@ describe('eth wallet-connect.services', () => {
 				error: UNEXPECTED_ERROR
 			});
 		});
+
+		// `ethers` hashes an address written without `0x`, or in the ICAP form, as the `0x` one, while
+		// the review reads the text it is given.
+		it.each([
+			{ form: 'without the 0x prefix', verifyingContract: DAI.slice(2) },
+			{ form: 'in the ICAP form', verifyingContract: getIcapAddress(DAI) }
+		])(
+			'rejects a typed-data permit whose token contract is written $form and never signs',
+			async ({ verifyingContract }) => {
+				const typedData: WalletConnectEthSignTypedDataV4 = JSON.parse(daiPermitJson(true));
+				const request = buildRequest({
+					method: SESSION_REQUEST_ETH_SIGN_V4,
+					params: [
+						HOLDER,
+						JSON.stringify({ ...typedData, domain: { ...typedData.domain, verifyingContract } })
+					]
+				});
+
+				const result = await signMessage(buildParams(request));
+
+				expect(result.success).toBeFalsy();
+				expect(signPrehash).not.toHaveBeenCalled();
+				expect(signMessageApi).not.toHaveBeenCalled();
+				expect(mockListener.approveRequest).not.toHaveBeenCalled();
+				expect(mockListener.rejectRequest).toHaveBeenCalledExactlyOnceWith({
+					topic: request.topic,
+					id: request.id,
+					error: UNEXPECTED_ERROR
+				});
+			}
+		);
 
 		it('rejects a v4 request that fails to hash for a non-validation reason', async () => {
 			// Malformed JSON makes the typed-data hash throw a non-validation error; a
