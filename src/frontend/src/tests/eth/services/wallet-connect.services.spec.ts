@@ -918,6 +918,65 @@ describe('eth wallet-connect.services', () => {
 			});
 		});
 
+		describe('when the answer does not reach the dApp after the transaction is sent', () => {
+			const err = new Error('Missing or invalid. Record was recently deleted');
+
+			beforeEach(() => {
+				vi.mocked(mockListener.approveRequest).mockRejectedValueOnce(err);
+				vi.spyOn(toastsStore, 'toastsError').mockImplementation(() => Symbol('toast'));
+				vi.spyOn(toastsStore, 'toastsErrorNoTrace').mockImplementation(() => Symbol('toast'));
+			});
+
+			it('says the transaction was sent, with its hash, rather than that the send failed', async () => {
+				await expect(send(buildParams())).resolves.toEqual({ success: false });
+
+				expect(executeSend).toHaveBeenCalledOnce();
+				expect(toastsStore.toastsErrorNoTrace).toHaveBeenCalledExactlyOnceWith({
+					msg: {
+						text: `${en.wallet_connect.error.sent_not_answered}<br>Transaction hash: 0xHASH`,
+						renderAsHtml: true
+					},
+					err
+				});
+				expect(toastsStore.toastsError).not.toHaveBeenCalled();
+			});
+
+			it('sends the dApp no rejection', async () => {
+				await send(buildParams());
+
+				expect(mockListener.approveRequest).toHaveBeenCalledExactlyOnceWith({
+					id: 1,
+					topic: 'mock-topic',
+					message: '0xHASH'
+				});
+				expect(mockListener.rejectRequest).not.toHaveBeenCalled();
+			});
+		});
+
+		describe('when the request has expired', () => {
+			it('signs and sends nothing', async () => {
+				const params = buildParams();
+
+				const { success } = await send({
+					...params,
+					request: {
+						...params.request,
+						params: {
+							request: {
+								...params.request.params.request,
+								expiryTimestamp: Math.floor(Date.now() / 1000) - 1
+							}
+						}
+					} as unknown as WalletKitTypes.SessionRequest
+				});
+
+				expect(success).toBeFalsy();
+				expect(executeSend).not.toHaveBeenCalled();
+				expect(params.modalNext).not.toHaveBeenCalled();
+				expect(mockListener.approveRequest).not.toHaveBeenCalled();
+			});
+		});
+
 		describe('when the send fails', () => {
 			beforeEach(() => {
 				vi.spyOn(toastsStore, 'toastsError').mockImplementation(() => Symbol('toast'));

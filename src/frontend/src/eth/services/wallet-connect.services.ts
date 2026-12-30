@@ -30,6 +30,7 @@ import { PLAUSIBLE_EVENT_CONTEXTS } from '$lib/enums/plausible';
 import { ProgressStepsSend, ProgressStepsSign } from '$lib/enums/progress-steps';
 import { trackEvent } from '$lib/services/analytics.services';
 import {
+	approveSentRequest,
 	execute,
 	type WalletConnectCallBackParams,
 	type WalletConnectExecuteParams
@@ -280,7 +281,15 @@ export const send = ({
 					targetNetwork
 				});
 
-				await listener.approveRequest({ id, topic, message: hash });
+				const answered = await approveSentRequest({
+					listener,
+					id,
+					topic,
+					message: hash,
+					transaction: replacePlaceholders(get(i18n).send.error.ethereum_transaction_hash, {
+						$hash: hash
+					})
+				});
 
 				progress?.(lastProgressStep);
 
@@ -291,7 +300,7 @@ export const send = ({
 					}
 				});
 
-				return { success: true };
+				return { success: answered };
 			} catch (err: unknown) {
 				trackEvent({
 					name: TRACK_COUNT_WC_ETH_SEND_ERROR,
