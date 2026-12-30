@@ -15,6 +15,7 @@ import * as solInstructionsUtils from '$sol/utils/sol-instructions.utils';
 import {
 	countSolRequiredSignatures,
 	isSolCompiledTransactionMessage,
+	isSolTransactionMessageWithDurableNonce,
 	mapSolTransactionMessage,
 	parseSolBase64TransactionMessage
 } from '$sol/utils/sol-transactions.utils';
@@ -22,6 +23,7 @@ import { bn1Bi, bn3Bi } from '$tests/mocks/balances.mock';
 import {
 	createMockSolBase64Transaction,
 	createMockSolCompiledTransactionMessageBytes,
+	mockSolAdvanceNonceLayouts,
 	mockSolParsedTransactionMessage
 } from '$tests/mocks/sol-transactions.mock';
 import {
@@ -68,6 +70,7 @@ import {
 	AuthorityType as Token2022AuthorityType
 } from '@solana-program/token-2022';
 import {
+	AccountRole,
 	address,
 	appendTransactionMessageInstructions,
 	blockhash,
@@ -1818,6 +1821,126 @@ describe('sol-transactions.utils', () => {
 			expect(texts.filter((text) => isSolCompiledTransactionMessage(encode(text)))).toStrictEqual(
 				[]
 			);
+		});
+	});
+
+	describe('isSolTransactionMessageWithDurableNonce', () => {
+		const [{ instruction: advanceNonce }] = mockSolAdvanceNonceLayouts;
+
+		const [nonceAccount, ...otherAccounts] = advanceNonce.accounts ?? [];
+
+		const transfer = getTransferSolInstruction({
+			source: createNoopSigner(address(mockSolAddress)),
+			destination: address(mockSolAddress2),
+			amount: 1n
+		});
+
+		it.each(mockSolAdvanceNonceLayouts)(
+			'should find a durable nonce in a first instruction $layout',
+			({ instruction }) => {
+				expect(
+					isSolTransactionMessageWithDurableNonce({ instructions: [instruction, transfer] })
+				).toBeTruthy();
+			}
+		);
+
+		// What the review reads is the message the dApp sent, decompiled; the layouts above must come
+		// through that unchanged, whichever version the message is.
+		it.each(['legacy', 0] as const)(
+			'should find a durable nonce in every layout of a version %s request',
+			async (version) => {
+				const rpc = createSolanaRpc('http://127.0.0.1:8899');
+
+				const parsed = await Promise.all(
+					mockSolAdvanceNonceLayouts.map(({ instruction }) =>
+						parseSolBase64TransactionMessage({
+							transactionMessage: getBase64EncodedWireTransaction(
+								compileTransaction(
+									pipe(
+										createTransactionMessage({ version }),
+										(tx) => setTransactionMessageFeePayer(address(mockSolAddress), tx),
+										(tx) =>
+											setTransactionMessageLifetimeUsingBlockhash(
+												{
+													blockhash: blockhash('HSR6rNUUeh6Grf2mVzP6u33wEfvXeLt7rNaTqkQoFLtN'),
+													lastValidBlockHeight: 100n
+												},
+												tx
+											),
+										(tx) => appendTransactionMessageInstructions([instruction, transfer], tx)
+									)
+								)
+							),
+							rpc
+						})
+					)
+				);
+
+				expect(parsed.map(isSolTransactionMessageWithDurableNonce)).toStrictEqual(
+					mockSolAdvanceNonceLayouts.map(() => true)
+				);
+			}
+		);
+
+		it('should find none in a message with a recent blockhash', () => {
+			expect(isSolTransactionMessageWithDurableNonce({ instructions: [transfer] })).toBeFalsy();
+		});
+
+		it('should find none in a message without instructions', () => {
+			expect(isSolTransactionMessageWithDurableNonce({ instructions: [] })).toBeFalsy();
+		});
+
+		// Only the first instruction makes the nonce the message's lifetime: advancing one later
+		// leaves the blockhash in place.
+		it('should find none when the nonce is advanced after the first instruction', () => {
+			expect(
+				isSolTransactionMessageWithDurableNonce({ instructions: [transfer, advanceNonce] })
+			).toBeFalsy();
+		});
+
+		it('should find none when the first instruction calls another program', () => {
+			expect(
+				isSolTransactionMessageWithDurableNonce({
+					instructions: [{ ...advanceNonce, programAddress: address(STAKE_PROGRAM_ADDRESS) }]
+				})
+			).toBeFalsy();
+		});
+
+		it('should find none when the first instruction is another System instruction', () => {
+			expect(
+				isSolTransactionMessageWithDurableNonce({
+					instructions: [{ ...advanceNonce, data: transfer.data }]
+				})
+			).toBeFalsy();
+		});
+
+		it('should find none when the data is shorter than the discriminator', () => {
+			expect(
+				isSolTransactionMessageWithDurableNonce({
+					instructions: [{ ...advanceNonce, data: Uint8Array.from([4, 0, 0]) }]
+				})
+			).toBeFalsy();
+		});
+
+		it('should find none when the nonce account is read-only', () => {
+			expect(
+				isSolTransactionMessageWithDurableNonce({
+					instructions: [
+						{
+							...advanceNonce,
+							accounts: [{ ...nonceAccount, role: AccountRole.READONLY }, ...otherAccounts]
+						}
+					]
+				})
+			).toBeFalsy();
+		});
+
+		it('should find none when the instruction names no account', () => {
+			expect(
+				isSolTransactionMessageWithDurableNonce({
+					instructions: [{ ...advanceNonce, accounts: [] }]
+				})
+			).toBeFalsy();
 		});
 	});
 

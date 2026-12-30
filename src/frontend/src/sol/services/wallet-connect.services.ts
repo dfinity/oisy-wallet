@@ -65,6 +65,7 @@ import {
 	countSolRequiredSignatures,
 	decodeTransactionMessage,
 	isSolCompiledTransactionMessage,
+	isSolTransactionMessageWithDurableNonce,
 	mapSolTransactionMessage,
 	parseSolBase64TransactionMessage
 } from '$sol/utils/sol-transactions.utils';
@@ -80,7 +81,6 @@ import {
 	getBase64Decoder,
 	getTransactionEncoder,
 	isTransactionMessageWithBlockhashLifetime,
-	isTransactionMessageWithDurableNonceLifetime,
 	address as solAddress,
 	type Base64EncodedWireTransaction
 } from '@solana/kit';
@@ -377,7 +377,7 @@ export const decode = async ({
 		...(nonNullish(rentExemptMinimum) && { rentExemptMinimum }),
 		// A message whose lifetime is a durable nonce stays valid until the nonce moves on, not for the
 		// minute or so a recent blockhash lasts, which the review tells the user before they sign it.
-		...(isTransactionMessageWithDurableNonceLifetime(parsedTransactionMessage) && {
+		...(isSolTransactionMessageWithDurableNonce(parsedTransactionMessage) && {
 			durableNonce: true
 		}),
 		...(opensAccountBeyondRent === true && { opensAccountBeyondRent }),

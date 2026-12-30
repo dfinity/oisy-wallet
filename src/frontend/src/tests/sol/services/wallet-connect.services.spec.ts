@@ -65,6 +65,7 @@ import { mockParsedMintAccount } from '$tests/mocks/sol-rpc.mock';
 import { mockSolSignature } from '$tests/mocks/sol-signatures.mock';
 import {
 	createMockSolCompiledTransactionMessageBytes,
+	mockSolAdvanceNonceLayouts,
 	mockSolParsedTransactionMessage,
 	mockSolSignedTransaction
 } from '$tests/mocks/sol-transactions.mock';
@@ -423,6 +424,26 @@ describe('wallet-connect.services', () => {
 
 				expect(result.durableNonce).toBeTruthy();
 			});
+
+			// The network keeps such a message valid in these layouts of its first instruction too,
+			// though the library decompiles them with a blockhash lifetime.
+			it.each(mockSolAdvanceNonceLayouts.slice(1))(
+				'should say so when the nonce instruction comes $layout',
+				async ({ instruction }) => {
+					vi.spyOn(solTransactionsUtils, 'parseSolBase64TransactionMessage').mockResolvedValue({
+						...mockSolParsedTransactionMessage,
+						instructions: [instruction, ...mockSolParsedTransactionMessage.instructions]
+					});
+
+					const result = await decode({
+						base64EncodedTransactionMessage,
+						networkId,
+						address: mockSolAddress
+					});
+
+					expect(result.durableNonce).toBeTruthy();
+				}
+			);
 
 			it('should say nothing when the message has a recent blockhash', async () => {
 				const result = await decode({
