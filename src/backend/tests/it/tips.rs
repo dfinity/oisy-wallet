@@ -31,7 +31,7 @@ use shared::types::{
 use crate::utils::{
     icrc1_ledger::{self, Allowance, TransferFromError, TRANSFER_FEE},
     ii::IICanister,
-    pocketic::{controller, setup_with_ii, PicBackend, PicCanisterTrait},
+    pocketic::{controller, setup_with_ii, PicBackend, PicCanisterTrait, REFUSED_BY_INSPECTION},
     scripted_ledger::{self, Answer},
 };
 
@@ -450,7 +450,7 @@ fn a_tip_pays_a_brand_new_principal_exactly_once_and_takes_no_custody() {
     assert!(
         as_update
             .as_ref()
-            .is_err_and(|e| e.contains("This method can only be called as a query.")),
+            .is_err_and(|e| e.contains(REFUSED_BY_INSPECTION)),
         "History is read as a query only, got: {as_update:?}"
     );
 }

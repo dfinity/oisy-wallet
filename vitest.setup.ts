@@ -6,6 +6,7 @@ import {
 	disableConsoleLog,
 	failTestsThatLogToConsole
 } from '$tests/utils/console.test-utils';
+import { resetWalletConnectApproveHoldBeforeEachTest } from '$tests/utils/wallet-connect-approve-hold.test-utils';
 import type { HttpAgent } from '@icp-sdk/core/agent';
 import '@testing-library/jest-dom';
 import { configure } from '@testing-library/svelte';
@@ -80,6 +81,20 @@ vi.mock(import('$env/btc.env'), async (importOriginal) => {
 	};
 });
 
+// No hold on WalletConnect's Approve unless a spec turns it on: see
+// `$tests/utils/wallet-connect-approve-hold.test-utils`.
+vi.mock(import('$lib/constants/wallet-connect.constants'), async (importOriginal) => {
+	const { walletConnectApproveHold } =
+		await import('$tests/utils/wallet-connect-approve-hold.test-utils');
+
+	return {
+		...(await importOriginal()),
+		get WALLET_CONNECT_APPROVE_HOLD_MS() {
+			return walletConnectApproveHold.ms;
+		}
+	};
+});
+
 vi.mock('$lib/services/analytics-wrapper', () => ({
 	loadPlausibleTracker: vi.fn(() => ({
 		init: vi.fn(),
@@ -125,6 +140,8 @@ vi.mock('idb-keyval', () => ({
 failTestsThatLogToConsole();
 
 resetBtcSendViaBackendBeforeEachTest();
+
+resetWalletConnectApproveHoldBeforeEachTest();
 
 const ALLOW_LOGGING_FOR_DEBUGGING = parseBoolEnvVar(
 	process.env.ALLOW_LOGGING_FOR_DEBUGGING ?? import.meta.env.VITE_ALLOW_LOGGING_FOR_DEBUGGING

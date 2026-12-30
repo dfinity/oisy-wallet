@@ -14,11 +14,13 @@ import { get } from 'svelte/store';
 const applyTransactionsFromCache = <T extends AnyTransaction>({
 	tokenId,
 	transactions,
-	transactionsStore
+	transactionsStore,
+	certified
 }: {
 	tokenId: TokenId;
 	transactions: T[] | undefined;
 	transactionsStore: TransactionsStore<T>;
+	certified: boolean;
 }) => {
 	if (isNullish(transactions)) {
 		return;
@@ -28,7 +30,7 @@ const applyTransactionsFromCache = <T extends AnyTransaction>({
 		tokenId,
 		transactions: transactions.map((transaction) => ({
 			data: transaction,
-			certified: false
+			certified
 		}))
 	});
 };
@@ -67,7 +69,7 @@ export const syncTransactionsFromCache = async <T extends AnyTransaction>({
 		tokenId
 	});
 
-	applyTransactionsFromCache({ tokenId, transactions, transactionsStore });
+	applyTransactionsFromCache({ tokenId, transactions, transactionsStore, certified: false });
 };
 
 export const syncBalancesFromCache = async ({ tokenId, ...params }: GetIdbTransactionsParams) => {
@@ -83,10 +85,14 @@ export const syncWalletFromIdbCache = async <T extends AnyTransaction>({
 	tokenId,
 	getIdbTransactions,
 	transactionsStore,
+	cachesCertifiedOnly = false,
 	...params
 }: Omit<GetIdbTransactionsParams, 'principal'> & {
 	getIdbTransactions: (params: GetIdbTransactionsParams) => Promise<T[] | undefined>;
 	transactionsStore: TransactionsStore<T>;
+	// Set by a chain whose cache holds only transactions a certified answer confirmed: they are read
+	// back as certified.
+	cachesCertifiedOnly?: boolean;
 }) => {
 	// It is not critical to sync wallet from cache, so we can skip any issue with availability or errors
 
@@ -114,7 +120,12 @@ export const syncWalletFromIdbCache = async <T extends AnyTransaction>({
 		const transactions = await getIdbTransactions({ ...params, principal, tokenId });
 
 		if (!expired) {
-			applyTransactionsFromCache({ tokenId, transactions, transactionsStore });
+			applyTransactionsFromCache({
+				tokenId,
+				transactions,
+				transactionsStore,
+				certified: cachesCertifiedOnly
+			});
 		}
 
 		const balance = await getIdbBalances({ ...params, principal, tokenId });

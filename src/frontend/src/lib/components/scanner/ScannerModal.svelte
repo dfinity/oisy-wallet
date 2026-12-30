@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { assertNever, isNullish, nonNullish } from '@dfinity/utils';
-	import { setContext, untrack } from 'svelte';
+	import { onDestroy, setContext, untrack } from 'svelte';
 	import { BTC_MAINNET_NETWORK_ID } from '$env/networks/networks.btc.env';
 	import { ICP_NETWORK_ID } from '$env/networks/networks.icp.env';
 	import { SOLANA_MAINNET_NETWORK_ID } from '$env/networks/networks.sol.env';
@@ -24,6 +24,7 @@
 		PAY_CONTEXT_KEY,
 		type PayContext
 	} from '$lib/stores/open-crypto-pay.store';
+	import { scannerStepStore } from '$lib/stores/scanner.store';
 	import { ScannerResults } from '$lib/types/scanner';
 	import type { WizardStep, WizardSteps } from '$lib/types/wizard';
 	import { getOpenCryptoPayBaseTrackingParams } from '$lib/utils/open-crypto-pay.utils';
@@ -32,6 +33,14 @@
 	let steps = $derived<WizardSteps<WizardStepsScanner>>(scannerWizardSteps({ i18n: $i18n }));
 
 	let currentStep = $state<WizardStep<WizardStepsScanner> | undefined>();
+
+	$effect(() => {
+		if (nonNullish(currentStep)) {
+			scannerStepStore.set(currentStep.name);
+		}
+	});
+
+	onDestroy(() => scannerStepStore.reset());
 
 	let modal: WizardModal<WizardStepsScanner> | undefined = $state();
 

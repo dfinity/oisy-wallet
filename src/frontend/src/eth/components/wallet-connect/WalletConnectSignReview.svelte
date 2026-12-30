@@ -61,6 +61,10 @@
 			params: request.params.request.params
 		})
 	);
+
+	// Held from the start, until the summary has resolved its tokens and read every scaled UI amount
+	// it states: an amount stated in raw units would understate what the signature allows.
+	let scaledUiAmountsUnverified = $state(true);
 </script>
 
 <ContentWithToolbar>
@@ -75,6 +79,7 @@
 		{request}
 		{unreviewableTypedData}
 		bind:acknowledged
+		bind:scaledUiAmountsUnverified
 	/>
 
 	{#snippet toolbar()}
@@ -82,6 +87,7 @@
 			approve={!flaggedAsScam}
 			approveDisabled={invalidTypedData ||
 				invalidSignMessage ||
+				scaledUiAmountsUnverified ||
 				((unreviewableTypedData || liquidiumMessage) && !acknowledged)}
 			{onApprove}
 			{onReject}

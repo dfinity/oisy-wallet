@@ -6,10 +6,17 @@
 	import { erc20Tokens } from '$eth/derived/erc20.derived';
 	import { erc721Tokens } from '$eth/derived/erc721.derived';
 	import { enabledEthereumNetworks } from '$eth/derived/networks.derived';
+	import {
+		isErc20ScaledUiAmountFresh,
+		loadErc20ScaledUiAmount
+	} from '$eth/services/erc20-scaled-ui-amount.services';
+	import { erc20ScaledUiAmountStore } from '$eth/stores/erc20-scaled-ui-amount.store';
 	import type {
 		WalletConnectEthTypedDataAllowance,
 		WalletConnectEthTypedDataApproval
 	} from '$eth/types/wallet-connect';
+	import { toErc20ScaledUiAmount } from '$eth/utils/erc20-scaled-ui-amount.utils';
+	import { isTokenErc20 } from '$eth/utils/erc20.utils';
 	import { getExplorerUrl } from '$eth/utils/eth.utils';
 	import {
 		getEthTypedDataApproval,
@@ -25,11 +32,13 @@
 	import { enabledEvmNetworks } from '$evm/derived/networks.derived';
 	import AddressActions from '$lib/components/ui/AddressActions.svelte';
 	import Json from '$lib/components/ui/Json.svelte';
+	import LoaderSpinner from '$lib/components/ui/LoaderSpinner.svelte';
 	import MessageBox from '$lib/components/ui/MessageBox.svelte';
 	import Tabs from '$lib/components/ui/Tabs.svelte';
 	import WalletConnectAcknowledgement from '$lib/components/wallet-connect/WalletConnectAcknowledgement.svelte';
 	import { currentLanguage } from '$lib/derived/i18n.derived';
 	import { i18n } from '$lib/stores/i18n.store';
+	import type { TokenId } from '$lib/types/token';
 	import { areAddressesEqual } from '$lib/utils/address.utils';
 	import {
 		formatSecondsToDate,
@@ -57,6 +66,10 @@
 		// Ticked by the user on the confirmation this review shows. The review holds Approve until
 		// then, and signing checks it again.
 		acknowledged?: boolean;
+		// Set here while an amount the summary states waits on its token's scaled UI amount, being
+		// read or unreadable. Only this component resolves the tokens, so it tells the review, which
+		// holds Approve on it.
+		scaledUiAmountsUnverified?: boolean;
 	}
 
 	let {
@@ -65,7 +78,8 @@
 		invalidSignMessage = false,
 		unreviewableTypedData = false,
 		liquidiumMessage = false,
-		acknowledged = $bindable(false)
+		acknowledged = $bindable(false),
+		scaledUiAmountsUnverified = $bindable(false)
 	}: Props = $props();
 
 	let application = $derived(request.verifyContext.verified.origin);
@@ -194,6 +208,96 @@
 		);
 	};
 
+	// The ERC-20 tokens the summary states an amount of. One with a scaled UI amount is stated in its
+	// scaled terms, as its balance and the transaction review state it: one not read yet is read now,
+	// and one that cannot be read is not stated. An unlimited allowance states no amount to scale.
+	let statedErc20Tokens = $derived(
+		allowances
+			.filter(({ amount, unlimited }) => nonNullish(amount) && unlimited !== true)
+			.map(({ token }) => findToken(token))
+			.filter(nonNullish)
+			.filter(isTokenErc20)
+	);
+
+	// The tokens read again on opening: one no balance load reads, as one not enabled, keeps the
+	// multiplier it was once read with. Not stated until that read is in.
+	let scaledUiAmountsReading = $state<TokenId[]>([]);
+
+	let scaledUiAmountsUnread = $derived(
+		statedErc20Tokens.some(
+			({ id }) => $erc20ScaledUiAmountStore[id] === undefined || scaledUiAmountsReading.includes(id)
+		)
+	);
+
+	let scaledUiAmountsFailed = $state(false);
+
+	// The review's read of each token while it is pending: the effect reruns at every read the store
+	// takes, and a rerun awaits the pending read rather than starting another. Settled, it is gone, so
+	// a later rerun reads a token again after a failure. Not reactive: its settling must not rerun the
+	// effect, or a failed read would be retried at once, again and again.
+	const pendingScaledUiAmountReads: Partial<Record<TokenId, Promise<bigint | undefined>>> = {};
+
+	const readScaledUiAmount = (token: (typeof statedErc20Tokens)[number]) => {
+		const pending = pendingScaledUiAmountReads[token.id];
+
+		if (nonNullish(pending)) {
+			return pending;
+		}
+
+		const read = loadErc20ScaledUiAmount({ token }).finally(() => {
+			pendingScaledUiAmountReads[token.id] = undefined;
+		});
+
+		pendingScaledUiAmountReads[token.id] = read;
+
+		return read;
+	};
+
+	// Not read yet, or a multiplier read longer ago than a balance load would read it again.
+	const needsScaledUiAmountRead = ({ id }: (typeof statedErc20Tokens)[number]): boolean => {
+		const held = $erc20ScaledUiAmountStore[id];
+
+		return held === undefined || (held !== null && !isErc20ScaledUiAmountFresh({ tokenId: id }));
+	};
+
+	$effect(() => {
+		const unread = statedErc20Tokens.filter(needsScaledUiAmountRead);
+
+		// Every read the store takes notifies it, also one finding the same multiplier: a read that
+		// succeeds, this review's own or a balance load's, ends here.
+		if (unread.length === 0) {
+			scaledUiAmountsFailed = false;
+			scaledUiAmountsReading = [];
+			return;
+		}
+
+		scaledUiAmountsReading = unread.map(({ id }) => id);
+
+		let current = true;
+
+		Promise.all(unread.map(readScaledUiAmount))
+			.then(() => {
+				// A read slower than the refresh interval stores a multiplier already too old: its store
+				// update reran this effect while it was pending, so no later run checks it again.
+				if (current && unread.some(needsScaledUiAmountRead)) {
+					scaledUiAmountsFailed = true;
+				}
+			})
+			.catch(() => {
+				if (current) {
+					scaledUiAmountsFailed = true;
+				}
+			});
+
+		return () => {
+			current = false;
+		};
+	});
+
+	$effect(() => {
+		scaledUiAmountsUnverified = scaledUiAmountsUnread || scaledUiAmountsFailed;
+	});
+
 	// The allowance is stated whether or not the token is one OISY lists. An unlimited approval is
 	// the one that matters most and the one whose figure is least readable: 2^256-1 written out in
 	// digits is how an unlimited allowance passes for an ordinary number, so it is named instead.
@@ -214,11 +318,21 @@
 			return;
 		}
 
-		return nonNullish(token)
-			? `${formatToken({ value: amount, unitName: token.decimals, displayDecimals: token.decimals })} ${token.symbol}`
-			: // With no token there are no decimals to scale by, so the figure stays in the units the
-				// struct states it in and says so, rather than posing as a token amount.
-				`${amount} ${$i18n.wallet_connect.text.token_units}`;
+		if (isNullish(token)) {
+			// With no token there are no decimals to scale by, so the figure stays in the units the
+			// struct states it in and says so, rather than posing as a token amount.
+			return `${amount} ${$i18n.wallet_connect.text.token_units}`;
+		}
+
+		const multiplier = isTokenErc20(token) ? $erc20ScaledUiAmountStore[token.id] : null;
+
+		if (multiplier === undefined || (isTokenErc20(token) && scaledUiAmountsFailed)) {
+			return;
+		}
+
+		const value = isNullish(multiplier) ? amount : toErc20ScaledUiAmount({ amount, multiplier });
+
+		return `${formatToken({ value, unitName: token.decimals, displayDecimals: token.decimals })} ${token.symbol}`;
 	};
 
 	// One row group per allowance, each resolved on its own: a single signature can cover tokens
@@ -277,6 +391,10 @@
 	<MessageBox level="warning" testId="wallet-connect-invalid-sign-message-warning">
 		{$i18n.wallet_connect.text.invalid_sign_message}
 	</MessageBox>
+{:else if scaledUiAmountsFailed}
+	<MessageBox level="warning" testId="wallet-connect-unverifiable-erc20-warning">
+		{$i18n.wallet_connect.text.unverifiable_erc20_request}
+	</MessageBox>
 {:else if unreviewableTypedData}
 	<WalletConnectAcknowledgement
 		testId="wallet-connect-unreviewable-typed-data"
@@ -304,7 +422,12 @@
 	]}
 	bind:activeTab
 >
-	{#if activeTab === 'summary'}
+	{#if activeTab === 'summary' && scaledUiAmountsUnread && !scaledUiAmountsFailed}
+		<div class="mb-4" data-tid="wallet-connect-scaled-ui-amount-loading" role="status">
+			<LoaderSpinner inline size="small" />
+			<span class="sr-only">{$i18n.init.info.hold_loading}</span>
+		</div>
+	{:else if activeTab === 'summary'}
 		<p class="mb-0.5 font-bold">{$i18n.wallet_connect.text.application}</p>
 		<p class="mb-4 font-normal">{application}</p>
 

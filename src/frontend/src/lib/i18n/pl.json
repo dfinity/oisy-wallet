@@ -106,10 +106,19 @@
 		"warning": {
 			"do_not_close": "Nie zamykaj tej karty, dopóki transakcja nie zostanie zakończona",
 			"standalone_mode": "Znane są problemy z połączeniem, gdy zarówno aplikacja, jak i $oisy_short są zainstalowane na ekranie głównym. Jeśli napotkasz problemy z połączeniem z $oisy_short lub podpisywaniem transakcji, uruchom aplikację z poziomu zwykłej przeglądarki. Pracujemy nad poprawką, która zostanie wkrótce wdrożona. <a class='no-underline blue-link' href=\"https://docs.oisy.com/using-oisy-wallet/how-tos/saving-oisy-web-app-to-your-device#having-issues-with-web-app\" target=\"_blank\">Dowiedz się więcej</a>",
-			"video_not_supported": ""
+			"video_not_supported": "",
+			"oisy_allowance_used_up_title": "Tymczasowy problem z podpisywaniem",
+			"oisy_allowance_used_up": "$oisy_short tymczasowo nie może pokryć cykli potrzebnych do podpisywania transakcji, więc podpisywanie może się nie powieść. Pracujemy nad rozwiązaniem.",
+			"oisy_allowance_used_up_own_cycles": "$oisy_short tymczasowo nie może pokryć cykli potrzebnych do podpisywania transakcji, więc na razie pokrywają je Twoje rezerwowe kredyty użytkowania. Pracujemy nad rozwiązaniem.",
+			"oisy_allowance_used_up_short": "$oisy_short tymczasowo nie może pokryć kosztów podpisywania, więc podpisywanie może się nie powieść. Pracujemy nad rozwiązaniem.",
+			"oisy_allowance_used_up_own_cycles_short": "$oisy_short tymczasowo nie może pokryć kosztów podpisywania, więc na razie pokrywają je <a href=\"$url\">Twoje rezerwowe kredyty użytkowania</a>.",
+			"oisy_allowance_tools_link": "Zarządzaj rezerwowymi kredytami użytkowania w&nbsp;<a href=\"$url\">Narzędziach</a>.",
+			"oisy_allowance_tools_link_urgent": "W przypadku pilnych transakcji możesz dodać rezerwowe kredyty użytkowania w&nbsp;<a href=\"$url\">Narzędziach</a>.",
+			"oisy_allowance_exceeded": "Ta transakcja potrzebuje do podpisania więcej cykli, niż pokrywa $oisy_short."
 		},
 		"error": {
-			"copy_failed": ""
+			"copy_failed": "",
+			"usage_credits_insufficient": "Nie udało się teraz podpisać Twojej transakcji."
 		}
 	},
 	"progress": {
@@ -858,7 +867,6 @@
 			"icrc7_custom_tokens": "",
 			"custom_tokens": "",
 			"loading_wallet_timeout": "Twój portfel wymaga danych początkowych, które nie zostały jeszcze załadowane. Spróbuj ponownie.",
-			"allow_signing": "Wystąpił problem podczas konfigurowania portfela do podpisywania. Zostałeś wylogowany. Jeśli problem będzie się powtarzał, skontaktuj się z pomocą techniczną.",
 			"waiting_for_allowed_cycles_aborted": "",
 			"btc_wallet_error": "Błąd podczas ładowania informacji o portfelu BTC.",
 			"sol_wallet_error": "Błąd podczas ładowania informacji o portfelu SOL.",
@@ -994,6 +1002,29 @@
 		"text": {
 			"title": "Narzędzia",
 			"top_up_canister": "Doładuj kanister za pomocą ICP lub TCYCLES"
+		}
+	},
+	"usage_credits": {
+		"text": {
+			"title": "Kredyty użytkowania",
+			"description": "$oisy_short zwykle pokrywa cykle potrzebne do podpisywania. Gdy jest to ograniczone, wkraczają Twoje rezerwowe kredyty użytkowania.",
+			"own_credits": "Rezerwowe kredyty użytkowania",
+			"balance": "Saldo ICP Cycles",
+			"add_more": "Dodaj lub wypłać",
+			"get_cycles": "Zdobądź ICP Cycles",
+			"add_title": "Dodaj lub wypłać",
+			"add_description": "Ustaw, ile swoich ICP Cycles chcesz trzymać jako rezerwowe kredyty użytkowania. Różnica jest przenoszona między Twoim saldem ICP Cycles a rezerwą.",
+			"own_credits_after": "Obecna rezerwa",
+			"added": "Twoje rezerwowe kredyty użytkowania wynoszą teraz $amount $token.",
+			"free_signatures": "Pozostałe darmowe podpisy",
+			"signatures_one": "~1 podpis",
+			"signatures_other": "Liczba podpisów: ~$count",
+			"new_limit": "Nowa rezerwa",
+			"set": "Potwierdź"
+		},
+		"error": {
+			"load": "Nie udało się wczytać Twoich kredytów użytkowania.",
+			"add": "Nie udało się zmienić rezerwowych kredytów użytkowania. Spróbuj ponownie."
 		}
 	},
 	"shortcuts": {
@@ -1231,7 +1262,6 @@
 			"ethereum_transaction_unconfirmed": "Nie mogliśmy potwierdzić, czy transakcja dotarła do sieci. Może jeszcze przejść, więc odczekaj minutę lub dwie i przed ponownym wysłaniem sprawdź swoją aktywność.",
 			"btc_transaction_unconfirmed": "",
 			"btc_send_rate_limited": "",
-			"btc_signing_allowance_spent": "",
 			"btc_transaction_never_landed": "",
 			"solana_transaction_expired": "Twoja transakcja nie została przetworzona przez sieć Solana i wygasła, najprawdopodobniej dlatego, że podana opłata priorytetowa była niewystarczająca. Zaktualizowaliśmy ją do najnowszej zalecanej kwoty, więc spróbuj ponownie.",
 			"solana_confirmation_failed": "Nie otrzymaliśmy potwierdzenia dla właśnie utworzonej transakcji. Poczekaj kilka sekund, a następnie sprawdź listę transakcji swojego tokena, czy Twoja transakcja została utworzona poprawnie.",
@@ -1722,6 +1752,10 @@
 			"missing_index_canister_id_button": "Ustaw kanister indeksu"
 		},
 		"balance": {
+			"info": {
+				"unverified_title": "Niezweryfikowane saldo",
+				"unverified_description": "To saldo jest na razie wyświetlane bez weryfikacji. Zwykle jest dokładne, a Twoje środki są bezpieczne. Zweryfikowane saldo wróci automatycznie."
+			},
 			"error": {
 				"not_applicable": "niedostępne"
 			}
@@ -2019,6 +2053,8 @@
 			"unread_programs_one": "Ta transakcja wywołuje program, którego OISY nie może odczytać. Może on przenieść środki, które przechowujesz w innych aplikacjach, na przykład stakowane SOL lub depozyty w protokołach pożyczkowych, a nic poniżej by tego nie pokazało. Może on też zachować się inaczej, gdy transakcja zostanie faktycznie wykonana, więc zmiany salda poniżej mogą różnić się od tego, co naprawdę nastąpi.",
 			"unread_programs_other": "Ta transakcja wywołuje programy, których OISY nie może odczytać. Mogą one przenieść środki, które przechowujesz w innych aplikacjach, na przykład stakowane SOL lub depozyty w protokołach pożyczkowych, a nic poniżej by tego nie pokazało. Mogą one też zachować się inaczej, gdy transakcja zostanie faktycznie wykonana, więc zmiany salda poniżej mogą różnić się od tego, co naprawdę nastąpi.",
 			"unread_programs_acknowledge": "Rozumiem, że OISY nie może pokazać, co robi ta aplikacja",
+			"durable_nonce": "To żądanie nie wygasa. Po jego zatwierdzeniu aplikacja może je wysłać w dowolnym momencie, nawet po kilku tygodniach, i nie możesz go anulować. Zostanie wtedy wykonane na Twoich saldach z tamtej chwili, co może różnić się od przeglądu poniżej.",
+			"durable_nonce_acknowledge": "Rozumiem, że aplikacja może to wysłać w dowolnym momencie",
 			"cannot_be_shown": "Ta transakcja zawiera działania, których nie da się w całości dokładnie pokazać do sprawdzenia, więc OISY jej nie podpisze. Odrzuć ją i poproś aplikację o prostsze żądanie.",
 			"close_pays_others": "Ta transakcja zamyka jedno z Twoich kont tokenów i wypłaca jego saldo na adres, który nie jest Twoim portfelem. Dla Twojego bezpieczeństwa OISY jej nie podpisze.",
 			"fee_paid_by_others": "",
@@ -2109,6 +2145,8 @@
 			"psbt_outputs": "Wyjścia",
 			"psbt_total_signed_inputs": "Łączna wartość podpisanych wejść",
 			"psbt_unknown_address": "Nieznany adres",
+			"psbt_output_data": "Dane: $data",
+			"psbt_output_data_hex": "Dane (hex): $data",
 			"psbt_unknown_value": "Nieznana",
 			"psbt_fee_unknown": "Nieznana",
 			"psbt_signed_by_wallet": "Twój adres",
@@ -2168,6 +2206,7 @@
 			"btc_psbt_input_not_owned": "Ta transakcja zawiera wejście, które nie należy do adresu tego portfela, którego OISY nie może podpisać. Ze względów bezpieczeństwa nie została podpisana.",
 			"btc_psbt_input_ambiguous": "OISY nie może ustalić, do którego poprzedniego wyjścia odnosi się jedno z wejść tej transakcji, więc kwoty pokazane do przeglądu mogą różnić się od kwot faktycznie podpisywanych. Ze względów bezpieczeństwa nie została podpisana.",
 			"btc_psbt_input_unverified": "Nie udało się sprawdzić kwoty jednego z wejść tej transakcji, więc kwoty pokazane do przeglądu mogą różnić się od kwot faktycznie podpisywanych. Nic nie zostało podpisane. Jeśli to wejście należy do Ciebie, spróbuj ponownie, gdy Twoje ostatnie transakcje Bitcoin zostaną potwierdzone. W przeciwnym razie aplikacja musi dołączyć poprzednią transakcję każdego wejścia.",
+			"btc_psbt_output_undescribed": "Ta transakcja zawiera wyjście, którego odbiorcy OISY nie może wyświetlić. Ze względów bezpieczeństwa nie została podpisana.",
 			"from_address_not_wallet": "Adres nadawcy żądany dla transakcji nie jest adresem tego portfela.",
 			"unknown_destination": "Nieznany adres docelowy.",
 			"cketh_deposit_refused": "To żądanie wywołuje kontrakt konwersji ckETH dla principala Internet Computer, który nie jest Twój, lub z danymi, których OISY nie potrafi odczytać. Dla Twojego bezpieczeństwa nie zostało podpisane.",
@@ -2181,6 +2220,7 @@
 			"unreviewed_without_simulation": "OISY nie mogła odczytać części tej transakcji, a sieć nie zwróciła również jej symulacji, więc nic nie opisuje, co ta część by zrobiła. Dla Twojego bezpieczeństwa nie została podpisana.",
 			"unreviewed_not_described_by_simulation": "OISY nie mogła odczytać części tej transakcji, a jej symulacja również nie pokazała, co ta część by zrobiła. Dla Twojego bezpieczeństwa nie została podpisana.",
 			"unread_programs_unconfirmed": "Ta transakcja wywołuje program, którego OISY nie może odczytać, i nie została potwierdzona podczas przeglądu. Dla Twojego bezpieczeństwa nie została podpisana.",
+			"durable_nonce_unconfirmed": "Ta transakcja nie wygasa i nie zostało to potwierdzone podczas przeglądu. Dla Twojego bezpieczeństwa nie została podpisana.",
 			"unexplained_request_unconfirmed": "OISY nie może pokazać, co robi to żądanie, i nie zostało ono potwierdzone podczas przeglądu. Dla Twojego bezpieczeństwa nie zostało podpisane.",
 			"invalid_sign_message": "Ta aplikacja wysłała wiadomość w formacie, którego OISY nie akceptuje. Dla Twojego bezpieczeństwa nie została podpisana.",
 			"liquidium_message_unconfirmed": "Ta wiadomość działa na Twoje konto Liquidium i nie została potwierdzona podczas przeglądu. Dla Twojego bezpieczeństwa nie została podpisana.",

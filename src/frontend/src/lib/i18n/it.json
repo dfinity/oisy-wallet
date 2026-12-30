@@ -106,10 +106,19 @@
 		"warning": {
 			"do_not_close": "Non chiudere questa scheda finché la transazione non è completata",
 			"standalone_mode": "Sono noti problemi di connessione quando sia un'app che $oisy_short sono installati nella schermata iniziale. Se riscontri problemi di connessione a $oisy_short o di firma delle transazioni, avvia l'app da un browser normale. Stiamo lavorando a una soluzione che sarà disponibile a breve. <a class='no-underline blue-link' href=\"https://docs.oisy.com/using-oisy-wallet/how-tos/saving-oisy-web-app-to-your-device#having-issues-with-web-app\" target=\"_blank\">Scopri di più</a>",
-			"video_not_supported": ""
+			"video_not_supported": "",
+			"oisy_allowance_used_up_title": "Problema temporaneo con la firma",
+			"oisy_allowance_used_up": "$oisy_short temporaneamente non può coprire i cicli necessari per firmare le transazioni, quindi la firma potrebbe non riuscire. Stiamo lavorando a una soluzione.",
+			"oisy_allowance_used_up_own_cycles": "$oisy_short temporaneamente non può coprire i cicli necessari per firmare le transazioni, quindi per ora li coprono i tuoi crediti di utilizzo di riserva. Stiamo lavorando a una soluzione.",
+			"oisy_allowance_used_up_short": "$oisy_short temporaneamente non può coprire i costi della firma, quindi la firma potrebbe non riuscire. Stiamo lavorando a una soluzione.",
+			"oisy_allowance_used_up_own_cycles_short": "$oisy_short temporaneamente non può coprire i costi della firma, quindi per ora li coprono <a href=\"$url\">i tuoi crediti di utilizzo di riserva</a>.",
+			"oisy_allowance_tools_link": "Gestisci i tuoi crediti di utilizzo di riserva in&nbsp;<a href=\"$url\">Strumenti</a>.",
+			"oisy_allowance_tools_link_urgent": "Per le transazioni urgenti, puoi aggiungere crediti di utilizzo di riserva in&nbsp;<a href=\"$url\">Strumenti</a>.",
+			"oisy_allowance_exceeded": "Questa transazione richiede più cicli per la firma di quanti ne copra $oisy_short."
 		},
 		"error": {
-			"copy_failed": ""
+			"copy_failed": "",
+			"usage_credits_insufficient": "Non è stato possibile firmare la tua transazione in questo momento."
 		}
 	},
 	"progress": {
@@ -858,7 +867,6 @@
 			"icrc7_custom_tokens": "",
 			"custom_tokens": "",
 			"loading_wallet_timeout": "Il tuo wallet richiede alcuni dati iniziali che non sono ancora stati caricati. Riprova.",
-			"allow_signing": "Si è verificato un problema durante la configurazione del tuo wallet per la firma. Sei stato disconnesso. Se il problema persiste, contatta il supporto.",
 			"waiting_for_allowed_cycles_aborted": "",
 			"btc_wallet_error": "Errore durante il caricamento delle informazioni del wallet BTC.",
 			"sol_wallet_error": "Errore durante il caricamento delle informazioni del wallet SOL.",
@@ -994,6 +1002,29 @@
 		"text": {
 			"title": "Strumenti",
 			"top_up_canister": "Ricarica un canister con ICP o TCYCLES"
+		}
+	},
+	"usage_credits": {
+		"text": {
+			"title": "Crediti di utilizzo",
+			"description": "$oisy_short di solito copre i cicli necessari per la firma. Quando questo è limitato, subentrano i tuoi crediti di utilizzo di riserva.",
+			"own_credits": "Crediti di utilizzo di riserva",
+			"balance": "Saldo ICP Cycles",
+			"add_more": "Aggiungi o preleva",
+			"get_cycles": "Ottieni ICP Cycles",
+			"add_title": "Aggiungi o preleva",
+			"add_description": "Imposta quanti dei tuoi ICP Cycles tenere come crediti di utilizzo di riserva. La differenza si sposta tra il tuo saldo ICP Cycles e la riserva.",
+			"own_credits_after": "Riserva attuale",
+			"added": "I tuoi crediti di utilizzo di riserva ora sono $amount $token.",
+			"free_signatures": "Firme gratuite rimanenti",
+			"signatures_one": "~1 firma",
+			"signatures_other": "~$count firme",
+			"new_limit": "Nuova riserva",
+			"set": "Conferma"
+		},
+		"error": {
+			"load": "Impossibile caricare i tuoi crediti di utilizzo.",
+			"add": "Impossibile modificare i tuoi crediti di utilizzo di riserva. Riprova."
 		}
 	},
 	"shortcuts": {
@@ -1231,7 +1262,6 @@
 			"ethereum_transaction_unconfirmed": "Non abbiamo potuto confermare se la transazione ha raggiunto la rete. Potrebbe ancora andare a buon fine, quindi attendi un minuto o due e controlla la tua attività prima di inviarla di nuovo.",
 			"btc_transaction_unconfirmed": "",
 			"btc_send_rate_limited": "",
-			"btc_signing_allowance_spent": "",
 			"btc_transaction_never_landed": "",
 			"solana_transaction_expired": "La tua transazione non è stata elaborata dalla rete Solana ed è scaduta, molto probabilmente perché la commissione di priorità fornita non era sufficiente. L'abbiamo aggiornata all'importo consigliato più recente, quindi riprova.",
 			"solana_confirmation_failed": "Non abbiamo ricevuto una conferma per la transazione che hai appena creato. Attendi qualche secondo e poi controlla la lista delle transazioni del tuo token per verificare se la tua transazione è stata creata correttamente.",
@@ -1722,6 +1752,10 @@
 			"missing_index_canister_id_button": "Imposta Canister Index"
 		},
 		"balance": {
+			"info": {
+				"unverified_title": "Saldo non verificato",
+				"unverified_description": "Per ora questo saldo è mostrato senza verifica. Di solito è accurato e i tuoi fondi sono al sicuro. Il saldo verificato tornerà automaticamente."
+			},
 			"error": {
 				"not_applicable": "n/d"
 			}
@@ -2019,6 +2053,8 @@
 			"unread_programs_one": "Questa transazione chiama un programma che OISY non riesce a leggere. Può spostare fondi che detieni in altre app, come SOL in staking o depositi in protocolli di prestito, e nulla di quanto riportato sotto lo mostrerebbe. Può anche comportarsi diversamente quando la transazione viene eseguita, quindi le variazioni di saldo riportate sotto possono differire da ciò che accade realmente.",
 			"unread_programs_other": "Questa transazione chiama programmi che OISY non riesce a leggere. Possono spostare fondi che detieni in altre app, come SOL in staking o depositi in protocolli di prestito, e nulla di quanto riportato sotto lo mostrerebbe. Possono anche comportarsi diversamente quando la transazione viene eseguita, quindi le variazioni di saldo riportate sotto possono differire da ciò che accade realmente.",
 			"unread_programs_acknowledge": "Capisco che OISY non può mostrare cosa fa questa app",
+			"durable_nonce": "Questa richiesta non scade. Dopo che l'avrai approvata, l'app può inviarla in qualsiasi momento, anche settimane dopo, e non puoi annullarla. Verrà quindi eseguita sui tuoi saldi di quel momento, e il risultato può differire dalla revisione riportata sotto.",
+			"durable_nonce_acknowledge": "Capisco che l'app può inviarla in qualsiasi momento",
 			"cannot_be_shown": "Questa transazione include azioni che non possono essere mostrate tutte in modo accurato per la revisione, quindi OISY non la firmerà. Rifiutala e chiedi all'app una richiesta più semplice.",
 			"close_pays_others": "Questa transazione chiude uno dei tuoi conti token e versa il suo saldo a un indirizzo che non è il tuo wallet. Per la tua sicurezza, OISY non la firma.",
 			"fee_paid_by_others": "",
@@ -2109,6 +2145,8 @@
 			"psbt_outputs": "Output",
 			"psbt_total_signed_inputs": "Valore totale degli input firmati",
 			"psbt_unknown_address": "Indirizzo sconosciuto",
+			"psbt_output_data": "Dati: $data",
+			"psbt_output_data_hex": "Dati (hex): $data",
 			"psbt_unknown_value": "Sconosciuto",
 			"psbt_fee_unknown": "Sconosciuta",
 			"psbt_signed_by_wallet": "il tuo indirizzo",
@@ -2168,6 +2206,7 @@
 			"btc_psbt_input_not_owned": "Questa transazione include un input che non appartiene all'indirizzo di questo wallet, che OISY non può firmare. Per la tua sicurezza, non è stata firmata.",
 			"btc_psbt_input_ambiguous": "OISY non riesce a stabilire a quale output precedente si riferisce uno degli input di questa transazione, quindi gli importi mostrati per la revisione potrebbero differire dagli importi effettivamente firmati. Per la tua sicurezza, non è stata firmata.",
 			"btc_psbt_input_unverified": "Non è stato possibile verificare l'importo di uno degli input di questa transazione, quindi gli importi mostrati per la revisione potrebbero differire dagli importi effettivamente firmati. Non è stato firmato nulla. Se l'input è tuo, riprova quando le tue ultime transazioni Bitcoin saranno confermate. Altrimenti, l'app deve includere la transazione precedente di ogni input.",
+			"btc_psbt_output_undescribed": "Questa transazione include un output il cui destinatario OISY non può mostrare. Per la tua sicurezza, non è stata firmata.",
 			"from_address_not_wallet": "L'indirizzo di origine richiesto per la transazione non è l'indirizzo di questo wallet.",
 			"unknown_destination": "Indirizzo di destinazione sconosciuto.",
 			"cketh_deposit_refused": "Questa richiesta chiama il contratto di conversione ckETH per un principal Internet Computer che non è tuo, o con dati che OISY non riesce a leggere. Per la tua sicurezza non è stata firmata.",
@@ -2181,6 +2220,7 @@
 			"unreviewed_without_simulation": "OISY non ha potuto leggere una parte di questa transazione e la rete non ne ha restituito nemmeno una simulazione, quindi nulla descrive cosa farebbe quella parte. Per la tua sicurezza, non è stata firmata.",
 			"unreviewed_not_described_by_simulation": "OISY non ha potuto leggere una parte di questa transazione e nemmeno la sua simulazione ha mostrato cosa farebbe quella parte. Per la tua sicurezza, non è stata firmata.",
 			"unread_programs_unconfirmed": "Questa transazione chiama un programma che OISY non riesce a leggere e non è stata confermata nella revisione. Per la tua sicurezza, non è stata firmata.",
+			"durable_nonce_unconfirmed": "Questa transazione non scade e ciò non è stato confermato nella revisione. Per la tua sicurezza, non è stata firmata.",
 			"unexplained_request_unconfirmed": "OISY non può mostrare cosa fa questa richiesta e non è stata confermata nella revisione. Per la tua sicurezza, non è stata firmata.",
 			"invalid_sign_message": "Questa app ha inviato il messaggio in un formato che OISY non accetta. Per la tua sicurezza, non è stato firmato.",
 			"liquidium_message_unconfirmed": "Questo messaggio agisce sul tuo account Liquidium e non è stato confermato nella revisione. Per la tua sicurezza, non è stato firmato.",

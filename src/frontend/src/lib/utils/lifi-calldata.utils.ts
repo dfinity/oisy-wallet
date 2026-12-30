@@ -122,7 +122,8 @@ const solanaAddressToBytes32 = (address: string): string => {
  * What a swap forwards as LI.FI's fee, or `undefined` if it does not call the fee forwarding. The
  * whitelist admits the forwarder by contract and selector only, while its arguments say who is paid
  * and how much of the deposit leaves: so the fee must be the source token, passed through untouched,
- * and its distributions are summed for the cap on LI.FI's fee.
+ * and its distributions are summed for the cap on LI.FI's fee. Shares of the Diamond's balance have
+ * no amount to sum, so a call forwarding them is refused.
  */
 const forwardedFee = ({
 	step: { callData, sendingAssetId, receivingAssetId },
@@ -136,6 +137,11 @@ const forwardedFee = ({
 	}
 
 	const { name, args } = parseCall({ facet: feeForwarder, data: callData });
+
+	if (name === 'forwardERC20FeesShares') {
+		throw rejected("LI.FI's fee is forwarded as shares of a balance");
+	}
+
 	const token = name === 'forwardERC20Fees' ? args[0] : ZERO_ETH_ADDRESS;
 
 	if (

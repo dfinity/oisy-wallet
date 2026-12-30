@@ -149,6 +149,10 @@ pub fn post_upgrade(arg: Option<Arg>) {
     // `contacts::migration`.
     contacts::start_inline_image_migration();
 
+    // TODO: remove only after every upgraded canister has logged cleanup completion; see
+    // `contacts::size_cleanup`.
+    contacts::start_size_cleanup();
+
     // TODO: remove once every canister has been upgraded past the release that ships it; see
     // `user_profile::migration`.
     user_profile::start_long_qualifier_cleanup();
@@ -172,12 +176,12 @@ export_candid!();
 #[cfg(test)]
 mod tests {
     use std::{
-        collections::BTreeSet,
+        collections::{BTreeMap, BTreeSet},
         path::{Path, PathBuf},
     };
 
     use candid_parser::utils::{service_compatible, CandidSource};
-    use shared::ingress::ANONYMOUS_METHODS;
+    use shared::ingress::{ANONYMOUS_METHODS, QUERY_ONLY_METHODS};
 
     /// Every Rust source file under `dir`.
     fn rust_sources(dir: &Path) -> Vec<PathBuf> {
@@ -200,40 +204,126 @@ mod tests {
         line.strip_prefix("fn ")?.split('(').next()
     }
 
-    /// Message inspection refuses the anonymous principal on every method outside
-    /// `ANONYMOUS_METHODS`, so the list has to name exactly the endpoints without a caller guard.
-    /// This reads the endpoint attributes, so that a guard added or removed without updating the
-    /// list fails here rather than in production.
-    #[test]
-    fn anonymous_ingress_methods_are_the_unguarded_endpoints() {
-        let mut unguarded = BTreeSet::new();
+    /// The guards each endpoint names in its attribute, by endpoint, read from the sources so that
+    /// a guard added or removed without updating the checks below fails here rather than in
+    /// production.
+    fn endpoint_guards() -> BTreeMap<String, Vec<String>> {
+        let mut endpoints = BTreeMap::new();
         for path in rust_sources(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src")) {
             let source = std::fs::read_to_string(&path).unwrap();
-            let mut endpoint_is_guarded = None;
+            let mut guards = None;
             for line in source.lines().map(str::trim) {
                 if line.starts_with("#[update") || line.starts_with("#[query") {
-                    endpoint_is_guarded = Some(line.contains("guard"));
-                } else if let (Some(guarded), Some(name)) = (endpoint_is_guarded, declared_fn(line))
-                {
-                    if !guarded {
-                        unguarded.insert(name.to_string());
+                    let names: Vec<String> = line
+                        .split("guard = \"")
+                        .skip(1)
+                        .filter_map(|rest| rest.split('"').next())
+                        .map(ToString::to_string)
+                        .collect();
+                    guards = Some(names);
+                } else if let Some(name) = declared_fn(line) {
+                    if let Some(names) = guards.take() {
+                        endpoints.insert(name.to_string(), names);
                     }
-                    endpoint_is_guarded = None;
                 }
             }
         }
-        // It has no guard either, but the IC calls it itself, never over ingress.
-        unguarded.remove("http_request_transform");
-
-        let listed: BTreeSet<String> = ANONYMOUS_METHODS.iter().map(ToString::to_string).collect();
-        pretty_assertions::assert_eq!(unguarded, listed);
+        // It has no guard, but the IC calls it itself with the answer of an HTTP outcall, which
+        // can be larger than the cap.
+        endpoints.remove("http_request_transform");
+        endpoints
     }
 
-    /// The ingress list names methods by string, so a renamed method would drop out of it.
+    /// Calls from other canisters skip message inspection, so the guards check the argument size
+    /// again, before the argument is decoded: every endpoint has a guard from `utils::guards`, and
+    /// every guard there starts with `argument_fits`, directly or through
+    /// `caller_is_not_anonymous`.
+    #[test]
+    fn every_endpoint_checks_the_argument_size_before_decoding() {
+        let source = std::fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("src/utils/guards.rs"),
+        )
+        .unwrap();
+        let mut guards = BTreeSet::new();
+        let mut guard = None;
+        for line in source.lines().map(str::trim) {
+            if let Some(name) = line
+                .strip_prefix("pub(crate) fn ")
+                .and_then(|rest| rest.split('(').next())
+            {
+                guard = Some(name);
+            } else if let Some(name) = guard.take() {
+                assert!(
+                    name == "argument_fits"
+                        || line == "argument_fits()?;"
+                        || line == "caller_is_not_anonymous()?;",
+                    "The guard {name} should check the argument size first, but starts with: {line}"
+                );
+                guards.insert(name.to_string());
+            }
+        }
+
+        for (endpoint, names) in endpoint_guards() {
+            assert!(!names.is_empty(), "{endpoint} has no guard.");
+            for name in names {
+                assert!(
+                    guards.contains(&name),
+                    "{endpoint} uses the guard {name}, which is not in utils::guards."
+                );
+            }
+        }
+    }
+
+    /// Message inspection refuses the anonymous principal on every method outside
+    /// `ANONYMOUS_METHODS`, so the list has to name exactly the endpoints without a caller guard:
+    /// those whose only guard is `argument_fits`.
+    #[test]
+    fn anonymous_ingress_methods_are_the_endpoints_without_a_caller_guard() {
+        let without_caller_guard: BTreeSet<String> = endpoint_guards()
+            .into_iter()
+            .filter(|(_, names)| names.iter().all(|name| name == "argument_fits"))
+            .map(|(endpoint, _)| endpoint)
+            .collect();
+
+        let listed: BTreeSet<String> = ANONYMOUS_METHODS.iter().map(ToString::to_string).collect();
+        pretty_assertions::assert_eq!(without_caller_guard, listed);
+    }
+
+    /// Message inspection refuses every ingress message to `QUERY_ONLY_METHODS`, so each has to be
+    /// a query whose `called_as_query` guard also refuses the calls from other canisters.
+    #[test]
+    fn query_only_ingress_methods_are_guarded_queries() {
+        let mut guarded_queries = BTreeSet::new();
+        for path in rust_sources(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src")) {
+            let source = std::fs::read_to_string(&path).unwrap();
+            let mut is_guarded_query = None;
+            for line in source.lines().map(str::trim) {
+                if line.starts_with("#[update") || line.starts_with("#[query") {
+                    is_guarded_query = Some(
+                        line.starts_with("#[query") && line.contains("guard = \"called_as_query\""),
+                    );
+                } else if let (Some(guarded), Some(name)) = (is_guarded_query, declared_fn(line)) {
+                    if guarded {
+                        guarded_queries.insert(name.to_string());
+                    }
+                    is_guarded_query = None;
+                }
+            }
+        }
+
+        for method in QUERY_ONLY_METHODS {
+            assert!(
+                guarded_queries.contains(method),
+                "{method} should be a query with the `called_as_query` guard."
+            );
+        }
+    }
+
+    /// The ingress lists name methods by string, so a renamed method would drop out of them.
     #[test]
     fn anonymous_ingress_methods_are_canister_methods() {
         let interface = super::__export_service();
-        for method in ANONYMOUS_METHODS {
+        for method in ANONYMOUS_METHODS.iter().chain(QUERY_ONLY_METHODS.iter()) {
             assert!(
                 interface.contains(&format!("{method} : (")),
                 "{method} is not a method of the canister."

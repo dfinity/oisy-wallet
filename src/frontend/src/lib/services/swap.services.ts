@@ -2194,8 +2194,7 @@ export const fetchVeloraDeltaSwap = async ({
 		route: swapDetails.route,
 		wallet: userAddress,
 		amount: parsedSwapAmount,
-		permit,
-		feePercent: swapDetails.partner.feePercent
+		permit
 	});
 
 	// Hashed with OISY's own domain and types: the API's would let it choose what is signed.
@@ -2308,6 +2307,42 @@ export const fetchVeloraMarketSwap = async ({
 		throw veloraRejectedError('no Augustus is pinned for the network');
 	}
 
+	const srcToken = geSwapEthTokenAddress(sourceToken);
+	const destToken = geSwapEthTokenAddress(destinationToken);
+	const slippageBasisPoints = slippagePercentToBasisPoints(slippageValue);
+
+	// Built and checked before the approval, so that an answer that fails or is refused leaves no
+	// allowance behind. Velora cannot check the allowance or run the transaction yet; the gas
+	// estimate below runs it once the allowance is in place.
+	const txParams = await sdk.swap.buildTx(
+		{
+			srcToken,
+			destToken,
+			srcAmount: swapDetails.srcAmount,
+			slippage: slippageBasisPoints,
+			priceRoute: swapDetails,
+			userAddress,
+			partner: OISY_URL_HOSTNAME
+		},
+		{ ignoreChecks: true }
+	);
+
+	assertVeloraMarketTransaction({
+		transaction: txParams,
+		augustusAddress,
+		sourceChainId: sourceNetwork.chainId,
+		srcToken,
+		destToken,
+		amount: parsedSwapAmount,
+		isNativeSource: isDefaultEthereumToken(sourceToken),
+		minimum: veloraMinimumAmount({
+			amount: BigInt(swapDetails.destAmount),
+			slippageBasisPoints
+		}),
+		quotedAmount: BigInt(swapDetails.destAmount),
+		wallet: userAddress
+	});
+
 	if (isNotDefaultEthereumToken(sourceToken)) {
 		await approveToken({
 			token: sourceToken,
@@ -2334,37 +2369,6 @@ export const fetchVeloraMarketSwap = async ({
 	}
 
 	progress(ProgressStepsSwap.SWAP);
-
-	const srcToken = geSwapEthTokenAddress(sourceToken);
-	const destToken = geSwapEthTokenAddress(destinationToken);
-	const slippageBasisPoints = slippagePercentToBasisPoints(slippageValue);
-
-	const txParams = await sdk.swap.buildTx({
-		srcToken,
-		destToken,
-		srcAmount: swapDetails.srcAmount,
-		slippage: slippageBasisPoints,
-		priceRoute: swapDetails,
-		userAddress,
-		partner: OISY_URL_HOSTNAME
-	});
-
-	assertVeloraMarketTransaction({
-		transaction: txParams,
-		augustusAddress,
-		sourceChainId: sourceNetwork.chainId,
-		srcToken,
-		destToken,
-		amount: parsedSwapAmount,
-		isNativeSource: isDefaultEthereumToken(sourceToken),
-		minimum: veloraMinimumAmount({
-			amount: BigInt(swapDetails.destAmount),
-			slippageBasisPoints
-		}),
-		quotedAmount: BigInt(swapDetails.destAmount),
-		feePercent: swapDetails.partnerFee,
-		wallet: userAddress
-	});
 
 	// Velora's gas limit is unsigned, and a failing estimate is a transaction that would revert.
 	let estimatedGas: bigint;

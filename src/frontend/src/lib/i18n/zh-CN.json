@@ -106,10 +106,19 @@
 		"warning": {
 			"do_not_close": "在交易完成之前请勿关闭此标签页",
 			"standalone_mode": "将应用程序和 $oisy_short 同时安装到主屏幕时，存在已知的连接问题。如果在连接 $oisy_short 或签署交易时遇到问题，请从普通浏览器启动应用程序。我们正在修复此问题，将很快解决。 <a class='no-underline blue-link' href=\"https://docs.oisy.com/using-oisy-wallet/how-tos/saving-oisy-web-app-to-your-device#having-issues-with-web-app\" target=\"_blank\">了解更多</a>",
-			"video_not_supported": "你的浏览器不支持视频播放。"
+			"video_not_supported": "你的浏览器不支持视频播放。",
+			"oisy_allowance_used_up_title": "签名暂时出现问题",
+			"oisy_allowance_used_up": "$oisy_short 暂时无法承担签署交易所需的 Cycles，签名可能失败。我们正在努力解决。",
+			"oisy_allowance_used_up_own_cycles": "$oisy_short 暂时无法承担签署交易所需的 Cycles，目前由你的储备使用额度承担。我们正在努力解决。",
+			"oisy_allowance_used_up_short": "$oisy_short 暂时无法承担签名所需的 Cycles，签名可能失败。我们正在努力解决。",
+			"oisy_allowance_used_up_own_cycles_short": "$oisy_short 暂时无法承担签名所需的 Cycles，目前由<a href=\"$url\">你的储备使用额度</a>承担。",
+			"oisy_allowance_tools_link": "在<a href=\"$url\">工具</a>中管理你的储备使用额度。",
+			"oisy_allowance_tools_link_urgent": "对于紧急交易，你可以在<a href=\"$url\">工具</a>中添加储备使用额度。",
+			"oisy_allowance_exceeded": "此交易签名所需的 Cycles 超出了 $oisy_short 承担的额度。"
 		},
 		"error": {
-			"copy_failed": ""
+			"copy_failed": "",
+			"usage_credits_insufficient": "目前无法签署你的交易。"
 		}
 	},
 	"progress": {
@@ -858,7 +867,6 @@
 			"icrc7_custom_tokens": "",
 			"custom_tokens": "",
 			"loading_wallet_timeout": "你的钱包需要一些尚未加载的初始数据，请重试。",
-			"allow_signing": "设置签名钱包时发生错误，你已被登出。如问题持续，请联系支持。",
 			"waiting_for_allowed_cycles_aborted": "已中止周期账本准备。请稍后尝试登录。",
 			"btc_wallet_error": "加载 BTC 钱包信息时出错。",
 			"sol_wallet_error": "加载 SOL 钱包信息时出错。",
@@ -994,6 +1002,29 @@
 		"text": {
 			"title": "工具",
 			"top_up_canister": "使用 ICP 或 TCYCLES 为 Canister 充值"
+		}
+	},
+	"usage_credits": {
+		"text": {
+			"title": "使用额度",
+			"description": "$oisy_short 通常会承担签名所需的 Cycles。当此受到限制时，将改用你的储备使用额度。",
+			"own_credits": "储备使用额度",
+			"balance": "ICP Cycles 余额",
+			"add_more": "添加或提取",
+			"get_cycles": "获取 ICP Cycles",
+			"add_title": "添加或提取",
+			"add_description": "设置要将多少 ICP Cycles 保留为储备使用额度。差额会在你的 ICP Cycles 余额和储备之间转移。",
+			"own_credits_after": "当前储备",
+			"added": "你的储备使用额度现在为 $amount $token。",
+			"free_signatures": "剩余免费签名",
+			"signatures_one": "~1 次签名",
+			"signatures_other": "~$count 次签名",
+			"new_limit": "新储备",
+			"set": "确认"
+		},
+		"error": {
+			"load": "无法加载你的使用额度。",
+			"add": "无法更改你的储备使用额度。请重试。"
 		}
 	},
 	"shortcuts": {
@@ -1231,7 +1262,6 @@
 			"ethereum_transaction_unconfirmed": "我们无法确认交易是否已到达网络。它仍可能完成，因此请等待一两分钟，并在重新发送前先查看您的活动记录。",
 			"btc_transaction_unconfirmed": "",
 			"btc_send_rate_limited": "",
-			"btc_signing_allowance_spent": "",
 			"btc_transaction_never_landed": "",
 			"solana_transaction_expired": "您的交易未被Solana网络处理并已过期，很可能是因为提供的优先费用不足。我们已将其更新为最新推荐金额，请重试。",
 			"solana_confirmation_failed": "我们未收到您刚刚创建的交易的确认。请等待几秒钟，然后检查您的代币交易列表，确认您的交易是否已正确创建。",
@@ -1722,6 +1752,10 @@
 			"missing_index_canister_id_button": "设置 Index Canister"
 		},
 		"balance": {
+			"info": {
+				"unverified_title": "未经验证的余额",
+				"unverified_description": "此余额目前未经验证显示。它通常是准确的，你的资金是安全的。已验证的余额会自动恢复显示。"
+			},
 			"error": {
 				"not_applicable": "不适用"
 			}
@@ -2019,6 +2053,8 @@
 			"unread_programs_one": "此交易调用了一个 OISY 无法读取的程序。它能够转移您在其他应用中持有的资金，例如质押的 SOL 或借贷存款，而下方的任何内容都不会显示这一点。它在交易实际执行时也可能有不同的表现，因此下方的余额变化可能与实际结果不同。",
 			"unread_programs_other": "此交易调用了多个 OISY 无法读取的程序。它们能够转移您在其他应用中持有的资金，例如质押的 SOL 或借贷存款，而下方的任何内容都不会显示这一点。它们在交易实际执行时也可能有不同的表现，因此下方的余额变化可能与实际结果不同。",
 			"unread_programs_acknowledge": "我了解 OISY 无法显示此应用会做什么",
+			"durable_nonce": "此请求不会过期。您批准后，应用可以随时发送它，即使是在几周之后，而且您无法取消。届时它将按您当时的余额执行，结果可能与下方的审查不同。",
+			"durable_nonce_acknowledge": "我了解应用可以随时发送此请求",
 			"cannot_be_shown": "此交易包含无法全部准确显示以供审核的操作，因此 OISY 不会签名。请拒绝，并要求该应用发送更简单的请求。",
 			"close_pays_others": "此交易会关闭您的一个代币账户，并将其余额支付到不属于您钱包的地址。为了您的安全，OISY 不会签署该交易。",
 			"fee_paid_by_others": "",
@@ -2109,6 +2145,8 @@
 			"psbt_outputs": "输出",
 			"psbt_total_signed_inputs": "已签名输入的总价值",
 			"psbt_unknown_address": "未知地址",
+			"psbt_output_data": "数据：$data",
+			"psbt_output_data_hex": "数据（十六进制）：$data",
 			"psbt_unknown_value": "未知",
 			"psbt_fee_unknown": "未知",
 			"psbt_signed_by_wallet": "您的地址",
@@ -2168,6 +2206,7 @@
 			"btc_psbt_input_not_owned": "此交易包含一个不属于此钱包地址的输入，OISY 无法对其签名。出于安全考虑，该交易未被签名。",
 			"btc_psbt_input_ambiguous": "OISY 无法确定此交易的某个输入引用的是哪个先前输出，因此审查时显示的金额可能与实际签名的金额不同。出于安全考虑，该交易未被签名。",
 			"btc_psbt_input_unverified": "OISY 无法核实此交易中某个输入的金额，因此审查时显示的金额可能与实际签名的金额不同。未签名任何内容。如果该输入属于您，请在您最近的比特币交易确认后重试。否则，应用需要为每个输入附上其先前交易。",
+			"btc_psbt_output_undescribed": "此交易包含一个 OISY 无法显示其接收方的输出。出于安全考虑，该交易未被签名。",
 			"from_address_not_wallet": "请求交易的发起地址不是本钱包的地址。",
 			"unknown_destination": "未知的接收地址。",
 			"cketh_deposit_refused": "此请求会为不属于您的 Internet Computer 主标识，或使用 OISY 无法读取的数据，调用 ckETH 转换合约。为了您的安全，该请求未被签署。",
@@ -2181,6 +2220,7 @@
 			"unreviewed_without_simulation": "OISY 无法读取此交易的一部分，网络也未返回其模拟结果，因此没有任何信息说明该部分会做什么。为了您的安全，该交易未被签名。",
 			"unreviewed_not_described_by_simulation": "OISY 无法读取此交易的一部分，其模拟结果也未显示该部分会做什么。为了您的安全，该交易未被签名。",
 			"unread_programs_unconfirmed": "此交易调用了一个 OISY 无法读取的程序，且未在审查中得到确认。为了您的安全，该交易未被签署。",
+			"durable_nonce_unconfirmed": "此交易不会过期，且未在审查中得到确认。为了您的安全，该交易未被签署。",
 			"unexplained_request_unconfirmed": "OISY 无法显示此请求会做什么，且未在审查中得到确认。为了您的安全，该请求未被签署。",
 			"invalid_sign_message": "此应用以 OISY 不接受的格式发送了消息。为了您的安全，该消息未被签署。",
 			"liquidium_message_unconfirmed": "此消息会作用于您的 Liquidium 账户，且未在审查中得到确认。为了您的安全，该消息未被签署。",

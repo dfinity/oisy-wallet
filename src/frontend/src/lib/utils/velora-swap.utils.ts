@@ -8,7 +8,8 @@ import {
 	VELORA_DELTA_CAP_SURPLUS_FLAG,
 	VELORA_DELTA_FEE_BPS_MASK,
 	VELORA_DELTA_ORDER_KIND_SELL,
-	VELORA_DELTA_PARTNER_TAKES_SURPLUS_FLAG
+	VELORA_DELTA_PARTNER_TAKES_SURPLUS_FLAG,
+	VELORA_PARTNER_ADDRESS_SHIFT
 } from '$eth/constants/velora.constants';
 import { ZERO, ZERO_ETH_ADDRESS } from '$lib/constants/app.constants';
 import { SWAP_ETH_TOKEN_PLACEHOLDER } from '$lib/constants/swap.constants';
@@ -17,7 +18,7 @@ import { areAddressesEqual } from '$lib/utils/address.utils';
 import { isNullish, nonNullish } from '@dfinity/utils';
 import type { DeltaAuctionOrder, DeltaRoute, TransactionParams } from '@velora-dex/sdk';
 import { Interface, type Result } from 'ethers/abi';
-import { dataSlice, toBeHex, toBigInt } from 'ethers/utils';
+import { dataLength, dataSlice, toBeHex, toBigInt } from 'ethers/utils';
 
 const BASIS_POINTS = 10_000n;
 
@@ -64,12 +65,11 @@ const isWalletBeneficiary = ({
 const isSameHex = ({ actual, expected }: { actual: string; expected: string }): boolean =>
 	actual.toLowerCase() === expected.toLowerCase();
 
-// Velora quotes the partner fee in percent; the signed order and calldata carry whole basis points.
-// The quote is read to a ten-thousandth of a basis point, which drops float noise (0.29 % is 29
-// basis points, not 28.999…), and rounded down, so that a quote between two basis points allows the
-// lower one.
-const quotedFeeBasisPoints = (feePercent: number): bigint =>
-	BigInt(Math.floor(Math.round(feePercent * 1_000_000) / 10_000));
+// OISY asks Velora for no partner fee, so what it signs names no partner and no fee. A limit read
+// from Velora's quote would come from the same unsigned answers as the order or transaction it
+// checks.
+const namesPartner = (partnerAndFee: bigint): boolean =>
+	partnerAndFee >> VELORA_PARTNER_ADDRESS_SHIFT !== ZERO;
 
 const slippageExceeded = ({ signed, minimum }: { signed: bigint; minimum: bigint }): Error =>
 	new Error(`Slippage exceeded. Velora returned ${signed}, expected at least ${minimum}.`);
@@ -148,8 +148,8 @@ export const assertVeloraDeltaRoute = ({
 /**
  * Refuses a built Delta order that is not the reviewed swap. It must be the wallet's sell order for
  * the route's origin step, paid to the wallet, carrying the permit OISY signed for it (or none), no
- * partner fee above the quoted one, the surplus terms Velora builds for OISY (no partner share, the
- * cap, measured from at least the route's origin output), and no bridge.
+ * partner and no partner fee, the surplus terms Velora builds for OISY (no partner share, the cap,
+ * measured from at least the route's origin output), and no bridge.
  *
  * The order is then hashed with OISY's own EIP-712 domain and types, so this is what gets signed.
  */
@@ -158,15 +158,13 @@ export const assertVeloraDeltaOrder = ({
 	route: { origin },
 	wallet,
 	amount,
-	permit,
-	feePercent
+	permit
 }: {
 	order: DeltaAuctionOrder;
 	route: DeltaRoute;
 	wallet: string;
 	amount: bigint;
 	permit: string;
-	feePercent: number;
 }) => {
 	if (
 		!isSameAddress({ actual: order.owner, expected: wallet }) ||
@@ -188,11 +186,12 @@ export const assertVeloraDeltaOrder = ({
 		throw veloraRejectedError('the order carries another permit');
 	}
 
-	if (
-		(BigInt(order.partnerAndFee) & VELORA_DELTA_FEE_BPS_MASK) >
-		quotedFeeBasisPoints(feePercent)
-	) {
-		throw veloraRejectedError('the order takes a partner fee above the quoted one');
+	if ((BigInt(order.partnerAndFee) & VELORA_DELTA_FEE_BPS_MASK) !== ZERO) {
+		throw veloraRejectedError('the order takes a partner fee');
+	}
+
+	if (namesPartner(BigInt(order.partnerAndFee))) {
+		throw veloraRejectedError('the order names a partner');
 	}
 
 	if ((BigInt(order.partnerAndFee) & VELORA_DELTA_PARTNER_TAKES_SURPLUS_FLAG) !== ZERO) {
@@ -254,6 +253,69 @@ const balancerV2Tokens = (vaultCall: string): Pick<VeloraMarketSale, 'srcToken' 
 	throw veloraRejectedError('the Balancer V2 call is not one Augustus reads');
 };
 
+// `UniswapV3Utils`: each pool is a 96-byte entry, `token0` with this bit set when the pool sells it,
+// then `token1` and the fee.
+const UNISWAP_V3_POOL_BYTES = 96;
+const UNISWAP_V3_SELLS_TOKEN0 = 1n << 255n;
+
+const uniswapV3Swap = (pool: string): { tokenIn: string; tokenOut: string } => {
+	const head = toBigInt(dataSlice(pool, 0, 32));
+	const token0 = head & ~UNISWAP_V3_SELLS_TOKEN0;
+	const token1 = toBigInt(dataSlice(pool, 32, 64));
+
+	if (token0 > ADDRESS_MASK || token1 > ADDRESS_MASK) {
+		throw veloraRejectedError('the Uniswap V3 pools cannot be read');
+	}
+
+	const [tokenIn, tokenOut] =
+		(head & UNISWAP_V3_SELLS_TOKEN0) === ZERO ? [token1, token0] : [token0, token1];
+
+	return { tokenIn: toBeHex(tokenIn, 20), tokenOut: toBeHex(tokenOut, 20) };
+};
+
+// Augustus takes the first pool's input token from the caller and pays out what the last pool
+// buys; it reads the swap data's tokens only to tell native ETH, which it wraps or unwraps itself,
+// paying the first pool out of its own balance. So the pools have to swap the swap data's tokens.
+const assertUniswapV3Pools = ({
+	pools,
+	srcToken,
+	destToken
+}: {
+	pools: string;
+	srcToken: string;
+	destToken: string;
+}) => {
+	const length = dataLength(pools);
+
+	if (length === 0 || length % UNISWAP_V3_POOL_BYTES !== 0) {
+		throw veloraRejectedError('the Uniswap V3 pools cannot be read');
+	}
+
+	const isNative = (token: string): boolean =>
+		isSameAddress({ actual: token, expected: SWAP_ETH_TOKEN_PLACEHOLDER });
+
+	let held = srcToken;
+
+	for (let offset = 0; offset < length; offset += UNISWAP_V3_POOL_BYTES) {
+		const { tokenIn, tokenOut } = uniswapV3Swap(
+			dataSlice(pools, offset, offset + UNISWAP_V3_POOL_BYTES)
+		);
+
+		if (
+			!(offset === 0 && isNative(srcToken)) &&
+			!isSameAddress({ actual: tokenIn, expected: held })
+		) {
+			throw veloraRejectedError("the Uniswap V3 pools do not swap the transaction's tokens");
+		}
+
+		held = tokenOut;
+	}
+
+	if (!isNative(destToken) && !isSameAddress({ actual: held, expected: destToken })) {
+		throw veloraRejectedError("the Uniswap V3 pools do not swap the transaction's tokens");
+	}
+};
+
 const toMarketSale = ({ name, args }: { name: string; args: Result }): VeloraMarketSale => {
 	if (name === 'swapExactAmountInOnBalancerV2') {
 		const [balancerData, partnerAndFee, , vaultCall] = args;
@@ -308,8 +370,12 @@ const toMarketSale = ({ name, args }: { name: string; args: Result }): VeloraMar
 
 	// The generic route takes the executor first; every other route starts with its swap data.
 	const [swapData, partnerAndFee] = name === 'swapExactAmountIn' ? args.slice(1) : args;
-	const { srcToken, destToken, fromAmount, toAmount, quotedAmount, beneficiary } =
+	const { srcToken, destToken, fromAmount, toAmount, quotedAmount, beneficiary, pools } =
 		swapData.toObject();
+
+	if (name === 'swapExactAmountInOnUniswapV3') {
+		assertUniswapV3Pools({ pools, srcToken, destToken });
+	}
 
 	return { srcToken, destToken, fromAmount, toAmount, beneficiary, partnerAndFee, quotedAmount };
 };
@@ -335,10 +401,10 @@ const decodeMarketSale = (data: string): VeloraMarketSale => {
 /**
  * Refuses a Market transaction that is not the reviewed swap: it must call the pinned Augustus on
  * the source network, send native ETH only when selling it, and sell exactly the reviewed amount of
- * the source token for the destination token, to the wallet, with no partner fee above the quoted
- * one, the surplus terms Velora builds for OISY (no partner share, the cap, measured from at least
- * the quoted amount) and at least the minimum the review states. Augustus pays out at least that
- * minimum or reverts.
+ * the source token for the destination token, to the wallet, with no partner and no partner fee,
+ * the surplus terms Velora builds for OISY (no partner share, the cap, measured from at least the
+ * quoted amount) and at least the minimum the review states. With no partner fee, Augustus pays out
+ * at least that minimum or reverts.
  */
 export const assertVeloraMarketTransaction = ({
 	transaction: { to, chainId, value, data },
@@ -350,7 +416,6 @@ export const assertVeloraMarketTransaction = ({
 	isNativeSource,
 	minimum,
 	quotedAmount,
-	feePercent,
 	wallet
 }: {
 	transaction: TransactionParams;
@@ -362,7 +427,6 @@ export const assertVeloraMarketTransaction = ({
 	isNativeSource: boolean;
 	minimum: bigint;
 	quotedAmount: bigint;
-	feePercent: number;
 	wallet: string;
 }) => {
 	if (
@@ -392,8 +456,12 @@ export const assertVeloraMarketTransaction = ({
 		throw veloraRejectedError('the transaction is not paid to the wallet');
 	}
 
-	if ((sale.partnerAndFee & VELORA_AUGUSTUS_FEE_BPS_MASK) > quotedFeeBasisPoints(feePercent)) {
-		throw veloraRejectedError('the transaction takes a partner fee above the quoted one');
+	if ((sale.partnerAndFee & VELORA_AUGUSTUS_FEE_BPS_MASK) !== ZERO) {
+		throw veloraRejectedError('the transaction takes a partner fee');
+	}
+
+	if (namesPartner(sale.partnerAndFee)) {
+		throw veloraRejectedError('the transaction names a partner');
 	}
 
 	if (nonNullish(sale.quotedAmount)) {

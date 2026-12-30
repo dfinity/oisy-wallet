@@ -2307,6 +2307,31 @@ describe('transactions.utils', () => {
 			expect(getDestinations({ token: otherToken })).not.toContain('dip20-destination');
 		});
 
+		it('should leave out transactions that are not certified', () => {
+			const notCertified = (to: string): IcCertifiedTransaction => ({
+				...sendTo(to),
+				certified: false
+			});
+
+			const destinations = (token: Token): string[] =>
+				Object.keys(
+					getIcKnownDestinations({
+						transactions: {
+							[ICP_TOKEN_ID]: [sendTo('icp-destination'), notCertified('icp-not-certified')],
+							[snsToken.id]: [notCertified('sns-not-certified')],
+							[otherToken.id]: [notCertified('other-not-certified')]
+						},
+						tokens,
+						token,
+						identity: null,
+						ledgerIndexes
+					})
+				);
+
+			expect(destinations(ICP_TOKEN)).toEqual(['icp-destination']);
+			expect(destinations(otherToken)).toEqual([]);
+		});
+
 		describe('with a listed ledger read from another index', () => {
 			const snsTokenWithOtherIndex: IcToken = {
 				...snsToken,

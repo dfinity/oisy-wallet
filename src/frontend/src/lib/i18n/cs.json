@@ -106,10 +106,19 @@
 		"warning": {
 			"do_not_close": "Nezavírejte tuto kartu, dokud není transakce dokončena",
 			"standalone_mode": "Při instalaci aplikace i $oisy_short na domovskou obrazovku jsou známy problémy s připojením. Pokud narazíte na problémy s připojením $oisy_short nebo podepisováním transakcí, spusťte prosím aplikaci z běžného prohlížeče. Pracujeme na opravě, která bude brzy k dispozici. <a class='no-underline blue-link' href=\"https://docs.oisy.com/using-oisy-wallet/how-tos/saving-oisy-web-app-to-your-device#having-issues-with-web-app\" target=\"_blank\">Více informací</a>",
-			"video_not_supported": "Váš prohlížeč nepodporuje přehrávání videa."
+			"video_not_supported": "Váš prohlížeč nepodporuje přehrávání videa.",
+			"oisy_allowance_used_up_title": "Dočasný problém s podepisováním",
+			"oisy_allowance_used_up": "$oisy_short dočasně nemůže pokrýt cykly potřebné k podepisování transakcí, takže podepisování může selhat. Pracujeme na řešení.",
+			"oisy_allowance_used_up_own_cycles": "$oisy_short dočasně nemůže pokrýt cykly potřebné k podepisování transakcí, takže je zatím pokrývají vaše rezervní kredity za používání. Pracujeme na řešení.",
+			"oisy_allowance_used_up_short": "$oisy_short dočasně nemůže pokrýt náklady na podepisování, takže podepisování může selhat. Pracujeme na řešení.",
+			"oisy_allowance_used_up_own_cycles_short": "$oisy_short dočasně nemůže pokrýt náklady na podepisování, takže je zatím pokrývají <a href=\"$url\">vaše rezervní kredity za používání</a>.",
+			"oisy_allowance_tools_link": "Své rezervní kredity za používání spravujte v sekci&nbsp;<a href=\"$url\">Nástroje</a>.",
+			"oisy_allowance_tools_link_urgent": "Pro naléhavé transakce můžete přidat rezervní kredity za používání v sekci&nbsp;<a href=\"$url\">Nástroje</a>.",
+			"oisy_allowance_exceeded": "Tato transakce potřebuje k podepsání víc cyklů, než $oisy_short pokrývá."
 		},
 		"error": {
-			"copy_failed": ""
+			"copy_failed": "",
+			"usage_credits_insufficient": "Vaši transakci teď nebylo možné podepsat."
 		}
 	},
 	"progress": {
@@ -858,7 +867,6 @@
 			"icrc7_custom_tokens": "",
 			"custom_tokens": "",
 			"loading_wallet_timeout": "Vaše peněženka vyžaduje některá počáteční data, která ještě nebyla načtena. Zkuste to prosím znovu.",
-			"allow_signing": "Při nastavování vaší peněženky pro podepisování došlo k problému. Byli jste odhlášeni. Pokud problém přetrvává, obraťte se na podporu.",
 			"waiting_for_allowed_cycles_aborted": "Příprava cyklů účetní knihy byla přerušena. Zkuste se prosím přihlásit později.",
 			"btc_wallet_error": "Chyba při načítání informací o peněžence BTC.",
 			"sol_wallet_error": "Chyba při načítání informací o peněžence SOL.",
@@ -994,6 +1002,29 @@
 		"text": {
 			"title": "Nástroje",
 			"top_up_canister": "Dobít kanistr pomocí ICP nebo TCYCLES"
+		}
+	},
+	"usage_credits": {
+		"text": {
+			"title": "Kredity za používání",
+			"description": "$oisy_short běžně pokrývá cykly potřebné k podepisování. Když je to omezené, nastoupí vaše rezervní kredity za používání.",
+			"own_credits": "Rezervní kredity za používání",
+			"balance": "Zůstatek ICP Cycles",
+			"add_more": "Přidat nebo vybrat",
+			"get_cycles": "Získat ICP Cycles",
+			"add_title": "Přidat nebo vybrat",
+			"add_description": "Nastavte, kolik svých ICP Cycles chcete držet jako rezervní kredity za používání. Rozdíl se přesune mezi vaším zůstatkem ICP Cycles a rezervou.",
+			"own_credits_after": "Aktuální rezerva",
+			"added": "Vaše rezervní kredity za používání nyní činí $amount $token.",
+			"free_signatures": "Zbývající bezplatné podpisy",
+			"signatures_one": "~1 podpis",
+			"signatures_other": "Počet podpisů: ~$count",
+			"new_limit": "Nová rezerva",
+			"set": "Potvrdit"
+		},
+		"error": {
+			"load": "Kredity za používání se nepodařilo načíst.",
+			"add": "Rezervní kredity za používání se nepodařilo změnit. Zkuste to prosím znovu."
 		}
 	},
 	"shortcuts": {
@@ -1231,7 +1262,6 @@
 			"ethereum_transaction_unconfirmed": "Nepodařilo se nám potvrdit, zda transakce dorazila do sítě. Stále může projít, proto počkejte minutu nebo dvě a před dalším odesláním zkontrolujte svou aktivitu.",
 			"btc_transaction_unconfirmed": "",
 			"btc_send_rate_limited": "",
-			"btc_signing_allowance_spent": "",
 			"btc_transaction_never_landed": "",
 			"solana_transaction_expired": "Vaše transakce nebyla zpracována sítí Solana a vypršela, nejpravděpodobněji proto, že zadaný prioritní poplatek nebyl dostatečný. Aktualizovali jsme ho na nejnovější doporučenou částku, zkuste to prosím znovu.",
 			"solana_confirmation_failed": "Neobdrželi jsme potvrzení pro transakci, kterou jste právě vytvořili. Počkejte prosím několik sekund a poté zkontrolujte seznam transakcí vašeho tokenu, zda byla vaše transakce vytvořena správně.",
@@ -1722,6 +1752,10 @@
 			"missing_index_canister_id_button": "Nastavit indexový kanystr"
 		},
 		"balance": {
+			"info": {
+				"unverified_title": "Neověřený zůstatek",
+				"unverified_description": "Tento zůstatek se zatím zobrazuje bez ověření. Obvykle je přesný a vaše prostředky jsou v bezpečí. Ověřený zůstatek se automaticky znovu zobrazí."
+			},
 			"error": {
 				"not_applicable": "není k dispozici"
 			}
@@ -2019,6 +2053,8 @@
 			"unread_programs_one": "Tato transakce volá program, který OISY nedokáže přečíst. Může přesunout prostředky, které máte v jiných aplikacích, například stakované SOL nebo vklady v úvěrových protokolech, a nic níže by to neukázalo. Také se může při skutečném provedení transakce chovat jinak, takže změny zůstatku níže se mohou lišit od toho, co se skutečně stane.",
 			"unread_programs_other": "Tato transakce volá programy, které OISY nedokáže přečíst. Mohou přesunout prostředky, které máte v jiných aplikacích, například stakované SOL nebo vklady v úvěrových protokolech, a nic níže by to neukázalo. Také se mohou při skutečném provedení transakce chovat jinak, takže změny zůstatku níže se mohou lišit od toho, co se skutečně stane.",
 			"unread_programs_acknowledge": "Rozumím, že OISY nedokáže zobrazit, co tato aplikace dělá",
+			"durable_nonce": "Tento požadavek nevyprší. Po jeho schválení ho aplikace může odeslat kdykoli, i za několik týdnů, a nemůžete ho zrušit. Pak se provede s vašimi zůstatky v té době, což se může lišit od kontroly níže.",
+			"durable_nonce_acknowledge": "Rozumím, že aplikace to může odeslat kdykoli",
 			"cannot_be_shown": "Tato transakce obsahuje akce, které nelze všechny přesně zobrazit ke kontrole, takže ji OISY nepodepíše. Odmítněte ji a požádejte aplikaci o jednodušší požadavek.",
 			"close_pays_others": "Tato transakce zavírá jeden z vašich tokenových účtů a vyplácí jeho zůstatek na adresu, která není vaše peněženka. Pro vaši bezpečnost ji OISY nepodepíše.",
 			"fee_paid_by_others": "",
@@ -2109,6 +2145,8 @@
 			"psbt_outputs": "Výstupy",
 			"psbt_total_signed_inputs": "Celková hodnota podepsaných vstupů",
 			"psbt_unknown_address": "Neznámá adresa",
+			"psbt_output_data": "Data: $data",
+			"psbt_output_data_hex": "Data (hex): $data",
 			"psbt_unknown_value": "Neznámá",
 			"psbt_fee_unknown": "Neznámý",
 			"psbt_signed_by_wallet": "vaše adresa",
@@ -2168,6 +2206,7 @@
 			"btc_psbt_input_not_owned": "Tato transakce obsahuje vstup, který nepatří adrese této peněženky, a OISY jej nemůže podepsat. Z bezpečnostních důvodů nebyla podepsána.",
 			"btc_psbt_input_ambiguous": "OISY nedokáže určit, na který předchozí výstup odkazuje jeden ze vstupů této transakce, takže zobrazené částky ke kontrole se mohou lišit od skutečně podepisovaných částek. Z bezpečnostních důvodů nebyla podepsána.",
 			"btc_psbt_input_unverified": "Částku jednoho ze vstupů této transakce nebylo možné ověřit, takže zobrazené částky ke kontrole se mohou lišit od skutečně podepisovaných částek. Nic nebylo podepsáno. Pokud je vstup váš, zkuste to znovu, až budou vaše poslední bitcoinové transakce potvrzeny. V opačném případě musí aplikace u každého vstupu uvést jeho předchozí transakci.",
+			"btc_psbt_output_undescribed": "Tato transakce obsahuje výstup, jehož příjemce OISY nemůže zobrazit. Z bezpečnostních důvodů nebyla podepsána.",
 			"from_address_not_wallet": "Adresa „Od“ požadovaná pro transakci není adresou této peněženky.",
 			"unknown_destination": "Neznámá cílová adresa.",
 			"cketh_deposit_refused": "Tento požadavek volá kontrakt pro převod ckETH pro principal na Internet Computeru, který není váš, nebo s daty, která OISY nedokáže přečíst. Pro vaši bezpečnost nebyl podepsán.",
@@ -2181,6 +2220,7 @@
 			"unreviewed_without_simulation": "OISY nedokázala přečíst část této transakce a síť k ní nevrátila ani simulaci, takže nic nepopisuje, co by tato část udělala. Z důvodu vaší bezpečnosti nebyla podepsána.",
 			"unreviewed_not_described_by_simulation": "OISY nedokázala přečíst část této transakce a ani její simulace neukázala, co by tato část udělala. Z důvodu vaší bezpečnosti nebyla podepsána.",
 			"unread_programs_unconfirmed": "Tato transakce volá program, který OISY nedokáže přečíst, a při kontrole nebyla potvrzena. Z důvodu vaší bezpečnosti nebyla podepsána.",
+			"durable_nonce_unconfirmed": "Tato transakce nevyprší a při kontrole to nebylo potvrzeno. Z důvodu vaší bezpečnosti nebyla podepsána.",
 			"unexplained_request_unconfirmed": "OISY nedokáže zobrazit, co tento požadavek dělá, a při kontrole nebyl potvrzen. Z důvodu vaší bezpečnosti nebyl podepsán.",
 			"invalid_sign_message": "Tato aplikace odeslala zprávu ve formátu, který OISY nepřijímá. Z důvodu vaší bezpečnosti nebyla podepsána.",
 			"liquidium_message_unconfirmed": "Tato zpráva působí na váš účet Liquidium a při kontrole nebyla potvrzena. Z důvodu vaší bezpečnosti nebyla podepsána.",

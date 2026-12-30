@@ -106,10 +106,19 @@
 		"warning": {
 			"do_not_close": "Schließe diesen Tab nicht, bis die Transaktion abgeschlossen ist",
 			"standalone_mode": "Es sind bekannte Verbindungsprobleme aufgetreten, wenn sowohl eine App als auch $oisy_short auf dem Startbildschirm installiert sind. Wenn beim Verbinden von $oisy_short oder beim Signieren von Transaktionen Probleme auftreten, starten Sie die App bitte über einen regulären Browser. Wir arbeiten an einer Lösung, die bald verfügbar sein wird. <a class='no-underline blue-link' href=\"https://docs.oisy.com/using-oisy-wallet/how-tos/saving-oisy-web-app-to-your-device#having-issues-with-web-app\" target=\"_blank\">Mehr erfahren</a>",
-			"video_not_supported": ""
+			"video_not_supported": "",
+			"oisy_allowance_used_up_title": "Vorübergehendes Problem beim Signieren",
+			"oisy_allowance_used_up": "$oisy_short kann die zum Signieren von Transaktionen nötigen Cycles vorübergehend nicht abdecken, daher kann das Signieren fehlschlagen. Wir arbeiten an einer Lösung.",
+			"oisy_allowance_used_up_own_cycles": "$oisy_short kann die zum Signieren von Transaktionen nötigen Cycles vorübergehend nicht abdecken, daher übernimmt das vorerst dein Reserve-Nutzungsguthaben. Wir arbeiten an einer Lösung.",
+			"oisy_allowance_used_up_short": "$oisy_short kann das Signieren vorübergehend nicht abdecken, daher kann es fehlschlagen. Wir arbeiten an einer Lösung.",
+			"oisy_allowance_used_up_own_cycles_short": "$oisy_short kann das Signieren vorübergehend nicht abdecken, daher übernimmt das vorerst <a href=\"$url\">dein Reserve-Nutzungsguthaben</a>.",
+			"oisy_allowance_tools_link": "Verwalte dein Reserve-Nutzungsguthaben unter&nbsp;<a href=\"$url\">Werkzeuge</a>.",
+			"oisy_allowance_tools_link_urgent": "Für dringende Transaktionen kannst du unter&nbsp;<a href=\"$url\">Werkzeuge</a> Reserve-Nutzungsguthaben hinzufügen.",
+			"oisy_allowance_exceeded": "Diese Transaktion braucht zum Signieren mehr Cycles, als $oisy_short abdeckt."
 		},
 		"error": {
-			"copy_failed": ""
+			"copy_failed": "",
+			"usage_credits_insufficient": "Deine Transaktion konnte gerade nicht signiert werden."
 		}
 	},
 	"progress": {
@@ -858,7 +867,6 @@
 			"icrc7_custom_tokens": "",
 			"custom_tokens": "",
 			"loading_wallet_timeout": "Deine Wallet benötigt einige Anfangsdaten, die noch nicht geladen wurden. Bitte versuche es erneut.",
-			"allow_signing": "Ein Problem trat auf beim Einrichten deiner Wallet zum Signieren. Du wurdest abgemeldet. Wenn das Problem weiterhin besteht, kontaktiere den Support.",
 			"waiting_for_allowed_cycles_aborted": "",
 			"btc_wallet_error": "Fehler beim Laden der BTC-Wallet-Informationen.",
 			"sol_wallet_error": "Fehler beim Laden der SOL-Wallet-Informationen.",
@@ -994,6 +1002,29 @@
 		"text": {
 			"title": "Werkzeuge",
 			"top_up_canister": "Einen Canister mit ICP oder TCYCLES aufladen"
+		}
+	},
+	"usage_credits": {
+		"text": {
+			"title": "Nutzungsguthaben",
+			"description": "$oisy_short deckt die zum Signieren nötigen Cycles normalerweise ab. Wenn das eingeschränkt ist, springt dein Reserve-Nutzungsguthaben ein.",
+			"own_credits": "Reserve-Nutzungsguthaben",
+			"balance": "ICP Cycles-Guthaben",
+			"add_more": "Hinzufügen oder abheben",
+			"get_cycles": "ICP Cycles holen",
+			"add_title": "Hinzufügen oder abheben",
+			"add_description": "Lege fest, wie viele deiner ICP Cycles du als Reserve-Nutzungsguthaben behalten möchtest. Die Differenz wird zwischen deinem ICP Cycles-Guthaben und der Reserve verschoben.",
+			"own_credits_after": "Aktuelle Reserve",
+			"added": "Dein Reserve-Nutzungsguthaben beträgt jetzt $amount $token.",
+			"free_signatures": "Verbleibende Gratis-Signaturen",
+			"signatures_one": "~1 Signatur",
+			"signatures_other": "~$count Signaturen",
+			"new_limit": "Neue Reserve",
+			"set": "Bestätigen"
+		},
+		"error": {
+			"load": "Dein Nutzungsguthaben konnte nicht geladen werden.",
+			"add": "Dein Reserve-Nutzungsguthaben konnte nicht geändert werden. Bitte versuche es erneut."
 		}
 	},
 	"shortcuts": {
@@ -1231,7 +1262,6 @@
 			"ethereum_transaction_unconfirmed": "Wir konnten nicht bestätigen, ob die Transaktion das Netzwerk erreicht hat. Sie kann noch durchgehen, warten Sie daher ein bis zwei Minuten und prüfen Sie Ihre Aktivität, bevor Sie sie erneut senden.",
 			"btc_transaction_unconfirmed": "",
 			"btc_send_rate_limited": "",
-			"btc_signing_allowance_spent": "",
 			"btc_transaction_never_landed": "",
 			"solana_transaction_expired": "Ihre Transaktion wurde vom Solana-Netzwerk nicht verarbeitet und ist abgelaufen, höchstwahrscheinlich weil die angegebene Prioritätsgebühr nicht ausreichend war. Wir haben sie auf den aktuell empfohlenen Betrag aktualisiert. Bitte versuchen Sie es erneut.",
 			"solana_confirmation_failed": "Wir haben keine Bestätigung für die soeben erstellte Transaktion erhalten. Bitte warten Sie einige Sekunden und prüfen Sie dann in der Transaktionsliste Ihres Tokens, ob Ihre Transaktion korrekt erstellt wurde.",
@@ -1722,6 +1752,10 @@
 			"missing_index_canister_id_button": "Index Canister angeben"
 		},
 		"balance": {
+			"info": {
+				"unverified_title": "Unverifiziertes Guthaben",
+				"unverified_description": "Dieses Guthaben wird vorerst ohne Verifizierung angezeigt. Es ist in der Regel korrekt, und deine Gelder sind sicher. Das verifizierte Guthaben wird automatisch wieder angezeigt."
+			},
 			"error": {
 				"not_applicable": "k. A."
 			}
@@ -2019,6 +2053,8 @@
 			"unread_programs_one": "Diese Transaktion ruft ein Programm auf, das OISY nicht lesen kann. Es kann Gelder bewegen, die Sie in anderen Apps halten, etwa gestakte SOL oder Einlagen in Kreditprotokollen, und nichts weiter unten würde das anzeigen. Es kann sich beim tatsächlichen Ausführen der Transaktion auch anders verhalten, sodass die Guthabenänderungen unten von dem abweichen können, was tatsächlich passiert.",
 			"unread_programs_other": "Diese Transaktion ruft Programme auf, die OISY nicht lesen kann. Diese Programme können Gelder bewegen, die Sie in anderen Apps halten, etwa gestakte SOL oder Einlagen in Kreditprotokollen, und nichts weiter unten würde das anzeigen. Diese Programme können sich beim tatsächlichen Ausführen der Transaktion auch anders verhalten, sodass die Guthabenänderungen unten von dem abweichen können, was tatsächlich passiert.",
 			"unread_programs_acknowledge": "Ich verstehe, dass OISY nicht anzeigen kann, was diese App tut",
+			"durable_nonce": "Diese Anfrage läuft nicht ab. Nachdem Sie sie bestätigt haben, kann die App sie jederzeit senden, auch Wochen später, und Sie können sie nicht abbrechen. Sie wird dann mit Ihren Guthaben zu diesem Zeitpunkt ausgeführt, was von der Überprüfung unten abweichen kann.",
+			"durable_nonce_acknowledge": "Ich verstehe, dass die App dies jederzeit senden kann",
 			"cannot_be_shown": "Diese Transaktion enthält Aktionen, die sich nicht alle korrekt zur Prüfung anzeigen lassen – OISY signiert sie daher nicht. Lehnen Sie sie ab und bitten Sie die App um eine einfachere Anfrage.",
 			"close_pays_others": "Diese Transaktion schliesst eines deiner Token-Konten und zahlt dessen Guthaben an eine Adresse aus, die nicht deine Wallet ist. Zu deiner Sicherheit signiert OISY sie nicht.",
 			"fee_paid_by_others": "",
@@ -2109,6 +2145,8 @@
 			"psbt_outputs": "Ausgaben",
 			"psbt_total_signed_inputs": "Gesamtwert der signierten Eingaben",
 			"psbt_unknown_address": "Unbekannte Adresse",
+			"psbt_output_data": "Daten: $data",
+			"psbt_output_data_hex": "Daten (hex): $data",
 			"psbt_unknown_value": "Unbekannt",
 			"psbt_fee_unknown": "Unbekannt",
 			"psbt_signed_by_wallet": "Ihre Adresse",
@@ -2168,6 +2206,7 @@
 			"btc_psbt_input_not_owned": "Diese Transaktion enthält eine Eingabe, die nicht zur Adresse dieser Wallet gehört, die OISY nicht signieren kann. Aus Sicherheitsgründen wurde sie nicht signiert.",
 			"btc_psbt_input_ambiguous": "OISY kann nicht feststellen, auf welche vorherige Ausgabe sich eine der Eingaben dieser Transaktion bezieht, sodass die zur Überprüfung angezeigten Beträge von den tatsächlich signierten Beträgen abweichen könnten. Aus Sicherheitsgründen wurde sie nicht signiert.",
 			"btc_psbt_input_unverified": "OISY konnte den Betrag einer der Eingaben dieser Transaktion nicht prüfen, sodass die zur Überprüfung angezeigten Beträge von den tatsächlich signierten Beträgen abweichen könnten. Es wurde nichts signiert. Wenn die Eingabe dir gehört, versuche es erneut, sobald deine letzten Bitcoin-Transaktionen bestätigt sind. Andernfalls muss die App für jede Eingabe die vorherige Transaktion mitsenden.",
+			"btc_psbt_output_undescribed": "Diese Transaktion enthält eine Ausgabe, deren Empfänger OISY nicht anzeigen kann. Aus Sicherheitsgründen wurde sie nicht signiert.",
 			"from_address_not_wallet": "Die für die Transaktion angeforderte Absenderadresse ist nicht die Adresse dieser Wallet.",
 			"unknown_destination": "Unbekannte Zieladresse.",
 			"cketh_deposit_refused": "Diese Anfrage ruft den ckETH-Umwandlungsvertrag für einen Internet Computer Principal auf, der nicht deiner ist, oder mit Daten, die OISY nicht lesen kann. Zu deiner Sicherheit wurde sie nicht signiert.",
@@ -2181,6 +2220,7 @@
 			"unreviewed_without_simulation": "OISY konnte einen Teil dieser Transaktion nicht lesen, und das Netzwerk hat dazu auch keine Simulation zurückgegeben – es beschreibt also nichts, was dieser Teil tun würde. Zu Ihrer Sicherheit wurde sie nicht signiert.",
 			"unreviewed_not_described_by_simulation": "OISY konnte einen Teil dieser Transaktion nicht lesen, und auch ihre Simulation hat nicht gezeigt, was dieser Teil tun würde. Zu Ihrer Sicherheit wurde sie nicht signiert.",
 			"unread_programs_unconfirmed": "Diese Transaktion ruft ein Programm auf, das OISY nicht lesen kann, und wurde in der Überprüfung nicht bestätigt. Zu Ihrer Sicherheit wurde sie nicht signiert.",
+			"durable_nonce_unconfirmed": "Diese Transaktion läuft nicht ab, und das wurde in der Überprüfung nicht bestätigt. Zu Ihrer Sicherheit wurde sie nicht signiert.",
 			"unexplained_request_unconfirmed": "OISY kann nicht anzeigen, was diese Anfrage tut, und sie wurde in der Überprüfung nicht bestätigt. Zu Ihrer Sicherheit wurde sie nicht signiert.",
 			"invalid_sign_message": "Diese App hat die Nachricht in einem Format gesendet, das OISY nicht akzeptiert. Zu Ihrer Sicherheit wurde sie nicht signiert.",
 			"liquidium_message_unconfirmed": "Diese Nachricht wirkt auf dein Liquidium-Konto und wurde in der Überprüfung nicht bestätigt. Zu deiner Sicherheit wurde sie nicht signiert.",
