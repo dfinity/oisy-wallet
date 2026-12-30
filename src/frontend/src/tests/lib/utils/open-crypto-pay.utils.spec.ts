@@ -1,4 +1,5 @@
 import { USDC_TOKEN } from '$env/tokens/tokens-erc20/tokens.usdc.env';
+import { BTC_MAINNET_TOKEN } from '$env/tokens/tokens.btc.env';
 import { ETHEREUM_TOKEN } from '$env/tokens/tokens.eth.env';
 import { PLAUSIBLE_EVENT_CONTEXTS, PLAUSIBLE_EVENT_EVENTS_KEYS } from '$lib/enums/plausible';
 import type { BalancesData } from '$lib/stores/balances.store';
@@ -970,6 +971,26 @@ describe('open-crypto-pay.utils', () => {
 			expect(result[3].amount).toBe('50');
 			expect(result[3].tokenNetwork).toBe('BinanceSmartChain');
 			expect(result[3].minFee).toBe(0.0002);
+		});
+
+		it('should include Bitcoin as a payable token', () => {
+			const result = prepareBasePayableTokens({
+				transferAmounts: [
+					{
+						method: 'Bitcoin',
+						available: true,
+						minFee: 0.00001,
+						assets: [{ asset: 'BTC', amount: '0.001' }]
+					}
+				],
+				networks: [BTC_MAINNET_TOKEN.network],
+				availableTokens: [BTC_MAINNET_TOKEN]
+			});
+
+			expect(result).toHaveLength(1);
+			expect(result[0].id).toBe(BTC_MAINNET_TOKEN.id);
+			expect(result[0].amount).toBe('0.001');
+			expect(result[0].tokenNetwork).toBe('Bitcoin');
 		});
 
 		it('should filter out tokens without matching transfer method', () => {

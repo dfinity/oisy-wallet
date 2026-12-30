@@ -270,3 +270,9 @@ export class LiquidiumSolBlockhashExpiredError extends Error {
  * was sent. The message is the translated text the toast shows; the reason goes to the logs.
  */
 export class LiquidiumDestinationNotConfirmedError extends Error {}
+
+/**
+ * The Liquidium profile of the user's Ethereum address has other wallets as well, so a supply or a
+ * repayment was not sent to it. The message is the translated text the toast shows.
+ */
+export class LiquidiumProfileWithOtherWalletsError extends Error {}

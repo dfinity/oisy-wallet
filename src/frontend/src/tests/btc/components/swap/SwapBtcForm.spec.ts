@@ -10,8 +10,11 @@ import { BTC_MAINNET_TOKEN } from '$env/tokens/tokens.btc.env';
 import { ZERO } from '$lib/constants/app.constants';
 import {
 	CONVERT_AMOUNT_DISPLAY_SKELETON,
+	SWAP_FEE_ROW,
 	SWAP_LIFI_BTC_RELAY_WARNING,
+	SWAP_PROVIDER_CELL,
 	SWAP_PROVIDER_STATUS,
+	SWAP_RIFT_SLIPPAGE_WARNING,
 	TOKEN_INPUT_CURRENCY_TOKEN
 } from '$lib/constants/test-ids.constants';
 import * as lifiBtcSwapServices from '$lib/services/lifi-btc-swap.services';
@@ -26,6 +29,7 @@ import { mockBtcAddress, mockUtxo, mockUtxosFee } from '$tests/mocks/btc.mock';
 import en from '$tests/mocks/i18n.mock';
 import { mockValidIcCkToken } from '$tests/mocks/ic-tokens.mock';
 import { mockLifiBtcLayerswapQuote, mockLifiBtcRelayQuote } from '$tests/mocks/lifi-btc.mock';
+import { mockRiftQuote } from '$tests/mocks/rift.mock';
 import { assertNonNullish, nonNullish } from '@dfinity/utils';
 import { fireEvent, render, waitFor } from '@testing-library/svelte';
 import { tick } from 'svelte';
@@ -388,6 +392,43 @@ describe('SwapBtcForm', () => {
 			await waitFor(() =>
 				expect(queryByTestId(SWAP_LIFI_BTC_RELAY_WARNING)).not.toBeInTheDocument()
 			);
+		});
+	});
+
+	// Rift has no slippage protection; `SwapRiftSlippageWarning.spec.ts` covers its two texts.
+	describe('Rift slippage warning', () => {
+		const riftOffer: SwapMappedResult = {
+			provider: SwapProvider.RIFT,
+			receiveAmount: BigInt(mockRiftQuote.estimated_amount_out),
+			swapDetails: mockRiftQuote
+		};
+
+		it('warns between the provider and the separator above the fees with the Rift offer selected', () => {
+			const { container, getByTestId } = render(SwapBtcForm, {
+				props,
+				context: createContext({ offer: riftOffer })
+			});
+
+			const warning = getByTestId(SWAP_RIFT_SLIPPAGE_WARNING);
+			const fees = getByTestId(SWAP_FEE_ROW);
+			const isBefore = ({ first, then }: { first: Node; then: Node }) =>
+				(first.compareDocumentPosition(then) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+
+			expect(warning).toHaveTextContent(
+				replacePlaceholders(en.swap.text.no_slippage_protection, { $provider: 'Rift' })
+			);
+			expect(isBefore({ first: getByTestId(SWAP_PROVIDER_CELL), then: warning })).toBeTruthy();
+			expect(
+				Array.from(container.querySelectorAll('hr')).some(
+					(hr) => isBefore({ first: warning, then: hr }) && isBefore({ first: hr, then: fees })
+				)
+			).toBeTruthy();
+		});
+
+		it('does not warn with another provider selected', () => {
+			const { queryByTestId } = render(SwapBtcForm, { props, context: createContext() });
+
+			expect(queryByTestId(SWAP_RIFT_SLIPPAGE_WARNING)).not.toBeInTheDocument();
 		});
 	});
 

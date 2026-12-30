@@ -196,7 +196,10 @@
 
 		{#snippet toolbar()}
 			<div in:fade>
-				<WalletConnectActions {approve} {onApprove} {onReject} />
+				<!-- A new proposal can replace the one on screen: its Approve is held as on a new review. -->
+				{#key proposal.id}
+					<WalletConnectActions {approve} {onApprove} {onReject} />
+				{/key}
 			</div>
 		{/snippet}
 	</ContentWithToolbar>

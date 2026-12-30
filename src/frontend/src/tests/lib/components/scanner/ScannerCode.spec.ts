@@ -37,10 +37,6 @@ vi.mock('$lib/utils/timeout.utils', () => ({
 	waitReady: vi.fn().mockResolvedValue('ready')
 }));
 
-vi.mock('$env/open-crypto-pay.env', () => ({
-	OCP_PAY_WITH_BTC_ENABLED: true
-}));
-
 vi.mock('$btc/derived/tokens.derived', async () => {
 	const { readable } = await import('svelte/store');
 	return {

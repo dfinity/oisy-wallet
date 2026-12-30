@@ -162,13 +162,6 @@ export enum ProgressStepsLiquidiumRepay {
 	DONE = 'done'
 }
 
-export enum ProgressStepsClaimStakingReward {
-	INITIALIZATION = 'initialization',
-	CLAIM = 'claim',
-	UPDATE_UI = 'update_ui',
-	DONE = 'done'
-}
-
 export enum ProgressStepsTradingDeposit {
 	INITIALIZATION = 'initialization',
 	APPROVE = 'approve',

@@ -4,7 +4,8 @@ import {
 	getLiquidiumEthDepositAddress,
 	getLiquidiumWalletProfile,
 	liquidiumClient,
-	listLiquidiumPools
+	listLiquidiumPools,
+	listLiquidiumProfileWallets
 } from '$lib/api/liquidium.api';
 import { LiquidiumEthDepositCanister } from '$lib/canisters/liquidium-eth-deposit.canister';
 import { LiquidiumLendingCanister } from '$lib/canisters/liquidium-lending.canister';
@@ -100,6 +101,36 @@ describe('liquidium.api', () => {
 				).rejects.toThrow();
 
 				expect(lending.getWalletProfile).not.toHaveBeenCalled();
+			});
+		});
+
+		describe('listLiquidiumProfileWallets', () => {
+			it('lists the wallets of the profile certified', async () => {
+				const wallets = [
+					{
+						chain: [{ Wallet: { ETH: null } }] as [{ Wallet: { ETH: null } }],
+						address: '0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045'
+					}
+				];
+
+				lending.getProfileWallets.mockResolvedValue(wallets);
+
+				await expect(
+					listLiquidiumProfileWallets({ identity: mockIdentity, profileId: mockLiquidiumProfileId })
+				).resolves.toEqual(wallets);
+
+				expect(lending.getProfileWallets).toHaveBeenCalledExactlyOnceWith({
+					profileId: mockLiquidiumProfileId,
+					certified: true
+				});
+			});
+
+			it('throws without an identity', async () => {
+				await expect(
+					listLiquidiumProfileWallets({ identity: undefined, profileId: mockLiquidiumProfileId })
+				).rejects.toThrow();
+
+				expect(lending.getProfileWallets).not.toHaveBeenCalled();
 			});
 		});
 

@@ -20,15 +20,44 @@
 
 	const workers = new SvelteMap<TokenId, WalletWorker>();
 
+	// Starting a worker can take seconds. The workers are therefore managed one call at a time, so
+	// that a worker whose token changed while it was starting is destroyed, by `loadWorker` or by the
+	// next call's clean-up, before the worker of the new token starts.
+	let manageWorkersQueue: Promise<unknown> = Promise.resolve();
+
+	// Set first on destroy: a call still queued, or a worker still starting, then starts nothing that
+	// no component would destroy.
+	let destroyed = false;
+
 	const manageWorkers = async () => {
+		if (destroyed) {
+			return;
+		}
+
 		cleanWorkers({ workers, tokens });
 
 		await Promise.allSettled(
-			tokens.map(async (token) => await loadWorker({ workers, token, initWalletWorker }))
+			tokens.map(
+				async (token) =>
+					await loadWorker({
+						workers,
+						token,
+						initWalletWorker,
+						isCurrent: () => !destroyed && tokens.some(({ id }) => id === token.id)
+					})
+			)
 		);
 	};
 
-	const debounceManageWorkers = debounce(manageWorkers, 500);
+	const enqueueManageWorkers = (): Promise<void> => {
+		const managed = manageWorkersQueue.then(() => manageWorkers());
+
+		manageWorkersQueue = managed.catch(() => undefined);
+
+		return managed;
+	};
+
+	const debounceManageWorkers = debounce(enqueueManageWorkers, 500);
 
 	// TODO: here we debounce the manageWorkers function to avoid multiple calls in a short period
 	//  of time due to the several dependencies of enabledIcTokens, that are not strictly only IC tokens.
@@ -40,6 +69,8 @@
 	});
 
 	onDestroy(() => {
+		destroyed = true;
+
 		workers.forEach((worker) => worker.destroy());
 		workers.clear();
 	});

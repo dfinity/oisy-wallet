@@ -249,12 +249,13 @@ describe('lifi-calldata.utils', () => {
 			}
 		);
 
-		it('should decode exactly the fee forwarding functions the real routes call', () => {
+		// The two the real routes call, and the share function LI.FI deployed beside them, to refuse it.
+		it('should decode exactly the fee forwarding functions LI.FI deployed', () => {
 			const pinned: string[] = [];
 
 			feeForwarder.forEachFunction(({ selector }) => pinned.push(selector));
 
-			expect(pinned.sort()).toEqual(['0x0e8ae67f', '0x332d746b']);
+			expect(pinned.sort()).toEqual(['0x0e8ae67f', '0x332d746b', '0x39db035e']);
 		});
 
 		it('should refuse calldata that is missing or too short to name a function', () => {
@@ -648,6 +649,30 @@ describe('lifi-calldata.utils', () => {
 						})
 				})
 			);
+		});
+
+		describe('as shares of the balance', () => {
+			// Out of 1e18: most of the deposit, and no more than LI.FI's 0.25 %.
+			it.each([
+				{ size: 'most of the deposit', share: 999_000_000_000_000_000n },
+				{ size: "within LI.FI's fee", share: 2_500_000_000_000_000n }
+			])('should refuse a fee forwarded as a share of $size', ({ share }) => {
+				const fixture = withArgs({
+					fixture: mockLifiCalldataSameChain,
+					abi: LIFI_GENERIC_SWAP_ABI,
+					change: (args) => {
+						stepAt({ steps: genericArgs(args).steps, index: 0 }).callData =
+							feeForwarder.encodeFunctionData('forwardERC20FeesShares', [
+								baseWeth,
+								[{ recipient: elsewhere, share }]
+							]);
+					}
+				});
+
+				expect(() => assertFixture({ fixture })).toThrow(
+					"LI.FI's fee is forwarded as shares of a balance"
+				);
+			});
 		});
 
 		it('should refuse a fee step that does not pass the source token through', () => {

@@ -47,10 +47,16 @@ export const LIFI_NEAR_INTENTS_ABI = [
 // `FeeForwarder.FeeDistribution` (2.0.0)
 const FEE_DISTRIBUTION = 'tuple(address recipient, uint256 amount)';
 
-// `FeeForwarder`, which LI.FI's fee collection calls as the first swap of a route.
+// `FeeForwarder.FeeShareDistribution` (2.1.0): a share of the caller's balance, out of 1e18.
+const FEE_SHARE_DISTRIBUTION = 'tuple(address recipient, uint64 share)';
+
+// `FeeForwarder`, which LI.FI's fee collection calls as the first swap of a route. Its share function
+// (2.1.0) is whitelisted on the Diamond as well, so it is decoded to be refused, never left to pass
+// as an exchange call.
 export const LIFI_FEE_FORWARDER_ABI = [
 	`function forwardERC20Fees(address _token, ${FEE_DISTRIBUTION}[] _distributions)`,
-	`function forwardNativeFees(${FEE_DISTRIBUTION}[] _distributions)`
+	`function forwardNativeFees(${FEE_DISTRIBUTION}[] _distributions)`,
+	`function forwardERC20FeesShares(address _token, ${FEE_SHARE_DISTRIBUTION}[] _distributions)`
 ];
 
 export const LIFI_WHITELIST_MANAGER_ABI = [

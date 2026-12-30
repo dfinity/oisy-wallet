@@ -15,7 +15,7 @@ use crate::{
     },
     state::{mutate_api_keys, read_state},
     types::{StoredPrincipal, StoredTokenId},
-    utils::guards::{caller_is_controller, caller_is_not_anonymous},
+    utils::guards::{argument_fits, caller_is_controller, caller_is_not_anonymous},
 };
 
 /// Returns the latest USD prices for the caller's priceable tokens.
@@ -125,7 +125,7 @@ pub fn get_exchange_rate(token_id: TokenId) -> Option<ExchangeRate> {
 ///
 /// Exposed as an unauthenticated query so the frontend worker can decide whether to read
 /// cached rates from the backend or fetch directly from public providers.
-#[query]
+#[query(guard = "argument_fits")]
 #[must_use]
 pub fn exchange_rate_enabled() -> bool {
     is_exchange_rate_refresh_enabled()

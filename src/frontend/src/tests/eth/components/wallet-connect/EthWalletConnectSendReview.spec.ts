@@ -528,6 +528,28 @@ describe('EthWalletConnectSendReview', () => {
 				expect(getByRole('button', { name: en.core.text.approve })).toBeDisabled();
 			});
 
+			it('should warn and disable approval when the read answers only after the interval', async () => {
+				vi.mocked(loadErc20ScaledUiAmount).mockImplementation(async ({ token }) => {
+					await Promise.resolve();
+
+					erc20ScaledUiAmountStore.set({
+						tokenId: token.id,
+						multiplier: fourfold,
+						readAt: Date.now() - WALLET_TIMER_INTERVAL_MILLIS
+					});
+
+					return fourfold;
+				});
+
+				const { findByTestId, queryByTestId, queryByText, getByRole } = renderTransfer();
+
+				await expect(findByTestId(warningTestId)).resolves.toBeInTheDocument();
+				expect(queryByTestId('wallet-connect-scaled-ui-amount-loading')).not.toBeInTheDocument();
+				expect(queryByText(`6 ${USDC_SYMBOL}`)).not.toBeInTheDocument();
+				expect(getByRole('button', { name: en.core.text.approve })).toBeDisabled();
+				expect(loadErc20ScaledUiAmount).toHaveBeenCalledOnce();
+			});
+
 			it('should recover once a balance load reads the token again, the multiplier unchanged', async () => {
 				readLongAgo();
 				vi.mocked(loadErc20ScaledUiAmount).mockRejectedValue(new Error('no multiplier'));

@@ -3,8 +3,12 @@ import {
 	SESSION_REQUEST_BTC_SIGN_PSBT
 } from '$btc/constants/wallet-connect.constants';
 import { SESSION_REQUEST_ETH_SEND_TRANSACTION } from '$eth/constants/wallet-connect.constants';
+import { modalUniversalScannerOpen } from '$lib/derived/modal.derived';
+import { WizardStepsScanner } from '$lib/enums/wizard-steps';
 import { onSessionRequest } from '$lib/services/wallet-connect-handlers.services';
+import { busy } from '$lib/stores/busy.store';
 import { modalStore } from '$lib/stores/modal.store';
+import { scannerStepStore } from '$lib/stores/scanner.store';
 import { toastsStore } from '$lib/stores/toasts.store';
 import type { OptionWalletConnectListener } from '$lib/types/wallet-connect';
 import { SESSION_REQUEST_SOL_SIGN_MESSAGE } from '$sol/constants/wallet-connect.constants';
@@ -135,6 +139,109 @@ describe('wallet-connect-handlers.services', () => {
 			});
 
 			expect(openSend).toHaveBeenCalledOnce();
+		});
+	});
+
+	describe('onSessionRequest while the scanner is open', () => {
+		const listener = {
+			rejectRequest: vi.fn()
+		} as unknown as OptionWalletConnectListener;
+
+		const sessionRequest: WalletKitTypes.SessionRequest = {
+			id: 4,
+			topic: 'scanner-topic',
+			params: { request: { method: SESSION_REQUEST_SOL_SIGN_MESSAGE } }
+		} as unknown as WalletKitTypes.SessionRequest;
+
+		beforeEach(() => {
+			vi.clearAllMocks();
+			toastsStore.reset();
+
+			modalStore.openUniversalScanner({ id: Symbol() });
+		});
+
+		afterEach(() => {
+			busy.stop();
+			scannerStepStore.reset();
+			modalStore.close();
+		});
+
+		it.each([
+			WizardStepsScanner.PAY,
+			WizardStepsScanner.TOKENS_LIST,
+			WizardStepsScanner.PAYING,
+			WizardStepsScanner.PAYMENT_CONFIRMED,
+			WizardStepsScanner.PAYMENT_FAILED,
+			WizardStepsScanner.PAYMENT_NOT_CONFIRMED,
+			WizardStepsScanner.WALLET_CONNECT_REVIEW
+		])('should not replace the scanner on the %s step', async (step) => {
+			scannerStepStore.set(step);
+
+			const openSign = vi.spyOn(modalStore, 'openWalletConnectSign');
+
+			await onSessionRequest({ listener, sessionRequest });
+
+			expect(openSign).not.toHaveBeenCalled();
+			expect(get(modalUniversalScannerOpen)).toBeTruthy();
+			expect(get(toastsStore)).toEqual([
+				expect.objectContaining({ text: en.wallet_connect.error.skipping_request })
+			]);
+		});
+
+		it.each([
+			WizardStepsScanner.SCAN,
+			WizardStepsScanner.OISY_SCANNER_INFO,
+			WizardStepsScanner.WALLET_CONNECT_CONNECT
+		])('should open the review over the scanner on the %s step', async (step) => {
+			scannerStepStore.set(step);
+
+			const openSign = vi.spyOn(modalStore, 'openWalletConnectSign');
+
+			await onSessionRequest({ listener, sessionRequest });
+
+			expect(openSign).toHaveBeenCalledOnce();
+		});
+
+		it('should open the review over the scanner before it shows a step', async () => {
+			const openSign = vi.spyOn(modalStore, 'openWalletConnectSign');
+
+			await onSessionRequest({ listener, sessionRequest });
+
+			expect(openSign).toHaveBeenCalledOnce();
+		});
+
+		it('should not replace the connection review while the answer is in progress', async () => {
+			scannerStepStore.set(WizardStepsScanner.WALLET_CONNECT_REVIEW);
+			busy.start();
+
+			const openSign = vi.spyOn(modalStore, 'openWalletConnectSign');
+
+			await onSessionRequest({ listener, sessionRequest });
+
+			expect(openSign).not.toHaveBeenCalled();
+			expect(get(modalUniversalScannerOpen)).toBeTruthy();
+		});
+
+		it('should not replace a payment in progress while busy', async () => {
+			scannerStepStore.set(WizardStepsScanner.PAYING);
+			busy.start();
+
+			const openSign = vi.spyOn(modalStore, 'openWalletConnectSign');
+
+			await onSessionRequest({ listener, sessionRequest });
+
+			expect(openSign).not.toHaveBeenCalled();
+		});
+
+		it('should not hold requests on a step left over from a closed scanner', async () => {
+			scannerStepStore.set(WizardStepsScanner.PAY);
+			modalStore.close();
+
+			const openSign = vi.spyOn(modalStore, 'openWalletConnectSign');
+
+			await onSessionRequest({ listener, sessionRequest });
+
+			expect(openSign).toHaveBeenCalledOnce();
 		});
 	});
 });

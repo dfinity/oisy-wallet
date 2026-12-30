@@ -133,6 +133,12 @@ benches:
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
+  bench_get_contacts_at_size_bound:
+    total:
+      instructions: 39795366
+      heap_increase: 0
+      stable_memory_increase: 0
+    scopes: {}
   bench_get_exchange_rate:
     total:
       instructions: 75681
@@ -301,6 +307,12 @@ benches:
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
+  bench_trim_address_book_at_the_caps:
+    total:
+      instructions: 1258422808
+      heap_increase: 0
+      stable_memory_increase: 0
+    scopes: {}
   bench_update_active_user_transaction:
     total:
       instructions: 3732472
@@ -311,6 +323,12 @@ benches:
     total:
       instructions: 1135809
       heap_increase: 0
+      stable_memory_increase: 0
+    scopes: {}
+  bench_update_contact_at_size_bound:
+    total:
+      instructions: 109868146
+      heap_increase: 8
       stable_memory_increase: 0
     scopes: {}
   bench_update_user_agreements:

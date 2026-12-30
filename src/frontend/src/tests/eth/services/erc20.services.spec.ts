@@ -10,7 +10,7 @@ import type { InfuraErc20Provider } from '$eth/providers/infura-erc20.providers'
 import * as infuraProvidersModule from '$eth/providers/infura-erc20.providers';
 import {
 	loadCustomTokens,
-	loadErc20Tokens,
+	loadDefaultErc20Tokens,
 	processCustomTokens
 } from '$eth/services/erc20.services';
 import { erc20CustomTokensStore } from '$eth/stores/erc20-custom-tokens.store';
@@ -116,37 +116,19 @@ describe('erc20.services', () => {
 		}
 	];
 
-	describe('loadErc20Tokens', () => {
+	describe('loadDefaultErc20Tokens', () => {
 		let infuraProvidersSpy: MockInstance;
 
 		const mockMetadata = vi.fn();
 
-		const mockMetadata1: Erc20Metadata = {
-			name: 'Test Token',
-			symbol: 'MetadataTTK',
-			decimals: 3,
-			icon: 'https://example.com/icon.png'
-		};
-
 		beforeEach(() => {
 			vi.clearAllMocks();
 
-			mockAuthStore();
-
 			vi.spyOn(toastsStore, 'toastsErrorNoTrace');
-			vi.spyOn(toastsStore, 'toastsError');
 
 			erc20DefaultTokensStore.reset();
-			erc20CustomTokensStore.resetAll();
 
-			vi.mocked(listCustomTokens).mockResolvedValue(mockCustomTokensErc20);
-
-			mockMetadata.mockImplementation(({ address }) =>
-				'Erc20' in mockCustomTokensErc20[0].token &&
-				address === mockCustomTokensErc20[0].token.Erc20.token_address
-					? mockMetadata1
-					: mockMetadata2
-			);
+			mockMetadata.mockResolvedValue(mockMetadata2);
 
 			infuraProvidersSpy = vi.spyOn(infuraProvidersModule, 'infuraErc20Providers');
 
@@ -156,7 +138,7 @@ describe('erc20.services', () => {
 		});
 
 		it('should save the default tokens in the store', async () => {
-			await loadErc20Tokens({ identity: mockIdentity });
+			await expect(loadDefaultErc20Tokens()).resolves.toStrictEqual({ success: true });
 
 			const tokens = get(erc20DefaultTokensStore);
 
@@ -168,55 +150,27 @@ describe('erc20.services', () => {
 				});
 		});
 
-		it('should save the custom tokens in the store', async () => {
-			await loadErc20Tokens({ identity: mockIdentity });
-
-			const tokens = get(erc20CustomTokensStore);
-
-			const expected = expectedCustomTokens.map((token, index) => ({
-				...token,
-				data: {
-					...token.data,
-					id: (tokens ?? [])[index].data.id
-				}
-			}));
-
-			expect(tokens).toStrictEqual(expected);
-		});
-
 		it('should not throw error if metadata throws', async () => {
-			const mockError = new Error('Error loading metadata');
-			vi.mocked(mockMetadata).mockRejectedValue(mockError);
+			vi.mocked(mockMetadata).mockRejectedValue(new Error('Error loading metadata'));
 
-			await expect(loadErc20Tokens({ identity: mockIdentity })).resolves.not.toThrow();
+			await expect(loadDefaultErc20Tokens()).resolves.toStrictEqual({ success: false });
 		});
 
-		it('should not throw error if list custom tokens throws', async () => {
-			const mockError = new Error('Error loading custom tokens');
-			vi.mocked(listCustomTokens).mockRejectedValue(mockError);
-
-			await expect(loadErc20Tokens({ identity: mockIdentity })).resolves.not.toThrow();
-		});
-
-		it('should reset both tokens stores on error', async () => {
+		it('should reset the default tokens store on error', async () => {
 			erc20DefaultTokensStore.add(SEPOLIA_PEPE_TOKEN);
-			erc20CustomTokensStore.setAll([{ data: { ...EURC_TOKEN, enabled: true }, certified: false }]);
 
 			vi.mocked(mockMetadata).mockRejectedValue(new Error('Error loading metadata'));
 
-			await loadErc20Tokens({ identity: mockIdentity });
+			await loadDefaultErc20Tokens();
 
 			expect(get(erc20DefaultTokensStore)).toBeUndefined();
-			expect(get(erc20CustomTokensStore)).toStrictEqual([
-				{ data: { ...EURC_TOKEN, enabled: true }, certified: false }
-			]);
 		});
 
 		it('should display the toast on error', async () => {
 			const mockError = new Error('Error loading metadata');
 			vi.mocked(mockMetadata).mockRejectedValue(mockError);
 
-			await loadErc20Tokens({ identity: mockIdentity });
+			await loadDefaultErc20Tokens();
 
 			expect(toastsErrorNoTrace).toHaveBeenCalledExactlyOnceWith({
 				msg: { text: en.init.error.erc20_contracts },
@@ -236,6 +190,7 @@ describe('erc20.services', () => {
 			mockAuthStore();
 
 			vi.spyOn(toastsStore, 'toastsErrorNoTrace');
+			vi.spyOn(toastsStore, 'toastsError');
 
 			erc20CustomTokensStore.resetAll();
 

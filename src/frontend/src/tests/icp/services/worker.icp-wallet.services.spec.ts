@@ -123,7 +123,9 @@ describe('worker.icp-wallet.services', () => {
 		it('should sync one time from cache', () => {
 			expect(syncWalletFromCache).toHaveBeenCalledExactlyOnceWith({
 				tokenId: ICP_TOKEN.id,
-				networkId: ICP_TOKEN.network.id
+				networkId: ICP_TOKEN.network.id,
+				ledgerCanisterId,
+				indexCanisterId
 			});
 		});
 	});

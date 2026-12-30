@@ -43,8 +43,10 @@ export class OisyTradeCanister extends Canister<OisyTradeService> {
 		return new OisyTradeCanister(canisterId, service, certifiedService);
 	}
 
+	// Certified: quotes and the orders placed from them take each pair's decimals,
+	// tick and lot sizes and fees from this table.
 	getTradingPairs = (): Promise<TradingPairInfo[]> => {
-		const { get_trading_pairs } = this.caller({ certified: false });
+		const { get_trading_pairs } = this.caller({ certified: true });
 
 		return get_trading_pairs();
 	};

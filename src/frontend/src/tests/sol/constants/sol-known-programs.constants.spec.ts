@@ -23,4 +23,12 @@ describe('sol-known-programs.constants', () => {
 	it('should leave out the stake program', () => {
 		expect(SOLANA_KNOWN_PROGRAM_ADDRESSES).not.toContain(STAKE_PROGRAM_ADDRESS);
 	});
+
+	// An order book keeps the balance each trader deposited in it, and an order trades that balance
+	// without any balance change showing it: a call to it must always ask for the confirmation.
+	it('should leave out the Manifest order book', () => {
+		expect(SOLANA_KNOWN_PROGRAM_ADDRESSES).not.toContain(
+			'MNFSTqtC93rEfYHB6hF82sKdZpUDFWkViLByLd1k1Ms'
+		);
+	});
 });

@@ -47,6 +47,16 @@ export const LIQUIDIUM_ADVERTISED_TOKENS: Token[] = [
 	SOLANA_TOKEN
 ];
 
+// How the account instructions Liquidium takes as signed text messages begin: creating an account,
+// linking or unlinking a wallet, setting a payout address, borrowing and withdrawing
+// (`Liquidium: …`), and withdrawing a recovery balance. Liquidium checks a signature against the
+// text it builds from the request, so a signature over a text that begins any other way is of no
+// use to it.
+export const LIQUIDIUM_ACCOUNT_MESSAGE_PREFIXES: readonly string[] = [
+	'Liquidium:',
+	'I want to withdraw assets from pool'
+];
+
 // Pool assets OISY offers rails for. Other pools Liquidium lists stay out of the Markets list and
 // the pickers. SOL joins them behind `LIQUIDIUM_SOL_ENABLED` (see `isLiquidiumAssetSupported`).
 export const LIQUIDIUM_SUPPORTED_ASSETS: string[] = ['BTC', 'ETH', 'ICP', 'USDC', 'USDT'];

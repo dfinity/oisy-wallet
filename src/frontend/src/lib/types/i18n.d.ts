@@ -91,8 +91,20 @@ interface I18nCore {
 		learn_more: string;
 		up_one_level: string;
 	};
-	warning: { do_not_close: string; standalone_mode: string; video_not_supported: string };
-	error: { copy_failed: string };
+	warning: {
+		do_not_close: string;
+		standalone_mode: string;
+		video_not_supported: string;
+		oisy_allowance_used_up_title: string;
+		oisy_allowance_used_up: string;
+		oisy_allowance_used_up_own_cycles: string;
+		oisy_allowance_used_up_short: string;
+		oisy_allowance_used_up_own_cycles_short: string;
+		oisy_allowance_tools_link: string;
+		oisy_allowance_tools_link_urgent: string;
+		oisy_allowance_exceeded: string;
+	};
+	error: { copy_failed: string; usage_credits_insufficient: string };
 }
 
 interface I18nProgress {
@@ -599,7 +611,6 @@ interface I18nInit {
 		icrc7_custom_tokens: string;
 		custom_tokens: string;
 		loading_wallet_timeout: string;
-		allow_signing: string;
 		waiting_for_allowed_cycles_aborted: string;
 		btc_wallet_error: string;
 		sol_wallet_error: string;
@@ -732,6 +743,27 @@ interface I18nSettings {
 
 interface I18nTools {
 	text: { title: string; top_up_canister: string };
+}
+
+interface I18nUsage_credits {
+	text: {
+		title: string;
+		description: string;
+		own_credits: string;
+		balance: string;
+		add_more: string;
+		get_cycles: string;
+		add_title: string;
+		add_description: string;
+		own_credits_after: string;
+		added: string;
+		free_signatures: string;
+		signatures_one: string;
+		signatures_other: string;
+		new_limit: string;
+		set: string;
+	};
+	error: { load: string; add: string };
 }
 
 interface I18nShortcuts {
@@ -961,7 +993,6 @@ interface I18nSend {
 		ethereum_transaction_unconfirmed: string;
 		btc_transaction_unconfirmed: string;
 		btc_send_rate_limited: string;
-		btc_signing_allowance_spent: string;
 		btc_transaction_never_landed: string;
 		solana_transaction_expired: string;
 		solana_confirmation_failed: string;
@@ -1269,6 +1300,8 @@ interface I18nSwap {
 		lifi_route_via_estimated_time: string;
 		rift_route_via: string;
 		rift_estimate_warning: string;
+		no_slippage_protection: string;
+		no_slippage_protection_select_other: string;
 		near_intents_tos: string;
 		onesec_transfer_fee: string;
 		onesec_protocol_fee: string;
@@ -1431,7 +1464,10 @@ interface I18nTokens {
 		missing_index_canister_id_warning: string;
 		missing_index_canister_id_button: string;
 	};
-	balance: { error: { not_applicable: string } };
+	balance: {
+		info: { unverified_title: string; unverified_description: string };
+		error: { not_applicable: string };
+	};
 	import: {
 		text: {
 			title: string;
@@ -1693,6 +1729,8 @@ interface I18nWallet_connect {
 		unread_programs_one: string;
 		unread_programs_other: string;
 		unread_programs_acknowledge: string;
+		durable_nonce: string;
+		durable_nonce_acknowledge: string;
 		cannot_be_shown: string;
 		close_pays_others: string;
 		fee_paid_by_others: string;
@@ -1723,8 +1761,11 @@ interface I18nWallet_connect {
 		dapp_gas_limit: string;
 		high_gas_limit: string;
 		invalid_typed_data: string;
+		invalid_sign_message: string;
 		unreviewable_typed_data: string;
 		unreviewable_typed_data_witness: string;
+		liquidium_message: string;
+		liquidium_message_acknowledge: string;
 		unsigned_typed_data_keys: string;
 		tab_summary: string;
 		tab_raw_data: string;
@@ -1780,6 +1821,8 @@ interface I18nWallet_connect {
 		psbt_outputs: string;
 		psbt_total_signed_inputs: string;
 		psbt_unknown_address: string;
+		psbt_output_data: string;
+		psbt_output_data_hex: string;
 		psbt_unknown_value: string;
 		psbt_fee_unknown: string;
 		psbt_signed_by_wallet: string;
@@ -1836,6 +1879,7 @@ interface I18nWallet_connect {
 		btc_psbt_input_not_owned: string;
 		btc_psbt_input_ambiguous: string;
 		btc_psbt_input_unverified: string;
+		btc_psbt_output_undescribed: string;
 		from_address_not_wallet: string;
 		unknown_destination: string;
 		cketh_deposit_refused: string;
@@ -1849,7 +1893,10 @@ interface I18nWallet_connect {
 		unreviewed_without_simulation: string;
 		unreviewed_not_described_by_simulation: string;
 		unread_programs_unconfirmed: string;
+		durable_nonce_unconfirmed: string;
 		unexplained_request_unconfirmed: string;
+		invalid_sign_message: string;
+		liquidium_message_unconfirmed: string;
 		sol_transaction_as_message: string;
 		request_not_defined: string;
 		unexpected_processing_request: string;
@@ -2510,6 +2557,7 @@ interface I18nLiquidium {
 		action_withdraw: string;
 		transaction_failed: string;
 		destination_not_confirmed: string;
+		profile_with_other_wallets: string;
 		select_supply_token: string;
 		select_borrow_token: string;
 		select_withdraw_token: string;
@@ -2619,16 +2667,12 @@ interface I18nStake {
 		vault_description: string;
 		stake: string;
 		stake_now: string;
-		stake_amount: string;
-		not_enough_to_stake: string;
 		estimated_received: string;
 		estimated_yearly_yield: string;
 		unstake: string;
 		unstake_now: string;
 		unstaking: string;
 		unstake_token: string;
-		enable_token_text: string;
-		enable_token_button: string;
 		review: string;
 		executing_transaction: string;
 		unsupported_token_staking: string;
@@ -2646,28 +2690,8 @@ interface I18nStake {
 		max_apy_label: string;
 		stake_review_subtitle: string;
 		unstake_review_subtitle: string;
-		delayed_dissolve: string;
-		immediate_dissolve: string;
-		included_token_fee: string;
-		included_dissolve_fee: string;
-		delayed_dissolve_terms: string;
-		delayed_dissolve_info: string;
-		immediate_dissolve_terms: string;
-		amount_to_receive: string;
-		unclaimed_rewards: string;
-		unlock_requests: string;
-		unlocking_in: string;
-		unlocked: string;
-		withdraw: string;
-		withdraw_successful: string;
-		claim_reward: string;
-		claim_rewards: string;
-		claim_reward_short: string;
-		claim_now: string;
-		claiming: string;
 		get_tokens_with_amount: string;
 		get_asset_tokens: string;
-		reward_claimed: string;
 		staked: string;
 		unstaked: string;
 		title_empty_1: string;
@@ -2678,12 +2702,7 @@ interface I18nStake {
 		full_history: string;
 		recent_history: string;
 	};
-	error: {
-		unexpected_error_on_withdraw: string;
-		unexpected_error_on_unstake: string;
-		unexpected_error_on_stake: string;
-		dissolvement_limit_reached: string;
-	};
+	error: { unexpected_error_on_unstake: string; unexpected_error_on_stake: string };
 	info: {
 		harvest_autopilot: {
 			title: string;
@@ -2995,6 +3014,7 @@ interface I18n {
 	help: I18nHelp;
 	settings: I18nSettings;
 	tools: I18nTools;
+	usage_credits: I18nUsage_credits;
 	shortcuts: I18nShortcuts;
 	networks: I18nNetworks;
 	receive: I18nReceive;

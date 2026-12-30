@@ -215,6 +215,10 @@ export abstract class AppWorker {
 			return;
 		}
 		this.isDestroying = true;
+		// Each wrapper paces its messages through its own queue. On a shared worker, the messages this
+		// wrapper has not posted yet could otherwise arrive after those of the wrapper replacing it,
+		// e.g. a stop after its start, so they are dropped and only the stop below is sent.
+		this.#queue.clear();
 		this.stopTimer();
 		this.terminate();
 		this.isDestroying = false;

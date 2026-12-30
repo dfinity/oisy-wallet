@@ -2,7 +2,11 @@ import { EIP155_CHAINS } from '$env/eip155-chains.env';
 import { ETHEREUM_TOKEN, SEPOLIA_TOKEN } from '$env/tokens/tokens.eth.env';
 import { CK_DEPOSIT_ETH_HASH, CKETH_DEPOSIT_HASH } from '$eth/constants/cketh.constants';
 import { ERC20_DEPOSIT_ERC20_HASH } from '$eth/constants/erc20.constants';
-import { SESSION_REQUEST_ETH_SIGN_TYPED_DATA_METHODS } from '$eth/constants/wallet-connect.constants';
+import {
+	SESSION_REQUEST_ETH_SIGN,
+	SESSION_REQUEST_ETH_SIGN_TYPED_DATA_METHODS,
+	SESSION_REQUEST_PERSONAL_SIGN
+} from '$eth/constants/wallet-connect.constants';
 import type { OptionEthAddress } from '$eth/types/address';
 import type { ErcFungibleToken } from '$eth/types/erc-fungible';
 import type {
@@ -32,6 +36,7 @@ import {
 	toCkEthHelperContractAddress
 } from '$icp-eth/utils/cketh.utils';
 import { MAX_UINT_160, MAX_UINT_256, ZERO } from '$lib/constants/app.constants';
+import { LIQUIDIUM_ACCOUNT_MESSAGE_PREFIXES } from '$lib/constants/liquidium.constants';
 import type { NetworkId } from '$lib/types/network';
 import type { Token } from '$lib/types/token';
 import { consoleError } from '$lib/utils/console.utils';
@@ -39,7 +44,7 @@ import { isNetworkIdEthereum } from '$lib/utils/network.utils';
 import { fromNullishNullable, isNullish, nonNullish } from '@dfinity/utils';
 import type { Principal } from '@icp-sdk/core/principal';
 import { TypedDataEncoder, type TypedDataDomain, type TypedDataField } from 'ethers/hash';
-import { isHexString, toUtf8String } from 'ethers/utils';
+import { getBytes, isHexString, toUtf8Bytes, toUtf8String } from 'ethers/utils';
 
 /**
  * The gas limit an `eth_sendTransaction` request asks OISY to sign, as a bigint.
@@ -460,8 +465,10 @@ export const isWalletConnectEthTokenCallWithValue = ({
 	value > ZERO &&
 	(type === 'erc20Transfer' || type === 'erc20Approve' || type === 'erc20AllowanceDelta');
 
+// The dApp chooses the JSON type of the params too: a container that is not an array holds no
+// message, which every caller already treats as a missing one.
 export const getSignParamsMessageHex = (params: string[]): string =>
-	params.filter((p) => !isEthAddress(p))[0];
+	(Array.isArray(params) ? params : []).filter((p) => !isEthAddress(p))[0];
 
 export const getSignParamsMessageUtf8 = (params: string[]): string => {
 	const message = getSignParamsMessageHex(params);
@@ -1489,6 +1496,80 @@ export const hasInvalidTypedData = ({
 	} catch (_err: unknown) {
 		return true;
 	}
+};
+
+// `0x` followed by an even number of hex digits, the one form the review and the signer decode alike.
+const SIGN_MESSAGE_HEX = /^0x(?:[0-9a-fA-F]{2})*$/;
+
+/**
+ * Whether a raw-message request (`personal_sign`, `eth_sign`) carries its message in a form OISY
+ * does not sign: anything but `0x` followed by an even number of hex digits.
+ *
+ * The signer hex-decodes whatever string it is handed, with or without the prefix, while the
+ * review decodes a `0x` payload only and shows any other string as it is. Held to the one form
+ * both read the same way, the text the review shows is the text that is signed.
+ *
+ * Returns `false` for typed-data methods, which carry no raw message.
+ */
+export const hasInvalidSignMessage = ({
+	method,
+	params
+}: {
+	method: string;
+	params: string[];
+}): boolean => {
+	if (isEthSignTypedDataMethod(method)) {
+		return false;
+	}
+
+	const message: string | undefined = getSignParamsMessageHex(params);
+
+	return typeof message !== 'string' || !SIGN_MESSAGE_HEX.test(message);
+};
+
+/**
+ * Whether a `personal_sign` or `eth_sign` request would sign one of Liquidium's account instructions.
+ *
+ * OISY keeps the user's Liquidium account under this same Ethereum key, and signs those instructions
+ * itself without showing them. A signature over one, given to an app, acts on that account, which
+ * holds what the user lends through Earn, whatever the app says it asks for.
+ *
+ * Read from the bytes the signer signs, not from the text the review shows: the signer drops every
+ * leading `0x` and decodes the rest as hex, and signs nothing when that fails.
+ */
+export const isLiquidiumAccountMessage = ({
+	method,
+	params
+}: {
+	method: string;
+	params: string[];
+}): boolean => {
+	if (method !== SESSION_REQUEST_PERSONAL_SIGN && method !== SESSION_REQUEST_ETH_SIGN) {
+		return false;
+	}
+
+	const message = getSignParamsMessageHex(params);
+
+	if (isNullish(message)) {
+		return false;
+	}
+
+	let bytes: Uint8Array;
+
+	try {
+		bytes = getBytes(`0x${message.replace(/^(0x)+/, '')}`);
+	} catch (_: unknown) {
+		return false;
+	}
+
+	return LIQUIDIUM_ACCOUNT_MESSAGE_PREFIXES.some((prefix) => {
+		const prefixBytes = toUtf8Bytes(prefix);
+
+		return (
+			prefixBytes.length <= bytes.length &&
+			prefixBytes.every((byte, index) => byte === bytes[index])
+		);
+	});
 };
 
 export const convertHexToUtf8 = (value: string): string => {

@@ -1,7 +1,10 @@
 import { getTransactions as getTransactionsIcp } from '$icp/api/icp-index.api';
 import { getTransactions as getTransactionsIcrc } from '$icp/api/icrc-index-ng.api';
 import { loadIcrc3BlockLog } from '$icp/services/icrc3.services';
-import { icTransactionsStore } from '$icp/stores/ic-transactions.store';
+import {
+	icTransactionsStore,
+	type IcCertifiedTransaction
+} from '$icp/stores/ic-transactions.store';
 import type { IcCanistersStrict, IcToken } from '$icp/types/ic-token';
 import type { IcTransaction, IcTransactionUi } from '$icp/types/ic-transaction';
 import type { Icrc7Token } from '$icp/types/icrc7-token';
@@ -32,6 +35,7 @@ import {
 	nonNullish,
 	queryAndUpdate,
 	type QueryAndUpdateOnResponse,
+	type QueryAndUpdatePromiseResolution,
 	type QueryAndUpdateRequest
 } from '@dfinity/utils';
 import type { Principal } from '@icp-sdk/core/principal';
@@ -67,26 +71,29 @@ const getTransactions = async ({
  *
  * A failure is not the end of the history, so it never signals the end: that would retire the token
  * from the lists for as long as they stay mounted. Only a page that produced nothing by the time the
- * call returns counts as failed. The query usually settles first, so an update call failing after
- * the query already loaded the page is only tracked. Whether the Index canister is down is for the
- * wallet's regular check to decide, not for paging.
+ * call returns counts as failed. An update call failing after the query already loaded the page is
+ * only tracked. Whether the Index canister is down is for the wallet's regular check to decide, not
+ * for paging.
  */
 const loadNextPageRequest = async <R>({
 	tokenId,
 	identity,
 	request,
-	onLoad
+	onLoad,
+	resolution
 }: {
 	tokenId: TokenId;
 	identity: NullishIdentity;
 	request: QueryAndUpdateRequest<R>;
 	onLoad: QueryAndUpdateOnResponse<R>;
+	resolution?: QueryAndUpdatePromiseResolution;
 }): Promise<ResultSuccess> => {
 	let loaded = false;
 	let err: unknown;
 
 	await queryAndUpdate<R>({
 		request,
+		resolution,
 		onLoad: (params) => {
 			loaded = true;
 
@@ -106,6 +113,49 @@ const loadNextPageRequest = async <R>({
 	return loaded || isNullish(err) ? { success: true } : { success: false, err };
 };
 
+/**
+ * Puts the certified answer for a page in place of the rows the query added for it.
+ *
+ * The query is answered by a single node, the update call by the subnet as a whole, so the certified
+ * page stands for the whole page: a row only the query listed is removed, and a row it lists
+ * differently is replaced. So is any row not certified yet that the page lists. A row another
+ * certified answer confirmed in the meantime is kept. The page takes the place of the first row it
+ * replaces, so the list keeps its order when another page was added since the query.
+ */
+const replaceWithCertifiedPage = ({
+	tokenId,
+	queryTransactionIds,
+	transactions
+}: {
+	tokenId: TokenId;
+	queryTransactionIds: IcTransactionUi['id'][];
+	transactions: IcCertifiedTransaction[];
+}) => {
+	const certifiedIds = new Set(transactions.map(({ data: { id } }) => id));
+
+	const isReplaced = ({ data: { id }, certified }: IcCertifiedTransaction): boolean =>
+		!certified && (queryTransactionIds.includes(id) || certifiedIds.has(id));
+
+	const stored = get(icTransactionsStore)?.[tokenId] ?? [];
+
+	const kept = stored.filter((transaction) => !isReplaced(transaction));
+	const keptIds = new Set(kept.map(({ data: { id } }) => id));
+	const added = transactions.filter(({ data: { id } }) => !keptIds.has(id));
+
+	const firstReplaced = stored.findIndex(isReplaced);
+
+	if (firstReplaced === -1 && added.length === 0) {
+		return;
+	}
+
+	const position = firstReplaced === -1 ? kept.length : firstReplaced;
+
+	icTransactionsStore.set({
+		tokenId,
+		transactions: [...kept.slice(0, position), ...added, ...kept.slice(position)]
+	});
+};
+
 const loadNextIcTransactionsRequest = ({
 	token,
 	identity,
@@ -118,35 +168,51 @@ const loadNextIcTransactionsRequest = ({
 	maxResults?: bigint;
 	token: IcToken & IcCanistersStrict;
 	signalEnd: () => void;
-}): Promise<ResultSuccess> =>
-	loadNextPageRequest<IcTransaction[]>({
+}): Promise<ResultSuccess> => {
+	let queryTransactionIds: IcTransactionUi['id'][] = [];
+
+	return loadNextPageRequest<IcTransaction[]>({
 		tokenId: token.id,
 		identity,
+		// The next page starts below the last row of this one, and the certified answer can replace
+		// that row: so this page resolves only once its certified answer has settled.
+		resolution: 'all_settled',
 		request: (params) =>
 			getTransactions({
 				token,
 				...rest,
 				...params
 			}),
-		onLoad: ({ response: transactions, certified }) => {
-			if (transactions.length === 0) {
-				signalEnd();
-				return;
+		onLoad: ({ response, certified }) => {
+			const transactions = response.map((transaction) => ({
+				data: mapIcTransaction({
+					transaction,
+					token,
+					identity
+				}),
+				certified
+			}));
+
+			if (certified) {
+				replaceWithCertifiedPage({ tokenId: token.id, queryTransactionIds, transactions });
+			} else if (transactions.length > 0) {
+				const storedIds = new Set(
+					(get(icTransactionsStore)?.[token.id] ?? []).map(({ data: { id } }) => id)
+				);
+
+				queryTransactionIds = transactions
+					.map(({ data: { id } }) => id)
+					.filter((id) => !storedIds.has(id));
+
+				icTransactionsStore.append({ tokenId: token.id, transactions });
 			}
 
-			icTransactionsStore.append({
-				tokenId: token.id,
-				transactions: transactions.map((transaction) => ({
-					data: mapIcTransaction({
-						transaction,
-						token,
-						identity
-					}),
-					certified
-				}))
-			});
+			if (transactions.length === 0) {
+				signalEnd();
+			}
 		}
 	});
+};
 
 interface Icrc7TransactionsPage {
 	transactions: IcTransactionUi[];

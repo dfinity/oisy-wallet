@@ -2726,7 +2726,7 @@ export interface TopUpCyclesLedgerRequest {
 	threshold: [] | [bigint];
 	/**
 	 * The most to send to the cycles ledger, as a percentage of the backend canister's cycles
-	 * above its frozen reserve.
+	 * above its frozen reserve plus a margin: 20% of the reserve, at least 5T.
 	 */
 	percentage: [] | [number];
 }
@@ -3064,7 +3064,7 @@ export interface _SERVICE {
 	 * Two rate limiters are applied in order:
 	 * 1. **Guard limiter** – a high-frequency limiter (10 calls/min) checked *before* any
 	 * inter-canister call to cheaply reject bursts that would drain cycles.
-	 * 2. **Business limiter** – the stricter per-caller limit (3 calls/hour) for normal usage.
+	 * 2. **Business limiter** – the stricter per-caller limit (2 calls/day) for normal usage.
 	 *
 	 * # Errors
 	 * Errors are enumerated by: `AllowSigningError`.
@@ -3482,6 +3482,9 @@ export interface _SERVICE {
 	 * Returns the caller's active-share count (drives the client-side "at cap"
 	 * gate). Mirrors `get_personal_notes_count`.
 	 *
+	 * Refuses update calls (see [`called_as_query`]): the app reads it as a query
+	 * only.
+	 *
 	 * # Errors
 	 * Errors are enumerated by `PersonalNoteShareError`.
 	 */
@@ -3489,12 +3492,18 @@ export interface _SERVICE {
 	/**
 	 * Returns all of the caller's (encrypted) personal notes, decrypted client-side.
 	 *
+	 * Refuses update calls (see [`called_as_query`]): the app reads it as a query
+	 * only.
+	 *
 	 * # Errors
 	 * Errors are enumerated by `PersonalNoteError`.
 	 */
 	get_personal_notes: ActorMethod<[], GetPersonalNotesResult>;
 	/**
 	 * Returns the caller's total note count (drives the client-side capacity gate).
+	 *
+	 * Refuses update calls (see [`called_as_query`]): the app reads it as a query
+	 * only.
 	 *
 	 * # Errors
 	 * Errors are enumerated by `PersonalNoteError`.
@@ -3604,6 +3613,8 @@ export interface _SERVICE {
 	 * # Returns
 	 * - `Ok(Vec<AgreementHistoryEntry>)` — the chronological audit trail.
 	 *
+	 * Refuses update calls (see [`called_as_query`]): nothing reads it certified.
+	 *
 	 * # Errors
 	 * - `Err(UserNotFound)` if no history exists and the user has no profile.
 	 */
@@ -3634,6 +3645,9 @@ export interface _SERVICE {
 	 * # Returns
 	 * - `Ok(true)` if a user profile exists for the caller.
 	 * - `Ok(false)` if no user profile exists for the caller.
+	 *
+	 * Refuses update calls (see [`called_as_query`]): nothing reads it certified.
+	 *
 	 * # Errors
 	 * Does not return any error
 	 */
