@@ -91,7 +91,13 @@ in the same PR — that's the
   `validate_allowed_external_content_source_url_total` in
   [`token/service.rs`](../../../src/backend/src/token/service.rs) enforces
   `MAX_EXTERNAL_CONTENT_SOURCE_URL_BYTES_PER_USER` and is passed as the
-  `check_list` argument of `add_to_user_token`.
+  `check_list` argument of `add_to_user_token`; `validate_contacts_bytes` in
+  [`shared::types::contact`](../../../src/shared/src/types/contact.rs)
+  enforces `MAX_CONTACTS_BYTES_PER_USER` in `create_contact` and
+  `update_contact`. Let a write that does not make the stored data larger
+  through, so that data stored above a new bound can still shrink, and trim
+  what is stored above it in timer batches after the upgrade
+  (`contacts::size_cleanup`).
 - **Keys must decode cheaply.** A `StableBTreeMap` decodes every key it
   compares, so a lookup decodes a few keys in every node on its path.
   Write a key's bytes by hand, as `StoredTokenId` and
@@ -108,8 +114,8 @@ Public update / query handlers should declare the right guard:
 
 | Caller class                                  | Guard                                | Defined in                        |
 | --------------------------------------------- | ------------------------------------ | --------------------------------- |
-| Anonymous OK                                  | _none_                               | —                                 |
-| Authenticated, profile may not yet exist      | `caller_is_not_anonymous`            | `src/backend/src/utils/guards.rs` |
+| Anonymous OK                                  | `argument_fits`                      | `src/backend/src/utils/guards.rs` |
+| Authenticated, profile may not yet exist      | `caller_is_not_anonymous`            | same                              |
 | Authenticated, must have a registered profile | `caller_is_registered_user`          | same                              |
 | Controller-only (admin)                       | `caller_is_controller`               | same                              |
 | Allowed-callers list (admin / monitoring)     | `caller_is_allowed`                  | same                              |
@@ -117,13 +123,24 @@ Public update / query handlers should declare the right guard:
 | Query that must not run as an update          | `called_as_query`                    | same                              |
 
 Anyone can call a `#[query]` as an update: it then runs on every node, the
-canister pays for it, and its heap writes are discarded. Give a public query
-whose work is heavy, or that relies on a heap cache, the `called_as_query`
-guard (as `http_request` has).
+canister pays for it, and its heap writes are discarded. Give every query that
+is never read certified the `called_as_query` guard and put it in
+`QUERY_ONLY_METHODS` (see Ingress inspection), as `get_personal_notes` and
+`http_request` are. A query the wallet reads certified is called as an update
+on purpose, so it cannot have the guard: bound its work per call instead
+(`get_contacts_page`).
 
 Apply with `#[update(guard = "caller_is_X")]` /
 `#[query(guard = "caller_is_X")]`. New guards live in
 `utils/guards.rs`.
+
+Every endpoint has a guard, and every guard starts with `argument_fits`
+(directly or through `caller_is_not_anonymous`). It refuses an argument above
+`MAX_INGRESS_ARG_BYTES` before the argument is decoded, for every caller:
+message inspection refuses such an argument only in ingress messages, and calls
+from other canisters skip it. The tests in
+[`lib.rs`](../../../src/backend/src/lib.rs) read the endpoint attributes and
+the guards and fail when an endpoint or a guard leaves the check out.
 
 ## Rate limits — a shared tier only behind the Internet Identity check
 
@@ -169,8 +186,9 @@ principals, and principals cost nothing to make, so:
   what several loaders need once per action: after a token save,
   `reloadAllCustomTokens` loads the custom token list once for every
   standard, and `LIST_CUSTOM_TOKENS_RATE_LIMITER` allows 120 calls a minute.
-  An endpoint whose interface has no error to return traps when its limiter
-  turns a call away; the refused call is not counted (`list_custom_tokens`).
+  An endpoint whose interface has no rate-limit error traps when its limiter
+  turns a call away, through `rate_limiter::check_rate_limit`; the refused
+  call is not counted (`list_custom_tokens`, the contact writes).
   A call such an endpoint turns down after the limiter counted it is answered
   with `ic_cdk::api::msg_reject` from a `manual_reply = true` endpoint: unlike
   a trap, a reject keeps the count, and the Candid signature stays as it is
@@ -184,20 +202,25 @@ runs before that at no cost to the canister. It refuses, by the rules in
 [`shared::ingress`](../../../src/shared/src/ingress.rs):
 
 - the anonymous principal, except on `ANONYMOUS_METHODS`, the endpoints
-  without a guard;
+  without a caller guard;
+- every message to `QUERY_ONLY_METHODS`, queries that are only read as
+  queries: inspection runs only for update calls. Each of them also has the
+  `called_as_query` guard, for the calls from other canisters, and a unit
+  test in `lib.rs` checks that it does;
 - an argument above `MAX_INGRESS_ARG_BYTES` (160 KiB), on any method.
 
-An endpoint without a guard goes into `ANONYMOUS_METHODS`. An endpoint whose
-valid requests can exceed the cap should take smaller requests (pages,
-batches): the frontend's `splitByBackendArgBytes` splits a batch until each
-call fits, so the largest valid item has to fit on its own, as the transaction
-and custom-token tests check. If an endpoint can't take smaller requests, raise
-the cap together with a test that encodes its largest valid request, as the
-contact test does.
+An endpoint whose only guard is `argument_fits` goes into `ANONYMOUS_METHODS`.
+An endpoint whose valid requests can exceed the cap should take smaller
+requests (pages, batches): the frontend's `splitByBackendArgBytes` splits a
+batch until each call fits, so the largest valid item has to fit on its own,
+as the transaction and custom-token tests check. If an endpoint can't take
+smaller requests, raise the cap together with a test that encodes its largest
+valid request, as the contact test does.
 
 Keep the guards: inspection runs on one node only and never for calls from
-other canisters. It doesn't check registration either, because that node may
-not yet have applied a user's sign-up.
+other canisters, so the guards check the argument size again
+([Guards on endpoints](#guards-on-endpoints)). Inspection doesn't check
+registration either, because that node may not have a user's sign-up yet.
 
 ## Endpoint shape
 
@@ -238,8 +261,8 @@ user data must stay below that at the caps, not only for typical data:
   from their own cap: `get_contact_images` takes at most
   `MAX_CONTACT_IMAGES_PER_CALL` (16) IDs of images up to 100 KiB, a bound
   enforced while the request decodes.
-- Leave the existing endpoint as it is for callers that already use it
-  (`get_contacts`).
+- Keep the endpoint that returns the whole list for query callers only:
+  `get_contacts` is in `QUERY_ONLY_METHODS`.
 
 ## Ledger transfers — carry a `created_at_time`
 
@@ -285,6 +308,13 @@ allowance already consumed by the spender and charges another approval fee.
 [`signer/service.rs`](../../../src/backend/src/signer/service.rs) uses `None`
 for replenishing signing allowances; do not generalise this to retries of a
 one-shot approval, which should preserve their transaction identity.
+
+`allow_signing` decides from a read made before an `.await` (allowance low →
+approve), so it lets one call per caller run that read and the approval at a
+time: it takes an `AllowSigningSlot` before the first read, and the slot's
+`Drop` frees it on every path. A second call of the same caller waits for the
+first by reading the allowance again, up to `MAX_ALLOW_SIGNING_WAITING_READS`
+times, and returns the allowance the first one set instead of approving again.
 
 ## Calls to a canister the caller names — short deadline, capped, small reply
 
@@ -339,6 +369,15 @@ call is `ledger_call_timeout_seconds`, and `LedgerPauses` keeps the pauses.
   canister**. Wiring is in
   [`signer/service.rs`](../../../src/backend/src/signer/service.rs)
   (`allow_signing`, `get_allowed_cycles`, top-up flow, allowance maths).
+- The signer is paid from the `SIGNER_PAYMENT_SUBACCOUNT` subaccount
+  ([`shared/src/types/signer.rs`](../../../src/shared/src/types/signer.rs)) of
+  the backend's cycles-ledger account: the top-up funds it, `allow_signing`
+  approves the signer from it, and the frontend's `SIGNER_PAYMENT_TYPE`
+  ([`signer.constants.ts`](../../../src/frontend/src/lib/canisters/signer.constants.ts))
+  names the same subaccount, so the three change together. Don't fund the
+  default account again: allowances granted from it before have no expiry, and
+  the top-up moves what it holds above 5T to the subaccount
+  (`move_default_account_balance`).
 - A user's signer public keys (and so their BTC / ETH / SOL addresses) are
   derived offline from the signer's root keys, which
   [`signer/service.rs`](../../../src/backend/src/signer/service.rs) fetches

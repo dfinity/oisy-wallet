@@ -72,7 +72,7 @@ export class Dip20WalletWorker extends AppWorker implements WalletWorker {
 		id: tokenId,
 		network: { id: networkId }
 	}: IcToken): Promise<Dip20WalletWorker> {
-		await syncWalletFromCache({ tokenId, networkId });
+		await syncWalletFromCache({ tokenId, networkId, ledgerCanisterId: canisterId });
 
 		const worker = await AppWorker.getInstance({ pooled: true, poolKey: canisterId });
 		return new Dip20WalletWorker(worker, tokenId, canisterId);

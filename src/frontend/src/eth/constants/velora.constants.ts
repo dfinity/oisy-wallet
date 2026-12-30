@@ -51,6 +51,10 @@ export const VELORA_DELTA_CAP_SURPLUS_FLAG = 0x200n;
 // `AugustusFees.FEE_PERCENT_IN_BASIS_POINTS_MASK`
 export const VELORA_AUGUSTUS_FEE_BPS_MASK = 0x3fffn;
 
+// Augustus (`AugustusFees`) and the Delta settlement (`FeeManagerLib.parsePartnerAndFee`) both pay a
+// partner fee to the address in the top 160 bits of `partnerAndFee`.
+export const VELORA_PARTNER_ADDRESS_SHIFT = 96n;
+
 // `AugustusFees` takes what a Market fill brings above the calldata's `quotedAmount` for Velora,
 // shares it with the partner on `IS_TAKE_SURPLUS_MASK` or `IS_REFERRAL_MASK`, and
 // `IS_CAP_SURPLUS_MASK` caps it at 1 % of `quotedAmount`.

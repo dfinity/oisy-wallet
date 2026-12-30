@@ -30,6 +30,7 @@
 		toCkErc20HelperContractAddress,
 		toCkEthHelperContractAddress
 	} from '$icp-eth/utils/cketh.utils';
+	import { isUncoveredCharge } from '$lib/canisters/signer.errors';
 	import InsufficientFundsForFee from '$lib/components/fee/InsufficientFundsForFee.svelte';
 	import SwapGaslessFee from '$lib/components/swap/SwapGaslessFee.svelte';
 	import SwapProgress from '$lib/components/swap/SwapProgress.svelte';
@@ -817,11 +818,12 @@
 				});
 			} else {
 				failedSwapError.set({
-					message:
-						riftSwapRefusedMessage({ err, i18n: $i18n }) ??
-						nearIntentsQuoteRejectedMessage(err) ??
-						mapEthereumErrorMsg(err) ??
-						$i18n.swap.error.failed_unexpectedly,
+					message: isUncoveredCharge(err)
+						? $i18n.core.error.usage_credits_insufficient
+						: (riftSwapRefusedMessage({ err, i18n: $i18n }) ??
+							nearIntentsQuoteRejectedMessage(err) ??
+							mapEthereumErrorMsg(err) ??
+							$i18n.swap.error.failed_unexpectedly),
 					variant: 'error'
 				});
 			}

@@ -71,6 +71,39 @@ describe('liquidium-lending.canister', () => {
 		});
 	});
 
+	describe('getProfileWallets', () => {
+		const wallets = [
+			{ chain: [{ Wallet: { ETH: null } }] as [{ Wallet: { ETH: null } }], address: account }
+		];
+
+		it('lists the wallets of the profile with a certified call by default', async () => {
+			certifiedService.get_profile_wallets.mockResolvedValue(wallets);
+
+			const { getProfileWallets } = await createLending();
+
+			await expect(getProfileWallets({ profileId: mockLiquidiumProfileId })).resolves.toEqual(
+				wallets
+			);
+
+			expect(certifiedService.get_profile_wallets).toHaveBeenCalledExactlyOnceWith(
+				mockLiquidiumProfileId
+			);
+			expect(service.get_profile_wallets).not.toHaveBeenCalled();
+		});
+
+		it('lists them with a query when certified is false', async () => {
+			service.get_profile_wallets.mockResolvedValue(wallets);
+
+			const { getProfileWallets } = await createLending();
+
+			await expect(
+				getProfileWallets({ profileId: mockLiquidiumProfileId, certified: false })
+			).resolves.toEqual(wallets);
+
+			expect(certifiedService.get_profile_wallets).not.toHaveBeenCalled();
+		});
+	});
+
 	describe('listPools', () => {
 		it('lists the pools with a certified call by default', async () => {
 			certifiedService.list_pools.mockResolvedValue(pools);
@@ -119,6 +152,45 @@ describe('liquidium-lending.canister', () => {
 			expect(funcOf({ annotations: ['query'], name: 'list_pools' }).annotations).toEqual(['query']);
 			expect(funcOf({ annotations: [], name: 'get_wallet_profile' }).annotations).toEqual([]);
 			expect(funcOf({ annotations: [], name: 'list_pools' }).annotations).toEqual([]);
+			expect(funcOf({ annotations: ['query'], name: 'get_profile_wallets' }).annotations).toEqual([
+				'query'
+			]);
+			expect(funcOf({ annotations: [], name: 'get_profile_wallets' }).annotations).toEqual([]);
+		});
+
+		// A wallet as the canister sends it, on a chain that may be newer than OISY's list.
+		const WireWallet = IDL.Record({
+			chain: IDL.Variant({
+				Wallet: IDL.Variant({
+					BTC: IDL.Null,
+					ETH: IDL.Null,
+					ICP: IDL.Null,
+					SOL: IDL.Null,
+					DOGE: IDL.Null
+				})
+			}),
+			address: IDL.Text
+		});
+
+		it('decodes the chain and address of each wallet, and no chain for one it does not list', () => {
+			const bytes = IDL.encode(
+				[IDL.Vec(WireWallet)],
+				[
+					[
+						{ chain: { Wallet: { ETH: null } }, address: account },
+						{ chain: { Wallet: { DOGE: null } }, address: 'D-address' }
+					]
+				]
+			);
+
+			expect(
+				IDL.decode(funcOf({ annotations: [], name: 'get_profile_wallets' }).retTypes, bytes)
+			).toEqual([
+				[
+					{ chain: [{ Wallet: { ETH: null } }], address: account },
+					{ chain: [], address: 'D-address' }
+				]
+			]);
 		});
 
 		// A pool as the canister sends it: more fields than OISY reads, and an asset that may be newer

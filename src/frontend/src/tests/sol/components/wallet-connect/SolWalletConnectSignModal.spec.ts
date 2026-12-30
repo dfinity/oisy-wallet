@@ -704,6 +704,72 @@ describe('SolWalletConnectSignModal', () => {
 		});
 	});
 
+	describe('a message with a durable nonce', () => {
+		const decoded = {
+			amount: 1n,
+			requiredSignatures: 1,
+			durableNonce: true,
+			parties: { sources: [], destinations: [], partial: false }
+		};
+
+		it('should hold approval until the user confirms it, and say so when signing', async () => {
+			vi.mocked(sign).mockClear();
+			vi.mocked(sign).mockResolvedValueOnce({ success: false });
+			vi.mocked(decode).mockResolvedValueOnce(decoded);
+
+			const { getByRole, getByText } = render(SolWalletConnectSignModal, {
+				props: props(SESSION_REQUEST_SOL_SIGN_TRANSACTION)
+			});
+
+			await waitFor(() => {
+				expect(getByText(en.wallet_connect.text.durable_nonce)).toBeInTheDocument();
+			});
+
+			const button = getByRole('button', { name: en.core.text.approve });
+
+			expect(button).toBeDisabled();
+
+			await fireEvent.click(getByText(en.wallet_connect.text.durable_nonce_acknowledge));
+
+			expect(button).toBeEnabled();
+
+			await fireEvent.click(button);
+
+			await waitFor(() => {
+				expect(sign).toHaveBeenCalledOnce();
+			});
+
+			expect(vi.mocked(sign).mock.calls[0][0]).toEqual(
+				expect.objectContaining({ durableNonceAcknowledged: true })
+			);
+		});
+
+		// OISY does not sign such a message it is asked to send, so there is nothing to confirm.
+		it('should ask nothing about a request to sign and send it', async () => {
+			vi.mocked(decode).mockResolvedValueOnce(decoded);
+
+			const { getByRole, queryByText } = render(SolWalletConnectSignModal, {
+				props: props(SESSION_REQUEST_SOL_SIGN_AND_SEND_TRANSACTION)
+			});
+
+			await waitFor(() => {
+				expect(getByRole('button', { name: en.core.text.approve })).toBeEnabled();
+			});
+
+			expect(queryByText(en.wallet_connect.text.durable_nonce)).not.toBeInTheDocument();
+		});
+
+		it('should call a message with a recent blockhash confirmed', async () => {
+			const args = await approve({
+				amount: 1n,
+				requiredSignatures: 1,
+				parties: { sources: [], destinations: [], partial: true }
+			});
+
+			expect(args).toEqual(expect.objectContaining({ durableNonceAcknowledged: true }));
+		});
+	});
+
 	describe('the programs the run calls that OISY cannot read', () => {
 		const decoded = (unreadPrograms: { address: string; name?: string }[]) => ({
 			amount: 1n,

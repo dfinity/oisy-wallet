@@ -106,10 +106,19 @@
 		"warning": {
 			"do_not_close": "لا تغلق هذه النافذة حتى تكتمل المعاملة",
 			"standalone_mode": "",
-			"video_not_supported": ""
+			"video_not_supported": "",
+			"oisy_allowance_used_up_title": "",
+			"oisy_allowance_used_up": "",
+			"oisy_allowance_used_up_own_cycles": "",
+			"oisy_allowance_used_up_short": "",
+			"oisy_allowance_used_up_own_cycles_short": "",
+			"oisy_allowance_tools_link": "",
+			"oisy_allowance_tools_link_urgent": "",
+			"oisy_allowance_exceeded": ""
 		},
 		"error": {
-			"copy_failed": ""
+			"copy_failed": "",
+			"usage_credits_insufficient": ""
 		}
 	},
 	"progress": {
@@ -858,7 +867,6 @@
 			"icrc7_custom_tokens": "",
 			"custom_tokens": "",
 			"loading_wallet_timeout": "تتطلب محفظتك بعض البيانات الأولية التي لم يتم تحميلها بعد. يرجى المحاولة مرة أخرى.",
-			"allow_signing": "حدثت مشكلة أثناء إعداد محفظتك للتوقيع. تم تسجيل خروجك. إذا استمرت المشكلة، يرجى الاتصال بالدعم.",
 			"waiting_for_allowed_cycles_aborted": "",
 			"btc_wallet_error": "خطأ أثناء تحميل معلومات محفظة BTC.",
 			"sol_wallet_error": "خطأ أثناء تحميل معلومات محفظة SOL.",
@@ -994,6 +1002,29 @@
 		"text": {
 			"title": "",
 			"top_up_canister": ""
+		}
+	},
+	"usage_credits": {
+		"text": {
+			"title": "",
+			"description": "",
+			"own_credits": "",
+			"balance": "",
+			"add_more": "",
+			"get_cycles": "",
+			"add_title": "",
+			"add_description": "",
+			"own_credits_after": "",
+			"added": "",
+			"free_signatures": "",
+			"signatures_one": "",
+			"signatures_other": "",
+			"new_limit": "",
+			"set": ""
+		},
+		"error": {
+			"load": "",
+			"add": ""
 		}
 	},
 	"shortcuts": {
@@ -1231,7 +1262,6 @@
 			"ethereum_transaction_unconfirmed": "",
 			"btc_transaction_unconfirmed": "",
 			"btc_send_rate_limited": "",
-			"btc_signing_allowance_spent": "",
 			"btc_transaction_never_landed": "",
 			"solana_transaction_expired": "لم تتم معالجة معاملتك بواسطة شبكة Solana وانتهت صلاحيتها، على الأرجح لأن رسوم الأولوية المقدمة لم تكن كافية. لقد قمنا بتحديثها إلى أحدث مبلغ موصى به، لذا يرجى المحاولة مرة أخرى.",
 			"solana_confirmation_failed": "لم نتلق تأكيدًا للمعاملة التي أنشأتها للتو. يرجى الانتظار بضع ثوانٍ ثم التحقق من قائمة معاملات التوكن الخاصة بك إذا تم إنشاء معاملتك بشكل صحيح.",
@@ -1553,6 +1583,8 @@
 			"lifi_route_via_estimated_time": "",
 			"rift_route_via": "",
 			"rift_estimate_warning": "",
+			"no_slippage_protection": "",
+			"no_slippage_protection_select_other": "",
 			"near_intents_tos": "",
 			"onesec_transfer_fee": "",
 			"onesec_protocol_fee": "",
@@ -1720,6 +1752,10 @@
 			"missing_index_canister_id_button": "تعيين حاوية الفهرس"
 		},
 		"balance": {
+			"info": {
+				"unverified_title": "",
+				"unverified_description": ""
+			},
 			"error": {
 				"not_applicable": "غير منطبق"
 			}
@@ -2017,6 +2053,8 @@
 			"unread_programs_one": "",
 			"unread_programs_other": "",
 			"unread_programs_acknowledge": "",
+			"durable_nonce": "",
+			"durable_nonce_acknowledge": "",
 			"cannot_be_shown": "",
 			"close_pays_others": "",
 			"fee_paid_by_others": "",
@@ -2047,8 +2085,11 @@
 			"dapp_gas_limit": "",
 			"high_gas_limit": "",
 			"invalid_typed_data": "",
+			"invalid_sign_message": "",
 			"unreviewable_typed_data": "",
 			"unreviewable_typed_data_witness": "",
+			"liquidium_message": "",
+			"liquidium_message_acknowledge": "",
 			"unsigned_typed_data_keys": "",
 			"tab_summary": "",
 			"tab_raw_data": "",
@@ -2104,6 +2145,8 @@
 			"psbt_outputs": "",
 			"psbt_total_signed_inputs": "",
 			"psbt_unknown_address": "",
+			"psbt_output_data": "",
+			"psbt_output_data_hex": "",
 			"psbt_unknown_value": "",
 			"psbt_fee_unknown": "",
 			"psbt_signed_by_wallet": "",
@@ -2163,6 +2206,7 @@
 			"btc_psbt_input_not_owned": "",
 			"btc_psbt_input_ambiguous": "",
 			"btc_psbt_input_unverified": "",
+			"btc_psbt_output_undescribed": "",
 			"from_address_not_wallet": "عنوان المرسل المطلوب للمعاملة ليس عنوان هذه المحفظة.",
 			"unknown_destination": "عنوان الوجهة غير معروف.",
 			"cketh_deposit_refused": "",
@@ -2176,7 +2220,10 @@
 			"unreviewed_without_simulation": "",
 			"unreviewed_not_described_by_simulation": "",
 			"unread_programs_unconfirmed": "",
+			"durable_nonce_unconfirmed": "",
 			"unexplained_request_unconfirmed": "",
+			"invalid_sign_message": "",
+			"liquidium_message_unconfirmed": "",
 			"sol_transaction_as_message": "",
 			"request_not_defined": "خطأ غير متوقع: الطلب غير معرف وبالتالي لا يمكن معالجته.",
 			"unexpected_processing_request": "خطأ غير متوقع أثناء معالجة الطلب باستخدام WalletConnect."
@@ -2970,6 +3017,7 @@
 			"action_withdraw": "",
 			"transaction_failed": "",
 			"destination_not_confirmed": "",
+			"profile_with_other_wallets": "",
 			"select_supply_token": "",
 			"select_borrow_token": "",
 			"select_withdraw_token": "",
@@ -3080,16 +3128,12 @@
 			"vault_description": "",
 			"stake": "",
 			"stake_now": "",
-			"stake_amount": "",
-			"not_enough_to_stake": "",
 			"estimated_received": "",
 			"estimated_yearly_yield": "",
 			"unstake": "",
 			"unstake_now": "",
 			"unstaking": "",
 			"unstake_token": "",
-			"enable_token_text": "",
-			"enable_token_button": "",
 			"review": "",
 			"executing_transaction": "",
 			"unsupported_token_staking": "",
@@ -3107,28 +3151,8 @@
 			"max_apy_label": "",
 			"stake_review_subtitle": "",
 			"unstake_review_subtitle": "",
-			"delayed_dissolve": "",
-			"immediate_dissolve": "",
-			"included_token_fee": "",
-			"included_dissolve_fee": "",
-			"delayed_dissolve_terms": "",
-			"delayed_dissolve_info": "",
-			"immediate_dissolve_terms": "",
-			"amount_to_receive": "",
-			"unclaimed_rewards": "",
-			"unlock_requests": "",
-			"unlocking_in": "",
-			"unlocked": "",
-			"withdraw": "",
-			"withdraw_successful": "",
-			"claim_reward": "",
-			"claim_rewards": "",
-			"claim_reward_short": "",
-			"claim_now": "",
-			"claiming": "",
 			"get_tokens_with_amount": "",
 			"get_asset_tokens": "",
-			"reward_claimed": "",
 			"staked": "",
 			"unstaked": "",
 			"title_empty_1": "",
@@ -3140,10 +3164,8 @@
 			"recent_history": ""
 		},
 		"error": {
-			"unexpected_error_on_withdraw": "",
 			"unexpected_error_on_unstake": "",
-			"unexpected_error_on_stake": "",
-			"dissolvement_limit_reached": ""
+			"unexpected_error_on_stake": ""
 		},
 		"info": {
 			"harvest_autopilot": {

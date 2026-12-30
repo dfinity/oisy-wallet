@@ -11,8 +11,7 @@ import * as approveServicesModule from '$eth/services/approve.services';
 import * as erc20ServicesModule from '$eth/services/erc20.services';
 import {
 	depositErc4626,
-	loadCustomErc4626Tokens,
-	loadErc4626Tokens,
+	loadDefaultErc4626Tokens,
 	processCustomTokens,
 	redeemErc4626,
 	toggleErc4626Token,
@@ -226,14 +225,13 @@ describe('erc4626.services', () => {
 			} as unknown as InfuraErc4626Provider);
 		});
 
-		describe('loadErc4626Tokens', () => {
+		describe('loadDefaultErc4626Tokens', () => {
 			beforeEach(() => {
 				erc4626DefaultTokensStore.reset();
-				erc4626CustomTokensStore.resetAll();
 			});
 
-			it('should save the default tokens in the store', async () => {
-				await loadErc4626Tokens({ identity: mockIdentity });
+			it('should save the default tokens in the store', () => {
+				loadDefaultErc4626Tokens();
 
 				const tokens = get(erc4626DefaultTokensStore);
 
@@ -241,61 +239,31 @@ describe('erc4626.services', () => {
 					expect(tokens).toContainEqual(token);
 				});
 			});
+		});
 
-			it('should save the custom tokens in the store', async () => {
-				await loadErc4626Tokens({ identity: mockIdentity });
+		describe('processCustomTokens token mapping', () => {
+			const processTokens = (tokens: CustomToken[] = mockCustomTokensErc4626): Promise<void> =>
+				processCustomTokens({
+					identity: mockIdentity,
+					certified: true,
+					reuseQueryResponse: false,
+					tokens
+				});
 
-				const tokens = get(erc4626CustomTokensStore);
-
-				const expected = expectedCustomTokens.map((token, index) => ({
-					...token,
-					data: {
-						...token.data,
-						id: (tokens ?? [])[index].data.id
-					}
-				}));
-
-				expect(tokens).toStrictEqual(expected);
+			beforeEach(() => {
+				erc4626CustomTokensStore.resetAll();
 			});
 
 			it('should not throw error if metadata throws', async () => {
 				vi.mocked(mockMetadataFn).mockRejectedValue(new Error('Error loading metadata'));
 
-				await expect(loadErc4626Tokens({ identity: mockIdentity })).resolves.not.toThrow();
-			});
-
-			it('should not throw error if list custom tokens throws', async () => {
-				vi.mocked(listCustomTokens).mockRejectedValue(new Error('Error loading custom tokens'));
-
-				await expect(loadErc4626Tokens({ identity: mockIdentity })).resolves.not.toThrow();
-			});
-		});
-
-		describe('loadCustomErc4626Tokens', () => {
-			beforeEach(() => {
-				erc4626CustomTokensStore.resetAll();
-			});
-
-			it('should load custom ERC4626 tokens', async () => {
-				await loadCustomErc4626Tokens({ identity: mockIdentity });
-
-				// query + update
-				expect(listCustomTokens).toHaveBeenCalledTimes(2);
-				expect(listCustomTokens).toHaveBeenNthCalledWith(1, {
-					identity: mockIdentity,
-					nullishIdentityErrorMessage: en.auth.error.no_internet_identity
-				});
-				expect(listCustomTokens).toHaveBeenNthCalledWith(2, {
-					identity: mockIdentity,
-					nullishIdentityErrorMessage: en.auth.error.no_internet_identity
-				});
+				await expect(processTokens()).resolves.not.toThrow();
 			});
 
 			it('should query metadata for the tokens that are not in the default list', async () => {
-				await loadCustomErc4626Tokens({ identity: mockIdentity });
+				await processTokens();
 
-				// query + update
-				expect(mockMetadataFn).toHaveBeenCalledTimes(mockCustomTokensErc4626.length * 2);
+				expect(mockMetadataFn).toHaveBeenCalledTimes(mockCustomTokensErc4626.length);
 			});
 
 			it('should not query metadata for the tokens that are in the default list', async () => {
@@ -315,23 +283,17 @@ describe('erc4626.services', () => {
 					allowed_external_content_source_urls: toNullable()
 				};
 
-				vi.mocked(listCustomTokens).mockResolvedValue([
-					...mockCustomTokensErc4626,
-					additionalCustomToken
-				]);
-
-				await loadCustomErc4626Tokens({ identity: mockIdentity });
+				await processTokens([...mockCustomTokensErc4626, additionalCustomToken]);
 
 				expect(mockMetadataFn).not.toHaveBeenCalledWith({
 					address: defaultToken.address
 				});
 
-				// query + update (only for non-default tokens)
-				expect(mockMetadataFn).toHaveBeenCalledTimes(mockCustomTokensErc4626.length * 2);
+				expect(mockMetadataFn).toHaveBeenCalledTimes(mockCustomTokensErc4626.length);
 			});
 
 			it('should save custom ERC4626 tokens to store', async () => {
-				await loadCustomErc4626Tokens({ identity: mockIdentity });
+				await processTokens();
 
 				const tokens = get(erc4626CustomTokensStore);
 
@@ -363,12 +325,7 @@ describe('erc4626.services', () => {
 					allowed_external_content_source_urls: toNullable()
 				};
 
-				vi.mocked(listCustomTokens).mockResolvedValue([
-					...mockCustomTokensErc4626,
-					additionalCustomToken
-				]);
-
-				await loadCustomErc4626Tokens({ identity: mockIdentity });
+				await processTokens([...mockCustomTokensErc4626, additionalCustomToken]);
 
 				const tokens = get(erc4626CustomTokensStore);
 
@@ -393,29 +350,24 @@ describe('erc4626.services', () => {
 				expect(tokens).toEqual(expected);
 			});
 
-			it('should reset token store on error', async () => {
-				vi.mocked(listCustomTokens).mockRejectedValue(new Error('Error loading custom tokens'));
-
-				await loadCustomErc4626Tokens({ identity: mockIdentity });
-
-				expect(get(erc4626CustomTokensStore)).toBeNull();
-			});
-
-			it('should display the toast on error', async () => {
+			it('should display the toast if loading the tokens fails', async () => {
 				const mockError = new Error('Error loading custom tokens');
-				vi.mocked(listCustomTokens).mockRejectedValue(mockError);
+				vi.mocked(listCustomTokens).mockRejectedValueOnce(mockError);
 
-				await loadCustomErc4626Tokens({ identity: mockIdentity });
+				await processCustomTokens({
+					identity: mockIdentity,
+					certified: true,
+					reuseQueryResponse: false
+				});
 
-				expect(toastsError).toHaveBeenCalledOnce();
-				expect(toastsError).toHaveBeenNthCalledWith(1, {
+				expect(toastsError).toHaveBeenCalledExactlyOnceWith({
 					msg: { text: en.init.error.erc4626_custom_tokens },
 					err: mockError
 				});
 			});
 
 			it('should load asset address and asset decimals for custom tokens', async () => {
-				await loadCustomErc4626Tokens({ identity: mockIdentity });
+				await processTokens();
 
 				const tokens = get(erc4626CustomTokensStore);
 
@@ -432,21 +384,7 @@ describe('erc4626.services', () => {
 			it('should not throw if getAssetAddress fails', async () => {
 				mockGetAssetAddress.mockRejectedValue(new Error('Error fetching asset'));
 
-				await expect(loadCustomErc4626Tokens({ identity: mockIdentity })).resolves.not.toThrow();
-			});
-
-			it('should cache the custom tokens in IDB on update call', async () => {
-				const idbKeyval = await import('idb-keyval');
-
-				await loadCustomErc4626Tokens({ identity: mockIdentity });
-
-				expect(idbKeyval.set).toHaveBeenCalledOnce();
-				expect(idbKeyval.set).toHaveBeenNthCalledWith(
-					1,
-					mockIdentity.getPrincipal().toText(),
-					mockCustomTokensErc4626,
-					expect.any(Object)
-				);
+				await expect(processTokens()).resolves.not.toThrow();
 			});
 		});
 

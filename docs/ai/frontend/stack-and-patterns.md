@@ -64,7 +64,10 @@ Do not invent a second key next to one that already exists.
   [`$icp/stores/certified-icrc.store.ts`](../../../src/frontend/src/icp/stores/certified-icrc.store.ts)).
   It therefore survives a store reload, and is re-created only on a full reset
   — `resetAll()` after a failed certified update, or the page reload on
-  sign-out.
+  sign-out — or when an IC token's Index canister changed between two loads.
+  `custom-tokens.store.ts` then gives that token a new ID, so its worker
+  restarts on the new Index canister and the transactions loaded from the old
+  one stay under an ID no token has.
 - The main-thread ICRC loader supplies the ID from `IC_BUILTIN_TOKENS`, matched
   by ledger canister ID, when mapping built-in metadata. `mapIcrcToken` accepts
   that ID without importing the catalog into worker-shared utilities.

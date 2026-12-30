@@ -21,8 +21,9 @@ that Rift has a route for.
 Rift has **no slippage concept**. Its quotes are estimates. It executes at whatever price it
 finds once the deposit arrives, with no minimum receive amount and no revert. v1 integrates Rift
 "as usual" with an **interim** treatment of that difference (see [Presentation](#presentation-interim)).
-A **separate, later spec** redesigns the Swap form for no-slippage offers. Rift reaches production
-only after that redesign ships (see [Flag and env](#flag-and-env)).
+A **separate, later spec** may redesign the Swap form for no-slippage offers. Rift does not wait
+for it: it is on in every environment since 2026-12-21, after the form's slippage warning (see
+[Flag and env](#flag-and-env)).
 
 Every Rift swap is tracked by **Active User Transactions** (AUT). Its row is created **before**
 the deposit is broadcast, so no Rift deposit ever goes out untracked. The modal closes once the
@@ -165,9 +166,10 @@ NEAR_INTENTS_BTC_SWAP_ENABLED`.
 New `src/frontend/src/env/rest/rift.env.ts`:
 
 - `RIFT_SWAP_ENABLED`: `false` until the first PR that can execute a Rift swap (PR 4), then
-  `LOCAL || STAGING`. It stays there through v1. The production flip is its own one-line PR,
-  gated on **all** of: the no-slippage form redesign shipped, a production API key in place, and
-  CORS confirmed from OISY's production origin.
+  `LOCAL || STAGING` through v1, then `true` (2026-12-21): on in every environment, after the
+  form's slippage warning. The flip was first gated on the no-slippage form redesign, a production
+  API key and CORS confirmed from OISY's production origin. CORS allows every origin. The flip does
+  not wait for a key: a build without one calls Rift keyless, paced to one request per second.
 - The flag gates **new** quotes and orders only. Rift rows that already exist are polled, refreshed
   and shown whatever its value, as LI.FI's are: turning it off while a deposit settles must not
   strand the row or skip its balance refresh.
@@ -178,7 +180,10 @@ New `src/frontend/src/env/rest/rift.env.ts`:
 - `RIFT_API_URL = 'https://api.rift.trade'`.
 - `RIFT_API_KEY: string | undefined = import.meta.env.VITE_RIFT_API_KEY`: one key per environment,
   shipped in the bundle as LI.FI's is. Request an origin restriction from Rift if it offers one.
-  Unset means keyless, so local development works without a key.
+  Unset means keyless, so local development works without a key. The deploy workflows pass it from
+  optional secrets (#14995): `VITE_RIFT_API_KEY_STAGING` to staging, test and audit builds,
+  `VITE_RIFT_API_KEY_BETA` to beta. No workflow here builds production, so its key is set outside
+  them.
 - `RIFT_INTEGRATOR_ID = 'oisy'`: sent on every quote for attribution.
 - `RIFT_EVM_NATIVE_ASSETS`: Rift's name for the native coin of each EVM network it is asked
   about: `eth` on Ethereum, Arbitrum, Base and Robinhood Chain, and `pol` on Polygon. Its keys are
@@ -294,8 +299,7 @@ Until the no-slippage redesign:
 
 - `swapProvidersDetails[SwapProvider.RIFT]` (`lib/constants/swap.constants.ts`): unconditional,
   because a tracked row can outlive the flag. `name: 'Rift'`, `website: 'https://rift.trade'`, logo
-  `static/images/dapps/rift-logo.svg` (a placeholder, as LI.FI's was; the official logo replaces the
-  file later).
+  `static/images/dapps/rift-logo.webp` (decision 15).
 - `SwapDetailsRift.svelte` in the provider sheet (`SwapProviderDetails.svelte`):
   - the estimated receive amount, labelled as an estimate (`swap.text.you_receive_estimate`);
   - the route, as the venues of `route[]` in order, under `swap.text.rift_route_via`. Rift's own
@@ -306,6 +310,18 @@ Until the no-slippage redesign:
   - the disclosure below, in a `MessageBox`.
 - The form's fee row (`SwapBtcFees.svelte`) shows the Bitcoin network fee of the deposit for a Rift
   offer, as for NEAR Intents. The deposit is a plain transfer, which the UTXO fee loader prices.
+- `SwapRiftSlippageWarning.svelte` on the form (decision 16), in `SwapProviderCell` right below the
+  provider, above the separator and the fees: a warning `MessageBox` shown while the selected offer
+  is Rift's. Rift is the only provider without slippage protection, so its text depends on whether
+  any other provider has an offer:
+  - Rift's is the only offer: "Rift does not provide slippage protection and can't guarantee a
+    minimum." (`swap.text.no_slippage_protection`);
+  - another provider has an offer too: the same, then "Select a different provider to keep slippage
+    protection." (`swap.text.no_slippage_protection_select_other`).
+
+  Both name the provider through `$provider`, from `swapProvidersDetails`. Review keeps its own
+  warning below.
+
 - `SwapRiftEstimateWarning.svelte` on Review: a `MessageBox` (pattern: `SwapLifiBtcRelayWarning`)
   shown while the selected offer is Rift's. Its copy says that Rift guarantees no minimum, swaps at
   the best price it finds once the deposit arrives, may deliver more or less than shown, and that the
@@ -589,6 +605,8 @@ New keys in `en.json`, the other locales and `i18n.d.ts`. The i18n types are gen
   `swap.error.rift_order_refused`, `swap.error.rift_order_unverified`,
   `swap.error.rift_deposit_expired`, `swap.error.rift_order_frozen`,
   `swap.error.rift_order_in_flight`.
+- **Form slippage warning** (2026-12-21): `swap.text.no_slippage_protection`,
+  `swap.text.no_slippage_protection_select_other`.
 
 PR 6 and EVM → EVM add no key. A refund reuses `swap.error.swap_refunded`; a reverted or replaced EVM deposit
 reuses `swap.error.failed_unexpectedly` and `swap.error.swap_replaced_or_dropped`. Copy follows
@@ -618,9 +636,11 @@ Each PR is atomic and updates `docs/ai/PRODUCT.md` when it changes behaviour.
 7. **EVM → EVM** (2026-12-17): EVM destinations on the `evmSwapProviders` entry, the payout to the
    user's ETH address, and the destination token enabled after the deposit. The backend variant and
    the poller already take any pair.
+8. **Form slippage warning** (2026-12-21): `SwapRiftSlippageWarning` in `SwapProviderCell`, right
+   below the provider and above the separator and the fees, and its two [i18n keys](#i18n).
+9. **Every environment** (2026-12-21): `RIFT_SWAP_ENABLED` becomes `true`, after PR 8.
 
-After v1, in their own specs and PRs: the no-slippage form redesign, then the one-line production
-flip, gated as in [Flag and env](#flag-and-env).
+After v1, in its own spec and PRs: the no-slippage form redesign.
 
 ## Acceptance criteria
 
@@ -632,7 +652,10 @@ flip, gated as in [Flag and env](#flag-and-env).
    across two. No Rift offer appears for Solana, BSC, ICP or XRP, or from a token to itself.
 3. A Rift offer has no `receiveOutMinimum`, and changing the max slippage does not change it.
 4. The provider sheet labels the amount as an estimate and shows no minimum. Review shows the Rift
-   estimate warning while Rift is the selected offer, and only then.
+   estimate warning while Rift is the selected offer, and only then. So does the form, right below
+   the provider and above the separator and the fees, with its slippage warning: the short text when
+   Rift's is the only offer, and the one pointing to a different provider when another provider has
+   an offer too.
 5. A quote whose `from` / `to` / `amount_in` differ from the request, or that carries an integrator
    fee, is never shown.
 6. At Swap, an expired quote, a refused order, or an order that fails any binding check stops with
@@ -663,8 +686,8 @@ flip, gated as in [Flag and env](#flag-and-env).
 
 - **No slippage protection.** A Rift swap can deliver much less than estimated. This is especially
   true for long-tail ERC-20s (any enabled ERC-20 is quoted, by decision) and for BTC sources, whose
-  execution starts only after confirmations. The interim mitigation is disclosure. Production waits
-  for the form redesign.
+  execution starts only after confirmations. The mitigation is disclosure: on the form, in the
+  provider sheet and in the review.
 - **The deposit address is unverifiable.** A forged or wrong `POST /order` response could name any
   address. The binding checks cover every echoed field, but not the address itself.
 - **Trust in Rift's TEE deployment**, with no third-party audit. An admin key can trigger refunds
@@ -677,7 +700,8 @@ flip, gated as in [Flag and env](#flag-and-env).
   minimum. On 2026-12-17 Rift's estimate was 0.07–0.45% above LI.FI's on 6 of the 7 pairs both
   quoted, less than the live BTC orders delivered under their estimates (0.8% and 2.1%). Ranked by
   `receiveAmount`, Rift's offer comes first on most EVM pairs with nothing guaranteed; how such
-  offers rank is the redesign spec's, before production.
+  offers rank is the redesign spec's. Until then, the form's slippage warning points to the other
+  providers.
 - **No testnet.** Every test is a mainnet swap with small amounts on a staging deploy.
 - **`frozen` is final on the row** while Rift may still resolve it later.
 
@@ -691,8 +715,8 @@ flip, gated as in [Flag and env](#flag-and-env).
 ## Open questions (facts to confirm)
 
 1. **CORS.** Resolved (2026-11-26): every origin is allowed (see
-   [Background — Rift](#background--rift)). The browser check on staging still confirms it before
-   the production flip.
+   [Background — Rift](#background--rift)). Live swaps from staging deploys confirmed it in the
+   browser.
 2. **Native asset ids.** Resolved (2026-11-26): pinned from live quotes (see
    [Background — Rift](#background--rift)).
 3. **Signed orders or TEE attestation.** Can Rift sign the order, or attest the `deposit_address`,
@@ -716,9 +740,8 @@ flip, gated as in [Flag and env](#flag-and-env).
 
 - **Copy** for `swap.text.rift_estimate_warning` and the stored error reasons. Product and legal
   wording; the intent is fixed above.
-- **Logo**: the official asset from Rift, replacing the placeholder.
 
-## Decisions (2026-11-25, 2026-11-26, 2026-12-11, 2026-12-17)
+## Decisions (2026-11-25, 2026-11-26, 2026-12-11, 2026-12-17, 2026-12-18, 2026-12-21)
 
 1. **Scope:** BTC ↔ EVM in v1, one PR per direction; EVM ↔ EVM later (see 14).
 2. **Midway stop:** design for Rift's documented model (`delivered` in the destination token,
@@ -733,11 +756,13 @@ flip, gated as in [Flag and env](#flag-and-env).
 6. **End states:** `frozen` → `Failed` with a stored "contact Rift support" reason; `underfunded`
    stays `Executing`.
 7. **Fee:** no OISY integrator fee; `integrator_id` only.
-8. **API key:** a per-environment `VITE_RIFT_API_KEY` in the bundle with a keyless fallback; the
-   production flip is gated on the key and CORS.
+8. **API key:** a per-environment `VITE_RIFT_API_KEY` in the bundle with a keyless fallback,
+   passed by the deploy workflows from optional secrets (#14995). The production flip does not
+   wait for a key (2026-12-21).
 9. **Terms gate:** none (LI.FI precedent).
 10. **Tokens:** any enabled ERC-20 on the five Rift networks, by contract address.
-11. **Production timing:** after the no-slippage form redesign (`LOCAL || STAGING` through v1).
+11. **Production timing:** `LOCAL || STAGING` through v1, then every environment (2026-12-21),
+    after the form's slippage warning rather than the full no-slippage redesign.
 12. **Stalled tabs** (2026-11-26): the frontend re-reads the order right before broadcasting,
     rather than the backend keeping tombstones of used order ids.
 13. **BTC deposits through the Chain Fusion Signer** (2026-12-11): the backend's BTC send path is
@@ -746,6 +771,14 @@ flip, gated as in [Flag and env](#flag-and-env).
 14. **EVM ↔ EVM** (2026-12-17): in one PR, once both BTC directions had run live on staging. Rift
     quoted all 8 pairs tried, on one network and across two, including Polygon POL → Base USDC, a
     pair LI.FI had no route for.
+15. **Logo** (2026-12-18): `rift-logo.webp`, the glowing logo from Rift's brand kit
+    (rift.trade/brand-kit) on a round black background, 256 px, replacing the placeholder SVG. The
+    glowing variant keeps the mark legible at 22–42 px. A partner's mark is never edited.
+16. **Form slippage warning** (2026-12-21): a provider with slippage protection is a safe one, and
+    Rift is the only provider without it. While Rift's offer is selected, the form warns right below
+    the provider, above the separator and the fees: with the short text when Rift's is the only
+    offer, and when other providers have offers too, with one that also asks the user to select a
+    different provider to keep slippage protection. Both are warnings.
 
 ## References
 

@@ -1054,6 +1054,35 @@ describe('sol-simulation.utils', () => {
 			).toEqual([mockSolAddress3]);
 		});
 
+		// An order placed in an order book trades the balance the user deposited there, and moves no
+		// token, so the lamports its program moves inside the instruction are all the run shows of it.
+		describe('with the Manifest order book', () => {
+			const MANIFEST = 'MNFSTqtC93rEfYHB6hF82sKdZpUDFWkViLByLd1k1Ms';
+
+			it('should name it when the message calls it itself', () => {
+				expect(
+					findSolUnreadPrograms({
+						instructions: message([COMPUTE_BUDGET_PROGRAM_ADDRESS, MANIFEST]),
+						innerInstructions: run([{ index: 1, instructions: [parsed(SYSTEM_PROGRAM_ADDRESS)] }])
+					})
+				).toEqual([MANIFEST]);
+			});
+
+			it('should name it when a router calls it', () => {
+				expect(
+					findSolUnreadPrograms({
+						instructions: message([JUPITER]),
+						innerInstructions: run([
+							{
+								index: 0,
+								instructions: [raw(MANIFEST), parsed(TOKEN_PROGRAM_ADDRESS)]
+							}
+						])
+					})
+				).toEqual([MANIFEST]);
+			});
+		});
+
 		it('should name a program the message calls before the programs it calls itself', () => {
 			expect(
 				findSolUnreadPrograms({

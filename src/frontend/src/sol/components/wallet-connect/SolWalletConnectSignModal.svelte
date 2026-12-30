@@ -110,6 +110,13 @@
 	// with every request: a confirmation given for one set of programs says nothing about another.
 	let unreadProgramsAcknowledged = $state(false);
 	let callsUnreadPrograms = $derived((unreadPrograms ?? []).length > 0);
+	// Whether the message's lifetime is a durable nonce. Only a request to sign it without sending
+	// asks about it: OISY does not sign one it is asked to send.
+	let durableNonce = $state<boolean | undefined>();
+	// Whether the user confirmed on the review that such a message can be sent at any time once
+	// signed. Cleared with every request, as the confirmation above.
+	let durableNonceAcknowledged = $state(false);
+	let asksDurableNonce = $derived(!signWithSending && (durableNonce ?? false));
 	// What the chain charged a token account to exist when the review was computed. Signing holds the
 	// message's account creations to it, so what the review allowed is what gets signed.
 	let rentExemptMinimum = $state<bigint | undefined>();
@@ -202,6 +209,7 @@
 				messageSummary,
 				parties,
 				unreadPrograms,
+				durableNonce,
 				rentExemptMinimum,
 				opensAccountBeyondRent,
 				keepsBatchWhole,
@@ -237,6 +245,7 @@
 		untrack(() => {
 			decoded = false;
 			unreadProgramsAcknowledged = false;
+			durableNonceAcknowledged = false;
 
 			updateData();
 		});
@@ -303,6 +312,7 @@
 			simulationRan: simulatedInstructions ?? false,
 			closesPayOthers,
 			unreadProgramsAcknowledged: !callsUnreadPrograms || unreadProgramsAcknowledged,
+			durableNonceAcknowledged: !asksDurableNonce || durableNonceAcknowledged,
 			rentExemptMinimum,
 			opensAccountBeyondRent: opensAccountBeyondRent ?? false,
 			keepsBatchWhole: keepsBatchWhole ?? false,
@@ -358,6 +368,7 @@
 				{data}
 				{decoded}
 				destination={destination ?? ''}
+				durableNonce={asksDurableNonce}
 				feePaidByOthers={sendPaidByOthers}
 				feeToken={token}
 				flaggedAsScam={!acceptedContext(request.verifyContext)}
@@ -379,6 +390,7 @@
 				{unreviewedNotDescribed}
 				walletPaysFees={!(feePaidByOthers ?? false)}
 				bind:unreadProgramsAcknowledged
+				bind:durableNonceAcknowledged
 			/>
 		{/if}
 	{/key}

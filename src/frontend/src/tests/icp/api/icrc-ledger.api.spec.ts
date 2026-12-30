@@ -4,6 +4,7 @@ import {
 	approve,
 	balance,
 	getBlocks,
+	getIndexPrincipal,
 	getMintingAccount,
 	icrc10SupportedStandards,
 	icrc1SupportedStandards,
@@ -162,6 +163,18 @@ describe('icrc-ledger.api', () => {
 			});
 		});
 
+		it('reads the balance of a subaccount when given', async () => {
+			const subaccount = new Uint8Array(32).fill(7);
+
+			await balance({ ...params, subaccount });
+
+			expect(ledgerCanisterMock.balance).toHaveBeenCalledExactlyOnceWith({
+				certified: true,
+				...account,
+				subaccount
+			});
+		});
+
 		it('throws an error if identity is undefined', async () => {
 			await expect(balance({ ...params, identity: undefined })).rejects.toThrow();
 		});
@@ -218,6 +231,19 @@ describe('icrc-ledger.api', () => {
 				amount,
 				to: toAccount,
 				created_at_time: 987_654_321n
+			});
+		});
+
+		it('transfers from a subaccount when given', async () => {
+			const fromSubaccount = new Uint8Array(32).fill(7);
+
+			await transfer({ ...params, fromSubaccount });
+
+			expect(ledgerCanisterMock.transfer).toHaveBeenCalledExactlyOnceWith({
+				amount,
+				to: toAccount,
+				from_subaccount: fromSubaccount,
+				created_at_time: createdAt
 			});
 		});
 
@@ -282,6 +308,34 @@ describe('icrc-ledger.api', () => {
 				expires_at: expiresAt,
 				created_at_time: 987_654_321n
 			});
+		});
+
+		it('approves from a subaccount when given', async () => {
+			const fromSubaccount = new Uint8Array(32).fill(7);
+
+			await approve({ ...params, fromSubaccount });
+
+			expect(ledgerCanisterMock.approve).toHaveBeenCalledExactlyOnceWith({
+				amount,
+				spender: spenderAccount,
+				from_subaccount: fromSubaccount,
+				expires_at: expiresAt,
+				created_at_time: createdAt
+			});
+		});
+
+		it('approves with no expiry and the expected allowance when given', async () => {
+			const expectedAllowance = 300_000n;
+
+			await approve({ ...params, expiresAt: undefined, expectedAllowance });
+
+			expect(ledgerCanisterMock.approve).toHaveBeenCalledExactlyOnceWith({
+				amount,
+				spender: spenderAccount,
+				expected_allowance: expectedAllowance,
+				created_at_time: createdAt
+			});
+			expect(ledgerCanisterMock.approve.mock.calls[0][0].expires_at).toBeUndefined();
 		});
 
 		it('throws an error if identity is undefined', async () => {
@@ -603,6 +657,49 @@ describe('icrc-ledger.api', () => {
 
 		it('throws an error if identity is undefined', async () => {
 			await expect(icrc10SupportedStandards({ ...params, identity: undefined })).rejects.toThrow();
+		});
+	});
+
+	describe('getIndexPrincipal', () => {
+		const params = {
+			ledgerCanisterId: IC_CKBTC_LEDGER_CANISTER_ID,
+			identity: mockIdentity
+		};
+
+		beforeEach(() => {
+			ledgerCanisterMock.getIndexPrincipal.mockResolvedValue(mockPrincipal2);
+		});
+
+		it('successfully calls getIndexPrincipal endpoint as certified by default', async () => {
+			const result = await getIndexPrincipal(params);
+
+			expect(result).toEqual(mockPrincipal2);
+
+			expect(ledgerCanisterMock.getIndexPrincipal).toHaveBeenCalledExactlyOnceWith({
+				certified: true
+			});
+		});
+
+		it('successfully calls getIndexPrincipal endpoint as query', async () => {
+			const result = await getIndexPrincipal({ ...params, certified: false });
+
+			expect(result).toEqual(mockPrincipal2);
+
+			expect(ledgerCanisterMock.getIndexPrincipal).toHaveBeenCalledExactlyOnceWith({
+				certified: false
+			});
+		});
+
+		it('throws an error if identity is undefined', async () => {
+			await expect(getIndexPrincipal({ ...params, identity: undefined })).rejects.toThrow();
+		});
+
+		it('throws the error of the endpoint', async () => {
+			const error = new Error('Index principal not set');
+
+			ledgerCanisterMock.getIndexPrincipal.mockRejectedValue(error);
+
+			await expect(getIndexPrincipal(params)).rejects.toThrow(error);
 		});
 	});
 

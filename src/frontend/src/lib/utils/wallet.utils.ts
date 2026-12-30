@@ -66,18 +66,29 @@ export const cleanWorkers = ({
  * @param workers The map of workers defined as `Map<TokenId, WalletWorker>`.
  * @param token The token to load the worker for.
  * @param initWalletWorker The initialisation function of a wallet worker.
+ * @param isCurrent Whether the token is still in use once its worker is initialised.
  */
 export const loadWorker = async <T extends Token = Token>({
 	workers,
 	token,
-	initWalletWorker
+	initWalletWorker,
+	isCurrent
 }: {
 	workers: Map<TokenId, WalletWorker>;
 	token: T;
 	initWalletWorker: InitWalletWorkerFn<T>;
+	isCurrent: () => boolean;
 }) => {
 	if (!workers.has(token.id)) {
 		const worker = await initWalletWorker({ token });
+
+		// Initialising can take seconds. A worker whose token changed meanwhile is destroyed without
+		// being started, so its only message is the stop sent by `destroy`, which its idle queue sends
+		// at once, before the worker of the new token starts.
+		if (!isCurrent()) {
+			worker.destroy();
+			return;
+		}
 
 		worker.stop();
 		worker.start();

@@ -8,6 +8,7 @@
 	import { enabledErc20Tokens } from '$eth/derived/erc20.derived';
 	import { enabledErc4626Tokens } from '$eth/derived/erc4626.derived';
 	import { enabledEthereumTokens } from '$eth/derived/tokens.derived';
+	import { erc20ScaledUiAmountStore } from '$eth/stores/erc20-scaled-ui-amount.store';
 	import { decodeQrCode as decodeQrCodeETH } from '$eth/utils/qr-code.utils';
 	import CyclesSendOrTopUp from '$icp/components/cycles-top-up/CyclesSendOrTopUp.svelte';
 	import CyclesTopUpWizard from '$icp/components/cycles-top-up/CyclesTopUpWizard.svelte';
@@ -62,7 +63,7 @@
 	import type { ContactUi } from '$lib/types/contact';
 	import type { Nft } from '$lib/types/nft';
 	import type { QrResponse, QrStatus } from '$lib/types/qr-code';
-	import type { SendDestinationTab } from '$lib/types/send';
+	import type { OptionAmount, SendDestinationTab } from '$lib/types/send';
 	import type { OptionToken, Token, TokenId } from '$lib/types/token';
 	import type { WizardStep } from '$lib/types/wizard';
 	import { closeModal } from '$lib/utils/modal.utils';
@@ -99,7 +100,7 @@
 	let destination = $state(initialModalData?.destination ?? '');
 	let activeSendDestinationTab = $state<SendDestinationTab>('recentlyUsed');
 	let selectedContact = $state<ContactUi | undefined>();
-	let amount = $state<number | undefined>();
+	let amount = $state<OptionAmount>();
 	let sendProgressStep = $state<ProgressStepsSend>(ProgressStepsSend.INITIALIZATION);
 
 	// Compared by identity, not by the symbol's description: `TokenId` is minted from the token
@@ -338,7 +339,8 @@
 			? decodeQrCodeETH({
 					...params,
 					ethereumTokens: $enabledEthereumTokens,
-					ercTokens: [...$enabledErc20Tokens, ...$enabledErc4626Tokens]
+					ercTokens: [...$enabledErc20Tokens, ...$enabledErc4626Tokens],
+					scaledUiAmounts: $erc20ScaledUiAmountStore
 				})
 			: decodeQrCode(params);
 	};

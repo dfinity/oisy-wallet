@@ -5,11 +5,14 @@
 
 	interface Props {
 		text: string;
+		// What the box confirms. Without one, that the user understands OISY can't show what the app
+		// does.
+		label?: string;
 		acknowledged: boolean;
 		testId?: string;
 	}
 
-	let { text, acknowledged = $bindable(), testId }: Props = $props();
+	let { text, label, acknowledged = $bindable(), testId }: Props = $props();
 
 	const uid = $props.id();
 
@@ -34,7 +37,7 @@
 			<Checkbox checked={acknowledged} {inputId} onChange={() => (acknowledged = !acknowledged)} />
 
 			<label class="block leading-snug" for={inputId}>
-				{$i18n.wallet_connect.text.unread_programs_acknowledge}
+				{label ?? $i18n.wallet_connect.text.unread_programs_acknowledge}
 			</label>
 		</div>
 	</div>

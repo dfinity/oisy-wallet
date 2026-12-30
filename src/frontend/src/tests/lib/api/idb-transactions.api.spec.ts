@@ -6,6 +6,7 @@ import { ICP_TOKEN } from '$env/tokens/tokens.icp.env';
 import { SOLANA_TOKEN } from '$env/tokens/tokens.sol.env';
 import { ethTransactionsStore } from '$eth/stores/eth-transactions.store';
 import { icTransactionsStore } from '$icp/stores/ic-transactions.store';
+import type { IcToken } from '$icp/types/ic-token';
 import {
 	clearIdbBtcTransactions,
 	clearIdbEthTransactions,
@@ -21,9 +22,11 @@ import {
 	setIdbSolTransactions,
 	setIdbTransactionsStore
 } from '$lib/api/idb-transactions.api';
+import { parseTokenId } from '$lib/validation/token.validation';
 import { solTransactionsStore } from '$sol/stores/sol-transactions.store';
 import { createMockBtcTransactionsUi } from '$tests/mocks/blockchain-transactions.mock';
 import { createMockEthTransactions } from '$tests/mocks/eth-transactions.mock';
+import { mockValidIcrcToken } from '$tests/mocks/ic-tokens.mock';
 import { createMockIcTransactionsUi } from '$tests/mocks/ic-transactions.mock';
 import { mockIdentity, mockPrincipal } from '$tests/mocks/identity.mock';
 import { createMockSolTransactionsUi } from '$tests/mocks/sol-transactions.mock';
@@ -279,18 +282,44 @@ describe('idb-transactions.api', () => {
 	});
 
 	describe('getIdbIcTransactions', () => {
-		it('should get IC transactions', async () => {
+		it('should get IC transactions by Ledger and Index canister', async () => {
 			vi.mocked(idbKeyval.get).mockResolvedValue(mockTokens);
 
 			const result = await getIdbIcTransactions({
 				principal: mockPrincipal,
-				tokenId: mockToken1.id,
-				networkId: mockToken1.network.id
+				ledgerCanisterId: mockToken4.ledgerCanisterId,
+				indexCanisterId: mockToken4.indexCanisterId,
+				networkId: mockToken4.network.id
 			});
 
 			expect(result).toEqual(mockTokens);
-			expect(idbKeyval.get).toHaveBeenCalledWith(
-				[mockPrincipal.toText(), mockToken1.id.description, mockToken1.network.id.description],
+			expect(idbKeyval.get).toHaveBeenCalledExactlyOnceWith(
+				[
+					mockPrincipal.toText(),
+					mockToken4.ledgerCanisterId,
+					mockToken4.indexCanisterId,
+					mockToken4.network.id.description
+				],
+				expect.any(Object)
+			);
+		});
+
+		it('should get IC transactions by Ledger canister alone for a token without an Index canister', async () => {
+			vi.mocked(idbKeyval.get).mockResolvedValue(mockTokens);
+
+			const result = await getIdbIcTransactions({
+				principal: mockPrincipal,
+				ledgerCanisterId: mockValidIcrcToken.ledgerCanisterId,
+				networkId: mockValidIcrcToken.network.id
+			});
+
+			expect(result).toEqual(mockTokens);
+			expect(idbKeyval.get).toHaveBeenCalledExactlyOnceWith(
+				[
+					mockPrincipal.toText(),
+					mockValidIcrcToken.ledgerCanisterId,
+					mockValidIcrcToken.network.id.description
+				],
 				expect.any(Object)
 			);
 		});
@@ -386,7 +415,7 @@ describe('idb-transactions.api', () => {
 		});
 	});
 
-	it('keeps IC transactions in a versioned database, so caches with an older top-up label are not read', async () => {
+	it('keeps IC transactions in a versioned database, so caches saved by symbol, with an older top-up label or with rows not certified are not read', async () => {
 		vi.resetModules();
 
 		const { createStore: createStoreOnImport } = await import('idb-keyval');
@@ -394,6 +423,14 @@ describe('idb-transactions.api', () => {
 		await import('$lib/api/idb-transactions.api');
 
 		expect(createStoreOnImport).toHaveBeenCalledWith(
+			'oisy-icp-v5-transactions',
+			'icp-v5-transactions'
+		);
+		expect(createStoreOnImport).not.toHaveBeenCalledWith(
+			'oisy-icp-v4-transactions',
+			'icp-v4-transactions'
+		);
+		expect(createStoreOnImport).not.toHaveBeenCalledWith(
 			'oisy-icp-v3-transactions',
 			'icp-v3-transactions'
 		);
@@ -404,6 +441,23 @@ describe('idb-transactions.api', () => {
 		expect(createStoreOnImport).not.toHaveBeenCalledWith(
 			'oisy-icp-transactions',
 			'icp-transactions'
+		);
+	});
+
+	it('keeps ETH transactions in a versioned database, so caches that can hold failed transactions are not read', async () => {
+		vi.resetModules();
+
+		const { createStore: createStoreOnImport } = await import('idb-keyval');
+
+		await import('$lib/api/idb-transactions.api');
+
+		expect(createStoreOnImport).toHaveBeenCalledWith(
+			'oisy-eth-v2-transactions',
+			'eth-v2-transactions'
+		);
+		expect(createStoreOnImport).not.toHaveBeenCalledWith(
+			'oisy-eth-transactions',
+			'eth-transactions'
 		);
 	});
 
@@ -425,12 +479,215 @@ describe('idb-transactions.api', () => {
 			expect(idbKeyval.set).toHaveBeenCalledExactlyOnceWith(
 				[
 					mockIdentity.getPrincipal().toText(),
-					mockToken4.id.description,
+					mockToken4.ledgerCanisterId,
+					mockToken4.indexCanisterId,
 					mockToken4.network.id.description
 				],
 				mockIcTransactions,
 				expect.any(Object)
 			);
+		});
+
+		it('should set the transactions of a token without an Index canister by its Ledger canister alone', async () => {
+			icTransactionsStore.set({
+				tokenId: mockValidIcrcToken.id,
+				transactions: mockIcTransactions.map((data) => ({ data, certified: true }))
+			});
+
+			await setIdbIcTransactions({
+				identity: mockIdentity,
+				tokens: [mockValidIcrcToken],
+				transactionsStoreData: get(icTransactionsStore)
+			});
+
+			expect(idbKeyval.set).toHaveBeenCalledExactlyOnceWith(
+				[
+					mockIdentity.getPrincipal().toText(),
+					mockValidIcrcToken.ledgerCanisterId,
+					mockValidIcrcToken.network.id.description
+				],
+				mockIcTransactions,
+				expect.any(Object)
+			);
+		});
+
+		it('should set nothing while the newest transactions are not certified', async () => {
+			const [newest, next, ...older] = mockIcTransactions;
+
+			icTransactionsStore.set({
+				tokenId: mockToken4.id,
+				transactions: [
+					{ data: newest, certified: false },
+					{ data: next, certified: false },
+					...older.map((data) => ({ data, certified: true }))
+				]
+			});
+
+			await setIdbIcTransactions({
+				identity: mockIdentity,
+				tokens: [mockToken4],
+				transactionsStoreData: get(icTransactionsStore)
+			});
+
+			expect(idbKeyval.set).toHaveBeenCalledExactlyOnceWith(
+				expect.any(Array),
+				[],
+				expect.any(Object)
+			);
+		});
+
+		it('should stop at a page that is not certified below certified transactions', async () => {
+			const [newest, notCertified, ...older] = mockIcTransactions;
+
+			icTransactionsStore.set({
+				tokenId: mockToken4.id,
+				transactions: [
+					{ data: newest, certified: true },
+					{ data: notCertified, certified: false },
+					...older.map((data) => ({ data, certified: true }))
+				]
+			});
+
+			await setIdbIcTransactions({
+				identity: mockIdentity,
+				tokens: [mockToken4],
+				transactionsStoreData: get(icTransactionsStore)
+			});
+
+			expect(idbKeyval.set).toHaveBeenCalledExactlyOnceWith(
+				expect.any(Array),
+				[newest],
+				expect.any(Object)
+			);
+		});
+
+		it('should set an empty history when no transaction is certified yet', async () => {
+			icTransactionsStore.set({
+				tokenId: mockToken4.id,
+				transactions: mockIcTransactions.map((data) => ({ data, certified: false }))
+			});
+
+			await setIdbIcTransactions({
+				identity: mockIdentity,
+				tokens: [mockToken4],
+				transactionsStoreData: get(icTransactionsStore)
+			});
+
+			expect(idbKeyval.set).toHaveBeenCalledExactlyOnceWith(
+				expect.any(Array),
+				[],
+				expect.any(Object)
+			);
+		});
+
+		it('should not set the transactions of a token whose history is nullish', async () => {
+			icTransactionsStore.nullify(mockToken4.id);
+
+			await setIdbIcTransactions({
+				identity: mockIdentity,
+				tokens: [mockToken4],
+				transactionsStoreData: get(icTransactionsStore)
+			});
+
+			expect(idbKeyval.set).not.toHaveBeenCalled();
+		});
+
+		it('should skip tokens that are not IC tokens', async () => {
+			icTransactionsStore.set({
+				tokenId: mockToken5.id,
+				transactions: mockIcTransactions.map((data) => ({ data, certified: true }))
+			});
+
+			await setIdbIcTransactions({
+				identity: mockIdentity,
+				tokens: [mockToken5],
+				transactionsStoreData: get(icTransactionsStore)
+			});
+
+			expect(idbKeyval.set).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('the IC cache source', () => {
+		const mockIcTransactions = createMockIcTransactionsUi(2);
+
+		const otherCanisterId = 'b77ix-eeaaa-aaaaa-qaada-cai';
+
+		const sourceParams = {
+			principal: mockIdentity.getPrincipal(),
+			ledgerCanisterId: mockToken4.ledgerCanisterId,
+			indexCanisterId: mockToken4.indexCanisterId,
+			networkId: mockToken4.network.id
+		};
+
+		beforeEach(async () => {
+			const entries = new Map<string, unknown>();
+
+			// eslint-disable-next-line local-rules/prefer-object-params -- external callback signature
+			vi.mocked(idbKeyval.set).mockImplementation((key, value) => {
+				entries.set(JSON.stringify(key), value);
+
+				return Promise.resolve();
+			});
+
+			vi.mocked(idbKeyval.get).mockImplementation(<T>(key: IDBValidKey) =>
+				Promise.resolve(entries.get(JSON.stringify(key)) as T | undefined)
+			);
+
+			icTransactionsStore.set({
+				tokenId: mockToken4.id,
+				transactions: mockIcTransactions.map((data) => ({ data, certified: true }))
+			});
+
+			await setIdbIcTransactions({
+				identity: mockIdentity,
+				tokens: [mockToken4],
+				transactionsStoreData: get(icTransactionsStore)
+			});
+		});
+
+		afterEach(() => {
+			vi.mocked(idbKeyval.set).mockReset();
+			vi.mocked(idbKeyval.get).mockReset();
+		});
+
+		it('should return the transactions loaded from the same Ledger and Index canister', async () => {
+			await expect(getIdbIcTransactions(sourceParams)).resolves.toEqual(mockIcTransactions);
+		});
+
+		it('should return nothing for the same token with another Index canister', async () => {
+			await expect(
+				getIdbIcTransactions({ ...sourceParams, indexCanisterId: otherCanisterId })
+			).resolves.toBeUndefined();
+		});
+
+		it('should return nothing for the same token without an Index canister', async () => {
+			await expect(
+				getIdbIcTransactions({ ...sourceParams, indexCanisterId: undefined })
+			).resolves.toBeUndefined();
+		});
+
+		it('should return nothing for another Ledger canister with the same Index canister', async () => {
+			await expect(
+				getIdbIcTransactions({ ...sourceParams, ledgerCanisterId: otherCanisterId })
+			).resolves.toBeUndefined();
+		});
+
+		it('should return nothing for another token with the same symbol', async () => {
+			const sameSymbolToken: IcToken = {
+				...mockValidIcrcToken,
+				id: parseTokenId(`${mockToken4.id.description}`),
+				symbol: mockToken4.symbol,
+				indexCanisterId: otherCanisterId
+			};
+
+			await expect(
+				getIdbIcTransactions({
+					...sourceParams,
+					ledgerCanisterId: sameSymbolToken.ledgerCanisterId,
+					indexCanisterId: sameSymbolToken.indexCanisterId
+				})
+			).resolves.toBeUndefined();
 		});
 	});
 

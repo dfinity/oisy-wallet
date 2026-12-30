@@ -4,11 +4,7 @@ import HarvestUnstakeWizard from '$eth/components/stake/harvest-autopilot/Harves
 import { HARVEST_AUTOPILOT_URL } from '$eth/constants/harvest-autopilots.constants';
 import { isTokenHarvestAutopilot } from '$eth/utils/harvest-autopilots.utils';
 import { AppPath } from '$lib/constants/routes.constants';
-import {
-	WizardStepsClaimStakingReward,
-	WizardStepsStake,
-	WizardStepsUnstake
-} from '$lib/enums/wizard-steps';
+import { WizardStepsStake, WizardStepsUnstake } from '$lib/enums/wizard-steps';
 import { StakeProvider, type StakeProviderConfig, type StakeWizardEntry } from '$lib/types/stake';
 import type { WizardStepsParams } from '$lib/types/steps';
 import type { Token } from '$lib/types/token';
@@ -42,19 +38,6 @@ export const unstakeWizardSteps = ({
 	},
 	{
 		name: WizardStepsUnstake.UNSTAKING,
-		title: i18n.stake.text.executing_transaction
-	}
-];
-
-export const claimStakingRewardWizardSteps = ({
-	i18n
-}: WizardStepsParams): WizardSteps<WizardStepsClaimStakingReward> => [
-	{
-		name: WizardStepsClaimStakingReward.REVIEW,
-		title: i18n.stake.text.claim_rewards
-	},
-	{
-		name: WizardStepsClaimStakingReward.CLAIMING,
 		title: i18n.stake.text.executing_transaction
 	}
 ];
