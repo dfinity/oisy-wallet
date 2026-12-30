@@ -1,6 +1,6 @@
 {
 	"name": "@dfinity/oisy-wallet",
-	"version": "2.6.10",
+	"version": "2.6.11",
 	"private": true,
 	"license": "Apache-2.0",
 	"repository": {
@@ -83,7 +83,7 @@
 		"@lifi/sdk": "^4.12.1",
 		"@liquidium/client": "^0.12.2",
 		"@metamask/detect-provider": "^2.0.0",
-		"@plausible-analytics/tracker": "^0.4.6",
+		"@plausible-analytics/tracker": "^0.4.7",
 		"@reown/walletkit": "^1.6.0",
 		"@solana-program/address-lookup-table": "^0.16.0",
 		"@solana-program/compute-budget": "^0.20.0",
@@ -109,7 +109,7 @@
 		"ripple-address-codec": "^5.0.1",
 		"ripple-binary-codec": "^2.11.0",
 		"svelte-confetti": "^2.3.2",
-		"viem": "^2.57.14",
+		"viem": "^2.58.4",
 		"zod": "^4.6.7"
 	},
 	"devDependencies": {
