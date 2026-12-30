@@ -68,10 +68,15 @@ describe('AiAssistantReviewSendBtcToken', () => {
 		vi.spyOn(signerApi, 'sendBtc').mockResolvedValue({ txid: transactionId });
 	const mockPrepareBtcSendApi = () =>
 		vi.spyOn(btcUtxosApi, 'prepareBtcSend').mockReturnValue(mockUtxosFee);
-	const mockBackendApi = () =>
-		vi
+	const mockBackendApi = () => {
+		vi.spyOn(backendApi, 'allowSigning').mockResolvedValue({
+			response: { status: { Skipped: null }, allowed_cycles: 1_000_000_000_000n }
+		});
+
+		return vi
 			.spyOn(backendApi, 'addPendingBtcTransaction')
 			.mockResolvedValue(pendingBtcTransactionResponse);
+	};
 	const mockValidateBtcSend = () =>
 		vi.spyOn(btcSendServices, 'validateBtcSend').mockResolvedValue();
 	const mockBtcAddressStore = (address: string | undefined = mockBtcAddress) => {
@@ -161,26 +166,24 @@ describe('AiAssistantReviewSendBtcToken', () => {
 			context: mockContext({ utxosFee: mockUtxosFee })
 		});
 
-		await waitFor(async () => {
-			const button = getByTestId(AI_ASSISTANT_SEND_TOKENS_BUTTON);
+		await fireEvent.click(getByTestId(AI_ASSISTANT_SEND_TOKENS_BUTTON));
 
-			await fireEvent.click(button);
+		await waitFor(() => expect(btcSendApiSpy).toHaveBeenCalledOnce());
 
-			expect(validateBtcSendSpy).toHaveBeenCalledExactlyOnceWith(
-				expect.objectContaining({ source: mockBtcP2SHAddress, utxosFee: mockUtxosFee })
-			);
-			expect(btcSendApiSpy).toHaveBeenCalledExactlyOnceWith({
-				identity: mockIdentity,
-				network: mapToSignerBitcoinNetwork({ network: BTC_MAINNET_TOKEN.network.env }),
-				utxosToSpend: mockUtxosFee.utxos,
-				feeSatoshis: toNullable(mockUtxosFee.feeSatoshis),
-				outputs: [
-					{
-						destination_address: mockBtcAddress,
-						sent_satoshis: convertNumberToSatoshis({ amount: sendAmount })
-					}
-				]
-			});
+		expect(validateBtcSendSpy).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({ source: mockBtcP2SHAddress, utxosFee: mockUtxosFee })
+		);
+		expect(btcSendApiSpy).toHaveBeenCalledExactlyOnceWith({
+			identity: mockIdentity,
+			network: mapToSignerBitcoinNetwork({ network: BTC_MAINNET_TOKEN.network.env }),
+			utxosToSpend: mockUtxosFee.utxos,
+			feeSatoshis: toNullable(mockUtxosFee.feeSatoshis),
+			outputs: [
+				{
+					destination_address: mockBtcAddress,
+					sent_satoshis: convertNumberToSatoshis({ amount: sendAmount })
+				}
+			]
 		});
 	});
 

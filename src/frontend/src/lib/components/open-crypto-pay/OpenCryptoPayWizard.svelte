@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { isNullish } from '@dfinity/utils';
 	import { getContext } from 'svelte';
+	import { isUncoveredCharge } from '$lib/canisters/signer.errors';
 	import OpenCryptoPay from '$lib/components/open-crypto-pay/OpenCryptoPay.svelte';
 	import OpenCryptoPayProgress from '$lib/components/open-crypto-pay/OpenCryptoPayProgress.svelte';
 	import OpenCryptoPayTokensList from '$lib/components/open-crypto-pay/OpenCryptoPayTokensList.svelte';
@@ -106,7 +107,11 @@
 				}
 			});
 
-			failedPaymentError.set(errorMessage);
+			// A payment OISY couldn't pay the signature of gets the usage-credits text, as in the error
+			// toasts, instead of the raw ledger error.
+			failedPaymentError.set(
+				isUncoveredCharge(error) ? $i18n.core.error.usage_credits_insufficient : errorMessage
+			);
 
 			// From the PAY step on, the payment is approved or signed and goes to the provider, so an
 			// error no longer tells whether the provider collected it.

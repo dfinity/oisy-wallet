@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { nonNullish } from '@dfinity/utils';
 	import { goto } from '$app/navigation';
+	import BtcUnverifiedBalanceInfo from '$btc/components/tokens/BtcUnverifiedBalanceInfo.svelte';
+	import { btcUnverifiedBalancesStore } from '$btc/stores/btc-unverified-balances.store';
 	import EarningTopRateTag from '$lib/components/earning/EarningTopRateTag.svelte';
 	import IconExpand from '$lib/components/icons/IconExpand.svelte';
 	import TokenCard from '$lib/components/tokens/TokenCard.svelte';
@@ -91,6 +93,11 @@
 		return collator.compare(a.network.name, b.network.name);
 	};
 
+	// The header's balance adds up the group's tokens, so it is unverified when any of theirs is.
+	const balanceUnverified: boolean = $derived(
+		tokenGroup.tokens.some(({ id }) => $btcUnverifiedBalancesStore[id] === true)
+	);
+
 	const sortedFilteredTokens: TokenUi[] = $derived([...filteredTokens].sort(compareTokens));
 
 	// list of tokens that should display with a "show more" button for not displayed ones
@@ -111,10 +118,19 @@
 	const notDisplayedCount: number = $derived(sortedFilteredTokens.length - tokensToShow.length);
 </script>
 
-{#snippet topRateTag()}
-	{#if nonNullish(topRateApy)}
-		<EarningTopRateTag apy={topRateApy} />
-	{/if}
+{#snippet endActions()}
+	<span class="flex items-center gap-3">
+		{#if balanceUnverified}
+			<BtcUnverifiedBalanceInfo styleClass="text-tertiary" />
+		{/if}
+		{#if nonNullish(topRateApy)}
+			<EarningTopRateTag apy={topRateApy} />
+		{/if}
+	</span>
+{/snippet}
+
+{#snippet unverifiedBalanceInfo()}
+	<BtcUnverifiedBalanceInfo styleClass="text-tertiary" />
 {/snippet}
 
 <div class="group-card flex flex-col" class:bg-primary={isExpanded} class:expanded={isExpanded}>
@@ -128,7 +144,7 @@
 				tokenCount: filteredTokens.length,
 				networks: sortedFilteredTokens.map((t) => t.network)
 			}}
-			endAction={nonNullish(topRateApy) ? topRateTag : undefined}
+			endAction={nonNullish(topRateApy) || balanceUnverified ? endActions : undefined}
 			expanded={isExpanded}
 			onClick={() => toggleIsExpanded(!isExpanded)}
 			testIdPrefix={TOKEN_GROUP}
@@ -142,7 +158,14 @@
 					class="flex overflow-hidden rounded-lg bg-secondary transition-colors duration-150 ease-out hover:bg-brand-subtle-10"
 					transition:slide={SLIDE_PARAMS}
 				>
-					<TokenCard asNetwork data={token} onClick={() => goto(transactionsUrl({ token }))} />
+					<TokenCard
+						asNetwork
+						data={token}
+						endAction={$btcUnverifiedBalancesStore[token.id] === true
+							? unverifiedBalanceInfo
+							: undefined}
+						onClick={() => goto(transactionsUrl({ token }))}
+					/>
 				</div>
 			{/each}
 
