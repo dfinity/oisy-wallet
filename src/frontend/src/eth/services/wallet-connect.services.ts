@@ -289,6 +289,10 @@ export const send = ({
 				return { success: false };
 			}
 
+			modalNext();
+
+			// Asked once the review has given way to the progress step, so that the review's Approve and
+			// Reject are gone while the contract answers.
 			if (
 				call.type === 'erc20Approve' &&
 				(await isWalletConnectEthNftApproval({ networkId: sourceNetwork.id, to, data }))
@@ -301,8 +305,6 @@ export const send = ({
 
 				return { success: false };
 			}
-
-			modalNext();
 
 			try {
 				const { hash } = await executeSend({

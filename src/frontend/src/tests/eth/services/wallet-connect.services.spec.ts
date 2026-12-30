@@ -706,7 +706,7 @@ describe('eth wallet-connect.services', () => {
 
 				expect(success).toBeFalsy();
 				expect(executeSend).not.toHaveBeenCalled();
-				expect(params.modalNext).not.toHaveBeenCalled();
+				expect(params.modalNext).toHaveBeenCalledOnce();
 				expect(spyToastsError).toHaveBeenCalledExactlyOnceWith({
 					msg: { text: get(i18n).wallet_connect.error.unexplained_request_unconfirmed }
 				});
@@ -727,6 +727,29 @@ describe('eth wallet-connect.services', () => {
 					address: SPENDER,
 					tokenId: 2_000_000n
 				});
+			});
+
+			it('asks the contract on the progress step, and signs only once it answers', async () => {
+				let answer: (nft: boolean) => void = () => {};
+				vi.mocked(isErc721Approval).mockReturnValue(
+					new Promise<boolean>((resolve) => (answer = resolve))
+				);
+
+				const params = buildParams({ data: encodeApprove(2_000_000n) });
+
+				const sending = send(params);
+
+				await vi.waitFor(() => expect(isErc721Approval).toHaveBeenCalledOnce());
+
+				expect(params.modalNext).toHaveBeenCalledOnce();
+				expect(executeSend).not.toHaveBeenCalled();
+
+				answer(false);
+
+				const { success } = await sending;
+
+				expect(success).toBeTruthy();
+				expect(executeSend).toHaveBeenCalledOnce();
 			});
 
 			it('refuses an approval whose amount names an NFT', async () => {
