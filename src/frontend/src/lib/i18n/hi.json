@@ -1258,6 +1258,7 @@
 			"ethereum_out_of_gas_gas_sent": "भेजी गई गैस: $gasSent",
 			"ethereum_transaction_hash": "लेनदेन हैश: $hash",
 			"ethereum_unsigned_transaction": "अहस्ताक्षरित लेनदेन: $transaction",
+			"solana_transaction_signature": "",
 			"ethereum_transaction_not_sent": "लेनदेन नहीं भेजा गया: हम इसे तैयार करने के लिए नेटवर्क तक नहीं पहुँच सके। दोबारा कोशिश करना सुरक्षित है।",
 			"ethereum_transaction_unconfirmed": "हम पुष्टि नहीं कर सके कि लेनदेन नेटवर्क तक पहुँचा या नहीं। यह अभी भी पूरा हो सकता है, इसलिए एक-दो मिनट रुकें और इसे दोबारा भेजने से पहले अपनी गतिविधि देख लें।",
 			"btc_transaction_unconfirmed": "",
@@ -2226,7 +2227,9 @@
 			"liquidium_message_unconfirmed": "यह संदेश आपके Liquidium खाते पर असर डालता है, और समीक्षा में इसकी पुष्टि नहीं की गई। आपकी सुरक्षा के लिए, इस पर हस्ताक्षर नहीं किए गए।",
 			"sol_transaction_as_message": "यह संदेश एक सोलाना लेनदेन है, जिसे केवल लेनदेन समीक्षा के माध्यम से स्वीकृत किया जा सकता है। आपकी सुरक्षा के लिए, इस पर हस्ताक्षर नहीं किए गए।",
 			"request_not_defined": "अप्रत्याशित त्रुटि: अनुरोध परिभाषित नहीं है इसलिए इसे संसाधित नहीं किया जा सकता है।",
-			"unexpected_processing_request": "वॉलेटकनेक्ट के साथ अनुरोध को संसाधित करते समय अप्रत्याशित त्रुटि।"
+			"request_expired": "",
+			"unexpected_processing_request": "वॉलेटकनेक्ट के साथ अनुरोध को संसाधित करते समय अप्रत्याशित त्रुटि।",
+			"sent_not_answered": ""
 		}
 	},
 	"trading": {
