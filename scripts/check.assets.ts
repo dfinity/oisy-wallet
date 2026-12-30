@@ -240,6 +240,11 @@ const checks = assets.flatMap(({ key, encodings }) => {
 		return [];
 	}
 
+	if (encodings.length === 0) {
+		differences.push(`${key}: on the canister, but has no content encodings`);
+		return [];
+	}
+
 	return encodings.map(({ content_encoding: encoding }) => ({ key, path, encoding }));
 });
 
