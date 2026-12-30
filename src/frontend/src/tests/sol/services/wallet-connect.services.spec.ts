@@ -2495,9 +2495,11 @@ describe('wallet-connect.services', () => {
 				}
 			);
 
-			// OISY sends such a request itself, so no signature is left with the application.
+			// OISY sends such a request itself, so no signature is left with the application. The
+			// layout is one the library decompiles with a blockhash lifetime: one it reads as a durable
+			// nonce is not sent at all.
 			it('should ask nothing of a request to sign and send it', async () => {
-				const [{ instruction }] = mockSolAdvanceNonceLayouts;
+				const [, { instruction }] = mockSolAdvanceNonceLayouts;
 
 				mockFirstInstruction(instruction);
 
