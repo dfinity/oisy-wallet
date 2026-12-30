@@ -1,5 +1,6 @@
 import { WalletConnectClient } from '$lib/providers/wallet-connect.providers';
 import {
+	approveSentRequest,
 	connectListener,
 	disconnectSession,
 	execute,
@@ -210,6 +211,61 @@ describe('wallet-connect.services', () => {
 				msg: { text: en.wallet_connect.error.unexpected_processing_request },
 				err: mockError
 			});
+		});
+	});
+
+	describe('approveSentRequest', () => {
+		const params = {
+			listener: mockListener,
+			id: 1,
+			topic: 'mock-topic',
+			message: '0xHASH',
+			transaction: 'Transaction hash: 0xHASH'
+		};
+
+		let spyToastsErrorNoTrace: MockInstance;
+
+		beforeEach(() => {
+			vi.clearAllMocks();
+
+			spyToastsErrorNoTrace = vi
+				.spyOn(toastsStore, 'toastsErrorNoTrace')
+				.mockImplementation(() => Symbol('toast'));
+		});
+
+		it('should give the app the answer and say nothing more when it reaches the app', async () => {
+			await expect(approveSentRequest(params)).resolves.toBeTruthy();
+
+			expect(mockListener.approveRequest).toHaveBeenCalledExactlyOnceWith({
+				id: 1,
+				topic: 'mock-topic',
+				message: '0xHASH'
+			});
+			expect(spyToastsErrorNoTrace).not.toHaveBeenCalled();
+		});
+
+		it('should say the transaction was sent, with its line, when the answer does not reach the app', async () => {
+			const err = new Error('Missing or invalid. Record was recently deleted');
+
+			vi.spyOn(mockListener, 'approveRequest').mockRejectedValueOnce(err);
+
+			await expect(approveSentRequest(params)).resolves.toBeFalsy();
+
+			expect(spyToastsErrorNoTrace).toHaveBeenCalledExactlyOnceWith({
+				msg: {
+					text: `${en.wallet_connect.error.sent_not_answered}<br>Transaction hash: 0xHASH`,
+					renderAsHtml: true
+				},
+				err
+			});
+		});
+
+		it('should not reject the request once the transaction is sent', async () => {
+			vi.spyOn(mockListener, 'approveRequest').mockRejectedValueOnce(new Error('relay'));
+
+			await approveSentRequest(params);
+
+			expect(mockListener.rejectRequest).not.toHaveBeenCalled();
 		});
 	});
 
