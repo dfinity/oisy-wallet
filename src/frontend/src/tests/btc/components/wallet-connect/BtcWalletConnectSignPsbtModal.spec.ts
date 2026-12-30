@@ -3,11 +3,12 @@ import * as btcWalletConnectServices from '$btc/services/wallet-connect.services
 import { BIP122_CHAINS } from '$env/bip122-chains.env';
 import { BTC_MAINNET_NETWORK_ID } from '$env/networks/networks.btc.env';
 import { txidStringToUint8Array } from '$icp/utils/btc.utils';
+import * as walletConnectServices from '$lib/services/wallet-connect.services';
 import en from '$tests/mocks/i18n.mock';
 import { assertNonNullish } from '@dfinity/utils';
 import type { BitcoinDid } from '@icp-sdk/canisters/ckbtc';
 import type { WalletKitTypes } from '@reown/walletkit';
-import { render, waitFor } from '@testing-library/svelte';
+import { fireEvent, render, waitFor } from '@testing-library/svelte';
 import { networks, payments, Psbt } from 'bitcoinjs-lib';
 
 describe('BtcWalletConnectSignPsbtModal', () => {
@@ -146,5 +147,50 @@ describe('BtcWalletConnectSignPsbtModal', () => {
 		await new Promise((resolve) => setTimeout(resolve, 0));
 
 		expect(getByRole('button', { name: en.core.text.approve })).toBeInTheDocument();
+	});
+
+	describe('closing', () => {
+		beforeEach(() => {
+			vi.spyOn(btcWalletConnectServices, 'loadPsbtWalletUtxos').mockResolvedValue([walletUtxo]);
+			vi.spyOn(walletConnectServices, 'reject').mockResolvedValue({ success: true });
+		});
+
+		it('should reject the request when closed on its review step', async () => {
+			const { findByRole, getByTestId } = render(BtcWalletConnectSignPsbtModal, {
+				props: props()
+			});
+
+			await expect(
+				findByRole('button', { name: en.core.text.approve })
+			).resolves.toBeInTheDocument();
+
+			await fireEvent.click(getByTestId('close-modal'));
+
+			expect(walletConnectServices.reject).toHaveBeenCalledOnce();
+		});
+
+		it('should not close while signing', async () => {
+			vi.spyOn(btcWalletConnectServices, 'signPsbt').mockImplementationOnce(({ modalNext }) => {
+				modalNext();
+
+				return new Promise(() => {});
+			});
+
+			const { findByRole, getByTestId, queryByTestId } = render(BtcWalletConnectSignPsbtModal, {
+				props: props()
+			});
+
+			await fireEvent.click(await findByRole('button', { name: en.core.text.approve }));
+
+			await waitFor(() => {
+				expect(queryByTestId('close-modal')).not.toBeInTheDocument();
+			});
+
+			expect(getByTestId('backdrop')).toHaveClass('disablePointerEvents');
+
+			await fireEvent.keyDown(window, { key: 'Escape' });
+
+			expect(walletConnectServices.reject).not.toHaveBeenCalled();
+		});
 	});
 });
