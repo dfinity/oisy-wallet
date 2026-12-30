@@ -11,6 +11,7 @@ import type { EthAddress } from '$eth/types/address';
 import type { Erc20Provider } from '$eth/types/contracts-providers';
 import type { Erc20ContractAddress, Erc20Metadata } from '$eth/types/erc20';
 import type { EthersProviderNetwork } from '$eth/types/network';
+import { isEthCallRefusedByContract } from '$eth/utils/eth.utils';
 import { ZERO } from '$lib/constants/app.constants';
 import { i18n } from '$lib/stores/i18n.store';
 import type { NetworkId } from '$lib/types/network';
@@ -19,7 +20,6 @@ import { assertNonNullish } from '@dfinity/utils';
 import { Contract, type ContractTransaction } from 'ethers/contract';
 import { TypedDataEncoder } from 'ethers/hash';
 import type { JsonRpcProvider } from 'ethers/providers';
-import { isError } from 'ethers/utils';
 import { get } from 'svelte/store';
 
 export class InfuraErc20Provider implements Erc20Provider {
@@ -72,8 +72,8 @@ export class InfuraErc20Provider implements Erc20Provider {
 	// ERC-8056 has a wallet find a token with a scaled UI amount through ERC-165. The token is asked
 	// for that interface and for the one no contract supports, so that a contract claiming every
 	// interface does not count. A refused call, or an answer that is not a boolean, is a contract
-	// without ERC-165 and so without a scaled UI amount. Any other failure rejects: a token must
-	// never count as unscaled for an answer that did not arrive.
+	// without ERC-165 and so without a scaled UI amount. Any other failure rejects, a node's own
+	// included: a token must never count as unscaled for an answer that did not arrive.
 	supportsScaledUiAmount = async ({
 		address
 	}: Pick<Erc20ContractAddress, 'address'>): Promise<boolean> => {
@@ -83,7 +83,7 @@ export class InfuraErc20Provider implements Erc20Provider {
 			try {
 				return (await contract.supportsInterface(interfaceId)) === true;
 			} catch (err: unknown) {
-				if (isError(err, 'CALL_EXCEPTION') || isError(err, 'BAD_DATA')) {
+				if (isEthCallRefusedByContract(err)) {
 					return false;
 				}
 

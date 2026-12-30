@@ -17,6 +17,13 @@ import type { EthAddress } from '$eth/types/address';
 import type { EthereumNetwork } from '$eth/types/network';
 import { ZERO } from '$lib/constants/app.constants';
 import { replacePlaceholders } from '$lib/utils/i18n.utils';
+import {
+	mockEthCallMissingResponse,
+	mockEthCallNodeFailure,
+	mockEthCallRevertWithData,
+	mockEthCallRevertWithoutData,
+	mockEthCallUndecodableResult
+} from '$tests/mocks/eth-call-errors.mock';
 import { mockEthAddress, mockEthAddress2 } from '$tests/mocks/eth.mock';
 import en from '$tests/mocks/i18n.mock';
 import { nonNullish } from '@dfinity/utils';
@@ -297,10 +304,13 @@ describe('infura-erc20.providers', () => {
 			});
 
 			it.each([
-				{ answer: 'refuses the call', error: makeError('execution reverted', 'CALL_EXCEPTION') },
+				{ answer: 'refuses the call with data', error: mockEthCallRevertWithData() },
+				{ answer: 'refuses the call without data', error: mockEthCallRevertWithoutData() },
 				{
 					answer: 'answers no boolean',
-					error: makeError('could not decode result data', 'BAD_DATA')
+					error: mockEthCallUndecodableResult(
+						'function supportsInterface(bytes4 interfaceId) view returns (bool)'
+					)
 				}
 			])('should count a contract that $answer as one without', async ({ error }) => {
 				mockSupportsInterface.mockRejectedValue(error);
@@ -312,13 +322,17 @@ describe('infura-erc20.providers', () => {
 				).resolves.toBeFalsy();
 			});
 
-			it('should reject an answer that did not arrive', async () => {
-				mockSupportsInterface.mockRejectedValue(makeError('timeout', 'TIMEOUT'));
+			it.each([
+				{ answer: 'a node that failed the call', error: mockEthCallNodeFailure() },
+				{ answer: 'a response missing from the node', error: mockEthCallMissingResponse() },
+				{ answer: 'a timeout', error: makeError('timeout', 'TIMEOUT') }
+			])('should reject an answer that did not arrive: $answer', async ({ error }) => {
+				mockSupportsInterface.mockRejectedValue(error);
 
 				const provider = new InfuraErc20Provider(ETHEREUM_NETWORK);
 
-				await expect(provider.supportsScaledUiAmount({ address: contractAddress })).rejects.toThrow(
-					'timeout'
+				await expect(provider.supportsScaledUiAmount({ address: contractAddress })).rejects.toBe(
+					error
 				);
 			});
 
