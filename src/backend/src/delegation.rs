@@ -24,6 +24,11 @@ fn read_ii_verification_config() -> (Vec<Principal>, bool) {
 /// canister shows that the caller signed in with II; checking II's signature again here would
 /// show nothing more. The rest of the chain is not read.
 ///
+/// The IC's checks are `verify_envelope` and `verify_delegations` in
+/// <https://internetcomputer.org/docs/references/ic-interface-spec#authentication>: the sender
+/// must be the self-authenticating id of the root key, and every delegation's signature must hold
+/// and its expiration must not have passed.
+///
 /// When `guard_enabled` is `false` the check is a no-op. All environments pass `true`; `false` is
 /// only used to exercise the disabled path in tests. Controllers bypass the check, with or without
 /// a chain.
