@@ -104,16 +104,21 @@
 		<ul class="mb-4 list-none p-0">
 			{#each decoded.outputs as output, index (index)}
 				<li class="mb-1 break-all">
-					<!-- The app writes an OP_RETURN output's data, at any length. It is shown in full and with
-					     its spacing, in a box three lines high that scrolls on its own, so the outputs, total
-					     and fee below it stay in view. -->
-					<output
-						class={nonNullish(output.data)
-							? 'box-content block max-h-[3lh] overflow-y-auto rounded-lg border border-tertiary px-2 py-1 whitespace-pre-wrap'
-							: undefined}
-						data-tid={nonNullish(output.data) ? 'btc-wallet-connect-psbt-output-data' : undefined}
-						>{outputRecipient(output)}</output
-					>
+					{#if nonNullish(output.data)}
+						<!-- The app writes an OP_RETURN output's data, at any length. It is shown in full and
+						     with its spacing, in a read-only text area three lines high that scrolls on its own
+						     and takes keyboard focus in every browser, so the outputs, total and fee below it
+						     stay in view. -->
+						<textarea
+							class="block w-full resize-none overflow-y-auto rounded-lg border border-tertiary bg-transparent px-2 py-1 font-normal break-all"
+							aria-label={$i18n.wallet_connect.text.tab_raw_data}
+							data-tid="btc-wallet-connect-psbt-output-data"
+							readonly
+							rows={3}
+							value={outputRecipient(output)}></textarea>
+					{:else}
+						<output>{outputRecipient(output)}</output>
+					{/if}
 					— {formatBtc(output.value)}
 				</li>
 			{/each}
