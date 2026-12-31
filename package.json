@@ -59,6 +59,7 @@
 		"e2e:snapshots:dev": "npm run playwright:install && NODE_ENV=development npx playwright test --update-snapshots=changed --reporter=list",
 		"e2e:report": "npx playwright show-report",
 		"erc20:check": "vite-node scripts/check.tokens.erc20.ts",
+		"assets:check": "vite-node scripts/check.assets.ts --",
 		"update:agent": "npm rm @icp-sdk/{core,auth} && npm i @icp-sdk/{core,auth}",
 		"update:ic-js": "npm rm @icp-sdk/canisters @dfinity/{zod-schemas,utils} && npm i @icp-sdk/canisters @dfinity/{zod-schemas,utils}",
 		"update:ic-js:next": "npm rm @icp-sdk/canisters @dfinity/{zod-schemas,utils} && npm i @icp-sdk/canisters@next @dfinity/{zod-schemas,utils}@next",
