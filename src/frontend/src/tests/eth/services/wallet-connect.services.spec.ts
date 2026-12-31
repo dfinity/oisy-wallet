@@ -19,6 +19,7 @@ import {
 	SESSION_REQUEST_ETH_SIGN_V4,
 	SESSION_REQUEST_PERSONAL_SIGN
 } from '$eth/constants/wallet-connect.constants';
+import { isErc721Approval } from '$eth/services/erc721.services';
 import { send as executeSend } from '$eth/services/send.services';
 import { send, signMessage } from '$eth/services/wallet-connect.services';
 import { EthNonceReadError, EthSubmissionUnconfirmedError } from '$eth/types/send';
@@ -63,6 +64,10 @@ vi.mock('$lib/api/signer.api', () => ({
 
 vi.mock('$eth/services/send.services', () => ({
 	send: vi.fn()
+}));
+
+vi.mock('$eth/services/erc721.services', () => ({
+	isErc721Approval: vi.fn()
 }));
 
 const HOLDER = '0x96329840d29ab4ac4A324cA0B01F64EAE7aA7a6a';
@@ -484,6 +489,7 @@ describe('eth wallet-connect.services', () => {
 		beforeEach(() => {
 			vi.clearAllMocks();
 			vi.mocked(executeSend).mockResolvedValue({ hash: '0xHASH', nonce: 1 });
+			vi.mocked(isErc721Approval).mockResolvedValue(false);
 		});
 
 		// The review describes this swap, so it asks for no confirmation, and signing reads the call
@@ -644,7 +650,8 @@ describe('eth wallet-connect.services', () => {
 		});
 
 		describe('a token call that sends native value along with it', () => {
-			const args = 'de'.repeat(64);
+			// An address and an amount, as every one of these calls takes them.
+			const args = `${'00'.repeat(12)}${'de'.repeat(20)}${'de'.repeat(32)}`;
 
 			const tokenCalls = [
 				ERC20_TRANSFER_HASH,
@@ -681,6 +688,99 @@ describe('eth wallet-connect.services', () => {
 				expect(success).toBeTruthy();
 				expect(executeSend).toHaveBeenCalledOnce();
 			});
+		});
+
+		// The review holds an approval whose amount names an NFT of the contract, and signing asks the
+		// contract the same question.
+		describe('an approval whose amount names an NFT', () => {
+			const encodeApprove = (value: bigint): string =>
+				new Interface(['function approve(address spender, uint256 value)']).encodeFunctionData(
+					'approve',
+					[HOLDER, value]
+				);
+
+			const expectRefused = async (params: ReturnType<typeof buildParams>) => {
+				const spyToastsError = vi.spyOn(toastsStore, 'toastsError');
+
+				const { success } = await send(params);
+
+				expect(success).toBeFalsy();
+				expect(executeSend).not.toHaveBeenCalled();
+				expect(params.modalNext).toHaveBeenCalledOnce();
+				expect(spyToastsError).toHaveBeenCalledExactlyOnceWith({
+					msg: { text: get(i18n).wallet_connect.error.unexplained_request_unconfirmed }
+				});
+				expect(mockListener.rejectRequest).toHaveBeenCalledExactlyOnceWith({
+					topic: 'mock-topic',
+					id: 1,
+					error: UNEXPECTED_ERROR
+				});
+			};
+
+			it('signs an approval the contract rules out as one of an NFT', async () => {
+				const { success } = await send(buildParams({ data: encodeApprove(2_000_000n) }));
+
+				expect(success).toBeTruthy();
+				expect(executeSend).toHaveBeenCalledOnce();
+				expect(isErc721Approval).toHaveBeenCalledExactlyOnceWith({
+					networkId: ETHEREUM_NETWORK.id,
+					address: SPENDER,
+					tokenId: 2_000_000n
+				});
+			});
+
+			it('asks the contract on the progress step, and signs only once it answers', async () => {
+				let answer: (nft: boolean) => void = () => {};
+				vi.mocked(isErc721Approval).mockReturnValue(
+					new Promise<boolean>((resolve) => (answer = resolve))
+				);
+
+				const params = buildParams({ data: encodeApprove(2_000_000n) });
+
+				const sending = send(params);
+
+				await vi.waitFor(() => expect(isErc721Approval).toHaveBeenCalledOnce());
+
+				expect(params.modalNext).toHaveBeenCalledOnce();
+				expect(executeSend).not.toHaveBeenCalled();
+
+				answer(false);
+
+				const { success } = await sending;
+
+				expect(success).toBeTruthy();
+				expect(executeSend).toHaveBeenCalledOnce();
+			});
+
+			it('refuses an approval whose amount names an NFT', async () => {
+				vi.mocked(isErc721Approval).mockResolvedValue(true);
+
+				await expectRefused(buildParams({ data: encodeApprove(1n) }));
+			});
+
+			it('refuses an approval whose contract could not be asked', async () => {
+				vi.mocked(isErc721Approval).mockRejectedValue(new Error('timeout'));
+
+				await expectRefused(buildParams({ data: encodeApprove(1n) }));
+			});
+
+			it('refuses an approval whose arguments do not decode, without asking', async () => {
+				await expectRefused(buildParams({ data: `${ERC20_APPROVE_HASH}deadbeef` }));
+
+				expect(isErc721Approval).not.toHaveBeenCalled();
+			});
+
+			it.each([ERC20_TRANSFER_HASH, ERC20_INCREASE_ALLOWANCE_HASH, ERC20_DECREASE_ALLOWANCE_HASH])(
+				'does not ask for selector %s',
+				async (selector) => {
+					const { success } = await send(
+						buildParams({ data: `${selector}${encodeApprove(1n).slice(10)}` })
+					);
+
+					expect(success).toBeTruthy();
+					expect(isErc721Approval).not.toHaveBeenCalled();
+				}
+			);
 		});
 
 		describe('ckETH helper contract', () => {

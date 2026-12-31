@@ -13,6 +13,7 @@ import {
 	findEthersError,
 	getExplorerUrl,
 	isDefaultEthereumToken,
+	isEthCallRefusedByContract,
 	isEthersError,
 	isNotDefaultEthereumToken,
 	isNotSupportedEthTokenId,
@@ -21,6 +22,13 @@ import {
 } from '$eth/utils/eth.utils';
 import { DEFAULT_ETHEREUM_NETWORK } from '$lib/constants/networks.constants';
 import type { Token } from '$lib/types/token';
+import {
+	mockEthCallMissingResponse,
+	mockEthCallNodeFailure,
+	mockEthCallRevertWithData,
+	mockEthCallRevertWithoutData,
+	mockEthCallUndecodableResult
+} from '$tests/mocks/eth-call-errors.mock';
 import { makeError } from 'ethers/utils';
 
 describe('eth.utils', () => {
@@ -282,6 +290,36 @@ describe('eth.utils', () => {
 			undefined
 		])('should find nothing behind %s', (err) => {
 			expect(findEthersError(err)).toBeUndefined();
+		});
+	});
+
+	describe('isEthCallRefusedByContract', () => {
+		it.each([
+			{ answer: 'a revert with data', err: mockEthCallRevertWithData() },
+			{ answer: 'a revert without data, named by the node', err: mockEthCallRevertWithoutData() },
+			{ answer: 'a result that does not decode', err: mockEthCallUndecodableResult() }
+		])('should count $answer as the contract refusing the call', ({ err }) => {
+			expect(isEthCallRefusedByContract(err)).toBeTruthy();
+		});
+
+		it.each(['header not found', 'execution aborted (timeout = 5s)', 'internal error'])(
+			'should not count a node that answered "%s"',
+			(message) => {
+				expect(isEthCallRefusedByContract(mockEthCallNodeFailure(message))).toBeFalsy();
+			}
+		);
+
+		it.each([
+			{ answer: 'a response missing from the node', err: mockEthCallMissingResponse() },
+			{
+				answer: 'a revert named only in the message ethers writes',
+				err: makeError('execution reverted', 'CALL_EXCEPTION')
+			},
+			{ answer: 'a timeout', err: makeError('timeout', 'TIMEOUT') },
+			{ answer: 'an error that is not from ethers', err: new Error('execution reverted') },
+			{ answer: 'no error', err: undefined }
+		])('should not count $answer', ({ err }) => {
+			expect(isEthCallRefusedByContract(err)).toBeFalsy();
 		});
 	});
 });
