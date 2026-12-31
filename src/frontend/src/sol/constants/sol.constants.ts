@@ -29,6 +29,14 @@ export const ANCHOR_IDL_ACCOUNT_DISCRIMINATOR = [24, 70, 98, 191, 58, 144, 123, 
 export const ANCHOR_IDL_ACCOUNT_LENGTH_OFFSET = 40;
 export const ANCHOR_IDL_ACCOUNT_HEADER_LENGTH = 44;
 
+// How much of a published interface is read, compressed and inflated, and how deep its JSON may
+// nest. Only its name is used, as a label, so an interface past any of these is read as one that
+// names nothing. The largest published on mainnet stay far below them: Drift's is 30 KB compressed
+// and 219 KB inflated, and none of 17 widely used ones nests deeper than 11 (2026-12-23).
+export const ANCHOR_IDL_MAX_COMPRESSED_LENGTH = 128 * 1024;
+export const ANCHOR_IDL_MAX_INFLATED_LENGTH = 1024 * 1024;
+export const ANCHOR_IDL_MAX_DEPTH = 64;
+
 // Solana base fee, which a message pays once for every signature it requires.
 // It can be hard-coded since it is not changed unless under community proposal, with time in advance.
 // https://solana.com/docs/core/fees#transaction-fees

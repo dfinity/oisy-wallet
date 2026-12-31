@@ -30,6 +30,7 @@ import {
 	type Address,
 	type Base64EncodedWireTransaction,
 	type Commitment,
+	type DataSlice,
 	type Lamports,
 	type ReadonlyUint8Array,
 	type Signature,
@@ -455,19 +456,27 @@ export const getAccountInfo = async ({
  * The raw bytes of an account, for accounts no server-side parser knows: an Anchor IDL is a
  * program's own data, so `jsonParsed` hands back the same base64 either way.
  *
+ * With `dataSlice`, only that part of the data is fetched: an account can hold up to 10 MiB, which
+ * a caller that reads no further than a bound has no use for.
+ *
  * Returns `undefined` for an account that does not exist, which is the common answer here: most
  * programs publish no IDL.
  */
 export const getAccountData = async ({
 	address,
-	network
+	network,
+	dataSlice
 }: {
 	address: SolAddress;
 	network: SolanaNetworkType;
+	dataSlice?: DataSlice;
 }): Promise<ReadonlyUint8Array<ArrayBuffer> | undefined> => {
 	const { getAccountInfo } = solanaHttpRpc(network);
 
-	const { value } = await getAccountInfo(solAddress(address), { encoding: 'base64' }).send();
+	const { value } = await getAccountInfo(solAddress(address), {
+		encoding: 'base64',
+		...(nonNullish(dataSlice) && { dataSlice })
+	}).send();
 
 	if (isNullish(value)) {
 		return undefined;

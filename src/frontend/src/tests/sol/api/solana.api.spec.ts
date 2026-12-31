@@ -14,6 +14,7 @@ import {
 	estimatePriorityFee,
 	fetchSignatures,
 	fetchTransactionDetailForSignature,
+	getAccountData,
 	getAccountInfo,
 	getAccountOwner,
 	getMultipleAccountsInfo,
@@ -1359,6 +1360,45 @@ describe('solana.api', () => {
 					network: SolanaNetworks.mainnet
 				})
 			).rejects.toThrow(mockError);
+		});
+	});
+
+	describe('getAccountData', () => {
+		beforeEach(() => {
+			mockGetAccountInfo.mockReturnValue({
+				send: () => Promise.resolve({ value: { data: ['AQID', 'base64'] } })
+			});
+		});
+
+		it('should return the raw bytes of the account', async () => {
+			await expect(
+				getAccountData({ address: mockSolAddress, network: SolanaNetworks.mainnet })
+			).resolves.toStrictEqual(new Uint8Array([1, 2, 3]));
+
+			expect(mockGetAccountInfo).toHaveBeenCalledExactlyOnceWith(mockSolAddress, {
+				encoding: 'base64'
+			});
+		});
+
+		it('should fetch only the slice asked for', async () => {
+			await getAccountData({
+				address: mockSolAddress,
+				network: SolanaNetworks.mainnet,
+				dataSlice: { offset: 0, length: 3 }
+			});
+
+			expect(mockGetAccountInfo).toHaveBeenCalledExactlyOnceWith(mockSolAddress, {
+				encoding: 'base64',
+				dataSlice: { offset: 0, length: 3 }
+			});
+		});
+
+		it('should return undefined for an account that does not exist', async () => {
+			mockGetAccountInfo.mockReturnValueOnce({ send: () => Promise.resolve({ value: null }) });
+
+			await expect(
+				getAccountData({ address: mockSolAddress, network: SolanaNetworks.mainnet })
+			).resolves.toBeUndefined();
 		});
 	});
 });
