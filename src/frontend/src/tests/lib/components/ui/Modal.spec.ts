@@ -117,4 +117,19 @@ describe('Modal', () => {
 		expect(closeButtons[0]).toBe(getByTestId('close-modal'));
 		expect(getByTestId('backdrop')).toHaveAttribute('aria-hidden', 'true');
 	});
+
+	it('neither closes on nor offers its backdrop as a button with disablePointerEvents on', async () => {
+		const onClose = vi.fn();
+		const { getByTestId, queryByRole } = render(Modal, {
+			props: { ...baseProps, onClose, disablePointerEvents: true }
+		});
+
+		const backdrop = getByTestId('backdrop');
+
+		await fireEvent.click(backdrop);
+
+		expect(onClose).not.toHaveBeenCalled();
+		expect(backdrop).toHaveAttribute('aria-hidden', 'true');
+		expect(queryByRole('button', { name: en.core.text.close })).not.toBeInTheDocument();
+	});
 });

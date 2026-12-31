@@ -68,9 +68,11 @@
 		role={role === 'alert' ? 'alertdialog' : role}
 		in:fade|global={{ duration: 25 }}
 	>
+		<!-- Without a handler the backdrop is hidden from assistive technology too: `pointer-events`
+		     only stops the mouse, and a screen reader could still activate it as a Close button. -->
 		<Backdrop
 			disablePointerEvents={disablePointerEvents || !closeOnBackdropClick}
-			onClose={closeOnBackdropClick ? () => onClose?.() : undefined}
+			onClose={closeOnBackdropClick && !disablePointerEvents ? () => onClose?.() : undefined}
 		/>
 		<div
 			class={`wrapper ${role} outline-none`}

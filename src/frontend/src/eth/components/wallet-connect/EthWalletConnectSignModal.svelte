@@ -124,7 +124,13 @@
 	onDestroy(() => clearTimeout(closeTimeout));
 </script>
 
-<WizardModal bind:this={modal} onClose={reject} {steps} bind:currentStep>
+<WizardModal
+	bind:this={modal}
+	disablePointerEvents={currentStep?.name === WizardStepsSign.SIGNING}
+	onClose={reject}
+	{steps}
+	bind:currentStep
+>
 	{#snippet title()}
 		<WalletConnectModalTitle>
 			{modalTitle}

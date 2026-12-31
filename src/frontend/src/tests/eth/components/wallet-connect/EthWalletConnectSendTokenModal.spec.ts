@@ -16,6 +16,7 @@ import type { WalletConnectEthSendTransactionParams } from '$eth/types/wallet-co
 import { loadCkEthMinterInfo } from '$icp-eth/services/cketh.services';
 import { ckEthMinterInfoStore } from '$icp-eth/stores/cketh.store';
 import { EthFeePriority } from '$lib/enums/eth-fee-priority';
+import * as walletConnectServices from '$lib/services/wallet-connect.services';
 import { ethAddressStore } from '$lib/stores/address.store';
 import { SEND_CONTEXT_KEY, initSendContext } from '$lib/stores/send.store';
 import type { Token } from '$lib/types/token';
@@ -423,6 +424,42 @@ describe('EthWalletConnectSendTokenModal', () => {
 
 		expect(vi.mocked(sendServices).mock.calls[0][0]).toMatchObject({
 			unknownCallAcknowledged: true
+		});
+	});
+
+	describe('closing', () => {
+		beforeEach(() => {
+			vi.spyOn(walletConnectServices, 'reject').mockResolvedValue({ success: true });
+		});
+
+		it('should reject the request when closed on its review step', async () => {
+			const { getByTestId } = setup();
+
+			await fireEvent.click(getByTestId('close-modal'));
+
+			expect(walletConnectServices.reject).toHaveBeenCalledOnce();
+		});
+
+		it('should not close while sending', async () => {
+			vi.mocked(sendServices).mockImplementationOnce(({ modalNext }) => {
+				modalNext();
+
+				return new Promise(() => {});
+			});
+
+			const { getByRole, getByTestId, queryByTestId } = setup();
+
+			await fireEvent.click(getByRole('button', { name: en.core.text.approve }));
+
+			await waitFor(() => {
+				expect(queryByTestId('close-modal')).not.toBeInTheDocument();
+			});
+
+			expect(getByTestId('backdrop')).toHaveClass('disablePointerEvents');
+
+			await fireEvent.keyDown(window, { key: 'Escape' });
+
+			expect(walletConnectServices.reject).not.toHaveBeenCalled();
 		});
 	});
 });
