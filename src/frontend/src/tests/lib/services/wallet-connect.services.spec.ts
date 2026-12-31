@@ -45,7 +45,7 @@ describe('wallet-connect.services', () => {
 			chainId: 'eip155:1',
 			request: { method: 'eth_sendTransaction', params: [] }
 		}
-	} as unknown as WalletKitTypes.SessionRequest;
+	} as WalletKitTypes.SessionRequest;
 
 	// A request whose app set it to stay open until `expiryTimestamp`, in seconds.
 	const requestExpiringAt = (expiryTimestamp: number): WalletKitTypes.SessionRequest =>

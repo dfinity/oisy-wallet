@@ -185,7 +185,7 @@ describe('wallet-connect.utils', () => {
 					chainId: 'eip155:1',
 					request: { method: 'eth_sendTransaction', params: [], expiryTimestamp }
 				}
-			}) as unknown as WalletKitTypes.SessionRequest;
+			}) as WalletKitTypes.SessionRequest;
 
 		it('is false for a request without an expiry', () => {
 			expect(isWalletConnectRequestExpired({ request: request(), now })).toBeFalsy();

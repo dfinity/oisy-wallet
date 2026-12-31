@@ -1099,7 +1099,7 @@ describe('eth wallet-connect.services', () => {
 								expiryTimestamp: Math.floor(Date.now() / 1000) - 1
 							}
 						}
-					} as unknown as WalletKitTypes.SessionRequest
+					} as WalletKitTypes.SessionRequest
 				});
 
 				expect(success).toBeFalsy();
