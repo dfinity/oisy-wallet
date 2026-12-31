@@ -21,6 +21,7 @@
 	import { WizardStepsLiquidiumRepay } from '$lib/enums/wizard-steps';
 	import { getLiquidiumMaxRepayAmount } from '$lib/services/liquidium-repay.services';
 	import { estimateLiquidiumInflowFee } from '$lib/services/liquidium-supply.services';
+	import { loadLiquidiumProfileHasOtherWallets } from '$lib/services/liquidium.services';
 	import { i18n } from '$lib/stores/i18n.store';
 	import {
 		initModalTokensListContext,
@@ -72,6 +73,11 @@
 	let maxRepay = $state<bigint | undefined>();
 	// The debt request failed: the form stays blocked (it has no cap to check against) and says why.
 	let maxRepayUnavailable = $state(false);
+	// The Liquidium profile has wallets other than the user's own, which the review warns of: they
+	// can withdraw the collateral a repayment frees. `undefined` while it loads.
+	let profileHasOtherWallets = $state<boolean | undefined>();
+	// The wallets could not be read: the review stays blocked and says why.
+	let profileWalletsUnavailable = $state(false);
 
 	// Repays already sent for this pool (any rail) that the protocol has not credited yet.
 	let pendingRepay = $derived(
@@ -179,6 +185,39 @@
 		};
 	});
 
+	$effect(() => {
+		const identity = $authIdentity;
+		const address = $ethAddress;
+
+		profileHasOtherWallets = undefined;
+		profileWalletsUnavailable = false;
+
+		if (isNullish(identity) || isNullish(address) || isNullish(selectedReserve)) {
+			return;
+		}
+
+		// A slower earlier read must not overwrite a newer one.
+		let cancelled = false;
+
+		loadLiquidiumProfileHasOtherWallets({ identity, ethAddress: address })
+			.then((hasOtherWallets) => {
+				if (!cancelled) {
+					profileHasOtherWallets = hasOtherWallets;
+				}
+			})
+			.catch((err: unknown) => {
+				consoleError(err);
+
+				if (!cancelled) {
+					profileWalletsUnavailable = true;
+				}
+			});
+
+		return () => {
+			cancelled = true;
+		};
+	});
+
 	let modal: WizardModal<WizardStepsLiquidiumRepay> | undefined = $state();
 	let currentStep: WizardStep<WizardStepsLiquidiumRepay> | undefined = $state();
 	let amount: OptionAmount = $state();
@@ -227,6 +266,8 @@
 		inflowFeeUnavailable = false;
 		maxRepay = undefined;
 		maxRepayUnavailable = false;
+		profileHasOtherWallets = undefined;
+		profileWalletsUnavailable = false;
 		repayProgressStep = ProgressStepsLiquidiumRepay.INITIALIZATION;
 		currentStep = undefined;
 		tokensListContext.resetFilters();
@@ -267,6 +308,8 @@
 					onSelectToken={enterTokensList}
 					{pendingRepay}
 					portfolio={$liquidiumPortfolio}
+					{profileHasOtherWallets}
+					{profileWalletsUnavailable}
 					reserve={liveReserve(selectedReserve)}
 					bind:amount
 					bind:repayProgressStep
@@ -284,6 +327,8 @@
 					onSelectToken={enterTokensList}
 					{pendingRepay}
 					portfolio={$liquidiumPortfolio}
+					{profileHasOtherWallets}
+					{profileWalletsUnavailable}
 					reserve={liveReserve(selectedReserve)}
 					bind:amount
 					bind:repayProgressStep
@@ -302,6 +347,8 @@
 					onSelectToken={enterTokensList}
 					{pendingRepay}
 					portfolio={$liquidiumPortfolio}
+					{profileHasOtherWallets}
+					{profileWalletsUnavailable}
 					reserve={liveReserve(selectedReserve)}
 					bind:amount
 					bind:repayProgressStep
@@ -319,6 +366,8 @@
 					onSelectToken={enterTokensList}
 					{pendingRepay}
 					portfolio={$liquidiumPortfolio}
+					{profileHasOtherWallets}
+					{profileWalletsUnavailable}
 					reserve={liveReserve(selectedReserve)}
 					bind:amount
 					bind:repayProgressStep

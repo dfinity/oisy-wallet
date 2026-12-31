@@ -208,7 +208,8 @@ export const loadLiquidiumSupplyFlow = async ({
 	poolId,
 	chain,
 	asset,
-	action
+	action,
+	otherWalletsAccepted = false
 }: {
 	identity: Identity;
 	ethAddress: EthAddress;
@@ -216,6 +217,7 @@ export const loadLiquidiumSupplyFlow = async ({
 	chain: Chain;
 	asset: string;
 	action: SupplyAction;
+	otherWalletsAccepted?: boolean;
 }): Promise<{ profileId: string; flow: SupplyFlow }> => {
 	const [profileId, pools] = await Promise.all([
 		getOrCreateLiquidiumProfile({ identity, ethAddress }),
@@ -226,7 +228,11 @@ export const loadLiquidiumSupplyFlow = async ({
 		throw destinationNotConfirmed(`Liquidium lists no ${asset} pool ${poolId}`);
 	}
 
+	// A repayment the user confirmed on a review that warned of the other wallets goes ahead without
+	// the wallet check: it pays off the user's debt, and refusing it could leave the position to be
+	// liquidated.
 	if (
+		!(action === SupplyAction.repayment && otherWalletsAccepted) &&
 		!(await isOwnLiquidiumProfile({
 			identity,
 			profileId: Principal.fromText(profileId),
@@ -261,6 +267,28 @@ export const loadLiquidiumSupplyFlow = async ({
 	}
 
 	return { profileId, flow };
+};
+
+/**
+ * Whether the user's Liquidium profile has wallets other than the user's own OISY addresses, read
+ * certified, as the supply and repayment flow does. The repayment review warns of them, since every
+ * wallet of the profile can withdraw the collateral a repayment frees. `false` when the user has no
+ * profile.
+ */
+export const loadLiquidiumProfileHasOtherWallets = async ({
+	identity,
+	ethAddress
+}: {
+	identity: Identity;
+	ethAddress: EthAddress;
+}): Promise<boolean> => {
+	const profileId = await getLiquidiumWalletProfile({ identity, ethAddress });
+
+	if (isNullish(profileId)) {
+		return false;
+	}
+
+	return !(await isOwnLiquidiumProfile({ identity, profileId, ethAddress }));
 };
 
 // Best-effort load of markets + portfolio into `liquidiumStore`; errors are

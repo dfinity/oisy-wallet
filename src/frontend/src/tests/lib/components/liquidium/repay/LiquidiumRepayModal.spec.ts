@@ -9,6 +9,7 @@ import {
 import * as addressesStore from '$lib/derived/address.derived';
 import * as liquidiumRepayServices from '$lib/services/liquidium-repay.services';
 import * as liquidiumSupplyServices from '$lib/services/liquidium-supply.services';
+import * as liquidiumServices from '$lib/services/liquidium.services';
 import { activeUserTransactionsStore } from '$lib/stores/active-user-transactions.store';
 import { liquidiumStore } from '$lib/stores/liquidium.store';
 import type { LiquidiumPortfolio, LiquidiumReserve } from '$lib/types/liquidium';
@@ -70,6 +71,7 @@ describe('LiquidiumRepayModal', () => {
 	};
 
 	let maxRepaySpy: ReturnType<typeof vi.spyOn>;
+	let otherWalletsSpy: ReturnType<typeof vi.spyOn>;
 
 	beforeEach(() => {
 		vi.clearAllMocks();
@@ -92,6 +94,69 @@ describe('LiquidiumRepayModal', () => {
 		maxRepaySpy = vi
 			.spyOn(liquidiumRepayServices, 'getLiquidiumMaxRepayAmount')
 			.mockResolvedValue(100_000_000n);
+		otherWalletsSpy = vi
+			.spyOn(liquidiumServices, 'loadLiquidiumProfileHasOtherWallets')
+			.mockResolvedValue(false);
+	});
+
+	const openReview = async ({
+		getByPlaceholderText,
+		getByTestId
+	}: {
+		getByPlaceholderText: (text: string) => HTMLElement;
+		getByTestId: (testId: string) => HTMLElement;
+	}) => {
+		await waitFor(() => expect(maxRepaySpy).toHaveBeenCalledOnce());
+
+		await fireEvent.input(getByPlaceholderText('0'), { target: { value: '0.25' } });
+		await waitFor(() =>
+			expect(getByTestId(STAKE_FORM_REVIEW_BUTTON)).not.toHaveAttribute('disabled')
+		);
+
+		await fireEvent.click(getByTestId(STAKE_FORM_REVIEW_BUTTON));
+	};
+
+	it('reads whether the Liquidium profile has other wallets', async () => {
+		render(LiquidiumRepayModal, { props: { reserve } });
+
+		await waitFor(() =>
+			expect(otherWalletsSpy).toHaveBeenCalledExactlyOnceWith({
+				identity: mockIdentity,
+				ethAddress: mockEthAddress
+			})
+		);
+	});
+
+	it('warns on Review that the profile has other wallets and lets the user repay', async () => {
+		otherWalletsSpy.mockResolvedValue(true);
+
+		const { container, getByPlaceholderText, getByTestId } = render(LiquidiumRepayModal, {
+			props: { reserve }
+		});
+
+		await openReview({ getByPlaceholderText, getByTestId });
+
+		await waitFor(() =>
+			expect(container).toHaveTextContent(en.liquidium.text.repay_profile_with_other_wallets)
+		);
+
+		expect(getByTestId(STAKE_REVIEW_FORM_BUTTON)).not.toHaveAttribute('disabled');
+	});
+
+	it('blocks Confirm on Review when the wallets of the profile cannot be read', async () => {
+		otherWalletsSpy.mockRejectedValue(new Error('canister unreachable'));
+
+		const { container, getByPlaceholderText, getByTestId } = render(LiquidiumRepayModal, {
+			props: { reserve }
+		});
+
+		await openReview({ getByPlaceholderText, getByTestId });
+
+		await waitFor(() =>
+			expect(container).toHaveTextContent(en.liquidium.text.repay_profile_wallets_unavailable)
+		);
+
+		expect(getByTestId(STAKE_REVIEW_FORM_BUTTON)).toHaveAttribute('disabled');
 	});
 
 	it('shows the pending repays of the position', async () => {

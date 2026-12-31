@@ -74,6 +74,7 @@ describe('LiquidiumRepaySolWizard', () => {
 		amount: 0.5,
 		repayProgressStep: ProgressStepsLiquidiumRepay.INITIALIZATION,
 		maxRepay: 1_001_000_000n,
+		profileHasOtherWallets: false,
 		inflowFee: 1_884_122n,
 		minimumSendAmount: 20_000_000n,
 		onClose: () => {},

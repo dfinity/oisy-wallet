@@ -62,6 +62,7 @@ describe('LiquidiumRepayEthWizard', () => {
 		amount: 0.5,
 		repayProgressStep: ProgressStepsLiquidiumRepay.INITIALIZATION,
 		maxRepay: 1_000_000_000_000_000_000n,
+		profileHasOtherWallets: false,
 		inflowFee: 50n,
 		onClose: () => {},
 		onNext: () => {},

@@ -3091,7 +3091,9 @@
 			"repay_below_native_minimum": "A SOL repay must be at least $amount, the least Liquidium credits. To repay less, use ckSOL.",
 			"repay_prices_unavailable": "Prices are temporarily unavailable. Repaying is disabled until they load.",
 			"repay_debt_unavailable": "Your outstanding debt is temporarily unavailable. Repaying is disabled until it loads.",
-			"repay_pending_covers_debt": "A repayment for this position is still processing. You can repay more once it settles."
+			"repay_pending_covers_debt": "A repayment for this position is still processing. You can repay more once it settles.",
+			"repay_profile_with_other_wallets": "This Liquidium account is also linked to wallets other than your OISY wallet. Repaying frees collateral that they could withdraw. Check its wallets on Liquidium.",
+			"repay_profile_wallets_unavailable": "The wallets of your Liquidium account are temporarily unavailable. Repaying is disabled until they load."
 		},
 		"info": {
 			"title": "What is Liquidium",
