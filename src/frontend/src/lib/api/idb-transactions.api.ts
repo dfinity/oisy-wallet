@@ -44,9 +44,11 @@ const idbEthTransactionsStore = idbTransactionsStore(`${ETHEREUM_NETWORK_SYMBOL.
 // is read from), v3 renamed it `transaction.label.top_up`, v4 keys each history by the Ledger and
 // Index canister it was loaded from instead of the token symbol, so no record saved under a symbol
 // is read again. v5 holds only records a certified answer confirmed, so every record is read back
-// as certified; records saved before can include rows only a single node stated. The old databases
-// go at the next sign-out, with every other `oisy-` database (`deleteIdbAllOisyRelated`).
-const idbIcTransactionsStore = idbTransactionsStore(`${ICP_NETWORK_SYMBOL.toLowerCase()}-v5`);
+// as certified; records saved before can include rows only a single node stated. v6 records the
+// spender of a burn, which records saved before lack, so a spender's top-up would read as the
+// user's own. The old databases go at the next sign-out, with every other `oisy-` database
+// (`deleteIdbAllOisyRelated`).
+const idbIcTransactionsStore = idbTransactionsStore(`${ICP_NETWORK_SYMBOL.toLowerCase()}-v6`);
 const idbSolTransactionsStore = idbTransactionsStore(SOLANA_MAINNET_NETWORK_SYMBOL.toLowerCase());
 
 const toKey = ({ principal, tokenId, networkId }: GetIdbTransactionsParams): IDBValidKey[] => [

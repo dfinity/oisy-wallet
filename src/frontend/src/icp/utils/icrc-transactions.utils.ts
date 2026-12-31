@@ -150,6 +150,13 @@ export const mapIcrcTransaction = ({
 		? encodeIcrcAccount(fromCandidAccount(transferSpenderAccount))
 		: undefined;
 
+	// A burn can be made by an approved spender too, which then also picks its memo: on the
+	// cycles ledger, the canister a `withdraw_from` deposits into.
+	const burnSpenderAccount = fromNullishNullable(fromNullable(burn)?.spender);
+	const burnSpender = nonNullish(burnSpenderAccount)
+		? encodeIcrcAccount(fromCandidAccount(burnSpenderAccount))
+		: undefined;
+
 	return {
 		id: `${id.toString()}${transferToSelf === 'receive' ? '-self' : ''}`,
 		type,
@@ -161,6 +168,7 @@ export const mapIcrcTransaction = ({
 		status: 'executed',
 		...(nonNullish(approveSpender) && { approveSpender }),
 		...(nonNullish(approveExpiresAt) && { approveExpiresAt }),
-		...(nonNullish(transferSpender) && { transferSpender })
+		...(nonNullish(transferSpender) && { transferSpender }),
+		...(nonNullish(burnSpender) && { burnSpender })
 	};
 };

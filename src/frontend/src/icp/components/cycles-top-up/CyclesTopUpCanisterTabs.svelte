@@ -37,9 +37,7 @@
 	type CanisterTab = 'recentlyToppedUp' | 'contacts';
 
 	let canisters = $derived(
-		getRecentlyToppedUpCanisters(
-			(nonNullish(token) ? ($icTransactionsStore?.[token.id] ?? []) : []).map(({ data }) => data)
-		)
+		getRecentlyToppedUpCanisters(nonNullish(token) ? ($icTransactionsStore?.[token.id] ?? []) : [])
 	);
 
 	let canisterContacts = $derived(getCanisterNetworkContacts($contacts));
