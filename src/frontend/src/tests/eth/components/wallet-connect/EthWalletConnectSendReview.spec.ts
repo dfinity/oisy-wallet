@@ -21,6 +21,7 @@ import { MULTICALL_HASH } from '$eth/constants/multicall.constants';
 import { UNISWAP_COMMANDS, UNISWAP_RECIPIENT_ROUTER } from '$eth/constants/uniswap.constants';
 import { loadErc20ScaledUiAmount } from '$eth/services/erc20-scaled-ui-amount.services';
 import { loadUnlistedErc20TokenData } from '$eth/services/erc20-unlisted.services';
+import { isErc721Approval } from '$eth/services/erc721.services';
 import { erc20CustomTokensStore } from '$eth/stores/erc20-custom-tokens.store';
 import { erc20DefaultTokensStore } from '$eth/stores/erc20-default-tokens.store';
 import { erc20ScaledUiAmountStore } from '$eth/stores/erc20-scaled-ui-amount.store';
@@ -95,6 +96,10 @@ vi.mock('$eth/services/erc20-scaled-ui-amount.services', async (importOriginal) 
 
 vi.mock('$eth/services/erc20-unlisted.services', () => ({
 	loadUnlistedErc20TokenData: vi.fn()
+}));
+
+vi.mock('$eth/services/erc721.services', () => ({
+	isErc721Approval: vi.fn()
 }));
 
 vi.mock('$lib/services/liquidium.services', () => ({
@@ -179,6 +184,9 @@ describe('EthWalletConnectSendReview', () => {
 
 		// A contract that answers nothing, unless a case says otherwise.
 		vi.mocked(loadUnlistedErc20TokenData).mockResolvedValue(undefined);
+
+		// Every approval reads as one of an amount, unless a case says otherwise.
+		vi.mocked(isErc721Approval).mockResolvedValue(false);
 
 		// Every token reads as one without a scaled UI amount, unless a case says otherwise.
 		erc20ScaledUiAmountStore.reset();
@@ -350,15 +358,15 @@ describe('EthWalletConnectSendReview', () => {
 			expect(loadErc20ScaledUiAmount).not.toHaveBeenCalled();
 		});
 
-		it('should keep an approval of the largest amount unlimited', () => {
+		it('should keep an approval of the largest amount unlimited', async () => {
 			erc20ScaledUiAmountStore.set({ tokenId: USDC_TOKEN.id, multiplier: fourfold });
 
-			const { getByText } = renderUnlimitedApproval();
+			const { findByText } = renderUnlimitedApproval();
 
-			expect(getByText(`Unlimited ${USDC_SYMBOL}`)).toBeInTheDocument();
+			await expect(findByText(`Unlimited ${USDC_SYMBOL}`)).resolves.toBeInTheDocument();
 		});
 
-		it('should state a finite approval that scales to the largest amount as a quantity', () => {
+		it('should state a finite approval that scales to the largest amount as a quantity', async () => {
 			// At one and a half, (2^257 - 2) / 3 raw scales to exactly 2^256 - 1.
 			erc20ScaledUiAmountStore.set({
 				tokenId: USDC_TOKEN.id,
@@ -371,7 +379,7 @@ describe('EthWalletConnectSendReview', () => {
 				value: (2n ** 257n - 2n) / 3n
 			});
 
-			const { getByText, queryByText } = render(EthWalletConnectSendReview, {
+			const { findByText, queryByText } = render(EthWalletConnectSendReview, {
 				props: {
 					...props,
 					call: classifyWalletConnectEthCall(data),
@@ -381,12 +389,12 @@ describe('EthWalletConnectSendReview', () => {
 				context: mockContext
 			});
 
-			expect(queryByText(`Unlimited ${USDC_SYMBOL}`)).not.toBeInTheDocument();
-			expect(
-				getByText(
+			await expect(
+				findByText(
 					`${formatToken({ value: MAX_UINT_256, unitName: USDC_TOKEN.decimals, displayDecimals: EIGHT_DECIMALS })} ${USDC_SYMBOL}`
 				)
-			).toBeInTheDocument();
+			).resolves.toBeInTheDocument();
+			expect(queryByText(`Unlimited ${USDC_SYMBOL}`)).not.toBeInTheDocument();
 		});
 
 		it('should state a transfer of the largest amount in its scaled terms, as a quantity', () => {
@@ -833,10 +841,10 @@ describe('EthWalletConnectSendReview', () => {
 		expect(getByRole('button', { name: en.core.text.approve })).toBeDisabled();
 	});
 
-	it('should keep rendering the token, the spender and the amount of an ERC20 approve', () => {
+	it('should keep rendering the token, the spender and the amount of an ERC20 approve', async () => {
 		const data = encodeCall({ selector: ERC20_APPROVE_HASH, to: RECIPIENT, value: 2_000_000n });
 
-		const { getByText, queryByTestId, getByRole } = render(EthWalletConnectSendReview, {
+		const { findByText, getByText, queryByTestId, getByRole } = render(EthWalletConnectSendReview, {
 			props: {
 				...props,
 				call: classifyWalletConnectEthCall(data),
@@ -846,11 +854,122 @@ describe('EthWalletConnectSendReview', () => {
 			context: mockContext
 		});
 
-		expect(getByText(`2 ${USDC_SYMBOL}`)).toBeInTheDocument();
+		await expect(findByText(`2 ${USDC_SYMBOL}`)).resolves.toBeInTheDocument();
 		expect(getByText(en.wallet_connect.text.spender)).toBeInTheDocument();
 
 		expect(queryByTestId(warningTestId)).not.toBeInTheDocument();
 		expect(getByRole('button', { name: en.core.text.approve })).not.toBeDisabled();
+	});
+
+	// `approve` is the same call on an NFT collection, and a contract can be both a token and a
+	// collection. On one, the amount can name an NFT, which the approval then hands over whole.
+	describe('an approval whose amount names an NFT', () => {
+		const loadingTestId = 'wallet-connect-nft-approval-loading';
+
+		const renderApproval = ({
+			destination = USDC_TOKEN.address,
+			value = 1n
+		}: { destination?: string; value?: bigint } = {}) => {
+			const data = encodeCall({ selector: ERC20_APPROVE_HASH, to: RECIPIENT, value });
+
+			return render(EthWalletConnectSendReview, {
+				props: {
+					...props,
+					call: classifyWalletConnectEthCall(data),
+					data,
+					destination
+				},
+				context: mockContext
+			});
+		};
+
+		it('should ask the contract whether the amount names one of its NFTs', async () => {
+			const { getByRole } = renderApproval({ value: 2_000_000n });
+
+			await waitFor(() =>
+				expect(getByRole('button', { name: en.core.text.approve })).not.toBeDisabled()
+			);
+
+			expect(isErc721Approval).toHaveBeenCalledExactlyOnceWith({
+				networkId: ETHEREUM_NETWORK.id,
+				address: USDC_TOKEN.address,
+				tokenId: 2_000_000n
+			});
+		});
+
+		it('should hold approval until the contract answers', () => {
+			vi.mocked(isErc721Approval).mockReturnValue(new Promise(() => {}));
+
+			const { getByTestId, queryByTestId, getByRole } = renderApproval();
+
+			expect(getByTestId(loadingTestId)).toBeInTheDocument();
+			expect(queryByTestId(warningTestId)).not.toBeInTheDocument();
+			expect(getByRole('button', { name: en.core.text.approve })).toBeDisabled();
+		});
+
+		it('should not state an amount and disable approval for a listed token', async () => {
+			vi.mocked(isErc721Approval).mockResolvedValue(true);
+
+			const { findByTestId, getByText, queryByTestId, getByRole } = renderApproval();
+
+			await expect(findByTestId(warningTestId)).resolves.toBeInTheDocument();
+			expect(queryByTestId(loadingTestId)).not.toBeInTheDocument();
+			expect(getByText(en.send.error.unable_to_retrieve_amount)).toBeInTheDocument();
+			expect(getByRole('button', { name: en.core.text.approve })).toBeDisabled();
+		});
+
+		it('should not state an amount and disable approval for a token OISY does not list', async () => {
+			vi.mocked(loadUnlistedErc20TokenData).mockResolvedValue({
+				decimals: 18,
+				symbol: 'HYBRID',
+				balance: 1_000_000_000_000_000_000n
+			});
+			vi.mocked(isErc721Approval).mockResolvedValue(true);
+
+			const { findByTestId, getByText, getByRole } = renderApproval({
+				destination: UNKNOWN_CONTRACT
+			});
+
+			await expect(findByTestId(warningTestId)).resolves.toBeInTheDocument();
+			expect(getByText(en.send.error.unable_to_retrieve_amount)).toBeInTheDocument();
+			expect(getByRole('button', { name: en.core.text.approve })).toBeDisabled();
+
+			expect(isErc721Approval).toHaveBeenCalledExactlyOnceWith({
+				networkId: ETHEREUM_NETWORK.id,
+				address: UNKNOWN_CONTRACT,
+				tokenId: 1n
+			});
+		});
+
+		it('should disable approval when the contract could not be asked', async () => {
+			vi.mocked(isErc721Approval).mockRejectedValue(new Error('timeout'));
+
+			const { findByTestId, getByText, getByRole } = renderApproval();
+
+			await expect(findByTestId(warningTestId)).resolves.toBeInTheDocument();
+			expect(getByText(en.send.error.unable_to_retrieve_amount)).toBeInTheDocument();
+			expect(getByRole('button', { name: en.core.text.approve })).toBeDisabled();
+		});
+
+		it.each([ERC20_TRANSFER_HASH, ERC20_INCREASE_ALLOWANCE_HASH, ERC20_DECREASE_ALLOWANCE_HASH])(
+			'should not ask for selector %s',
+			(selector) => {
+				const data = encodeCall({ selector, to: RECIPIENT, value: 1n });
+
+				const { queryByTestId } = render(EthWalletConnectSendReview, {
+					props: {
+						...props,
+						call: classifyWalletConnectEthCall(data),
+						data,
+						destination: USDC_TOKEN.address
+					},
+					context: mockContext
+				});
+
+				expect(queryByTestId(loadingTestId)).not.toBeInTheDocument();
+				expect(isErc721Approval).not.toHaveBeenCalled();
+			}
+		);
 	});
 
 	describe('setApprovalForAll', () => {
@@ -2335,11 +2454,14 @@ describe('EthWalletConnectSendReview', () => {
 
 		it.each(tokenCalls)(
 			'should say nothing for selector %s carrying no native value',
-			(selector) => {
+			async (selector) => {
 				const { queryByTestId, getByRole } = renderTokenCall({ selector, amount: ZERO });
 
 				expect(queryByTestId(tokenCallWithValueTestId)).not.toBeInTheDocument();
-				expect(getByRole('button', { name: en.core.text.approve })).not.toBeDisabled();
+
+				await waitFor(() =>
+					expect(getByRole('button', { name: en.core.text.approve })).not.toBeDisabled()
+				);
 			}
 		);
 

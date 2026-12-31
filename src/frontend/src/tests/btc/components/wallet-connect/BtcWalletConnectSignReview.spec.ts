@@ -27,6 +27,14 @@ describe('BtcWalletConnectSignReview', () => {
 		expect(message).toHaveClass('[unicode-bidi:isolate-override]');
 	});
 
+	it('shows the application in the shared row', () => {
+		const { getByTestId } = render(BtcWalletConnectSignReview, { props });
+
+		const application = getByTestId('wallet-connect-application');
+
+		expect(application).toHaveTextContent(props.application);
+	});
+
 	it('offers to approve a request Verify does not flag', () => {
 		const { getByRole, queryByTestId } = render(BtcWalletConnectSignReview, { props });
 

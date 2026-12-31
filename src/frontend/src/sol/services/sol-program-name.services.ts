@@ -1,5 +1,11 @@
 import { consoleWarn } from '$lib/utils/console.utils';
+import { withDeadline } from '$lib/utils/timeout.utils';
 import { getAccountData } from '$sol/api/solana.api';
+import {
+	ANCHOR_IDL_ACCOUNT_HEADER_LENGTH,
+	ANCHOR_IDL_MAX_COMPRESSED_LENGTH,
+	SOLANA_SIMULATION_TIMEOUT_MILLISECONDS
+} from '$sol/constants/sol.constants';
 import { solProgramNameStore } from '$sol/stores/sol-program-name.store';
 import type { SolAddress } from '$sol/types/address';
 import type { SolanaNetworkType } from '$sol/types/network';
@@ -21,7 +27,15 @@ const loadName = async ({
 }): Promise<string> => {
 	const idlAddress = await findSolProgramIdlAddress({ programAddress });
 
-	const data = await getAccountData({ address: idlAddress, network });
+	// No further than the longest IDL that is read at all: one past it names nothing either way.
+	const data = await getAccountData({
+		address: idlAddress,
+		network,
+		dataSlice: {
+			offset: 0,
+			length: ANCHOR_IDL_ACCOUNT_HEADER_LENGTH + ANCHOR_IDL_MAX_COMPRESSED_LENGTH
+		}
+	});
 
 	if (isNullish(data)) {
 		return '';
@@ -52,13 +66,21 @@ const readName = ({
 
 	const read = (async () => {
 		try {
-			return await loadName({ programAddress, network });
+			// A name is a label the review can do without, so it waits for the names no longer than it
+			// waits for the simulation. A read that has not answered by then leaves its program unnamed,
+			// as a failed one does.
+			return await withDeadline<string | undefined>({
+				operation: loadName({ programAddress, network }),
+				fallback: undefined,
+				milliseconds: SOLANA_SIMULATION_TIMEOUT_MILLISECONDS
+			});
 		} catch (err: unknown) {
 			consoleWarn(`Could not read the interface Solana program ${programAddress} publishes`, err);
 
 			return undefined;
 		} finally {
-			// Settled either way: a failed read is asked again by the next review, as before.
+			// Settled either way, at the deadline at the latest: a read that failed or did not answer is
+			// asked again by the next review, as before.
 			pendingNames.delete(key);
 		}
 	})();

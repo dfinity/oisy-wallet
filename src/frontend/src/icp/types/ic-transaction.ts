@@ -60,4 +60,7 @@ export interface IcTransactionUi {
 	// Set when the transfer was pulled by an approved spender (ICRC-2 `transfer_from`) instead of
 	// being initiated by the account owner.
 	transferSpender?: string;
+	// Set when the burn was made by an approved spender (e.g. the cycles ledger's `withdraw_from`)
+	// instead of by the account owner.
+	burnSpender?: string;
 }

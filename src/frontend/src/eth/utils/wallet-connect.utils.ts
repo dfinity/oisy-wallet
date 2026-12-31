@@ -503,6 +503,19 @@ const FIXED_BYTES_TYPE_REGEX = /^bytes(\d+)$/;
 const DYNAMIC_BYTES_REGEX = /^0x([0-9a-fA-F]{2})*$/;
 const DECIMAL_INTEGER_REGEX = /^-?\d+$/;
 const HEX_INTEGER_REGEX = /^0x[0-9a-fA-F]+$/;
+const ADDRESS_REGEX = /^0x[0-9a-fA-F]{40}$/;
+
+/**
+ * Whether a typed-data value is an address in the one form OISY signs: `0x` followed by 40 hex
+ * digits, with a valid checksum when its letters are mixed case.
+ *
+ * `ethers` also reads an address without the prefix, or in the ICAP form, and hashes it exactly as
+ * the `0x` form. The review reads the text it is given instead, so in those forms it would match
+ * no listed token and show a string no explorer resolves, while the signature still covers the
+ * address. Held to the one form both read alike, the address the review shows is the one signed.
+ */
+const isTypedDataAddress = (value: unknown): value is string =>
+	typeof value === 'string' && ADDRESS_REGEX.test(value) && isEthAddress(value);
 
 const describeRuntimeType = (value: unknown): string => {
 	if (value === null) {
@@ -640,7 +653,7 @@ const assertValidTypedDataValue = ({
 	}
 
 	if (type === 'address') {
-		if (typeof value !== 'string' || !isEthAddress(value)) {
+		if (!isTypedDataAddress(value)) {
 			invalidTypedDataValue({ path, type, value });
 		}
 		return;
@@ -713,6 +726,24 @@ export const assertValidEthTypedData = ({
 	message: Record<string, unknown>;
 }): void =>
 	assertValidTypedDataStruct({ types, type: primaryType, value: message, path: primaryType });
+
+/**
+ * Asserts that a typed-data domain states its verifying contract, when it states one, in the form
+ * the message's addresses are held to (see {@link isTypedDataAddress}).
+ *
+ * The domain is not validated against the schema: `ethers` hashes whichever members it carries.
+ * Its verifying contract is still an address the digest covers and the review shows, and for an
+ * ERC-2612 permit it is the token the allowance is over.
+ */
+const assertValidEthTypedDataDomain = ({ verifyingContract }: TypedDataDomain): void => {
+	if (isNullish(verifyingContract) || isTypedDataAddress(verifyingContract)) {
+		return;
+	}
+
+	throw new WalletConnectEthTypedDataError(
+		`The EIP-712 domain's verifyingContract (received ${describeRuntimeType(verifyingContract)}) is not written as 0x followed by 40 hex digits.`
+	);
+};
 
 interface SignedTypedDataStruct {
 	value: Record<string, unknown>;
@@ -1248,6 +1279,7 @@ export const getEthTypedDataApproval = ({
 		}
 
 		assertValidEthTypedData({ types: rest, primaryType: schema.primaryType, message });
+		assertValidEthTypedDataDomain(domain);
 
 		const approval = schema.toApproval({ message, domain });
 
@@ -1323,6 +1355,7 @@ export const getSignParamsMessageTypedDataV4Hash = ({
 		primaryType: TypedDataEncoder.getPrimaryType(rest),
 		message
 	});
+	assertValidEthTypedDataDomain(domain);
 
 	// Checked here rather than in the review, so that the gate and the signer cannot disagree:
 	// both reach the digest through this function, and neither can produce one without a chain.

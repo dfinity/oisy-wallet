@@ -759,14 +759,16 @@ describe('SolWalletConnectSignModal', () => {
 			expect(queryByText(en.wallet_connect.text.durable_nonce)).not.toBeInTheDocument();
 		});
 
-		it('should call a message with a recent blockhash confirmed', async () => {
+		// Signing reads from the message itself whether it needs the confirmation, so the review
+		// passes on only what the user ticked: nothing, when it asked nothing.
+		it('should pass on no confirmation for a message with a recent blockhash', async () => {
 			const args = await approve({
 				amount: 1n,
 				requiredSignatures: 1,
 				parties: { sources: [], destinations: [], partial: true }
 			});
 
-			expect(args).toEqual(expect.objectContaining({ durableNonceAcknowledged: true }));
+			expect(args).toEqual(expect.objectContaining({ durableNonceAcknowledged: false }));
 		});
 	});
 

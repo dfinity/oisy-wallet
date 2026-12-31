@@ -5,6 +5,7 @@
 		WalletConnectBtcDecodedPsbtOutput
 	} from '$btc/types/wallet-connect';
 	import { BTC_DECIMALS } from '$env/tokens/tokens.btc.env';
+	import SendDataApplication from '$lib/components/send/SendDataApplication.svelte';
 	import ContentWithToolbar from '$lib/components/ui/ContentWithToolbar.svelte';
 	import LoaderSpinner from '$lib/components/ui/LoaderSpinner.svelte';
 	import WalletConnectActions from '$lib/components/wallet-connect/WalletConnectActions.svelte';
@@ -57,8 +58,7 @@
 		<WalletConnectScamWarning />
 	{/if}
 
-	<p class="mb-0.5 font-bold">{$i18n.wallet_connect.text.application}</p>
-	<p class="mb-4 font-normal">{application}</p>
+	<SendDataApplication {application} />
 
 	<p class="mb-0.5 font-bold">{$i18n.wallet_connect.text.signing_address}</p>
 	<p class="mb-4 font-normal"><output class="break-all">{source}</output></p>
@@ -104,7 +104,21 @@
 		<ul class="mb-4 list-none p-0">
 			{#each decoded.outputs as output, index (index)}
 				<li class="mb-1 break-all">
-					<output class="whitespace-pre-wrap">{outputRecipient(output)}</output>
+					{#if nonNullish(output.data)}
+						<!-- The app writes an OP_RETURN output's data, at any length. It is shown in full and
+						     with its spacing, in a read-only text area three lines high that scrolls on its own
+						     and takes keyboard focus in every browser, so the outputs, total and fee below it
+						     stay in view. -->
+						<textarea
+							class="block w-full resize-none overflow-y-auto rounded-lg border border-tertiary bg-transparent px-2 py-1 font-normal break-all"
+							aria-label={$i18n.wallet_connect.text.tab_raw_data}
+							data-tid="btc-wallet-connect-psbt-output-data"
+							readonly
+							rows={3}
+							value={outputRecipient(output)}></textarea>
+					{:else}
+						<output>{outputRecipient(output)}</output>
+					{/if}
 					— {formatBtc(output.value)}
 				</li>
 			{/each}

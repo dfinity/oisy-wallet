@@ -13,6 +13,7 @@ import { MULTICALL_HASH } from '$eth/constants/multicall.constants';
 import * as tokenDerived from '$eth/derived/token.derived';
 import type { InfuraProvider } from '$eth/providers/infura.providers';
 import { loadErc20ScaledUiAmount } from '$eth/services/erc20-scaled-ui-amount.services';
+import { isErc721Approval } from '$eth/services/erc721.services';
 import * as feeServices from '$eth/services/fee.services';
 import { erc20CustomTokensStore } from '$eth/stores/erc20-custom-tokens.store';
 import { erc20DefaultTokensStore } from '$eth/stores/erc20-default-tokens.store';
@@ -43,6 +44,12 @@ vi.mock(import('$icp-eth/services/cketh.services'), async (importOriginal) => ({
 vi.mock(import('$eth/services/erc20-scaled-ui-amount.services'), async (importOriginal) => ({
 	...(await importOriginal()),
 	loadErc20ScaledUiAmount: vi.fn()
+}));
+
+// No approval names an NFT here. Telling would ask the token's contract.
+vi.mock(import('$eth/services/erc721.services'), async (importOriginal) => ({
+	...(await importOriginal()),
+	isErc721Approval: vi.fn()
 }));
 
 // What the review renders is covered against the components themselves. What is covered here is the
@@ -129,6 +136,8 @@ describe('an eth_sendTransaction request reaching the review', () => {
 
 			return Promise.resolve(undefined);
 		});
+
+		vi.mocked(isErc721Approval).mockResolvedValue(false);
 	});
 
 	// The reported shape: calldata granting an unlimited allowance, delivered as a request whose

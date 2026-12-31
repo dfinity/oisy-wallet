@@ -1,5 +1,8 @@
 import { ZERO } from '$lib/constants/app.constants';
-import { COMPUTE_BUDGET_PROGRAM_ADDRESS } from '$sol/constants/sol.constants';
+import {
+	COMPUTE_BUDGET_PROGRAM_ADDRESS,
+	SYSTEM_PROGRAM_ADDRESS
+} from '$sol/constants/sol.constants';
 import type { OptionSolAddress } from '$sol/types/address';
 import type { MappedSolTransaction } from '$sol/types/sol-transaction';
 import type { CompilableTransactionMessage } from '$sol/types/sol-transaction-message';
@@ -11,6 +14,7 @@ import {
 	solWrappedSolOpeningsReturnedToWallet
 } from '$sol/utils/sol-instructions.utils';
 import { isNullish, nonNullish } from '@dfinity/utils';
+import { getAdvanceNonceAccountDiscriminatorBytes } from '@solana-program/system';
 import {
 	decompileTransactionMessageFetchingLookupTables,
 	getBase64Encoder,
@@ -18,6 +22,7 @@ import {
 	getTransactionDecoder,
 	getTransactionMessageComputeUnitLimit,
 	getTransactionMessagePriorityFeeLamports,
+	isWritableRole,
 	TRANSACTION_CONFIG_COMPUTE_UNIT_LIMIT_BIT_MASK,
 	TRANSACTION_CONFIG_HEAP_SIZE_BIT_MASK,
 	TRANSACTION_CONFIG_LOADED_ACCOUNTS_DATA_SIZE_LIMIT_BIT_MASK,
@@ -112,6 +117,41 @@ export const isSolCompiledTransactionMessage = (bytes: Uint8Array): boolean => {
 	} catch (_: unknown) {
 		return false;
 	}
+};
+
+/**
+ * Whether the network treats a message's lifetime as a durable nonce rather than a recent blockhash,
+ * by the network's own test: the first instruction calls the System program, its data starts with
+ * the advance-nonce discriminator, and its first account is writable.
+ *
+ * The network reads nothing else of that instruction: not how much data follows the discriminator,
+ * how many accounts it names or what roles the others have. `@solana/kit` matches one exact layout
+ * of it instead, so a message laid out any other way decompiles with a blockhash lifetime while the
+ * network still keeps it valid until the nonce moves on. Where the network adds conditions of its
+ * own, such as a nonce account named directly rather than through a lookup table, the test errs
+ * towards a durable nonce: that costs only a confirmation the request did not need.
+ */
+export const isSolTransactionMessageWithDurableNonce = ({
+	instructions
+}: Pick<TransactionMessage, 'instructions'>): boolean => {
+	const [first] = instructions;
+
+	if (isNullish(first) || first.programAddress !== SYSTEM_PROGRAM_ADDRESS) {
+		return false;
+	}
+
+	const { data, accounts } = first;
+
+	const discriminator = getAdvanceNonceAccountDiscriminatorBytes();
+
+	const advancesNonce =
+		nonNullish(data) &&
+		data.length >= discriminator.length &&
+		discriminator.every((byte, index) => data[index] === byte);
+
+	const [nonceAccount] = accounts ?? [];
+
+	return advancesNonce && nonNullish(nonceAccount) && isWritableRole(nonceAccount.role);
 };
 
 const conflicts = ({

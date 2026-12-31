@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use candid::Principal;
 use ic_cdk::{
-    api::{is_controller, msg_caller, time},
+    api::{msg_caller, time},
     query, update,
 };
 use ic_cdk_bitcoin_canister::{Network as BitcoinNetwork, Txid, Utxo};
@@ -95,19 +95,9 @@ pub async fn btc_add_pending_transaction(
             .map_err(BtcAddPendingTransactionError::RateLimited)?;
 
         let principal = msg_caller();
-        let now_ns = time();
 
-        let (ii_canister_ids, root_key, guard_enabled) = delegation::read_ii_verification_config();
-        delegation::require_ii_delegation(
-            params.ii_delegation_chain.as_ref(),
-            is_controller(&principal),
-            principal,
-            &ii_canister_ids,
-            &root_key,
-            now_ns,
-            guard_enabled,
-        )
-        .map_err(|msg| BtcAddPendingTransactionError::InvalidDelegationChain { msg })?;
+        delegation::require_caller_ii_delegation(params.ii_delegation_chain.as_ref(), principal)
+            .map_err(|msg| BtcAddPendingTransactionError::InvalidDelegationChain { msg })?;
 
         if params.utxos.is_empty() {
             return Err(BtcAddPendingTransactionError::EmptyUtxos);
@@ -205,17 +195,8 @@ pub async fn btc_get_pending_transactions(
         let principal = msg_caller();
         let now_ns = time();
 
-        let (ii_canister_ids, root_key, guard_enabled) = delegation::read_ii_verification_config();
-        delegation::require_ii_delegation(
-            params.ii_delegation_chain.as_ref(),
-            is_controller(&principal),
-            principal,
-            &ii_canister_ids,
-            &root_key,
-            now_ns,
-            guard_enabled,
-        )
-        .map_err(|msg| BtcGetPendingTransactionsError::InvalidDelegationChain { msg })?;
+        delegation::require_caller_ii_delegation(params.ii_delegation_chain.as_ref(), principal)
+            .map_err(|msg| BtcGetPendingTransactionsError::InvalidDelegationChain { msg })?;
 
         let source_address = get_utxos_and_prune(params.network, principal, now_ns)
             .await
