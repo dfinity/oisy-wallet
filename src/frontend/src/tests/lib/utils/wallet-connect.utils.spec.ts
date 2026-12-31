@@ -139,12 +139,21 @@ describe('wallet-connect.utils', () => {
 			);
 		});
 
-		it('shortens a long host in the middle, so its end still shows', () => {
-			const site = walletConnectApplicationSite(
-				`https://app.uniswap.org.${'a'.repeat(60)}.example.com/sign-in`
-			);
+		it('names a long host in full, up to the longest host DNS allows', () => {
+			const host = `${'a'.repeat(63)}.${'b'.repeat(63)}.${'c'.repeat(63)}.${'d'.repeat(61)}`;
 
-			expect(site).toBe(`https://app.uniswap....${'a'.repeat(8)}.example.com`);
+			expect(host).toHaveLength(253);
+			expect(walletConnectApplicationSite(`https://${host}/sign-in`)).toBe(`https://${host}`);
+		});
+
+		it('names no site for a host longer than DNS allows', () => {
+			const host = `${'a'.repeat(63)}.${'b'.repeat(63)}.${'c'.repeat(63)}.${'d'.repeat(62)}`;
+
+			expect(host).toHaveLength(254);
+			expect(walletConnectApplicationSite(`https://${host}/`)).toBeUndefined();
+			expect(
+				walletConnectApplicationSite(`https://${'a'.repeat(64)}.example.com/`)
+			).toBeUndefined();
 		});
 
 		it('names the host the address points to, not a user name in front of it', () => {

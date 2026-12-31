@@ -1,7 +1,6 @@
 import { BIP122_CHAINS } from '$env/bip122-chains.env';
 import { CAIP10_CHAINS } from '$env/caip10-chains.env';
 import { EIP155_CHAINS } from '$env/eip155-chains.env';
-import { shortenWithMiddleEllipsis } from '$lib/utils/format.utils';
 import type { Verify } from '@walletconnect/types';
 
 /**
@@ -37,23 +36,30 @@ const MESSAGE_CONTROL_CHARACTERS = /(?![\t\n])[\p{Cc}\p{Bidi_Control}]/gu;
 export const visibleMessageText = (message: string): string =>
 	message.replace(/\r\n?/gu, '\n').replace(MESSAGE_CONTROL_CHARACTERS, '');
 
-// Characters kept on each side of a shortened origin: about one line of the review on a phone.
-const APPLICATION_SITE_SPLIT_LENGTH = 20;
+// The longest host DNS allows, and the longest label in it: a real site's host always fits both.
+const DNS_HOST_MAX_LENGTH = 253;
+const DNS_LABEL_MAX_LENGTH = 63;
 
 /**
  * The site a WalletConnect request comes from, as the review's Application row names it, or
- * `undefined` when the value is no web address. A web address is shown as its origin, without the
- * path, and shortened in the middle: the end of the host names the site, so it always shows, while
- * a host made long on purpose takes no more than about one line. Any other value names no site, and
- * the row shows the app's own text cut at the end of one line.
+ * `undefined` when the value names no site. A web address is shown as its full origin, without the
+ * path, so no part of the host is hidden; DNS keeps a real host to a few lines. A host longer than
+ * DNS allows can only be text the app declares itself, so it names no site either, and the row
+ * shows the app's own text cut at the end of one line.
  */
 export const walletConnectApplicationSite = (application: string): string | undefined => {
 	try {
-		const { protocol, origin } = new URL(application);
+		const { protocol, hostname, origin } = new URL(application);
 
-		return protocol === 'https:' || protocol === 'http:'
-			? shortenWithMiddleEllipsis({ text: origin, splitLength: APPLICATION_SITE_SPLIT_LENGTH })
-			: undefined;
+		if (protocol !== 'https:' && protocol !== 'http:') {
+			return undefined;
+		}
+
+		const fitsDns =
+			hostname.length <= DNS_HOST_MAX_LENGTH &&
+			hostname.split('.').every(({ length }) => length <= DNS_LABEL_MAX_LENGTH);
+
+		return fitsDns ? origin : undefined;
 	} catch (_: unknown) {
 		return undefined;
 	}
