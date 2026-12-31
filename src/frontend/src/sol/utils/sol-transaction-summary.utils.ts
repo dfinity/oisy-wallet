@@ -101,8 +101,9 @@ export const solClosesPayOthers = ({
 	flattenInstructions(instructions).some(
 		({ kind, counterparty, ownAccount }) =>
 			// An account that is not the user's is not theirs to lose. One reaches the list only
-			// because it pays their wallet, so this never fires for it - stated rather than relied
-			// on, since widening what the list carries must not start refusing other people's.
+			// because it pays their wallet or another account of theirs, so this never fires for it -
+			// stated rather than assumed, since widening what the list carries must not start
+			// refusing other people's.
 			(kind === 'closeTokenAccount' || kind === 'unwrap') &&
 			ownAccount !== false &&
 			nonNullish(counterparty) &&
@@ -478,6 +479,10 @@ export const solWalletLamportsStated = ({
  * Whether the lines pay the wallet, out of an account somebody else holds, more than that account is
  * sure to hold when the transaction runs.
  *
+ * Checked where the lamports enter the user's accounts: a close or a withdrawal of excess lamports
+ * into another account of theirs counts as well, since a later close or withdrawal of that account
+ * passes the lamports on to the wallet as the user's own.
+ *
  * A close pays whatever its account holds at that moment, an unwrap whatever SOL it names or the
  * account wraps, and a withdrawal of excess lamports whatever the account holds above its rent.
  * Between the review and the transaction running, the account's holder can take all of that out
@@ -516,7 +521,7 @@ export const solPaysWalletFromOthers = ({
 			if (
 				(kind !== 'closeTokenAccount' && kind !== 'unwrap') ||
 				ownAccount !== false ||
-				counterparty !== userAddress
+				(counterparty !== userAddress && own !== true)
 			) {
 				return false;
 			}

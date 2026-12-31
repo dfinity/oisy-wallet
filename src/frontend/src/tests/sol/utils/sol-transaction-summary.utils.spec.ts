@@ -878,6 +878,61 @@ describe('sol-transaction-summary.utils', () => {
 			it('should leave alone an empty one handing back its rent', () => {
 				expect(pays({ instructions: closing(ZERO) })).toBeFalsy();
 			});
+
+			// Paid into a token account of the user's first, which the user's own close then passes
+			// on to the wallet.
+			describe('through a token account of the user’s', () => {
+				const mine = mockAtaAddress3;
+				const TOKEN_PROGRAM = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
+
+				const through = ({ wrapped, withdraw }: { wrapped: bigint; withdraw?: boolean }) =>
+					mapSolInstructionSummaries({
+						instructions: [
+							{
+								program: 'spl-token',
+								programId: TOKEN_PROGRAM,
+								parsed: withdraw
+									? {
+											type: 'withdrawExcessLamports',
+											info: { source: theirs, destination: mine, authority: mockSolAddress2 }
+										}
+									: {
+											type: 'closeAccount',
+											info: { account: theirs, destination: mine, owner: mockSolAddress2 }
+										}
+							},
+							{
+								program: 'spl-token',
+								programId: TOKEN_PROGRAM,
+								parsed: {
+									type: 'closeAccount',
+									info: { account: mine, destination: WALLET, owner: WALLET }
+								}
+							}
+						],
+						ownedAddresses: [WALLET, mine],
+						userAddress: WALLET,
+						accountHolders: { [theirs]: mockSolAddress2, [mine]: WALLET },
+						accountMintsBefore: { [theirs]: WSOL_TOKEN.address, [mine]: WSOL_TOKEN.address },
+						accountLamports: { [theirs]: RESERVE + wrapped, [mine]: RESERVE },
+						accountTokenAmounts: { [theirs]: wrapped, [mine]: ZERO },
+						rentExemptMinimum: RESERVE
+					});
+
+				it('should flag a funded one closed into it', () => {
+					expect(pays({ instructions: through({ wrapped: 1_000_000_000n }) })).toBeTruthy();
+				});
+
+				it('should leave alone an empty one closed into it, handing back its rent', () => {
+					expect(pays({ instructions: through({ wrapped: ZERO }) })).toBeFalsy();
+				});
+
+				it('should flag excess lamports withdrawn out of one into it', () => {
+					expect(
+						pays({ instructions: through({ wrapped: 1_000_000_000n, withdraw: true }) })
+					).toBeTruthy();
+				});
+			});
 		});
 	});
 
