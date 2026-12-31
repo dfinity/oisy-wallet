@@ -1,3 +1,4 @@
+import type { OptionBtcAddress } from '$btc/types/address';
 import type { EthAddress, OptionEthAddress } from '$eth/types/address';
 import {
 	getLiquidiumEthDepositAddress,
@@ -11,7 +12,7 @@ import type {
 	LiquidiumLendingWallet
 } from '$lib/canisters/liquidium-lending.canister';
 import { LIQUIDIUM_INFLOW_SUBACCOUNT_PURPOSES } from '$lib/constants/liquidium.constants';
-import { solAddressMainnet } from '$lib/derived/address.derived';
+import { btcAddressMainnet, solAddressMainnet } from '$lib/derived/address.derived';
 import { liquidiumWalletAdapter } from '$lib/services/liquidium-wallet-adapter.services';
 import { i18n } from '$lib/stores/i18n.store';
 import { liquidiumStore } from '$lib/stores/liquidium.store';
@@ -89,11 +90,15 @@ const isOwnLiquidiumWallet = ({
 		address
 	},
 	ethAddress,
-	solAddress
+	solAddress,
+	btcAddress,
+	principal
 }: {
 	wallet: LiquidiumLendingWallet;
 	ethAddress: EthAddress;
 	solAddress: OptionSolAddress;
+	btcAddress: OptionBtcAddress;
+	principal: Principal;
 }): boolean => {
 	if (isNullish(chain)) {
 		return false;
@@ -103,14 +108,24 @@ const isOwnLiquidiumWallet = ({
 		return address.toLowerCase() === ethAddress.toLowerCase();
 	}
 
+	// OISY's Bitcoin address is a bech32 one, and bech32 ignores case.
+	if (Chain.BTC in chain.Wallet) {
+		return nonNullish(btcAddress) && address.toLowerCase() === btcAddress.toLowerCase();
+	}
+
 	// A Solana address is case-sensitive.
-	return Chain.SOL in chain.Wallet && nonNullish(solAddress) && address === solAddress;
+	if (Chain.SOL in chain.Wallet) {
+		return nonNullish(solAddress) && address === solAddress;
+	}
+
+	// Liquidium stores an ICP wallet as the plain principal, with no subaccount.
+	return Chain.ICP in chain.Wallet && address === principal.toText();
 };
 
 // A profile OISY creates has the user's Ethereum address as its only wallet, and OISY never links
 // another one to it. The user may link more on Liquidium itself, and Liquidium lets every wallet of a
 // profile withdraw what the profile holds: so every wallet must be one of the user's own OISY
-// addresses, the Ethereum one or the Solana mainnet one.
+// addresses: the Ethereum one, the Bitcoin and Solana mainnet ones, or the principal.
 const isOwnLiquidiumProfile = async ({
 	identity,
 	profileId,
@@ -123,10 +138,14 @@ const isOwnLiquidiumProfile = async ({
 	const wallets = await listLiquidiumProfileWallets({ identity, profileId });
 
 	const solAddress = get(solAddressMainnet);
+	const btcAddress = get(btcAddressMainnet);
+	const principal = identity.getPrincipal();
 
 	return (
 		wallets.length > 0 &&
-		wallets.every((wallet) => isOwnLiquidiumWallet({ wallet, ethAddress, solAddress }))
+		wallets.every((wallet) =>
+			isOwnLiquidiumWallet({ wallet, ethAddress, solAddress, btcAddress, principal })
+		)
 	);
 };
 
@@ -197,10 +216,10 @@ const assertLiquidiumEthDepositAddress = async ({
  * The Liquidium client works out where the funds go from query answers, each given by a single node,
  * and nothing after the review checks that destination again. So OISY first reads what decides it
  * with certified calls, answered by the subnet as a whole: the profile and the pool. Every wallet of
- * the profile must be the user's own OISY Ethereum or Solana mainnet address, since every wallet of
- * it can withdraw what it holds. On Ethereum,
- * where the destination is an address the deposit canister gives, it then reads that address
- * certified too and refuses one that differs.
+ * the profile must be one of the user's own OISY addresses (Ethereum, Bitcoin or Solana mainnet, or
+ * the principal), since every wallet of it can withdraw what it holds. On Ethereum, where the
+ * destination is an address the deposit canister gives, it then reads that address certified too and
+ * refuses one that differs.
  */
 export const loadLiquidiumSupplyFlow = async ({
 	identity,
