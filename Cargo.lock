@@ -153,12 +153,10 @@ dependencies = [
  "ic-cdk-bitcoin-canister",
  "ic-cdk-management-canister",
  "ic-cdk-timers",
- "ic-certification",
  "ic-cycles-ledger-client",
  "ic-ed25519",
  "ic-ledger-types",
  "ic-secp256k1",
- "ic-signature-verification",
  "ic-stable-structures",
  "ic-vetkeys",
  "icrc-ledger-types",
@@ -167,7 +165,6 @@ dependencies = [
  "pretty_assertions",
  "serde",
  "serde_bytes",
- "serde_cbor",
  "serde_json",
  "sha2 0.11.1",
  "shared",
@@ -1803,22 +1800,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ic-signature-verification"
-version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f0e8f6b8a33244df75bddeef3ef1255552de517785f462a090ba218cf2abd93c"
-dependencies = [
- "ic-canister-sig-creation",
- "ic-certification",
- "ic-verify-bls-signature",
- "ic_principal",
- "serde",
- "serde_bytes",
- "serde_cbor",
- "sha2 0.10.9",
-]
-
-[[package]]
 name = "ic-stable-structures"
 version = "0.7.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1843,19 +1824,6 @@ dependencies = [
  "serde_repr",
  "sha2 0.10.9",
  "thiserror 2.0.18",
-]
-
-[[package]]
-name = "ic-verify-bls-signature"
-version = "0.6.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cd6c4261586eb473fe1219de63186a98e554985d5fd6f3488036c8fb82452e27"
-dependencies = [
- "hex",
- "ic_bls12_381",
- "lazy_static",
- "pairing",
- "sha2 0.10.9",
 ]
 
 [[package]]

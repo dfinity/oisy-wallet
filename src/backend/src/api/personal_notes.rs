@@ -97,8 +97,8 @@ pub async fn get_personal_notes_encrypted_vetkey(
     ii_delegation_chain: Option<IIDelegationChain>,
 ) -> PersonalNotesVetkeyResult {
     if let Err(refusal) = GET_PERSONAL_NOTES_ENCRYPTED_VETKEY_RATE_LIMITER.with(move |limiter| {
-        limiter.check_caller_verified(move |caller, now_ns| {
-            delegation::require_caller_ii_delegation(ii_delegation_chain.as_ref(), caller, now_ns)
+        limiter.check_caller_verified(move |caller, _| {
+            delegation::require_caller_ii_delegation(ii_delegation_chain.as_ref(), caller)
         })
     }) {
         return PersonalNotesVetkeyResult::Err(note_refusal(refusal));

@@ -291,23 +291,6 @@ impl IICanister {
         )
     }
 
-    /// Fetches `chain`'s delegation from II again, as a client may for as long as II keeps the
-    /// signature. II attaches its current certificate, so the copy carries a later certified time.
-    pub fn refetch_delegation_chain(
-        &self,
-        user_number: u64,
-        device_principal: Principal,
-        frontend_hostname: &str,
-        chain: &IIDelegationChain,
-    ) -> IIDelegationChain {
-        self.fetch_delegation_chain(
-            user_number,
-            device_principal,
-            frontend_hostname,
-            chain.clone(),
-        )
-    }
-
     /// Fills in the signature II gives for `chain`'s delegation, which II must have prepared.
     fn fetch_delegation_chain(
         &self,

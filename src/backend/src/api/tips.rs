@@ -49,12 +49,8 @@ pub async fn create_tip(request: CreateTipRequest) -> CreateTipResult {
         SharedPool::Common
     };
     if let Err(refusal) = CREATE_TIP_RATE_LIMITER.with(|limiter| {
-        limiter.check_caller_verified_in(pool, |caller, now_ns| {
-            delegation::require_caller_ii_delegation(
-                request.ii_delegation_chain.as_ref(),
-                caller,
-                now_ns,
-            )
+        limiter.check_caller_verified_in(pool, |caller, _| {
+            delegation::require_caller_ii_delegation(request.ii_delegation_chain.as_ref(), caller)
         })
     }) {
         return CreateTipResult::Err(tip_refusal(refusal));
@@ -208,8 +204,8 @@ pub async fn get_tip_encrypted_vetkey(
     ii_delegation_chain: Option<IIDelegationChain>,
 ) -> TipVetkeyResult {
     if let Err(refusal) = GET_TIP_ENCRYPTED_VETKEY_RATE_LIMITER.with(move |limiter| {
-        limiter.check_caller_verified(move |caller, now_ns| {
-            delegation::require_caller_ii_delegation(ii_delegation_chain.as_ref(), caller, now_ns)
+        limiter.check_caller_verified(move |caller, _| {
+            delegation::require_caller_ii_delegation(ii_delegation_chain.as_ref(), caller)
         })
     }) {
         return TipVetkeyResult::Err(tip_refusal(refusal));

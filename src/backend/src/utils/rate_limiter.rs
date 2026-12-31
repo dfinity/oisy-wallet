@@ -66,8 +66,7 @@ thread_local! {
         RateLimiter::new(30, 60 * 1_000_000_000);
 
     /// Rate-limits `get_frontend_api_keys`: max 10 calls per caller per minute. The wallet reads
-    /// the keys once every 5 minutes in each open tab. A call whose delegation chain the backend
-    /// has already checked costs little; a new chain costs about 1.15B cycles to check.
+    /// the keys once every 5 minutes in each open tab.
     pub(crate) static GET_FRONTEND_API_KEYS_RATE_LIMITER: RateLimiter =
         RateLimiter::new(10, 60 * 1_000_000_000);
 
@@ -679,10 +678,9 @@ impl TieredRateLimiter {
     /// keys made by a script cannot use them up for every other caller.
     ///
     /// - A full tier records nothing, as in [`Self::check_at`]. A full shared tier turns the call
-    ///   away before `verify` runs, so no check is paid for while one is full.
+    ///   away before `verify` runs.
     /// - A caller `verify` refuses is charged one call on its own tiers and none on the shared
-    ///   ones. Charged, because a check can cost more than the call it guards: a chain that fails
-    ///   it is checked in full every time it is sent.
+    ///   ones.
     /// - A call that passes is recorded in every tier.
     ///
     /// Exposed for testability (inject the caller and timestamp).
