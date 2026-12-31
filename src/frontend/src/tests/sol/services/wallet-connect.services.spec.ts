@@ -65,6 +65,7 @@ import { mockParsedMintAccount } from '$tests/mocks/sol-rpc.mock';
 import { mockSolSignature } from '$tests/mocks/sol-signatures.mock';
 import {
 	createMockSolCompiledTransactionMessageBytes,
+	mockSolAdvanceNonceLayouts,
 	mockSolParsedTransactionMessage,
 	mockSolSignedTransaction
 } from '$tests/mocks/sol-transactions.mock';
@@ -80,7 +81,8 @@ import {
 import type { WalletKitTypes } from '@reown/walletkit';
 import {
 	getCreateAccountInstruction,
-	getCreateAccountWithSeedInstruction
+	getCreateAccountWithSeedInstruction,
+	getTransferSolInstruction
 } from '@solana-program/system';
 import {
 	getApproveCheckedInstruction,
@@ -107,6 +109,7 @@ import {
 	setTransactionMessageFeePayer,
 	setTransactionMessageLifetimeUsingBlockhash,
 	setTransactionMessageLifetimeUsingDurableNonce,
+	type Instruction,
 	type Nonce,
 	type Rpc,
 	type SolanaRpcApi
@@ -423,6 +426,48 @@ describe('wallet-connect.services', () => {
 
 				expect(result.durableNonce).toBeTruthy();
 			});
+
+			// The network keeps such a message valid in these layouts of its first instruction too,
+			// though the library decompiles them with a blockhash lifetime.
+			it.each(mockSolAdvanceNonceLayouts.slice(1))(
+				'should say so when the nonce instruction comes $layout',
+				async ({ instruction }) => {
+					vi.spyOn(solTransactionsUtils, 'parseSolBase64TransactionMessage').mockResolvedValue(
+						pipe(
+							createTransactionMessage({ version: 0 }),
+							(tx) => setTransactionMessageFeePayer(address(mockSolAddress), tx),
+							(tx) =>
+								setTransactionMessageLifetimeUsingBlockhash(
+									{
+										blockhash: blockhash('HSR6rNUUeh6Grf2mVzP6u33wEfvXeLt7rNaTqkQoFLtN'),
+										lastValidBlockHeight: 100n
+									},
+									tx
+								),
+							(tx) =>
+								appendTransactionMessageInstructions(
+									[
+										instruction,
+										getTransferSolInstruction({
+											source: createNoopSigner(address(mockSolAddress)),
+											destination: address(mockSolAddress2),
+											amount: 1n
+										})
+									],
+									tx
+								)
+						)
+					);
+
+					const result = await decode({
+						base64EncodedTransactionMessage,
+						networkId,
+						address: mockSolAddress
+					});
+
+					expect(result.durableNonce).toBeTruthy();
+				}
+			);
 
 			it('should say nothing when the message has a recent blockhash', async () => {
 				const result = await decode({
@@ -2372,36 +2417,120 @@ describe('wallet-connect.services', () => {
 			});
 		});
 
+		// A signature for such a message can be held and sent at any time, so signing it needs the
+		// review's confirmation. Whether the message has one is read from the message signed, not
+		// taken from the review.
 		describe('with a message whose lifetime is a durable nonce', () => {
-			it('should refuse to sign when the review did not confirm it', async () => {
+			const signOnlyRequest = {
+				params: {
+					request: {
+						method: SESSION_REQUEST_SOL_SIGN_TRANSACTION,
+						params: { transaction: mockTransaction }
+					}
+				}
+			} as WalletKitTypes.SessionRequest;
+
+			const mockFirstInstruction = (instruction: Instruction) =>
+				vi.spyOn(solTransactionsUtils, 'parseSolBase64TransactionMessage').mockResolvedValue(
+					pipe(
+						createTransactionMessage({ version: 0 }),
+						(tx) => setTransactionMessageFeePayer(address(mockSolAddress), tx),
+						(tx) =>
+							setTransactionMessageLifetimeUsingBlockhash(
+								{
+									blockhash: blockhash('HSR6rNUUeh6Grf2mVzP6u33wEfvXeLt7rNaTqkQoFLtN'),
+									lastValidBlockHeight: 100n
+								},
+								tx
+							),
+						(tx) => appendTransactionMessageInstructions([instruction], tx)
+					)
+				);
+
+			it.each(mockSolAdvanceNonceLayouts)(
+				'should refuse to sign one whose nonce instruction comes $layout when the review did not confirm it',
+				async ({ instruction }) => {
+					mockFirstInstruction(instruction);
+
+					const result = await sign({
+						...mockParams,
+						request: signOnlyRequest,
+						durableNonceAcknowledged: false
+					});
+
+					expect(result).toEqual({ success: false });
+
+					expect(spyToastsError).toHaveBeenCalledWith({
+						msg: { text: en.wallet_connect.error.durable_nonce_unconfirmed }
+					});
+
+					expect(mockParams.modalNext).not.toHaveBeenCalled();
+					expect(signTransaction).not.toHaveBeenCalled();
+					expect(executeSign).not.toHaveBeenCalled();
+					expect(mockListener.approveRequest).not.toHaveBeenCalled();
+
+					expect(mockListener.rejectRequest).toHaveBeenCalledExactlyOnceWith({
+						topic: signOnlyRequest.topic,
+						id: signOnlyRequest.id,
+						error: UNEXPECTED_ERROR
+					});
+				}
+			);
+
+			it.each(mockSolAdvanceNonceLayouts)(
+				'should sign one whose nonce instruction comes $layout once the review confirmed it',
+				async ({ instruction }) => {
+					mockFirstInstruction(instruction);
+
+					const result = await sign({
+						...mockParams,
+						request: signOnlyRequest,
+						durableNonceAcknowledged: true
+					});
+
+					expect(result).toEqual(expect.objectContaining({ success: true }));
+
+					expect(spyToastsError).not.toHaveBeenCalled();
+					expect(mockListener.approveRequest).toHaveBeenCalledOnce();
+				}
+			);
+
+			// OISY sends such a request itself, so no signature is left with the application. The
+			// layout is one the library decompiles with a blockhash lifetime: one it reads as a durable
+			// nonce is not sent at all.
+			it('should ask nothing of a request to sign and send it', async () => {
+				const [, { instruction }] = mockSolAdvanceNonceLayouts;
+
+				mockFirstInstruction(instruction);
+
 				const result = await sign({ ...mockParams, durableNonceAcknowledged: false });
 
-				expect(result).toEqual({ success: false });
-
-				expect(spyToastsError).toHaveBeenCalledWith({
+				expect(spyToastsError).not.toHaveBeenCalledWith({
 					msg: { text: en.wallet_connect.error.durable_nonce_unconfirmed }
 				});
 
-				expect(mockParams.modalNext).not.toHaveBeenCalled();
-				expect(executeSign).not.toHaveBeenCalled();
-				expect(sendSignedTransaction).not.toHaveBeenCalled();
-				expect(mockListener.approveRequest).not.toHaveBeenCalled();
-
-				expect(mockListener.rejectRequest).toHaveBeenCalledExactlyOnceWith({
-					topic: mockRequest.topic,
-					id: mockRequest.id,
-					error: UNEXPECTED_ERROR
-				});
-			});
-
-			it('should sign once the review confirmed it', async () => {
-				const result = await sign({ ...mockParams, durableNonceAcknowledged: true });
-
 				expect(result).toEqual(expect.objectContaining({ success: true }));
-
-				expect(spyToastsError).not.toHaveBeenCalled();
-				expect(mockListener.approveRequest).toHaveBeenCalledOnce();
 			});
+		});
+
+		it('should sign a message with a recent blockhash without the confirmation', async () => {
+			const result = await sign({
+				...mockParams,
+				request: {
+					params: {
+						request: {
+							method: SESSION_REQUEST_SOL_SIGN_TRANSACTION,
+							params: { transaction: mockTransaction }
+						}
+					}
+				} as WalletKitTypes.SessionRequest,
+				durableNonceAcknowledged: false
+			});
+
+			expect(result).toEqual(expect.objectContaining({ success: true }));
+
+			expect(spyToastsError).not.toHaveBeenCalled();
+			expect(mockListener.approveRequest).toHaveBeenCalledOnce();
 		});
 
 		describe('with a program the run calls that OISY does not know', () => {

@@ -65,6 +65,7 @@ import {
 	countSolRequiredSignatures,
 	decodeTransactionMessage,
 	isSolCompiledTransactionMessage,
+	isSolTransactionMessageWithDurableNonce,
 	mapSolTransactionMessage,
 	parseSolBase64TransactionMessage
 } from '$sol/utils/sol-transactions.utils';
@@ -80,7 +81,6 @@ import {
 	getBase64Decoder,
 	getTransactionEncoder,
 	isTransactionMessageWithBlockhashLifetime,
-	isTransactionMessageWithDurableNonceLifetime,
 	address as solAddress,
 	type Base64EncodedWireTransaction
 } from '@solana/kit';
@@ -118,9 +118,9 @@ type WalletConnectSignTransactionParams = WalletConnectExecuteParams & {
 	// it does not know do. True when the run calls none. Asked there and handed on for the same
 	// reason as the two flags above.
 	unreadProgramsAcknowledged: boolean;
-	// Whether the user confirmed on the review that a message with a durable nonce can be sent at any
-	// time once signed. True when the message has none, or when OISY sends it itself. Asked there and
-	// handed on for the same reason as the confirmation above.
+	// Whether the user ticked the review's confirmation that a message with a durable nonce can be
+	// sent at any time once signed. Signing works out for itself, from the message it signs, whether
+	// the confirmation is needed, so this is the tick as given, not whether the review asked for it.
 	durableNonceAcknowledged: boolean;
 	// What the chain charges a token account to exist, as the decode read it. Signing holds the
 	// message's account creations to the same line the review did, so the two cannot disagree, and
@@ -377,7 +377,7 @@ export const decode = async ({
 		...(nonNullish(rentExemptMinimum) && { rentExemptMinimum }),
 		// A message whose lifetime is a durable nonce stays valid until the nonce moves on, not for the
 		// minute or so a recent blockhash lasts, which the review tells the user before they sign it.
-		...(isTransactionMessageWithDurableNonceLifetime(parsedTransactionMessage) && {
+		...(isSolTransactionMessageWithDurableNonce(parsedTransactionMessage) && {
 			durableNonce: true
 		}),
 		...(opensAccountBeyondRent === true && { opensAccountBeyondRent }),
@@ -826,8 +826,15 @@ export const sign = ({
 			// A signature for a message with a durable nonce stays valid until the nonce moves on, so the
 			// application can send it whenever it chooses, against whatever the wallet holds by then, and
 			// the user has no way to withdraw it. The review holds the button until the user confirms
-			// they understand that; this is the same condition, asked where the signature is made.
-			if (!durableNonceAcknowledged) {
+			// they understand that; this is the same condition, asked where the signature is made. It is
+			// read from the message signed here rather than taken from the review, so that a message
+			// the review did not ask about is not signed on a confirmation nobody gave. A request OISY
+			// is asked to send leaves no signature with the application, so nothing is asked for it.
+			if (
+				method === SESSION_REQUEST_SOL_SIGN_TRANSACTION &&
+				isSolTransactionMessageWithDurableNonce(parsedTransactionMessage) &&
+				!durableNonceAcknowledged
+			) {
 				toastsError({
 					msg: { text: get(i18n).wallet_connect.error.durable_nonce_unconfirmed }
 				});
