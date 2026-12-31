@@ -1258,6 +1258,7 @@
 			"ethereum_out_of_gas_gas_sent": "Odeslaný gas: $gasSent",
 			"ethereum_transaction_hash": "Hash transakce: $hash",
 			"ethereum_unsigned_transaction": "Nepodepsaná transakce: $transaction",
+			"solana_transaction_signature": "Podpis transakce: $signature",
 			"ethereum_transaction_not_sent": "Transakce nebyla odeslána: nepodařilo se nám spojit se sítí, abychom ji připravili. Můžete to bezpečně zkusit znovu.",
 			"ethereum_transaction_unconfirmed": "Nepodařilo se nám potvrdit, zda transakce dorazila do sítě. Stále může projít, proto počkejte minutu nebo dvě a před dalším odesláním zkontrolujte svou aktivitu.",
 			"btc_transaction_unconfirmed": "",
@@ -2226,7 +2227,9 @@
 			"liquidium_message_unconfirmed": "Tato zpráva působí na váš účet Liquidium a při kontrole nebyla potvrzena. Z důvodu vaší bezpečnosti nebyla podepsána.",
 			"sol_transaction_as_message": "Tato zpráva je solanská transakce, kterou lze schválit pouze prostřednictvím kontroly transakce. Z bezpečnostních důvodů nebyla podepsána.",
 			"request_not_defined": "Neočekávaná chyba: Požadavek není definován, proto jej nelze zpracovat.",
-			"unexpected_processing_request": "Neočekávaná chyba při zpracování požadavku pomocí WalletConnect."
+			"request_expired": "Platnost tohoto požadavku vypršela. Nic nebylo podepsáno ani odesláno.",
+			"unexpected_processing_request": "Neočekávaná chyba při zpracování požadavku pomocí WalletConnect.",
+			"sent_not_answered": "Transakce byla odeslána, ale OISY to nemohl aplikaci oznámit. Před dalším odesláním zkontrolujte svou aktivitu."
 		}
 	},
 	"trading": {

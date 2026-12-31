@@ -1258,6 +1258,7 @@
 			"ethereum_out_of_gas_gas_sent": "",
 			"ethereum_transaction_hash": "",
 			"ethereum_unsigned_transaction": "",
+			"solana_transaction_signature": "",
 			"ethereum_transaction_not_sent": "",
 			"ethereum_transaction_unconfirmed": "",
 			"btc_transaction_unconfirmed": "",
@@ -2226,7 +2227,9 @@
 			"liquidium_message_unconfirmed": "",
 			"sol_transaction_as_message": "",
 			"request_not_defined": "خطأ غير متوقع: الطلب غير معرف وبالتالي لا يمكن معالجته.",
-			"unexpected_processing_request": "خطأ غير متوقع أثناء معالجة الطلب باستخدام WalletConnect."
+			"request_expired": "",
+			"unexpected_processing_request": "خطأ غير متوقع أثناء معالجة الطلب باستخدام WalletConnect.",
+			"sent_not_answered": ""
 		}
 	},
 	"trading": {

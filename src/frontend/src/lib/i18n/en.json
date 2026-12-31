@@ -1258,6 +1258,7 @@
 			"ethereum_out_of_gas_gas_sent": "Gas sent: $gasSent",
 			"ethereum_transaction_hash": "Transaction hash: $hash",
 			"ethereum_unsigned_transaction": "Unsigned transaction: $transaction",
+			"solana_transaction_signature": "Transaction signature: $signature",
 			"ethereum_transaction_not_sent": "The transaction was not sent: we could not reach the network to prepare it. It is safe to try again.",
 			"ethereum_transaction_unconfirmed": "We could not confirm whether the transaction reached the network. It may still go through, so wait a minute or two and check your activity before you send it again.",
 			"btc_transaction_unconfirmed": "We could not confirm whether the transaction reached the Bitcoin network. It may still go through, so check your activity before you send it again.",
@@ -2226,7 +2227,9 @@
 			"liquidium_message_unconfirmed": "This message acts on your Liquidium account, and it wasn't confirmed on the review. For your security, it was not signed.",
 			"sol_transaction_as_message": "This message is a Solana transaction, which can only be approved through a transaction review. For your security, it was not signed.",
 			"request_not_defined": "Unexpected error: Request is not defined therefore cannot be processed.",
-			"unexpected_processing_request": "Unexpected error while processing the request with WalletConnect."
+			"request_expired": "This request has expired. Nothing was signed or sent.",
+			"unexpected_processing_request": "Unexpected error while processing the request with WalletConnect.",
+			"sent_not_answered": "The transaction was sent, but OISY could not tell the app. Check your activity before you send it again."
 		}
 	},
 	"trading": {

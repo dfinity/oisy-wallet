@@ -1767,6 +1767,29 @@ describe('wallet-connect.services', () => {
 				expect(mockListener.approveRequest).not.toHaveBeenCalled();
 				expect(mockListener.rejectRequest).toHaveBeenCalledOnce();
 			});
+
+			it('should keep a failed answer a failed request, since nothing was sent', async () => {
+				const err = new Error('Missing or invalid. Record was recently deleted');
+
+				vi.mocked(mockListener.approveRequest).mockRejectedValueOnce(err);
+
+				const result = await sign(mockParams);
+
+				expect(result).toStrictEqual({ success: false, err });
+
+				expect(sendSignedTransaction).not.toHaveBeenCalled();
+
+				expect(mockListener.rejectRequest).toHaveBeenCalledExactlyOnceWith({
+					topic: mockRequest.topic,
+					id: mockRequest.id,
+					error: UNEXPECTED_ERROR
+				});
+
+				expect(spyToastsError).toHaveBeenCalledExactlyOnceWith({
+					msg: { text: en.wallet_connect.error.unexpected_processing_request },
+					err
+				});
+			});
 		});
 
 		describe(`with method ${SESSION_REQUEST_SOL_SIGN_AND_SEND_TRANSACTION}`, () => {
@@ -2049,6 +2072,69 @@ describe('wallet-connect.services', () => {
 				expect(mockListener.approveRequest).not.toHaveBeenCalled();
 
 				expect(console.warn).not.toHaveBeenCalled();
+			});
+
+			it('should say the transaction was sent, with its signature, when the answer does not reach the dApp', async () => {
+				const err = new Error('Missing or invalid. Record was recently deleted');
+
+				vi.mocked(mockListener.approveRequest).mockRejectedValueOnce(err);
+				const spyToastsErrorNoTrace = vi
+					.spyOn(toastsStore, 'toastsErrorNoTrace')
+					.mockImplementation(() => Symbol('toast'));
+
+				const result = await sign(mockParams);
+
+				expect(result).toEqual({ success: false });
+
+				expect(sendSignedTransaction).toHaveBeenCalledOnce();
+
+				expect(spyToastsErrorNoTrace).toHaveBeenCalledExactlyOnceWith({
+					msg: {
+						text: `${en.wallet_connect.error.sent_not_answered}<br>${replacePlaceholders(
+							en.send.error.solana_transaction_signature,
+							{ $signature: mockSignature }
+						)}`,
+						renderAsHtml: true
+					},
+					err
+				});
+				expect(spyToastsError).not.toHaveBeenCalled();
+				expect(spyToastsShow).not.toHaveBeenCalled();
+
+				expect(mockListener.rejectRequest).not.toHaveBeenCalled();
+
+				expect(trackEvent).toHaveBeenCalledExactlyOnceWith({
+					name: TRACK_COUNT_WC_SOL_SEND_SUCCESS,
+					metadata: {
+						token: SOLANA_TOKEN.symbol
+					}
+				});
+			});
+
+			it('should sign and send nothing for a request whose expiry has passed', async () => {
+				const result = await sign({
+					...mockParams,
+					request: {
+						...mockRequest,
+						params: {
+							request: {
+								...mockRequest.params.request,
+								expiryTimestamp: Math.floor(Date.now() / 1000) - 1
+							}
+						}
+					} as WalletKitTypes.SessionRequest
+				});
+
+				expect(result).toStrictEqual({ success: false });
+
+				expect(executeSign).not.toHaveBeenCalled();
+				expect(sendSignedTransaction).not.toHaveBeenCalled();
+				expect(mockParams.modalNext).not.toHaveBeenCalled();
+				expect(mockListener.approveRequest).not.toHaveBeenCalled();
+
+				expect(spyToastsError).toHaveBeenCalledExactlyOnceWith({
+					msg: { text: en.wallet_connect.error.request_expired }
+				});
 			});
 		});
 

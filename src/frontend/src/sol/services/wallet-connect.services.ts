@@ -6,6 +6,7 @@ import { UNEXPECTED_ERROR } from '$lib/constants/wallet-connect.constants';
 import { ProgressStepsSendSol, ProgressStepsSign } from '$lib/enums/progress-steps';
 import { trackEvent } from '$lib/services/analytics.services';
 import {
+	approveSentRequest,
 	execute,
 	type WalletConnectCallBackParams,
 	type WalletConnectExecuteParams
@@ -875,11 +876,24 @@ export const sign = ({
 
 				progress(ProgressStepsSign.APPROVE_WALLET_CONNECT);
 
-				await listener.approveRequest({
-					id,
-					topic,
-					message: { signature }
-				});
+				const message = { signature };
+
+				let answered = true;
+
+				// A transaction OISY sent itself is out whatever the app is told, unlike one it only signed.
+				if (method === SESSION_REQUEST_SOL_SIGN_AND_SEND_TRANSACTION) {
+					answered = await approveSentRequest({
+						listener,
+						id,
+						topic,
+						message,
+						transaction: replacePlaceholders(get(i18n).send.error.solana_transaction_signature, {
+							$signature: signature
+						})
+					});
+				} else {
+					await listener.approveRequest({ id, topic, message });
+				}
 
 				progress(ProgressStepsSign.DONE);
 
@@ -890,7 +904,7 @@ export const sign = ({
 					}
 				});
 
-				return { success: true, amount, destination };
+				return { success: answered, amount, destination };
 			} catch (err: unknown) {
 				trackEvent({
 					name: TRACK_COUNT_WC_SOL_SEND_ERROR,

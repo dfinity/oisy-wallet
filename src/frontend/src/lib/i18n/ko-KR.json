@@ -1258,6 +1258,7 @@
 			"ethereum_out_of_gas_gas_sent": "보낸 가스: $gasSent",
 			"ethereum_transaction_hash": "트랜잭션 해시: $hash",
 			"ethereum_unsigned_transaction": "서명되지 않은 트랜잭션: $transaction",
+			"solana_transaction_signature": "트랜잭션 서명: $signature",
 			"ethereum_transaction_not_sent": "트랜잭션이 전송되지 않았습니다. 트랜잭션을 준비하기 위해 네트워크에 연결할 수 없었습니다. 다시 시도해도 안전합니다.",
 			"ethereum_transaction_unconfirmed": "트랜잭션이 네트워크에 도달했는지 확인할 수 없었습니다. 아직 처리될 수 있으므로 1~2분 정도 기다린 후, 다시 보내기 전에 활동 내역을 확인하세요.",
 			"btc_transaction_unconfirmed": "",
@@ -2226,7 +2227,9 @@
 			"liquidium_message_unconfirmed": "이 메시지는 회원님의 Liquidium 계정에 작용하며, 검토에서 확인되지 않았습니다. 안전을 위해 서명되지 않았습니다.",
 			"sol_transaction_as_message": "이 메시지는 Solana 트랜잭션으로, 트랜잭션 검토를 통해서만 승인될 수 있습니다. 보안을 위해 서명되지 않았습니다.",
 			"request_not_defined": "예기치 않은 오류: 요청이 정의되지 않아 처리할 수 없습니다.",
-			"unexpected_processing_request": "WalletConnect로 요청을 처리하는 중 예기치 않은 오류가 발생했습니다."
+			"request_expired": "이 요청은 만료되었습니다. 아무것도 서명하거나 보내지 않았습니다.",
+			"unexpected_processing_request": "WalletConnect로 요청을 처리하는 중 예기치 않은 오류가 발생했습니다.",
+			"sent_not_answered": "트랜잭션은 전송되었지만 OISY가 앱에 알리지 못했습니다. 다시 보내기 전에 활동 내역을 확인하세요."
 		}
 	},
 	"trading": {

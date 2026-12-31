@@ -7,9 +7,11 @@ import { SOLANA_MAINNET_NETWORK } from '$env/networks/networks.sol.env';
 import {
 	acceptedContext,
 	getWalletConnectChainName,
+	isWalletConnectRequestExpired,
 	visibleMessageText,
 	walletConnectApplicationSite
 } from '$lib/utils/wallet-connect.utils';
+import type { WalletKitTypes } from '@reown/walletkit';
 import type { Verify } from '@walletconnect/types';
 
 describe('wallet-connect.utils', () => {
@@ -168,6 +170,45 @@ describe('wallet-connect.utils', () => {
 			expect(walletConnectApplicationSite('javascript:alert(1)')).toBeUndefined();
 			expect(walletConnectApplicationSite('myapp://connect')).toBeUndefined();
 			expect(walletConnectApplicationSite('')).toBeUndefined();
+		});
+	});
+
+	describe('isWalletConnectRequestExpired', () => {
+		// 2026-12-30 12:00:00 UTC, in milliseconds.
+		const now = 1_798_632_000_000;
+
+		const request = (expiryTimestamp?: number): WalletKitTypes.SessionRequest =>
+			({
+				id: 1,
+				topic: 'mock-topic',
+				params: {
+					chainId: 'eip155:1',
+					request: { method: 'eth_sendTransaction', params: [], expiryTimestamp }
+				}
+			}) as WalletKitTypes.SessionRequest;
+
+		it('is false for a request without an expiry', () => {
+			expect(isWalletConnectRequestExpired({ request: request(), now })).toBeFalsy();
+		});
+
+		it('is false while the expiry, in seconds, is still ahead', () => {
+			expect(isWalletConnectRequestExpired({ request: request(now / 1000 + 1), now })).toBeFalsy();
+		});
+
+		it('is true once the expiry is reached', () => {
+			expect(isWalletConnectRequestExpired({ request: request(now / 1000), now })).toBeTruthy();
+		});
+
+		it('is true once the expiry has passed', () => {
+			expect(isWalletConnectRequestExpired({ request: request(now / 1000 - 2), now })).toBeTruthy();
+		});
+
+		it('reads the current time when none is given', () => {
+			const inOneMinute = Math.floor(Date.now() / 1000) + 60;
+			const aMinuteAgo = Math.floor(Date.now() / 1000) - 60;
+
+			expect(isWalletConnectRequestExpired({ request: request(inOneMinute) })).toBeFalsy();
+			expect(isWalletConnectRequestExpired({ request: request(aMinuteAgo) })).toBeTruthy();
 		});
 	});
 });

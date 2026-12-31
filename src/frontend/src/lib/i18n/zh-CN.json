@@ -1258,6 +1258,7 @@
 			"ethereum_out_of_gas_gas_sent": "已发送 Gas：$gasSent",
 			"ethereum_transaction_hash": "交易哈希：$hash",
 			"ethereum_unsigned_transaction": "未签名交易：$transaction",
+			"solana_transaction_signature": "交易签名：$signature",
 			"ethereum_transaction_not_sent": "交易未发送：我们无法连接网络来准备这笔交易。可以放心重试。",
 			"ethereum_transaction_unconfirmed": "我们无法确认交易是否已到达网络。它仍可能完成，因此请等待一两分钟，并在重新发送前先查看您的活动记录。",
 			"btc_transaction_unconfirmed": "",
@@ -2226,7 +2227,9 @@
 			"liquidium_message_unconfirmed": "此消息会作用于您的 Liquidium 账户，且未在审查中得到确认。为了您的安全，该消息未被签署。",
 			"sol_transaction_as_message": "此消息是一笔 Solana 交易，只能通过交易审查来批准。出于安全考虑，该交易未被签名。",
 			"request_not_defined": "意外错误：请求未定义，因此无法处理。",
-			"unexpected_processing_request": "处理 WalletConnect 请求时发生意外错误。"
+			"request_expired": "此请求已过期。未签名或发送任何内容。",
+			"unexpected_processing_request": "处理 WalletConnect 请求时发生意外错误。",
+			"sent_not_answered": "交易已发送，但 OISY 无法通知该应用。重新发送前请先查看您的活动记录。"
 		}
 	},
 	"trading": {

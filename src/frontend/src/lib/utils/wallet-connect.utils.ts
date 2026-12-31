@@ -1,6 +1,8 @@
 import { BIP122_CHAINS } from '$env/bip122-chains.env';
 import { CAIP10_CHAINS } from '$env/caip10-chains.env';
 import { EIP155_CHAINS } from '$env/eip155-chains.env';
+import { nonNullish } from '@dfinity/utils';
+import type { WalletKitTypes } from '@reown/walletkit';
 import type { Verify } from '@walletconnect/types';
 
 /**
@@ -63,4 +65,21 @@ export const walletConnectApplicationSite = (application: string): string | unde
 	} catch (_: unknown) {
 		return undefined;
 	}
+};
+
+/**
+ * Whether the time a WalletConnect request may stay open has passed. The app that sends the
+ * request sets that time, in seconds, and WalletConnect drops the request once it has passed, so
+ * an answer to it can no longer reach the app. A request without one is answered as before.
+ */
+export const isWalletConnectRequestExpired = ({
+	request,
+	now = Date.now()
+}: {
+	request: WalletKitTypes.SessionRequest;
+	now?: number;
+}): boolean => {
+	const { expiryTimestamp } = request.params.request;
+
+	return nonNullish(expiryTimestamp) && expiryTimestamp * 1000 <= now;
 };

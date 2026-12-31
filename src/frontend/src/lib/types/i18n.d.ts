@@ -989,6 +989,7 @@ interface I18nSend {
 		ethereum_out_of_gas_gas_sent: string;
 		ethereum_transaction_hash: string;
 		ethereum_unsigned_transaction: string;
+		solana_transaction_signature: string;
 		ethereum_transaction_not_sent: string;
 		ethereum_transaction_unconfirmed: string;
 		btc_transaction_unconfirmed: string;
@@ -1899,7 +1900,9 @@ interface I18nWallet_connect {
 		liquidium_message_unconfirmed: string;
 		sol_transaction_as_message: string;
 		request_not_defined: string;
+		request_expired: string;
 		unexpected_processing_request: string;
+		sent_not_answered: string;
 	};
 }
 

@@ -1258,6 +1258,7 @@
 			"ethereum_out_of_gas_gas_sent": "Wysłany gaz: $gasSent",
 			"ethereum_transaction_hash": "Hash transakcji: $hash",
 			"ethereum_unsigned_transaction": "Niepodpisana transakcja: $transaction",
+			"solana_transaction_signature": "Podpis transakcji: $signature",
 			"ethereum_transaction_not_sent": "Transakcja nie została wysłana: nie udało nam się połączyć z siecią, aby ją przygotować. Możesz bezpiecznie spróbować ponownie.",
 			"ethereum_transaction_unconfirmed": "Nie mogliśmy potwierdzić, czy transakcja dotarła do sieci. Może jeszcze przejść, więc odczekaj minutę lub dwie i przed ponownym wysłaniem sprawdź swoją aktywność.",
 			"btc_transaction_unconfirmed": "",
@@ -2226,7 +2227,9 @@
 			"liquidium_message_unconfirmed": "Ta wiadomość działa na Twoje konto Liquidium i nie została potwierdzona podczas przeglądu. Dla Twojego bezpieczeństwa nie została podpisana.",
 			"sol_transaction_as_message": "Ta wiadomość jest transakcją Solana, którą można zatwierdzić wyłącznie poprzez przegląd transakcji. Ze względów bezpieczeństwa nie została podpisana.",
 			"request_not_defined": "Nieoczekiwany błąd: Żądanie nie jest zdefiniowane, dlatego nie można go przetworzyć.",
-			"unexpected_processing_request": "Nieoczekiwany błąd podczas przetwarzania żądania za pomocą WalletConnect."
+			"request_expired": "To żądanie wygasło. Nic nie zostało podpisane ani wysłane.",
+			"unexpected_processing_request": "Nieoczekiwany błąd podczas przetwarzania żądania za pomocą WalletConnect.",
+			"sent_not_answered": "Transakcja została wysłana, ale OISY nie mógł powiadomić o tym aplikacji. Przed ponownym wysłaniem sprawdź swoją aktywność."
 		}
 	},
 	"trading": {
