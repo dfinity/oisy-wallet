@@ -33,6 +33,7 @@ import {
 	stringifiedNumber,
 	type Base58EncodedBytes,
 	type Blockhash,
+	type Instruction,
 	type SignaturesMap,
 	type TransactionMessageBytes,
 	type TransactionVersion,
@@ -1222,6 +1223,71 @@ const createMockSolTransferMessage = ({
 			)
 	);
 };
+
+const mockSolNonceAccount = { address: address(mockSolAddress2), role: AccountRole.WRITABLE };
+
+const mockSolRecentBlockhashes = {
+	address: address('SysvarRecentB1ockHashes11111111111111111111'),
+	role: AccountRole.READONLY
+};
+
+const mockSolNonceAuthority = {
+	address: address(mockAtaAddress),
+	role: AccountRole.READONLY_SIGNER
+};
+
+const mockSolAdvanceNonceInstruction: Instruction = {
+	programAddress: address(SYSTEM_PROGRAM_ADDRESS),
+	accounts: [mockSolNonceAccount, mockSolRecentBlockhashes, mockSolNonceAuthority],
+	data: Uint8Array.from([4, 0, 0, 0])
+};
+
+/**
+ * The instruction that advances a nonce, which as a message's first instruction makes the nonce its
+ * lifetime: first in the layout `@solana/kit` builds and recognises, then in the other layouts the
+ * network reads the same way.
+ */
+export const mockSolAdvanceNonceLayouts: { layout: string; instruction: Instruction }[] = [
+	{ layout: 'with the layout the library builds', instruction: mockSolAdvanceNonceInstruction },
+	{
+		layout: 'with a further account',
+		instruction: {
+			...mockSolAdvanceNonceInstruction,
+			accounts: [
+				mockSolNonceAccount,
+				mockSolRecentBlockhashes,
+				mockSolNonceAuthority,
+				{ address: address(mockAtaAddress2), role: AccountRole.READONLY }
+			]
+		}
+	},
+	{
+		layout: 'with further data',
+		instruction: { ...mockSolAdvanceNonceInstruction, data: Uint8Array.from([4, 0, 0, 0, 0]) }
+	},
+	{
+		layout: 'with a writable recent-blockhashes account',
+		instruction: {
+			...mockSolAdvanceNonceInstruction,
+			accounts: [
+				mockSolNonceAccount,
+				{ ...mockSolRecentBlockhashes, role: AccountRole.WRITABLE },
+				mockSolNonceAuthority
+			]
+		}
+	},
+	{
+		layout: 'with a nonce account that also signs',
+		instruction: {
+			...mockSolAdvanceNonceInstruction,
+			accounts: [
+				{ ...mockSolNonceAccount, role: AccountRole.WRITABLE_SIGNER },
+				mockSolRecentBlockhashes,
+				mockSolNonceAuthority
+			]
+		}
+	}
+];
 
 /**
  * A genuine compiled transaction message, i.e. the exact byte string a `solana_signTransaction`

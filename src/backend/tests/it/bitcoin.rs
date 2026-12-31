@@ -469,8 +469,8 @@ fn test_btc_get_pending_transactions_rate_limit_is_per_caller() {
 const CALLS_PAST_THE_OLD_LIMIT: usize = 6;
 
 /// The most one of these calls may cost the backend. `PocketIC`'s fiduciary subnet charges what a
-/// 34-node subnet does, about 13M cycles to run an update and 3M to receive it, while a delegation
-/// check costs about 1.15B and a Bitcoin canister call tens of millions.
+/// 34-node subnet does, about 13M cycles to run an update and 3M to receive it, while a Bitcoin
+/// canister call costs tens of millions.
 const MAX_CYCLES_PER_DISABLED_CALL: u128 = 25_000_000;
 
 /// Calls `method` `CALLS_PAST_THE_OLD_LIMIT` times as a registered user with no delegation chain,

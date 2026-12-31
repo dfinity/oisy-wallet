@@ -283,7 +283,7 @@ describe('format.utils', () => {
 				expect(formatToken({ value: oneUnit, unitName: 77, trailingZeros: true })).toBe('1.0000');
 			});
 
-			it('should format with the maximum 80 decimals', () => {
+			it('should format with 80 decimals', () => {
 				const oneUnit = 10n ** 80n;
 
 				expect(formatToken({ value: oneUnit, unitName: 80 })).toBe('1');
@@ -293,6 +293,48 @@ describe('format.utils', () => {
 				expect(formatToken({ value: 1n, unitName: 80, displayDecimals: 80 })).toBe(
 					`0.${'0'.repeat(79)}1`
 				);
+			});
+
+			it('should format with 81 decimals, above the ethers limit', () => {
+				const oneUnit = 10n ** 81n;
+
+				expect(formatToken({ value: oneUnit, unitName: 81 })).toBe('1');
+				expect(formatToken({ value: 1000n * oneUnit, unitName: 81, trailingZeros: true })).toBe(
+					'1000.0000'
+				);
+			});
+
+			it('should format the smallest unit with 81 decimals showing full precision', () => {
+				expect(formatToken({ value: 1n, unitName: 81, displayDecimals: 81 })).toBe(
+					`0.${'0'.repeat(80)}1`
+				);
+				expect(formatToken({ value: 1000n, unitName: 81, displayDecimals: 81 })).toBe(
+					`0.${'0'.repeat(77)}1`
+				);
+			});
+
+			it('should format with the maximum 255 decimals a token can declare', () => {
+				const oneUnit = 10n ** 255n;
+
+				expect(formatToken({ value: oneUnit, unitName: 255 })).toBe('1');
+				expect(formatToken({ value: 1n, unitName: 255, displayDecimals: 255 })).toBe(
+					`0.${'0'.repeat(254)}1`
+				);
+				expect(formatToken({ value: 1n, unitName: 255 })).toBe('< 0.00000001');
+			});
+
+			it('should handle negative values and the plus sign above the ethers limit', () => {
+				const oneUnit = 10n ** 100n;
+
+				expect(formatToken({ value: -oneUnit, unitName: 100, showPlusSign: true })).toBe('-1');
+				expect(formatToken({ value: oneUnit, unitName: 100, showPlusSign: true })).toBe('+1');
+			});
+
+			it('should handle unitName passed as a string or a bigint above the ethers limit', () => {
+				const oneUnit = 10n ** 200n;
+
+				expect(formatToken({ value: oneUnit, unitName: '200' })).toBe('1');
+				expect(formatToken({ value: oneUnit, unitName: 200n })).toBe('1');
 			});
 
 			it('should format zero with large decimals', () => {

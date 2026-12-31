@@ -415,7 +415,7 @@ describe('idb-transactions.api', () => {
 		});
 	});
 
-	it('keeps IC transactions in a versioned database, so caches saved by symbol, with an older top-up label or with rows not certified are not read', async () => {
+	it('keeps IC transactions in a versioned database, so caches saved by symbol, with an older top-up label, with rows not certified or without the spender of a burn are not read', async () => {
 		vi.resetModules();
 
 		const { createStore: createStoreOnImport } = await import('idb-keyval');
@@ -423,6 +423,10 @@ describe('idb-transactions.api', () => {
 		await import('$lib/api/idb-transactions.api');
 
 		expect(createStoreOnImport).toHaveBeenCalledWith(
+			'oisy-icp-v6-transactions',
+			'icp-v6-transactions'
+		);
+		expect(createStoreOnImport).not.toHaveBeenCalledWith(
 			'oisy-icp-v5-transactions',
 			'icp-v5-transactions'
 		);

@@ -1,4 +1,9 @@
-import { ANCHOR_IDL_ACCOUNT_DISCRIMINATOR } from '$sol/constants/sol.constants';
+import {
+	ANCHOR_IDL_ACCOUNT_DISCRIMINATOR,
+	ANCHOR_IDL_MAX_COMPRESSED_LENGTH,
+	ANCHOR_IDL_MAX_DEPTH,
+	ANCHOR_IDL_MAX_INFLATED_LENGTH
+} from '$sol/constants/sol.constants';
 import {
 	decodeSolProgramIdlName,
 	findSolProgramIdlAddress
@@ -15,13 +20,15 @@ const WHIRLPOOL_IDL_ADDRESS = '2KFqE4RWoPVbvodo8vbggCFeHPS8TDvgpwp79ALMrcyn';
 const idlAccount = ({
 	idl,
 	discriminator = ANCHOR_IDL_ACCOUNT_DISCRIMINATOR,
-	length
+	length,
+	level
 }: {
 	idl: string;
 	discriminator?: number[];
 	length?: number;
+	level?: number;
 }): Uint8Array<ArrayBuffer> => {
-	const compressed = new Uint8Array(deflateSync(Buffer.from(idl)));
+	const compressed = new Uint8Array(deflateSync(Buffer.from(idl), { level }));
 
 	const data = new Uint8Array(44 + compressed.length);
 
@@ -148,6 +155,77 @@ describe('sol-program-idl.utils', () => {
 			const data = idlAccount({ idl: JSON.stringify('jupiter') });
 
 			await expect(decodeSolProgramIdlName(data)).resolves.toBeUndefined();
+		});
+
+		// Only the name is read, so an IDL past a bound names nothing, however valid it is.
+		describe('with an IDL at the bounds', () => {
+			const withPadding = (padding: string): string =>
+				JSON.stringify({ metadata: { name: 'bounded' }, padding });
+
+			const withNesting = (depth: number): string =>
+				`{"metadata":{"name":"bounded"},"nested":${'['.repeat(depth - 1)}${']'.repeat(depth - 1)}}`;
+
+			const paddingLength = withPadding('').length;
+
+			it('should read an IDL that inflates to exactly the inflated bound', async () => {
+				const idl = withPadding('a'.repeat(ANCHOR_IDL_MAX_INFLATED_LENGTH - paddingLength));
+
+				expect(idl).toHaveLength(ANCHOR_IDL_MAX_INFLATED_LENGTH);
+
+				await expect(decodeSolProgramIdlName(idlAccount({ idl }))).resolves.toBe('bounded');
+			});
+
+			it('should return undefined for an IDL that inflates past the inflated bound', async () => {
+				const idl = withPadding('a'.repeat(ANCHOR_IDL_MAX_INFLATED_LENGTH - paddingLength + 1));
+
+				await expect(decodeSolProgramIdlName(idlAccount({ idl }))).resolves.toBeUndefined();
+			});
+
+			// Deflate packs about a thousand bytes into one, so a few kilobytes stand for 16 MiB here.
+			it('should return undefined for a small IDL that inflates far past the inflated bound', async () => {
+				const data = idlAccount({ idl: withPadding('a'.repeat(16 * 1024 * 1024)) });
+
+				expect(data.length).toBeLessThan(32 * 1024);
+
+				await expect(decodeSolProgramIdlName(data)).resolves.toBeUndefined();
+			});
+
+			it('should return undefined for an IDL stored longer than the compressed bound', async () => {
+				const idl = withPadding('a'.repeat(ANCHOR_IDL_MAX_COMPRESSED_LENGTH));
+
+				// The same IDL compressed is well within it.
+				await expect(decodeSolProgramIdlName(idlAccount({ idl }))).resolves.toBe('bounded');
+
+				const stored = idlAccount({ idl, level: 0 });
+
+				expect(stored.length).toBeGreaterThan(44 + ANCHOR_IDL_MAX_COMPRESSED_LENGTH);
+
+				await expect(decodeSolProgramIdlName(stored)).resolves.toBeUndefined();
+			});
+
+			it('should read an IDL that nests exactly as deep as the depth bound', async () => {
+				const data = idlAccount({ idl: withNesting(ANCHOR_IDL_MAX_DEPTH) });
+
+				await expect(decodeSolProgramIdlName(data)).resolves.toBe('bounded');
+			});
+
+			it('should return undefined for an IDL that nests deeper than the depth bound', async () => {
+				const data = idlAccount({ idl: withNesting(ANCHOR_IDL_MAX_DEPTH + 1) });
+
+				await expect(decodeSolProgramIdlName(data)).resolves.toBeUndefined();
+			});
+
+			it('should not count brackets inside strings as nesting', async () => {
+				const data = idlAccount({
+					idl: JSON.stringify({
+						metadata: { name: 'bounded' },
+						// An escaped quote first, so a string that ended there would let the brackets count.
+						text: `"${'['.repeat(ANCHOR_IDL_MAX_DEPTH + 1)}`
+					})
+				});
+
+				await expect(decodeSolProgramIdlName(data)).resolves.toBe('bounded');
+			});
 		});
 	});
 });

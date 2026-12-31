@@ -312,7 +312,7 @@
 			simulationRan: simulatedInstructions ?? false,
 			closesPayOthers,
 			unreadProgramsAcknowledged: !callsUnreadPrograms || unreadProgramsAcknowledged,
-			durableNonceAcknowledged: !asksDurableNonce || durableNonceAcknowledged,
+			durableNonceAcknowledged,
 			rentExemptMinimum,
 			opensAccountBeyondRent: opensAccountBeyondRent ?? false,
 			keepsBatchWhole: keepsBatchWhole ?? false,

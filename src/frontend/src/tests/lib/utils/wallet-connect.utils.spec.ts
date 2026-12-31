@@ -7,7 +7,8 @@ import { SOLANA_MAINNET_NETWORK } from '$env/networks/networks.sol.env';
 import {
 	acceptedContext,
 	getWalletConnectChainName,
-	visibleMessageText
+	visibleMessageText,
+	walletConnectApplicationSite
 } from '$lib/utils/wallet-connect.utils';
 import type { Verify } from '@walletconnect/types';
 
@@ -125,6 +126,48 @@ describe('wallet-connect.utils', () => {
 
 		it('turns carriage returns into line breaks', () => {
 			expect(visibleMessageText('one\r\ntwo\rthree')).toBe('one\ntwo\nthree');
+		});
+	});
+
+	describe('walletConnectApplicationSite', () => {
+		it('names a web address by its origin, without the path', () => {
+			expect(walletConnectApplicationSite('https://app.uniswap.org/#/swap?chain=base')).toBe(
+				'https://app.uniswap.org'
+			);
+			expect(walletConnectApplicationSite('http://localhost:5173/connect')).toBe(
+				'http://localhost:5173'
+			);
+		});
+
+		it('names a long host in full, up to the longest host DNS allows', () => {
+			const host = `${'a'.repeat(63)}.${'b'.repeat(63)}.${'c'.repeat(63)}.${'d'.repeat(61)}`;
+
+			expect(host).toHaveLength(253);
+			expect(walletConnectApplicationSite(`https://${host}/sign-in`)).toBe(`https://${host}`);
+		});
+
+		it('names no site for a host longer than DNS allows', () => {
+			const host = `${'a'.repeat(63)}.${'b'.repeat(63)}.${'c'.repeat(63)}.${'d'.repeat(62)}`;
+
+			expect(host).toHaveLength(254);
+			expect(walletConnectApplicationSite(`https://${host}/`)).toBeUndefined();
+			expect(
+				walletConnectApplicationSite(`https://${'a'.repeat(64)}.example.com/`)
+			).toBeUndefined();
+		});
+
+		it('names the host the address points to, not a user name in front of it', () => {
+			expect(walletConnectApplicationSite('https://app.uniswap.org@example.com/')).toBe(
+				'https://example.com'
+			);
+		});
+
+		it('names no site for text that is not a web address', () => {
+			expect(walletConnectApplicationSite('Sign in to continue')).toBeUndefined();
+			expect(walletConnectApplicationSite('https://app.uniswap.org sign in')).toBeUndefined();
+			expect(walletConnectApplicationSite('javascript:alert(1)')).toBeUndefined();
+			expect(walletConnectApplicationSite('myapp://connect')).toBeUndefined();
+			expect(walletConnectApplicationSite('')).toBeUndefined();
 		});
 	});
 });

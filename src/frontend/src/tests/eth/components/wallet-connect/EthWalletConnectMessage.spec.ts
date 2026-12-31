@@ -200,6 +200,18 @@ describe('EthWalletConnectMessage', () => {
 		expect(getByText('https://app.uniswap.org')).toBeInTheDocument();
 	});
 
+	it('shows the application in the shared row', () => {
+		const { getByTestId } = render(EthWalletConnectMessage, {
+			props: {
+				request
+			}
+		});
+
+		const application = getByTestId('wallet-connect-application');
+
+		expect(application).toHaveTextContent('https://app.uniswap.org');
+	});
+
 	it('should render the method', () => {
 		const { getByText } = render(EthWalletConnectMessage, {
 			props: {
@@ -220,6 +232,7 @@ describe('EthWalletConnectMessage', () => {
 		expect(getByText(en.wallet_connect.text.interacting_with)).toBeInTheDocument();
 
 		expect(getByTestId('wallet-connect-domain-name')).toHaveTextContent('Permit2');
+		expect(getByTestId('wallet-connect-domain-name')).toHaveClass('truncate');
 
 		expect(getByTestId('wallet-connect-verifying-contract')).toHaveTextContent(
 			shortenWithMiddleEllipsis({ text: '0x000000000022d473030f116ddee9f6b43ac78ba3' })

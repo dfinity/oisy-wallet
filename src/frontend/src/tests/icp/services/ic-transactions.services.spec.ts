@@ -142,6 +142,43 @@ describe('ic-transactions.services', () => {
 			expect(get(icTransactionsStore)?.[tokenId]).toStrictEqual(mockTransactions.slice(n));
 		});
 
+		it('should also remove the second row of a transfer to oneself', () => {
+			const [{ data: removed }, { data: kept }] = mockTransactions;
+
+			const selfRow = { data: { ...removed, id: `${removed.id}-self` }, certified: false };
+			const otherSelfRow = { data: { ...kept, id: `${kept.id}-self` }, certified: false };
+
+			icTransactionsStore.append({ tokenId, transactions: [selfRow, otherSelfRow] });
+
+			onTransactionsCleanUp({ tokenId, transactionIds: [removed.id] });
+
+			expect(get(icTransactionsStore)?.[tokenId]).toStrictEqual([
+				...mockTransactions.slice(1),
+				otherSelfRow
+			]);
+		});
+
+		it('should count the index transactions it removes', () => {
+			const [{ data: removed }] = mockTransactions;
+
+			icTransactionsStore.append({
+				tokenId,
+				transactions: [{ data: { ...removed, id: `${removed.id}-self` }, certified: false }]
+			});
+
+			onTransactionsCleanUp({ tokenId, transactionIds: [removed.id] });
+
+			expect(spyTrackEvent).toHaveBeenCalledWith({
+				name: PLAUSIBLE_EVENTS.LOAD_TRANSACTIONS,
+				metadata: {
+					event_context: PLAUSIBLE_EVENT_CONTEXTS.TRANSACTIONS,
+					event_subcontext: PLAUSIBLE_EVENT_SUBCONTEXT_TRANSACTIONS.UNCERTIFIED_REMOVED,
+					token_id: tokenId.description,
+					removed_count: '1'
+				}
+			});
+		});
+
 		it('should track a plausible event', () => {
 			onTransactionsCleanUp(mockData);
 

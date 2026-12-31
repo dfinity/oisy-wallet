@@ -75,6 +75,7 @@ import { toNullable } from '@dfinity/utils';
 import { encodePrincipalToEthAddress } from '@icp-sdk/canisters/cketh';
 import { Principal } from '@icp-sdk/core/principal';
 import { Interface } from 'ethers/abi';
+import { getAddress, getIcapAddress } from 'ethers/address';
 import { id, TypedDataEncoder, type TypedDataField } from 'ethers/hash';
 import { hexlify, toUtf8Bytes } from 'ethers/utils';
 
@@ -443,6 +444,109 @@ describe('wallet-connect.utils', () => {
 			).toBe(ethersHash(transferWithAuthorization()));
 		});
 
+		// `ethers` hashes an address written without `0x`, or in the ICAP form, exactly as the `0x` one,
+		// so each of these is the canonical permit's digest while the review would read other text.
+		describe.each([
+			{ form: 'without the 0x prefix', write: (address: string) => address.slice(2) },
+			{ form: 'in the ICAP form', write: getIcapAddress }
+		])('with an address written $form', ({ write }) => {
+			const permit2WithToken = (token: string): WalletConnectEthSignTypedDataV4 => ({
+				...permit2,
+				message: {
+					...permit2.message,
+					details: { ...(permit2.message.details as Record<string, unknown>), token }
+				}
+			});
+
+			const erc2612PermitOn = (verifyingContract: string): WalletConnectEthSignTypedDataV4 => ({
+				...erc2612Permit,
+				domain: { ...erc2612Permit.domain, verifyingContract }
+			});
+
+			it('refuses a Permit2 permit whose token is written so', () => {
+				const typedData = permit2WithToken(write(USDC));
+
+				expect(ethersHash(typedData)).toBe(ethersHash(permit2WithToken(USDC)));
+				expect(() =>
+					getSignParamsMessageTypedDataV4Hash({
+						params: toParams(typedData),
+						sessionChainId: MAINNET_SESSION
+					})
+				).toThrow(/PermitSingle\.details\.token/);
+			});
+
+			it('refuses a Permit2 batch whose second token is written so', () => {
+				const typedData = structuredClone(permit2Batch);
+				(typedData.message.details as Record<string, unknown>[])[1].token = write(USDC);
+
+				expect(ethersHash(typedData)).toBe(ethersHash(permit2Batch));
+				expect(() =>
+					getSignParamsMessageTypedDataV4Hash({
+						params: toParams(typedData),
+						sessionChainId: MAINNET_SESSION
+					})
+				).toThrow(/PermitBatch\.details\[1\]\.token/);
+			});
+
+			it('refuses a permit whose spender is written so', () => {
+				const typedData = daiPermit(true);
+				typedData.message.spender = write(SPENDER);
+
+				expect(ethersHash(typedData)).toBe(ethersHash(daiPermit(true)));
+				expect(() =>
+					getSignParamsMessageTypedDataV4Hash({
+						params: toParams(typedData),
+						sessionChainId: MAINNET_SESSION
+					})
+				).toThrow(/Permit\.spender/);
+			});
+
+			it('refuses an ERC-2612 permit whose verifying contract is written so', () => {
+				const typedData = erc2612PermitOn(write(USDC));
+
+				expect(ethersHash(typedData)).toBe(ethersHash(erc2612PermitOn(USDC)));
+				expect(() =>
+					getSignParamsMessageTypedDataV4Hash({
+						params: toParams(typedData),
+						sessionChainId: MAINNET_SESSION
+					})
+				).toThrow(/verifyingContract/);
+			});
+		});
+
+		it.each([
+			{ form: 'lowercase', token: USDC },
+			{ form: 'checksummed', token: getAddress(USDC) },
+			{ form: 'uppercase', token: `0x${USDC.slice(2).toUpperCase()}` }
+		])(
+			'hashes a Permit2 permit whose token is a $form 0x address exactly as ethers does',
+			({ token }) => {
+				const typedData = structuredClone(permit2);
+				(typedData.message.details as Record<string, unknown>).token = token;
+
+				expect(
+					getSignParamsMessageTypedDataV4Hash({
+						params: toParams(typedData),
+						sessionChainId: MAINNET_SESSION
+					})
+				).toBe(ethersHash(typedData));
+			}
+		);
+
+		it('hashes a domain that states no verifying contract exactly as ethers does', () => {
+			const typedData: WalletConnectEthSignTypedDataV4 = {
+				...permit2,
+				domain: { name: 'Permit2', chainId: '1' }
+			};
+
+			expect(
+				getSignParamsMessageTypedDataV4Hash({
+					params: toParams(typedData),
+					sessionChainId: MAINNET_SESSION
+				})
+			).toBe(ethersHash(typedData));
+		});
+
 		it('throws a non-typed-data error for a plain (non-JSON) message', () => {
 			// A typed-data method whose payload is not typed-data JSON fails to hash,
 			// and the request is rejected rather than signed.
@@ -587,6 +691,25 @@ describe('wallet-connect.utils', () => {
 				})
 			).toBeFalsy();
 		});
+
+		it.each([
+			{ form: 'without the 0x prefix', write: (address: string) => address.slice(2) },
+			{ form: 'in the ICAP form', write: getIcapAddress }
+		])(
+			'is true for an ERC-3009 authorization whose token contract is written $form',
+			({ write }) => {
+				const typedData = transferWithAuthorization();
+				typedData.domain = { ...typedData.domain, verifyingContract: write(USDC) };
+
+				expect(
+					hasInvalidTypedData({
+						method: SESSION_REQUEST_ETH_SIGN_V4,
+						params: toParams(typedData),
+						sessionChainId: MAINNET_SESSION
+					})
+				).toBeTruthy();
+			}
+		);
 
 		it('is true for a type-invalid legacy typed-data permit', () => {
 			expect(
@@ -1829,17 +1952,21 @@ describe('wallet-connect.utils', () => {
 			expect(call(typedData)).toThrow(WalletConnectEthTypedDataError);
 		});
 
-		it.each(['not-an-address', '0x1234', SPENDER.slice(0, -1), 42])(
-			'rejects invalid address %s',
-			(spender) => {
-				expect(call(daiPermit(false))).not.toThrow();
+		it.each([
+			'not-an-address',
+			'0x1234',
+			SPENDER.slice(0, -1),
+			42,
+			SPENDER.slice(2),
+			getIcapAddress(SPENDER)
+		])('rejects invalid address %s', (spender) => {
+			expect(call(daiPermit(false))).not.toThrow();
 
-				const typedData = daiPermit(false);
-				typedData.message.spender = spender;
+			const typedData = daiPermit(false);
+			typedData.message.spender = spender;
 
-				expect(call(typedData)).toThrow(/Permit\.spender/);
-			}
-		);
+			expect(call(typedData)).toThrow(/Permit\.spender/);
+		});
 
 		it('accepts integers as decimal string, hex string and number, and range-checks them', () => {
 			const withNonce = (nonce: unknown): WalletConnectEthSignTypedDataV4 => {
@@ -2129,6 +2256,28 @@ describe('wallet-connect.utils', () => {
 			(typedData.message.details as Record<string, unknown>[])[1].token = 'not-an-address';
 
 			expect(getEthTypedDataApproval(typedData)).toBeUndefined();
+		});
+
+		describe.each([
+			{ form: 'without the 0x prefix', write: (address: string) => address.slice(2) },
+			{ form: 'in the ICAP form', write: getIcapAddress }
+		])('with an address written $form', ({ write }) => {
+			it('summarizes nothing for a Permit2 batch whose second token is written so', () => {
+				const typedData = structuredClone(permit2Batch);
+				(typedData.message.details as Record<string, unknown>[])[1].token = write(USDC);
+
+				expect(getEthTypedDataApproval(typedData)).toBeUndefined();
+			});
+
+			it('summarizes nothing for an ERC-2612 permit whose token contract is written so', () => {
+				const typedData: WalletConnectEthSignTypedDataV4 = {
+					...erc2612Permit,
+					domain: { ...erc2612Permit.domain, verifyingContract: write(USDC) }
+				};
+
+				expect(getEthTypedDataApproval(erc2612Permit)).toBeDefined();
+				expect(getEthTypedDataApproval(typedData)).toBeUndefined();
+			});
 		});
 
 		// The batch is matched on its declared list, so a struct calling itself `PermitBatch` around a
