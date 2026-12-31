@@ -885,22 +885,40 @@ describe('sol-transaction-summary.utils', () => {
 				const mine = mockAtaAddress3;
 				const TOKEN_PROGRAM = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
 
-				const through = ({ wrapped, withdraw }: { wrapped: bigint; withdraw?: boolean }) =>
+				const into = {
+					close: {
+						type: 'closeAccount',
+						info: { account: theirs, destination: mine, owner: mockSolAddress2 }
+					},
+					withdraw: {
+						type: 'withdrawExcessLamports',
+						info: { source: theirs, destination: mine, authority: mockSolAddress2 }
+					},
+					unwrapAll: {
+						type: 'unwrapLamports',
+						info: { source: theirs, destination: mine, authority: mockSolAddress2 }
+					},
+					unwrapAmount: {
+						type: 'unwrapLamports',
+						info: {
+							source: theirs,
+							destination: mine,
+							authority: mockSolAddress2,
+							amount: '1000000000'
+						}
+					}
+				};
+
+				const through = ({
+					wrapped,
+					via = 'close'
+				}: {
+					wrapped: bigint;
+					via?: keyof typeof into;
+				}) =>
 					mapSolInstructionSummaries({
 						instructions: [
-							{
-								program: 'spl-token',
-								programId: TOKEN_PROGRAM,
-								parsed: withdraw
-									? {
-											type: 'withdrawExcessLamports',
-											info: { source: theirs, destination: mine, authority: mockSolAddress2 }
-										}
-									: {
-											type: 'closeAccount',
-											info: { account: theirs, destination: mine, owner: mockSolAddress2 }
-										}
-							},
+							{ program: 'spl-token', programId: TOKEN_PROGRAM, parsed: into[via] },
 							{
 								program: 'spl-token',
 								programId: TOKEN_PROGRAM,
@@ -929,8 +947,21 @@ describe('sol-transaction-summary.utils', () => {
 
 				it('should flag excess lamports withdrawn out of one into it', () => {
 					expect(
-						pays({ instructions: through({ wrapped: 1_000_000_000n, withdraw: true }) })
+						pays({ instructions: through({ wrapped: 1_000_000_000n, via: 'withdraw' }) })
 					).toBeTruthy();
+				});
+
+				it('should flag an unwrap of everything one wraps into it', () => {
+					expect(
+						pays({ instructions: through({ wrapped: 1_000_000_000n, via: 'unwrapAll' }) })
+					).toBeTruthy();
+				});
+
+				// It pays the amount it names or fails.
+				it('should leave alone an unwrap naming its amount into it', () => {
+					expect(
+						pays({ instructions: through({ wrapped: 1_000_000_000n, via: 'unwrapAmount' }) })
+					).toBeFalsy();
 				});
 			});
 		});

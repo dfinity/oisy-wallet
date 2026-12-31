@@ -479,9 +479,10 @@ export const solWalletLamportsStated = ({
  * Whether the lines pay the wallet, out of an account somebody else holds, more than that account is
  * sure to hold when the transaction runs.
  *
- * Checked where the lamports enter the user's accounts: a close or a withdrawal of excess lamports
- * into another account of theirs counts as well, since a later close or withdrawal of that account
- * passes the lamports on to the wallet as the user's own.
+ * Checked where the lamports enter the user's accounts: a close, a withdrawal of excess lamports or
+ * an unwrap of everything the account wraps into another account of theirs counts as well, since a
+ * later close or withdrawal of that account passes the lamports on to the wallet as the user's own.
+ * An unwrap naming its amount into such an account pays that amount or fails, so it is left alone.
  *
  * A close pays whatever its account holds at that moment, an unwrap whatever SOL it names or the
  * account wraps, and a withdrawal of excess lamports whatever the account holds above its rent.
@@ -508,13 +509,27 @@ export const solPaysWalletFromOthers = ({
 	rentExemptMinimum: bigint | undefined;
 }): boolean =>
 	flattenInstructions(instructions).some(
-		({ kind, counterparty, own, ownAccount, returned, unwrapsToWallet, withdrawsExcess }) => {
+		({
+			kind,
+			counterparty,
+			own,
+			ownAccount,
+			returned,
+			unwrapsAll,
+			unwrapsToWallet,
+			withdrawsExcess
+		}) => {
 			if (withdrawsExcess ?? false) {
 				return own !== true;
 			}
 
 			// Out of an account of the user's own, an unwrap into the wallet is a send.
 			if (unwrapsToWallet ?? false) {
+				return kind === 'receive';
+			}
+
+			// Received into another account of the user's, out of somebody else's.
+			if (unwrapsAll ?? false) {
 				return kind === 'receive';
 			}
 
