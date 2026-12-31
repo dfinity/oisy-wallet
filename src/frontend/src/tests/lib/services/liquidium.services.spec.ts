@@ -5,6 +5,7 @@ import {
 	getOrCreateLiquidiumProfile,
 	loadLiquidium,
 	loadLiquidiumInflowPool,
+	loadLiquidiumProfileHasOtherWallets,
 	loadLiquidiumSupplyFlow
 } from '$lib/services/liquidium.services';
 import { btcAddressMainnetStore, solAddressMainnetStore } from '$lib/stores/address.store';
@@ -384,6 +385,49 @@ describe('liquidium.services', () => {
 		});
 	});
 
+	describe('loadLiquidiumProfileHasOtherWallets', () => {
+		const params = { identity: mockIdentity, ethAddress };
+
+		beforeEach(() => {
+			vi.mocked(liquidiumApi.getLiquidiumWalletProfile).mockResolvedValue(mockLiquidiumProfileId);
+		});
+
+		it('reads the wallets of the certified profile', async () => {
+			await expect(loadLiquidiumProfileHasOtherWallets(params)).resolves.toBeFalsy();
+
+			expect(liquidiumApi.getLiquidiumWalletProfile).toHaveBeenCalledExactlyOnceWith(params);
+			expect(liquidiumApi.listLiquidiumProfileWallets).toHaveBeenCalledExactlyOnceWith({
+				identity: mockIdentity,
+				profileId: mockLiquidiumProfileId
+			});
+		});
+
+		it("is true when the profile has another wallet besides the user's own", async () => {
+			vi.mocked(liquidiumApi.listLiquidiumProfileWallets).mockResolvedValue([
+				ownEthWallet,
+				otherEthWallet
+			]);
+
+			await expect(loadLiquidiumProfileHasOtherWallets(params)).resolves.toBeTruthy();
+		});
+
+		it('is false when the user has no profile, without reading wallets', async () => {
+			vi.mocked(liquidiumApi.getLiquidiumWalletProfile).mockResolvedValue(undefined);
+
+			await expect(loadLiquidiumProfileHasOtherWallets(params)).resolves.toBeFalsy();
+
+			expect(liquidiumApi.listLiquidiumProfileWallets).not.toHaveBeenCalled();
+		});
+
+		it('rejects when the wallets cannot be read', async () => {
+			vi.mocked(liquidiumApi.listLiquidiumProfileWallets).mockRejectedValue(
+				new Error('unavailable')
+			);
+
+			await expect(loadLiquidiumProfileHasOtherWallets(params)).rejects.toThrow('unavailable');
+		});
+	});
+
 	describe('loadLiquidiumSupplyFlow', () => {
 		const poolId = mockLiquidiumUsdtPoolId;
 		const depositAddress = '0x2222222222222222222222222222222222222222';
@@ -597,6 +641,49 @@ describe('liquidium.services', () => {
 				expect(supply).not.toHaveBeenCalled();
 			}
 		);
+
+		it('repays a profile with other wallets once the user accepted them, without reading its wallets', async () => {
+			vi.mocked(liquidiumApi.listLiquidiumProfileWallets).mockResolvedValue([
+				ownEthWallet,
+				otherEthWallet
+			]);
+
+			await expect(
+				loadLiquidiumSupplyFlow({
+					...params,
+					action: 'repayment',
+					otherWalletsAccepted: true
+				})
+			).resolves.toEqual({ profileId: mockLiquidiumProfileId.toText(), flow: icpFlow });
+
+			expect(liquidiumApi.listLiquidiumProfileWallets).not.toHaveBeenCalled();
+		});
+
+		it('sends no supply to a profile with other wallets, even with them accepted', async () => {
+			vi.mocked(liquidiumApi.listLiquidiumProfileWallets).mockResolvedValue([
+				ownEthWallet,
+				otherEthWallet
+			]);
+
+			await expect(
+				loadLiquidiumSupplyFlow({ ...params, otherWalletsAccepted: true })
+			).rejects.toBeInstanceOf(LiquidiumProfileWithOtherWalletsError);
+
+			expect(supply).not.toHaveBeenCalled();
+		});
+
+		it('sends no repayment to a profile with other wallets the user did not accept', async () => {
+			vi.mocked(liquidiumApi.listLiquidiumProfileWallets).mockResolvedValue([
+				ownEthWallet,
+				otherEthWallet
+			]);
+
+			await expect(
+				loadLiquidiumSupplyFlow({ ...params, action: 'repayment' })
+			).rejects.toBeInstanceOf(LiquidiumProfileWithOtherWalletsError);
+
+			expect(supply).not.toHaveBeenCalled();
+		});
 
 		it('rejects when the wallets of the profile cannot be read', async () => {
 			vi.mocked(liquidiumApi.listLiquidiumProfileWallets).mockRejectedValue(

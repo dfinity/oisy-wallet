@@ -3091,7 +3091,9 @@
 			"repay_below_native_minimum": "Un remboursement en SOL doit être d'au moins $amount, le minimum que Liquidium crédite. Pour rembourser moins, utilisez ckSOL.",
 			"repay_prices_unavailable": "Les prix sont temporairement indisponibles. Le remboursement est désactivé jusqu'à leur chargement.",
 			"repay_debt_unavailable": "Votre dette impayée est temporairement indisponible. Le remboursement est désactivé jusqu'à son chargement.",
-			"repay_pending_covers_debt": "Un remboursement pour cette position est toujours en cours de traitement. Vous pourrez rembourser davantage une fois qu'il sera finalisé."
+			"repay_pending_covers_debt": "Un remboursement pour cette position est toujours en cours de traitement. Vous pourrez rembourser davantage une fois qu'il sera finalisé.",
+			"repay_profile_with_other_wallets": "Ce compte Liquidium est aussi lié à d'autres portefeuilles que votre portefeuille OISY. Le remboursement libère une garantie qu'ils pourraient retirer. Vérifiez ses portefeuilles sur Liquidium.",
+			"repay_profile_wallets_unavailable": "Les portefeuilles de votre compte Liquidium sont temporairement indisponibles. Le remboursement est désactivé jusqu'à leur chargement."
 		},
 		"info": {
 			"title": "Qu'est-ce que Liquidium",

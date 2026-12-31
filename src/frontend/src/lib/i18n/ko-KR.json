@@ -3091,7 +3091,9 @@
 			"repay_below_native_minimum": "SOL 상환액은 Liquidium이 반영하는 최소 금액인 $amount 이상이어야 합니다. 더 적게 상환하려면 ckSOL을 사용하세요.",
 			"repay_prices_unavailable": "가격 정보를 일시적으로 사용할 수 없습니다. 로드될 때까지 상환이 비활성화됩니다.",
 			"repay_debt_unavailable": "미상환 부채 정보를 일시적으로 사용할 수 없습니다. 로드될 때까지 상환이 비활성화됩니다.",
-			"repay_pending_covers_debt": "이 포지션의 상환이 아직 처리 중입니다. 처리가 완료되면 추가로 상환할 수 있습니다."
+			"repay_pending_covers_debt": "이 포지션의 상환이 아직 처리 중입니다. 처리가 완료되면 추가로 상환할 수 있습니다.",
+			"repay_profile_with_other_wallets": "이 Liquidium 계정은 회원님의 OISY 지갑 외에 다른 지갑에도 연결되어 있습니다. 상환하면 담보가 풀리며, 그 지갑들이 이를 출금할 수 있습니다. Liquidium에서 이 계정의 지갑을 확인하세요.",
+			"repay_profile_wallets_unavailable": "Liquidium 계정의 지갑 정보를 일시적으로 사용할 수 없습니다. 로드될 때까지 상환이 비활성화됩니다."
 		},
 		"info": {
 			"title": "Liquidium이란?",

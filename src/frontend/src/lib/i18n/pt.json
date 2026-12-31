@@ -3091,7 +3091,9 @@
 			"repay_below_native_minimum": "Um reembolso em SOL tem de ser de pelo menos $amount, o mínimo que a Liquidium credita. Para reembolsar menos, usa ckSOL.",
 			"repay_prices_unavailable": "Os preços estão temporariamente indisponíveis. O reembolso está desativado até serem carregados.",
 			"repay_debt_unavailable": "A tua dívida pendente está temporariamente indisponível. O reembolso está desativado até ser carregada.",
-			"repay_pending_covers_debt": "Um reembolso desta posição ainda está a ser processado. Podes reembolsar mais assim que for concluído."
+			"repay_pending_covers_debt": "Um reembolso desta posição ainda está a ser processado. Podes reembolsar mais assim que for concluído.",
+			"repay_profile_with_other_wallets": "Esta conta Liquidium também está vinculada a outras carteiras além da tua carteira OISY. O reembolso liberta garantia que elas poderiam retirar. Verifica as carteiras dela na Liquidium.",
+			"repay_profile_wallets_unavailable": "As carteiras da tua conta Liquidium estão temporariamente indisponíveis. O reembolso está desativado até serem carregadas."
 		},
 		"info": {
 			"title": "O que é a Liquidium",

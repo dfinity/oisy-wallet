@@ -30,6 +30,11 @@
 		maxRepay?: bigint;
 		// The debt request failed, so there is no cap.
 		maxRepayUnavailable?: boolean;
+		// The Liquidium profile has wallets other than the user's own, which can withdraw the
+		// collateral a repayment frees; `undefined` while it loads.
+		profileHasOtherWallets?: boolean;
+		// The profile's wallets could not be read.
+		profileWalletsUnavailable?: boolean;
 		// Net amount of this pool's repays still settling.
 		pendingRepay?: bigint;
 		// Provider fee (base units of the repaid token).
@@ -48,6 +53,8 @@
 		preview,
 		maxRepay,
 		maxRepayUnavailable = false,
+		profileHasOtherWallets,
+		profileWalletsUnavailable = false,
 		pendingRepay = ZERO,
 		inflowFee,
 		inflowFeeApproximate = false,
@@ -74,7 +81,7 @@
 <StakeReview
 	actionButtonLabel={$i18n.liquidium.text.action_repay}
 	{amount}
-	disabled={capMissing || pendingCoversDebt || exceedsCap}
+	disabled={capMissing || pendingCoversDebt || exceedsCap || isNullish(profileHasOtherWallets)}
 	{onBack}
 	{onConfirm}
 >
@@ -107,6 +114,19 @@
 				{$i18n.liquidium.text.repay_exceeds_debt}
 			</MessageBox>
 		{/if}
+
+		<!-- Mounted while the wallets load, so the warning that arrives after Review opens is announced. -->
+		<div aria-live="polite" role="status">
+			{#if profileWalletsUnavailable}
+				<MessageBox level="warning" styleClass="mt-3">
+					{$i18n.liquidium.text.repay_profile_wallets_unavailable}
+				</MessageBox>
+			{:else if profileHasOtherWallets}
+				<MessageBox level="warning" styleClass="mt-3">
+					{$i18n.liquidium.text.repay_profile_with_other_wallets}
+				</MessageBox>
+			{/if}
+		</div>
 
 		<LiquidiumHealthFactor percent={preview.projectedHealthPercent} />
 	{/snippet}

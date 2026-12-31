@@ -3091,7 +3091,9 @@
 			"repay_below_native_minimum": "",
 			"repay_prices_unavailable": "",
 			"repay_debt_unavailable": "",
-			"repay_pending_covers_debt": ""
+			"repay_pending_covers_debt": "",
+			"repay_profile_with_other_wallets": "",
+			"repay_profile_wallets_unavailable": ""
 		},
 		"info": {
 			"title": "",

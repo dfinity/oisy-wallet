@@ -3091,7 +3091,9 @@
 			"repay_below_native_minimum": "SOL 还款金额至少为 $amount，这是 Liquidium 可入账的最低金额。如需还款更少，请使用 ckSOL。",
 			"repay_prices_unavailable": "价格暂时不可用。加载完成前，还款功能已禁用。",
 			"repay_debt_unavailable": "您的未偿债务暂时不可用。加载完成前，还款功能已禁用。",
-			"repay_pending_covers_debt": "此仓位的一笔还款仍在处理中。完成后您可以继续还款。"
+			"repay_pending_covers_debt": "此仓位的一笔还款仍在处理中。完成后您可以继续还款。",
+			"repay_profile_with_other_wallets": "此 Liquidium 账户还关联了您的 OISY 钱包以外的其他钱包。还款会释放抵押品，这些钱包可以将其提取。请在 Liquidium 上查看该账户的钱包。",
+			"repay_profile_wallets_unavailable": "您的 Liquidium 账户的钱包暂时不可用。加载完成前，还款功能已禁用。"
 		},
 		"info": {
 			"title": "什么是 Liquidium",

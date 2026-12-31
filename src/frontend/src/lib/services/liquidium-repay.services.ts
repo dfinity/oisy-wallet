@@ -303,7 +303,8 @@ export const executeLiquidiumRepay = async ({
 	displayAmount,
 	progressStep,
 	broadcast,
-	progress
+	progress,
+	otherWalletsAccepted
 }: {
 	identity: Identity;
 	ethAddress: EthAddress;
@@ -316,6 +317,8 @@ export const executeLiquidiumRepay = async ({
 	progressStep?: string;
 	broadcast: LiquidiumRepayBroadcast;
 	progress?: (step: ProgressStepsLiquidiumRepay) => void;
+	// The user confirmed on a review that warned that the profile has other wallets.
+	otherWalletsAccepted?: boolean;
 }): Promise<void> => {
 	progress?.(ProgressStepsLiquidiumRepay.INITIALIZATION);
 
@@ -325,7 +328,8 @@ export const executeLiquidiumRepay = async ({
 		poolId,
 		chain,
 		asset,
-		action: SupplyAction.repayment
+		action: SupplyAction.repayment,
+		otherWalletsAccepted
 	});
 
 	progress?.(ProgressStepsLiquidiumRepay.TRANSFER);

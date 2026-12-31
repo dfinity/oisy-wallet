@@ -3091,7 +3091,9 @@
 			"repay_below_native_minimum": "Khoản hoàn trả bằng SOL phải tối thiểu $amount, mức nhỏ nhất mà Liquidium ghi nhận. Để hoàn trả ít hơn, hãy dùng ckSOL.",
 			"repay_prices_unavailable": "Giá tạm thời không khả dụng. Việc hoàn trả bị vô hiệu hóa cho đến khi giá được tải.",
 			"repay_debt_unavailable": "Khoản nợ chưa thanh toán của bạn tạm thời không khả dụng. Việc hoàn trả bị vô hiệu hóa cho đến khi khoản nợ được tải.",
-			"repay_pending_covers_debt": "Một khoản hoàn trả cho vị thế này vẫn đang được xử lý. Bạn có thể hoàn trả thêm khi khoản này hoàn tất."
+			"repay_pending_covers_debt": "Một khoản hoàn trả cho vị thế này vẫn đang được xử lý. Bạn có thể hoàn trả thêm khi khoản này hoàn tất.",
+			"repay_profile_with_other_wallets": "Tài khoản Liquidium này cũng được liên kết với các ví khác ngoài ví OISY của bạn. Việc hoàn trả giải phóng tài sản thế chấp mà các ví đó có thể rút. Hãy kiểm tra các ví của tài khoản này trên Liquidium.",
+			"repay_profile_wallets_unavailable": "Các ví của tài khoản Liquidium của bạn tạm thời không khả dụng. Việc hoàn trả bị vô hiệu hóa cho đến khi các ví được tải."
 		},
 		"info": {
 			"title": "Liquidium là gì",

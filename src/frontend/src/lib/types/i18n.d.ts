@@ -2632,6 +2632,8 @@ interface I18nLiquidium {
 		repay_prices_unavailable: string;
 		repay_debt_unavailable: string;
 		repay_pending_covers_debt: string;
+		repay_profile_with_other_wallets: string;
+		repay_profile_wallets_unavailable: string;
 	};
 	info: {
 		title: string;

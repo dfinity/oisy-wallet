@@ -3091,7 +3091,9 @@
 			"repay_below_native_minimum": "SOLでの返済は、Liquidiumが反映する最小額の$amount以上である必要があります。それより少なく返済するには、ckSOLを使用してください。",
 			"repay_prices_unavailable": "価格は一時的に利用できません。読み込まれるまで返済は無効になっています。",
 			"repay_debt_unavailable": "未払いの負債は一時的に利用できません。読み込まれるまで返済は無効になっています。",
-			"repay_pending_covers_debt": "このポジションの返済はまだ処理中です。完了後に追加で返済できます。"
+			"repay_pending_covers_debt": "このポジションの返済はまだ処理中です。完了後に追加で返済できます。",
+			"repay_profile_with_other_wallets": "この Liquidium アカウントは、あなたの OISY ウォレット以外のウォレットにもリンクされています。返済すると担保が解放され、それらのウォレットが引き出せるようになります。Liquidium でこのアカウントのウォレットを確認してください。",
+			"repay_profile_wallets_unavailable": "Liquidium アカウントのウォレットは一時的に利用できません。読み込まれるまで返済は無効になっています。"
 		},
 		"info": {
 			"title": "Liquidiumとは",

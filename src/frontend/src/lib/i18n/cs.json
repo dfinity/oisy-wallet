@@ -3091,7 +3091,9 @@
 			"repay_below_native_minimum": "Splátka v SOL musí být alespoň $amount, nejmenší částka, kterou Liquidium připíše. Pro menší splátku použij ckSOL.",
 			"repay_prices_unavailable": "Ceny jsou dočasně nedostupné. Splácení je deaktivováno, dokud se nenačtou.",
 			"repay_debt_unavailable": "Tvůj nesplacený dluh je dočasně nedostupný. Splácení je deaktivováno, dokud se nenačte.",
-			"repay_pending_covers_debt": "Splátka této pozice se stále zpracovává. Splatit víc můžeš, jakmile se dokončí."
+			"repay_pending_covers_debt": "Splátka této pozice se stále zpracovává. Splatit víc můžeš, jakmile se dokončí.",
+			"repay_profile_with_other_wallets": "Tento účet Liquidium je propojen i s jinými peněženkami než s tvou peněženkou OISY. Splacení uvolní zajištění, které by mohly vybrat. Zkontroluj jeho peněženky na Liquidium.",
+			"repay_profile_wallets_unavailable": "Peněženky tvého účtu Liquidium jsou dočasně nedostupné. Splácení je deaktivováno, dokud se nenačtou."
 		},
 		"info": {
 			"title": "Co je Liquidium",
