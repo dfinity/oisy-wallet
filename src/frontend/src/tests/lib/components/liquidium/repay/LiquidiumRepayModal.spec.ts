@@ -12,6 +12,7 @@ import * as liquidiumSupplyServices from '$lib/services/liquidium-supply.service
 import * as liquidiumServices from '$lib/services/liquidium.services';
 import { activeUserTransactionsStore } from '$lib/stores/active-user-transactions.store';
 import { liquidiumStore } from '$lib/stores/liquidium.store';
+import { LiquidiumProfileWithOtherWalletsError } from '$lib/types/errors';
 import type { LiquidiumPortfolio, LiquidiumReserve } from '$lib/types/liquidium';
 import { replacePlaceholders } from '$lib/utils/i18n.utils';
 import {
@@ -116,8 +117,16 @@ describe('LiquidiumRepayModal', () => {
 		await fireEvent.click(getByTestId(STAKE_FORM_REVIEW_BUTTON));
 	};
 
-	it('reads whether the Liquidium profile has other wallets', async () => {
-		render(LiquidiumRepayModal, { props: { reserve } });
+	it('reads whether the Liquidium profile has other wallets when Review opens', async () => {
+		const { getByPlaceholderText, getByTestId } = render(LiquidiumRepayModal, {
+			props: { reserve }
+		});
+
+		await waitFor(() => expect(maxRepaySpy).toHaveBeenCalledOnce());
+
+		expect(otherWalletsSpy).not.toHaveBeenCalled();
+
+		await openReview({ getByPlaceholderText, getByTestId });
 
 		await waitFor(() =>
 			expect(otherWalletsSpy).toHaveBeenCalledExactlyOnceWith({
@@ -141,6 +150,33 @@ describe('LiquidiumRepayModal', () => {
 		);
 
 		expect(getByTestId(STAKE_REVIEW_FORM_BUTTON)).not.toHaveAttribute('disabled');
+	});
+
+	it('reads the wallets again when a refused repayment returns to Review', async () => {
+		otherWalletsSpy.mockResolvedValueOnce(false).mockResolvedValue(true);
+		vi.spyOn(liquidiumRepayServices, 'executeLiquidiumRepay').mockRejectedValue(
+			new LiquidiumProfileWithOtherWalletsError(en.liquidium.text.profile_with_other_wallets)
+		);
+
+		const { container, getByPlaceholderText, getByTestId } = render(LiquidiumRepayModal, {
+			props: { reserve }
+		});
+
+		await openReview({ getByPlaceholderText, getByTestId });
+
+		await waitFor(() =>
+			expect(getByTestId(STAKE_REVIEW_FORM_BUTTON)).not.toHaveAttribute('disabled')
+		);
+
+		expect(container).not.toHaveTextContent(en.liquidium.text.repay_profile_with_other_wallets);
+
+		await fireEvent.click(getByTestId(STAKE_REVIEW_FORM_BUTTON));
+
+		await waitFor(() =>
+			expect(container).toHaveTextContent(en.liquidium.text.repay_profile_with_other_wallets)
+		);
+
+		expect(otherWalletsSpy).toHaveBeenCalledTimes(2);
 	});
 
 	it('blocks Confirm on Review when the wallets of the profile cannot be read', async () => {

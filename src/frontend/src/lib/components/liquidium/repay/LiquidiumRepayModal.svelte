@@ -185,14 +185,27 @@
 		};
 	});
 
+	let modal: WizardModal<WizardStepsLiquidiumRepay> | undefined = $state();
+	let currentStep: WizardStep<WizardStepsLiquidiumRepay> | undefined = $state();
+	let amount: OptionAmount = $state();
+	let repayProgressStep: string = $state(ProgressStepsLiquidiumRepay.INITIALIZATION);
+
+	// Read each time Review opens, not once per position: a repayment that the check at confirm
+	// refused returns to Review, which then shows the wallets linked since.
+	let onReview = $derived(currentStep?.name === WizardStepsLiquidiumRepay.REVIEW);
+
 	$effect(() => {
+		if (!onReview) {
+			return;
+		}
+
 		const identity = $authIdentity;
 		const address = $ethAddress;
 
 		profileHasOtherWallets = undefined;
 		profileWalletsUnavailable = false;
 
-		if (isNullish(identity) || isNullish(address) || isNullish(selectedReserve)) {
+		if (isNullish(identity) || isNullish(address)) {
 			return;
 		}
 
@@ -217,11 +230,6 @@
 			cancelled = true;
 		};
 	});
-
-	let modal: WizardModal<WizardStepsLiquidiumRepay> | undefined = $state();
-	let currentStep: WizardStep<WizardStepsLiquidiumRepay> | undefined = $state();
-	let amount: OptionAmount = $state();
-	let repayProgressStep: string = $state(ProgressStepsLiquidiumRepay.INITIALIZATION);
 
 	const steps: WizardSteps<WizardStepsLiquidiumRepay> = $derived(
 		liquidiumRepayWizardSteps({ i18n: $i18n })
