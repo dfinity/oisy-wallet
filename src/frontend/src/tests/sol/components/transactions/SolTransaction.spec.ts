@@ -545,6 +545,24 @@ describe('SolTransaction', () => {
 				getByText(`Self-transfer 1000 ${en.transaction.text.unknown_token}`)
 			).toBeInTheDocument();
 		});
+
+		// A mint declares its decimals in one byte, so the row states an amount in any of them.
+		it.each([81, 255])(
+			'should state the amount of a token with %d decimals in full',
+			async (decimals) => {
+				const transaction = await transferToOwnAccount({ mint: mockSplAddress, decimals });
+
+				const { getByText } = render(SolTransaction, {
+					props: { transaction, token: SOLANA_TOKEN }
+				});
+
+				expect(
+					getByText(
+						`Self-transfer 0.${'0'.repeat(decimals - 10)}1 ${en.transaction.text.unknown_token}`
+					)
+				).toBeInTheDocument();
+			}
+		);
 	});
 
 	describe('a transfer to self of a mint that scales its amounts', () => {
