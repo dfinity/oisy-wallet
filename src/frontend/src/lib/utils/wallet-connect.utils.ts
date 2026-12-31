@@ -35,3 +35,32 @@ const MESSAGE_CONTROL_CHARACTERS = /(?![\t\n])[\p{Cc}\p{Bidi_Control}]/gu;
  */
 export const visibleMessageText = (message: string): string =>
 	message.replace(/\r\n?/gu, '\n').replace(MESSAGE_CONTROL_CHARACTERS, '');
+
+// The longest host DNS allows, and the longest label in it: a real site's host always fits both.
+const DNS_HOST_MAX_LENGTH = 253;
+const DNS_LABEL_MAX_LENGTH = 63;
+
+/**
+ * The site a WalletConnect request comes from, as the review's Application row names it, or
+ * `undefined` when the value names no site. A web address is shown as its full origin, without the
+ * path, so no part of the host is hidden; DNS keeps a real host to a few lines. A host longer than
+ * DNS allows can only be text the app declares itself, so it names no site either, and the row
+ * shows the app's own text cut at the end of one line.
+ */
+export const walletConnectApplicationSite = (application: string): string | undefined => {
+	try {
+		const { protocol, hostname, origin } = new URL(application);
+
+		if (protocol !== 'https:' && protocol !== 'http:') {
+			return undefined;
+		}
+
+		const fitsDns =
+			hostname.length <= DNS_HOST_MAX_LENGTH &&
+			hostname.split('.').every(({ length }) => length <= DNS_LABEL_MAX_LENGTH);
+
+		return fitsDns ? origin : undefined;
+	} catch (_: unknown) {
+		return undefined;
+	}
+};

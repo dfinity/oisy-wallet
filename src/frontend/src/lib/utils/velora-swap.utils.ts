@@ -395,6 +395,15 @@ const decodeMarketSale = (data: string): VeloraMarketSale => {
 			throw veloraRejectedError('the transaction calls an Augustus function OISY does not read');
 		}
 
+		// OISY approves the token it sells and asks Velora for no permit, so the transaction it signs
+		// carries none. On a Uniswap V3 route Augustus passes a permit longer than 256 bytes to the
+		// pools, where it is read as more pools that the pool check never sees.
+		const { permit } = transaction.args.toObject();
+
+		if (dataLength(permit) !== 0) {
+			throw veloraRejectedError('the transaction carries a permit');
+		}
+
 		return toMarketSale(transaction);
 	} catch (err: unknown) {
 		if (err instanceof VeloraSwapRejectedError) {
@@ -408,10 +417,10 @@ const decodeMarketSale = (data: string): VeloraMarketSale => {
 /**
  * Refuses a Market transaction that is not the reviewed swap: it must call the pinned Augustus on
  * the source network, send native ETH only when selling it, and sell exactly the reviewed amount of
- * the source token for the destination token, to the wallet, with no partner and no partner fee,
- * the surplus terms Velora builds for OISY (no partner share, the cap, measured from at least the
- * quoted amount) and at least the minimum the review states. With no partner fee, Augustus pays out
- * at least that minimum or reverts.
+ * the source token for the destination token, to the wallet, with no permit, no partner and no
+ * partner fee, the surplus terms Velora builds for OISY (no partner share, the cap, measured from at
+ * least the quoted amount) and at least the minimum the review states. With no partner fee,
+ * Augustus pays out at least that minimum or reverts.
  */
 export const assertVeloraMarketTransaction = ({
 	transaction: { to, chainId, value, data },

@@ -86,6 +86,18 @@ describe('CyclesTopUpCanisterTabs', () => {
 		expect(onSelect).toHaveBeenCalledExactlyOnceWith(canister);
 	});
 
+	it('lists no top-up the subnet has not certified', () => {
+		icTransactionsStore.append({
+			tokenId: mockTcyclesToken.id,
+			transactions: [{ data: topUp, certified: false }]
+		});
+
+		const { container, queryByTestId } = renderTabs();
+
+		expect(queryByTestId(CYCLES_TOP_UP_RECENT_CANISTER)).toBeNull();
+		expect(container).toHaveTextContent(en.cycles_top_up.text.recently_topped_up_empty_state_title);
+	});
+
 	it('shows a topped-up canister no contact holds by its ID', () => {
 		withTopUp();
 

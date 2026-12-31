@@ -441,54 +441,64 @@ describe('velora-swap.utils', () => {
 			expect(() => assertVeloraMarketTransaction(native)).toThrow(VeloraSwapRejectedError);
 		});
 
+		// Augustus tells permits apart by length: up to 256 bytes it calls the source token's `permit`,
+		// exactly 352 bytes is a Permit2 transfer, and on a Uniswap V3 route any other longer one is
+		// passed to the pools.
+		const permits = [
+			{ case: 'an ERC-2612 permit', permit: `0x${'11'.repeat(224)}` },
+			{ case: 'a Permit2 permit', permit: `0x${'11'.repeat(352)}` },
+			{ case: 'a 288-byte permit', permit: `0x${'11'.repeat(288)}` }
+		];
+
 		interface Sale {
 			data: typeof swapData;
 			fee?: bigint;
+			permit?: string;
 		}
 
 		describe.each([
 			{
 				name: 'swapExactAmountIn',
-				encode: ({ data, fee = AUGUSTUS_CAP_SURPLUS }: Sale) =>
-					augustus.encodeFunctionData('swapExactAmountIn', [OTHER, data, fee, '0x', '0x'])
+				encode: ({ data, fee = AUGUSTUS_CAP_SURPLUS, permit = '0x' }: Sale) =>
+					augustus.encodeFunctionData('swapExactAmountIn', [OTHER, data, fee, permit, '0x'])
 			},
 			{
 				name: 'swapExactAmountInOnUniswapV2',
-				encode: ({ data, fee = AUGUSTUS_CAP_SURPLUS }: Sale) =>
+				encode: ({ data, fee = AUGUSTUS_CAP_SURPLUS, permit = '0x' }: Sale) =>
 					augustus.encodeFunctionData('swapExactAmountInOnUniswapV2', [
 						{ ...data, pools: '0x' },
 						fee,
-						'0x'
+						permit
 					])
 			},
 			{
 				name: 'swapExactAmountInOnUniswapV3',
-				encode: ({ data, fee = AUGUSTUS_CAP_SURPLUS }: Sale) =>
+				encode: ({ data, fee = AUGUSTUS_CAP_SURPLUS, permit = '0x' }: Sale) =>
 					augustus.encodeFunctionData('swapExactAmountInOnUniswapV3', [
 						{
 							...data,
 							pools: uniswapV3Pools({ tokenIn: data.srcToken, tokenOut: data.destToken })
 						},
 						fee,
-						'0x'
+						permit
 					])
 			},
 			{
 				name: 'swapExactAmountInOnCurveV1',
-				encode: ({ data, fee = AUGUSTUS_CAP_SURPLUS }: Sale) =>
+				encode: ({ data, fee = AUGUSTUS_CAP_SURPLUS, permit = '0x' }: Sale) =>
 					augustus.encodeFunctionData('swapExactAmountInOnCurveV1', [
 						{ curveData: ZERO, curveAssets: ZERO, ...data },
 						fee,
-						'0x'
+						permit
 					])
 			},
 			{
 				name: 'swapExactAmountInOnCurveV2',
-				encode: ({ data, fee = AUGUSTUS_CAP_SURPLUS }: Sale) =>
+				encode: ({ data, fee = AUGUSTUS_CAP_SURPLUS, permit = '0x' }: Sale) =>
 					augustus.encodeFunctionData('swapExactAmountInOnCurveV2', [
 						{ curveData: ZERO, i: ZERO, j: 1n, poolAddress: OTHER, ...data },
 						fee,
-						'0x'
+						permit
 					])
 			}
 		])('$name', ({ encode }) => {
@@ -539,6 +549,12 @@ describe('velora-swap.utils', () => {
 						withData(encode({ data: { ...swapData, toAmount: minimum - 1n } }))
 					)
 				).toThrow('Slippage exceeded.');
+			});
+
+			it.each(permits)('refuses $case', ({ permit }) => {
+				expect(() =>
+					assertVeloraMarketTransaction(withData(encode({ data: swapData, permit })))
+				).toThrow('carries a permit');
 			});
 		});
 
@@ -619,11 +635,13 @@ describe('velora-swap.utils', () => {
 			const encode = ({
 				vaultCall,
 				beneficiary = WALLET,
-				partnerAndFee = AUGUSTUS_CAP_SURPLUS
+				partnerAndFee = AUGUSTUS_CAP_SURPLUS,
+				permit = '0x'
 			}: {
 				vaultCall: string;
 				beneficiary?: string;
 				partnerAndFee?: bigint;
+				permit?: string;
 			}): string =>
 				augustus.encodeFunctionData('swapExactAmountInOnBalancerV2', [
 					{
@@ -635,7 +653,7 @@ describe('velora-swap.utils', () => {
 						beneficiaryAndApproveFlag: (1n << 255n) | BigInt(beneficiary)
 					},
 					partnerAndFee,
-					'0x',
+					permit,
 					vaultCall
 				]);
 
@@ -693,6 +711,14 @@ describe('velora-swap.utils', () => {
 				expect(() =>
 					assertVeloraMarketTransaction(withData(encode({ vaultCall: '0x12345678' })))
 				).toThrow('not one Augustus reads');
+			});
+
+			it.each(permits)('refuses $case', ({ permit }) => {
+				expect(() =>
+					assertVeloraMarketTransaction(
+						withData(encode({ vaultCall: single({ assetIn: USDC, assetOut: WETH }), permit }))
+					)
+				).toThrow('carries a permit');
 			});
 		});
 
@@ -877,11 +903,13 @@ describe('velora-swap.utils', () => {
 			const encode = ({
 				wrapApproveDirection = 0,
 				beneficiary = ZERO_ETH_ADDRESS,
-				orders = [rfqOrder()]
+				orders = [rfqOrder()],
+				permit = '0x'
 			}: {
 				wrapApproveDirection?: number;
 				beneficiary?: string;
 				orders?: ReturnType<typeof rfqOrder>[];
+				permit?: string;
 			} = {}): string =>
 				augustus.encodeFunctionData('swapOnAugustusRFQTryBatchFill', [
 					{
@@ -892,7 +920,7 @@ describe('velora-swap.utils', () => {
 						beneficiary
 					},
 					orders,
-					'0x'
+					permit
 				]);
 
 			it('accepts a fill of the reviewed tokens, with or without approval', () => {
@@ -927,6 +955,12 @@ describe('velora-swap.utils', () => {
 				{ case: 'has no order', change: { orders: [] }, reason: 'do not all trade the same tokens' }
 			])('refuses a fill that $case', ({ change, reason }) => {
 				expect(() => assertVeloraMarketTransaction(withData(encode(change)))).toThrow(reason);
+			});
+
+			it.each(permits)('refuses a fill with $case', ({ permit }) => {
+				expect(() => assertVeloraMarketTransaction(withData(encode({ permit })))).toThrow(
+					'carries a permit'
+				);
 			});
 		});
 

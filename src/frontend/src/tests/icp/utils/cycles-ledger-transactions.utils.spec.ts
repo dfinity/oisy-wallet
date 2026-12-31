@@ -76,6 +76,21 @@ describe('cycles-ledger-transactions.utils', () => {
 			expect(result.type).toBe('burn');
 		});
 
+		it('should keep the spender of a top-up an approved spender made', () => {
+			const transaction = createMockIcrcBurnTransaction({
+				memo: topUpMemo,
+				spender: Principal.fromText(mockPrincipalText2)
+			});
+
+			expect(mapCyclesLedgerTransaction({ transaction, identity: mockIdentity })).toEqual({
+				...mapIcrcTransaction({ transaction, identity: mockIdentity }),
+				to: canister.toText(),
+				typeLabel: 'transaction.label.top_up',
+				fee: CYCLES_LEDGER_DEPOSIT_FEE,
+				burnSpender: mockPrincipalText2
+			});
+		});
+
 		it('should keep a burn with another memo, or none, a plain burn with the ledger fee', () => {
 			const otherMemo = createMockIcrcBurnTransaction({ memo: new Uint8Array(32).fill(0xfe) });
 			const noMemo = createMockIcrcBurnTransaction();

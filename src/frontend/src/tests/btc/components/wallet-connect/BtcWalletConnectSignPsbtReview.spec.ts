@@ -27,6 +27,14 @@ describe('BtcWalletConnectSignPsbtReview', () => {
 		onReject: vi.fn()
 	};
 
+	it('shows the application in the shared row', () => {
+		const { getByTestId } = render(BtcWalletConnectSignPsbtReview, { props });
+
+		const application = getByTestId('wallet-connect-application');
+
+		expect(application).toHaveTextContent(props.application);
+	});
+
 	it('offers to approve a request Verify does not flag', () => {
 		const { getByRole, queryByTestId } = render(BtcWalletConnectSignPsbtReview, { props });
 
@@ -62,7 +70,7 @@ describe('BtcWalletConnectSignPsbtReview', () => {
 	it('shows the text an OP_RETURN output carries, and its data in hex when it is not text', () => {
 		const memo = '=:ETH.ETH:0x1234567890abcdef1234567890abcdef12345678';
 
-		const { getByText, queryByText, getByRole } = render(BtcWalletConnectSignPsbtReview, {
+		const { getByDisplayValue, queryByText, getByRole } = render(BtcWalletConnectSignPsbtReview, {
 			props: {
 				...props,
 				decoded: {
@@ -77,10 +85,12 @@ describe('BtcWalletConnectSignPsbtReview', () => {
 		});
 
 		expect(
-			getByText(replacePlaceholders(en.wallet_connect.text.psbt_output_data, { $data: memo }))
+			getByDisplayValue(
+				replacePlaceholders(en.wallet_connect.text.psbt_output_data, { $data: memo })
+			)
 		).toBeInTheDocument();
 		expect(
-			getByText(
+			getByDisplayValue(
 				replacePlaceholders(en.wallet_connect.text.psbt_output_data_hex, { $data: '5d0300ff01' })
 			)
 		).toBeInTheDocument();
@@ -88,26 +98,58 @@ describe('BtcWalletConnectSignPsbtReview', () => {
 		expect(getByRole('button', { name: en.core.text.approve })).toBeInTheDocument();
 	});
 
-	it('keeps every space of the text an OP_RETURN output carries', () => {
-		const memo = 'pay:alice  bob ';
+	it('shows the text an OP_RETURN output carries in full, spaces included, in a named read-only text area', () => {
+		const memo = `Sign in to continue.${' '.repeat(400)}${mockBtcAddress} — 0.09 BTC`;
 
-		const { container } = render(BtcWalletConnectSignPsbtReview, {
+		const { getByRole, container } = render(BtcWalletConnectSignPsbtReview, {
 			props: {
 				...props,
 				decoded: {
 					...decoded,
-					outputs: [{ address: undefined, data: { text: memo }, value: ZERO }]
+					outputs: [
+						{ address: undefined, data: { text: memo }, value: ZERO },
+						{ address: mockBtcAddress, value: 9_000n }
+					]
 				}
 			}
 		});
 
-		const output = Array.from(container.querySelectorAll('output')).find(
-			({ textContent }) =>
-				textContent ===
-				replacePlaceholders(en.wallet_connect.text.psbt_output_data, { $data: memo })
+		const data = getByRole('textbox', { name: en.wallet_connect.text.tab_raw_data });
+
+		expect(data).toHaveValue(
+			replacePlaceholders(en.wallet_connect.text.psbt_output_data, { $data: memo })
+		);
+		expect(data).toHaveAttribute('readonly');
+		expect(data).toHaveAttribute('rows', '3');
+		expect(data).toHaveClass('resize-none', 'overflow-y-auto', 'border');
+
+		const address = Array.from(container.querySelectorAll('ul:last-of-type output')).find(
+			({ textContent }) => textContent === mockBtcAddress
 		);
 
-		expect(output).toHaveClass('whitespace-pre-wrap');
+		expect(address).toBeInTheDocument();
+		expect(address).not.toHaveAttribute('data-tid');
+	});
+
+	it('shows the data in hex of an OP_RETURN output in full, in a read-only text area', () => {
+		const hex = 'ab'.repeat(5_000);
+
+		const { getByTestId } = render(BtcWalletConnectSignPsbtReview, {
+			props: {
+				...props,
+				decoded: {
+					...decoded,
+					outputs: [{ address: undefined, data: { hex }, value: ZERO }]
+				}
+			}
+		});
+
+		const data = getByTestId('btc-wallet-connect-psbt-output-data');
+
+		expect(data).toHaveValue(
+			replacePlaceholders(en.wallet_connect.text.psbt_output_data_hex, { $data: hex })
+		);
+		expect(data).toHaveAttribute('readonly');
 	});
 
 	it('only offers to reject a request with an output it cannot name, and says why', () => {

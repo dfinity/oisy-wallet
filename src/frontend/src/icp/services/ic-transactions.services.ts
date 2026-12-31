@@ -372,7 +372,13 @@ export const onTransactionsCleanUp = ({
 	tokenId: TokenId;
 	transactionIds: string[];
 }) => {
-	icTransactionsStore.cleanUp({ tokenId, transactionIds });
+	// The worker names each uncertified transaction by its index id. A transfer to oneself is
+	// shown as two rows, the second with the id `<id>-self` (`mapTransactionIcrcToSelf`,
+	// `mapTransactionIcpToSelf`), and that row goes with it.
+	icTransactionsStore.cleanUp({
+		tokenId,
+		transactionIds: transactionIds.flatMap((id) => [id, `${id}-self`])
+	});
 
 	trackEvent({
 		name: PLAUSIBLE_EVENTS.LOAD_TRANSACTIONS,

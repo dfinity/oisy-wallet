@@ -32,6 +32,19 @@ describe('CyclesTopUpRecentCanisters', () => {
 		expect(container).not.toHaveTextContent(en.cycles_top_up.text.recently_topped_up);
 	});
 
+	it('lists nothing for a top-up the subnet has not certified', () => {
+		icTransactionsStore.append({
+			tokenId: mockTcyclesToken.id,
+			transactions: [{ data: topUp, certified: false }]
+		});
+
+		const { container } = render(CyclesTopUpRecentCanisters, {
+			props: { token: mockTcyclesToken, onSelect: vi.fn() }
+		});
+
+		expect(container).not.toHaveTextContent(en.cycles_top_up.text.recently_topped_up);
+	});
+
 	it('lists the topped-up canisters and fills one in when picked', async () => {
 		icTransactionsStore.append({
 			tokenId: mockTcyclesToken.id,
