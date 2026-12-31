@@ -35,6 +35,9 @@
 		repayProgressStep: string;
 		maxRepay?: bigint;
 		maxRepayUnavailable?: boolean;
+		// The Liquidium profile has wallets other than the user's own; `undefined` while it loads.
+		profileHasOtherWallets?: boolean;
+		profileWalletsUnavailable?: boolean;
 		// Net amount of this pool's repays still settling.
 		pendingRepay?: bigint;
 		inflowFee?: bigint;
@@ -53,6 +56,8 @@
 		repayProgressStep = $bindable(),
 		maxRepay,
 		maxRepayUnavailable,
+		profileHasOtherWallets,
+		profileWalletsUnavailable,
 		pendingRepay = ZERO,
 		inflowFee,
 		inflowFeeUnavailable,
@@ -149,6 +154,7 @@
 				amount: amountBaseUnits,
 				inflowFee,
 				displayAmount: `${amount}`,
+				otherWalletsAccepted: profileHasOtherWallets,
 				progress: (step) => (repayProgressStep = step),
 				broadcast: async ({ target, amount: transferAmount }) => {
 					const blockIndex = await transfer({
@@ -195,6 +201,8 @@
 		onConfirm={repay}
 		{pendingRepay}
 		{preview}
+		{profileHasOtherWallets}
+		{profileWalletsUnavailable}
 		{reserve}
 	/>
 {:else if currentStep?.name === WizardStepsLiquidiumRepay.REPAYING}

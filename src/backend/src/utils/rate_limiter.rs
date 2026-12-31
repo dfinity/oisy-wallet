@@ -1,6 +1,7 @@
 use std::{
     cell::{Cell, RefCell},
     collections::{HashMap, VecDeque},
+    thread::LocalKey,
 };
 
 use candid::Principal;
@@ -16,9 +17,9 @@ thread_local! {
     pub(crate) static ALLOW_SIGNING_GUARD_LIMITER: RateLimiter =
         RateLimiter::new(10, 60 * 1_000_000_000);
 
-    /// Rate-limits `allow_signing`: max 3 calls per caller per hour.
+    /// Rate-limits `allow_signing`'s approvals: max 2 per caller per day.
     pub(crate) static ALLOW_SIGNING_RATE_LIMITER: RateLimiter =
-        RateLimiter::new(3, 60 * 60 * 1_000_000_000);
+        RateLimiter::new(2, 24 * 60 * 60 * 1_000_000_000);
 
     /// Rate-limits `get_allowed_cycles`: max 10 calls per caller per minute.
     pub(crate) static GET_ALLOWED_CYCLES_RATE_LIMITER: RateLimiter =
@@ -65,8 +66,7 @@ thread_local! {
         RateLimiter::new(30, 60 * 1_000_000_000);
 
     /// Rate-limits `get_frontend_api_keys`: max 10 calls per caller per minute. The wallet reads
-    /// the keys once every 5 minutes in each open tab. A call whose delegation chain the backend
-    /// has already checked costs little; a new chain costs about 1.15B cycles to check.
+    /// the keys once every 5 minutes in each open tab.
     pub(crate) static GET_FRONTEND_API_KEYS_RATE_LIMITER: RateLimiter =
         RateLimiter::new(10, 60 * 1_000_000_000);
 
@@ -93,6 +93,11 @@ thread_local! {
     /// together.
     pub(crate) static LIST_CUSTOM_TOKENS_RATE_LIMITER: RateLimiter =
         RateLimiter::new(120, 60 * 1_000_000_000);
+
+    /// Rate-limits `create_contact`, `update_contact` and `delete_contact` together: max 30 calls
+    /// per caller per minute. The wallet writes one contact per action of the user.
+    pub(crate) static CONTACT_WRITE_RATE_LIMITER: RateLimiter =
+        RateLimiter::new(30, 60 * 1_000_000_000);
 
     /// Rate-limits `set_personal_note`: max 30 calls per caller per minute.
     /// Generous — a single `set` covers both add and edit — while bounding write
@@ -439,6 +444,26 @@ impl RateLimiter {
     }
 }
 
+/// Traps when the caller has no calls left in `limiter`, and counts the call otherwise.
+///
+/// For endpoints without a rate-limit error in their interface. A refused call is not counted, so
+/// the trap takes nothing back. A call that is counted and then turned down must answer without a
+/// trap, which would take the count back.
+pub(crate) fn check_rate_limit(limiter: &'static LocalKey<RateLimiter>) {
+    let caller = msg_caller();
+    let now_ns = ic_cdk::api::time();
+    limiter.with(|limiter| {
+        if let Err(e) = limiter.check_only(caller, now_ns) {
+            ic_cdk::trap(format!(
+                "Rate limit reached: at most {} calls per {} seconds",
+                e.max_calls,
+                e.window_ns / 1_000_000_000
+            ));
+        }
+        limiter.record(caller, now_ns);
+    });
+}
+
 /// Which budget of a [`TieredRateLimiter`]'s shared tiers a call counts against.
 ///
 /// Each pool has the full shared tiers. Every endpoint uses `Common`;
@@ -653,10 +678,9 @@ impl TieredRateLimiter {
     /// keys made by a script cannot use them up for every other caller.
     ///
     /// - A full tier records nothing, as in [`Self::check_at`]. A full shared tier turns the call
-    ///   away before `verify` runs, so no check is paid for while one is full.
+    ///   away before `verify` runs.
     /// - A caller `verify` refuses is charged one call on its own tiers and none on the shared
-    ///   ones. Charged, because a check can cost more than the call it guards: a chain that fails
-    ///   it is checked in full every time it is sent.
+    ///   ones.
     /// - A call that passes is recorded in every tier.
     ///
     /// Exposed for testability (inject the caller and timestamp).

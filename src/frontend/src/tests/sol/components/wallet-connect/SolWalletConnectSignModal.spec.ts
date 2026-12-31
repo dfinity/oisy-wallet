@@ -1,4 +1,5 @@
 import { SOLANA_MAINNET_NETWORK } from '$env/networks/networks.sol.env';
+import * as walletConnectServices from '$lib/services/wallet-connect.services';
 import { solAddressMainnetStore } from '$lib/stores/address.store';
 import SolWalletConnectSignMessageModal from '$sol/components/wallet-connect/SolWalletConnectSignMessageModal.svelte';
 import SolWalletConnectSignModal from '$sol/components/wallet-connect/SolWalletConnectSignModal.svelte';
@@ -7,7 +8,7 @@ import {
 	SESSION_REQUEST_SOL_SIGN_MESSAGE,
 	SESSION_REQUEST_SOL_SIGN_TRANSACTION
 } from '$sol/constants/wallet-connect.constants';
-import { decode, sign } from '$sol/services/wallet-connect.services';
+import { decode, sign, signMessage } from '$sol/services/wallet-connect.services';
 import en from '$tests/mocks/i18n.mock';
 import {
 	mockAtaAddress,
@@ -735,6 +736,74 @@ describe('SolWalletConnectSignModal', () => {
 		});
 	});
 
+	describe('a message with a durable nonce', () => {
+		const decoded = {
+			amount: 1n,
+			requiredSignatures: 1,
+			durableNonce: true,
+			parties: { sources: [], destinations: [], partial: false }
+		};
+
+		it('should hold approval until the user confirms it, and say so when signing', async () => {
+			vi.mocked(sign).mockClear();
+			vi.mocked(sign).mockResolvedValueOnce({ success: false });
+			vi.mocked(decode).mockResolvedValueOnce(decoded);
+
+			const { getByRole, getByText } = render(SolWalletConnectSignModal, {
+				props: props(SESSION_REQUEST_SOL_SIGN_TRANSACTION)
+			});
+
+			await waitFor(() => {
+				expect(getByText(en.wallet_connect.text.durable_nonce)).toBeInTheDocument();
+			});
+
+			const button = getByRole('button', { name: en.core.text.approve });
+
+			expect(button).toBeDisabled();
+
+			await fireEvent.click(getByText(en.wallet_connect.text.durable_nonce_acknowledge));
+
+			expect(button).toBeEnabled();
+
+			await fireEvent.click(button);
+
+			await waitFor(() => {
+				expect(sign).toHaveBeenCalledOnce();
+			});
+
+			expect(vi.mocked(sign).mock.calls[0][0]).toEqual(
+				expect.objectContaining({ durableNonceAcknowledged: true })
+			);
+		});
+
+		// OISY does not sign such a message it is asked to send, so there is nothing to confirm.
+		it('should ask nothing about a request to sign and send it', async () => {
+			vi.mocked(decode).mockResolvedValueOnce(decoded);
+
+			const { getByRole, queryByText } = render(SolWalletConnectSignModal, {
+				props: props(SESSION_REQUEST_SOL_SIGN_AND_SEND_TRANSACTION)
+			});
+
+			await waitFor(() => {
+				expect(getByRole('button', { name: en.core.text.approve })).toBeEnabled();
+			});
+
+			expect(queryByText(en.wallet_connect.text.durable_nonce)).not.toBeInTheDocument();
+		});
+
+		// Signing reads from the message itself whether it needs the confirmation, so the review
+		// passes on only what the user ticked: nothing, when it asked nothing.
+		it('should pass on no confirmation for a message with a recent blockhash', async () => {
+			const args = await approve({
+				amount: 1n,
+				requiredSignatures: 1,
+				parties: { sources: [], destinations: [], partial: true }
+			});
+
+			expect(args).toEqual(expect.objectContaining({ durableNonceAcknowledged: false }));
+		});
+	});
+
 	describe('the programs the run calls that OISY cannot read', () => {
 		const decoded = (unreadPrograms: { address: string; name?: string }[]) => ({
 			amount: 1n,
@@ -851,6 +920,104 @@ describe('SolWalletConnectSignModal', () => {
 
 			expect(queryByRole('button', { name: en.core.text.approve })).not.toBeInTheDocument();
 			expect(getByRole('button', { name: en.core.text.reject })).toBeInTheDocument();
+		});
+	});
+
+	describe('closing', () => {
+		beforeEach(() => {
+			vi.clearAllMocks();
+
+			vi.spyOn(walletConnectServices, 'reject').mockResolvedValue({ success: true });
+		});
+
+		describe('a transaction', () => {
+			it('should reject the request when closed on its review step', async () => {
+				const { getByTestId } = render(SolWalletConnectSignModal, {
+					props: props(SESSION_REQUEST_SOL_SIGN_TRANSACTION)
+				});
+
+				await fireEvent.click(getByTestId('close-modal'));
+
+				expect(walletConnectServices.reject).toHaveBeenCalledOnce();
+			});
+
+			it('should not close while signing', async () => {
+				vi.mocked(decode).mockResolvedValueOnce({
+					amount: 1n,
+					requiredSignatures: 1,
+					parties: { sources: [], destinations: [], partial: true }
+				});
+
+				vi.mocked(sign).mockImplementationOnce(({ modalNext }) => {
+					modalNext();
+
+					return new Promise(() => {});
+				});
+
+				const { getByRole, getByTestId, queryByTestId } = render(SolWalletConnectSignModal, {
+					props: props(SESSION_REQUEST_SOL_SIGN_TRANSACTION)
+				});
+
+				const approve = getByRole('button', { name: en.core.text.approve });
+
+				await waitFor(() => {
+					expect(approve).toBeEnabled();
+				});
+
+				await fireEvent.click(approve);
+
+				await waitFor(() => {
+					expect(queryByTestId('close-modal')).not.toBeInTheDocument();
+				});
+
+				expect(getByTestId('backdrop')).toHaveClass('disablePointerEvents');
+
+				await fireEvent.keyDown(window, { key: 'Escape' });
+
+				expect(walletConnectServices.reject).not.toHaveBeenCalled();
+			});
+		});
+
+		describe('a message', () => {
+			it('should reject the request when closed on its review step', async () => {
+				const { getByTestId } = render(SolWalletConnectSignMessageModal, {
+					props: props(SESSION_REQUEST_SOL_SIGN_MESSAGE)
+				});
+
+				await fireEvent.click(getByTestId('close-modal'));
+
+				expect(walletConnectServices.reject).toHaveBeenCalledOnce();
+			});
+
+			it('should not close while signing', async () => {
+				vi.mocked(signMessage).mockImplementationOnce(({ modalNext }) => {
+					modalNext();
+
+					return new Promise(() => {});
+				});
+
+				const { getByRole, getByTestId, queryByTestId } = render(SolWalletConnectSignMessageModal, {
+					props: props(SESSION_REQUEST_SOL_SIGN_MESSAGE)
+				});
+
+				const approve = getByRole('button', { name: en.core.text.approve });
+
+				await waitFor(() => {
+					expect(approve).toBeEnabled();
+				});
+
+				await fireEvent.click(approve);
+
+				await waitFor(() => {
+					expect(queryByTestId('close-modal')).not.toBeInTheDocument();
+				});
+
+				expect(getByTestId('backdrop')).toHaveClass('disablePointerEvents');
+
+				await fireEvent.keyDown(window, { key: 'Escape' });
+
+				expect(walletConnectServices.reject).not.toHaveBeenCalled();
+			});
 		});
 	});
 });

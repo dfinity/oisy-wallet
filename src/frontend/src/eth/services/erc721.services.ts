@@ -18,17 +18,10 @@ import { mapBackendTokens } from '$lib/services/load-tokens.services';
 import { i18n } from '$lib/stores/i18n.store';
 import { toastsError } from '$lib/stores/toasts.store';
 import type { LoadCustomTokenParams, ProcessCustomTokenParams } from '$lib/types/custom-token';
-import type { NullishIdentity } from '$lib/types/identity';
 import type { NetworkId } from '$lib/types/network';
 import { mapTokenSection } from '$lib/utils/custom-token-section.utils';
 import { isSameCustomTokenList, parseCustomTokenId } from '$lib/utils/custom-token.utils';
-import {
-	assertNonNullish,
-	fromNullable,
-	isNullish,
-	nonNullish,
-	queryAndUpdate
-} from '@dfinity/utils';
+import { assertNonNullish, fromNullable, isNullish, nonNullish } from '@dfinity/utils';
 import { get } from 'svelte/store';
 
 export const isInterfaceErc721 = async ({
@@ -43,24 +36,30 @@ export const isInterfaceErc721 = async ({
 	return await isInterfaceErc721({ address });
 };
 
-export const loadErc721Tokens = async ({
-	identity
+/**
+ * Whether `approve(address,uint256)` on this contract approves one of its NFTs rather than an
+ * allowance of a token. The call is the same in both standards, and a contract can be both, such as
+ * an ERC-404 token or an NFT collection that also answers `decimals()`: the second argument is then a
+ * token ID, and the approval hands over that NFT with whatever is tied to it.
+ *
+ * True when the contract names an owner for the second argument read as a token ID. The owner alone
+ * decides: such contracts refuse to approve a token ID that has no owner, so an ERC-165 lookup would
+ * add nothing but a second answer that can fail to arrive. Rejects when the contract's answer did
+ * not arrive, so that a caller holds the approval rather than state it as an amount.
+ */
+export const isErc721Approval = async ({
+	networkId,
+	address,
+	tokenId
 }: {
-	identity: NullishIdentity;
-}): Promise<void> => {
-	await Promise.all([loadCustomTokens({ identity, useCache: true })]);
-};
+	networkId: NetworkId;
+	address: Erc721ContractAddress['address'];
+	tokenId: bigint;
+}): Promise<boolean> => {
+	const { hasOwner } = infuraErc721Providers(networkId);
 
-export const loadCustomTokens = ({
-	identity,
-	useCache = false
-}: Omit<LoadCustomTokenParams, 'certified'>): Promise<void> =>
-	queryAndUpdate<Erc721CustomToken[]>({
-		request: (params) => loadCustomTokensWithMetadata({ ...params, useCache }),
-		onLoad: loadCustomTokenData,
-		onUpdateError,
-		identity
-	});
+	return await hasOwner({ address, tokenId });
+};
 
 const safeLoadMetadata = async ({
 	networkId,

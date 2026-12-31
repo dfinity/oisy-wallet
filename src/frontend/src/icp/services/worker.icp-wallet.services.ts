@@ -5,6 +5,7 @@ import {
 } from '$icp/services/ic-transactions.services';
 import type { IndexCanisterIdText } from '$icp/types/canister';
 import type { IcToken } from '$icp/types/ic-token';
+import { walletDataRef } from '$icp/utils/wallet-ref.utils';
 import { AppWorker } from '$lib/services/_worker.services';
 import type { WalletWorker } from '$lib/types/listener';
 import type {
@@ -28,6 +29,8 @@ export class IcpWalletWorker extends AppWorker implements WalletWorker {
 	) {
 		super(worker);
 
+		const walletRef = walletDataRef({ ledgerCanisterId, indexCanisterId });
+
 		this.setOnMessage(
 			({
 				data: dataMsg
@@ -42,7 +45,7 @@ export class IcpWalletWorker extends AppWorker implements WalletWorker {
 
 				// This is an additional guard because it may happen that the worker is initialised as a singleton.
 				// In this case, we need to check if we should treat the message or if the message was intended for another worker.
-				if (ref !== this.ledgerCanisterId) {
+				if (ref !== walletRef) {
 					return;
 				}
 
@@ -79,7 +82,7 @@ export class IcpWalletWorker extends AppWorker implements WalletWorker {
 		// In the case of ICP-token without index canister ID, we cannot sync the wallet properly.
 		assertNonNullish(indexCanisterId, 'Index Canister ID is required for ICP Wallet Worker');
 
-		await syncWalletFromCache({ tokenId, networkId });
+		await syncWalletFromCache({ tokenId, networkId, ledgerCanisterId, indexCanisterId });
 
 		const worker = await AppWorker.getInstance({ pooled: true, poolKey: ledgerCanisterId });
 		return new IcpWalletWorker(worker, tokenId, ledgerCanisterId, indexCanisterId);

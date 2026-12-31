@@ -19,7 +19,6 @@ import {
 	getSplMetadata,
 	loadCustomTokens,
 	loadDefaultSplTokens,
-	loadSplTokens,
 	processCustomTokens
 } from '$sol/services/spl.services';
 import { splCustomTokensStore } from '$sol/stores/spl-custom-tokens.store';
@@ -84,16 +83,6 @@ describe('spl.services', () => {
 			);
 
 			setSpy.mockRestore();
-		});
-	});
-
-	describe('loadSplTokens', () => {
-		it('should call both loadDefaultSplTokens and loadCustomTokens', async () => {
-			vi.mocked(customTokensServices.loadNetworkCustomTokens).mockResolvedValue([]);
-
-			await loadSplTokens({ identity: mockIdentity });
-
-			expect(get(splDefaultTokensStore)).toEqual(SPL_TOKENS);
 		});
 	});
 

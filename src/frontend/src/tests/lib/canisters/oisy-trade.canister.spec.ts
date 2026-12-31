@@ -10,6 +10,7 @@ import type {
 	OrderRecord,
 	PriceLevel,
 	TradingPair,
+	TradingPairInfo,
 	UserOrder,
 	UserTokenBalance,
 	WithdrawRequest,
@@ -84,6 +85,39 @@ describe('oisy-trade.canister', () => {
 
 	beforeEach(() => {
 		vi.clearAllMocks();
+	});
+
+	describe('getTradingPairs', () => {
+		const certifiedService = mock<ActorSubclass<OisyTradeService>>();
+
+		const pairInfo: TradingPairInfo = {
+			status: { Trading: null },
+			base: { id: baseTokenId, metadata: { symbol: 'ICP', decimals: 8 } },
+			quote: { id: quoteTokenId, metadata: { symbol: 'ckUSDT', decimals: 6 } },
+			min_notional: 5_000_000n,
+			lot_size: 1_000_000n,
+			taker_fee_bps: 20,
+			maker_fee_bps: 0,
+			tick_size: 10_000n,
+			max_notional: []
+		};
+
+		it('reads the pairs with a certified call', async () => {
+			certifiedService.get_trading_pairs.mockResolvedValue([pairInfo]);
+
+			const { getTradingPairs } = await OisyTradeCanister.create({
+				canisterId: Principal.fromText('aaaaa-aa'),
+				identity: mockIdentity,
+				serviceOverride: service,
+				certifiedServiceOverride: certifiedService
+			});
+
+			const res = await getTradingPairs();
+
+			expect(res).toEqual([pairInfo]);
+			expect(certifiedService.get_trading_pairs).toHaveBeenCalledExactlyOnceWith();
+			expect(service.get_trading_pairs).not.toHaveBeenCalled();
+		});
 	});
 
 	describe('getBalances', () => {

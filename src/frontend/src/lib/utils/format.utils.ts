@@ -13,6 +13,16 @@ import { formatUnits, type BigNumberish } from 'ethers/utils';
 const DEFAULT_DISPLAY_DECIMALS = 4;
 const MAX_DEFAULT_DISPLAY_DECIMALS = 8;
 
+// The most decimals a token can declare: SPL and Token-2022 mints and ERC-20 contracts state them in
+// one byte. ethers' `formatUnits` stops at 80, so it cannot state every such amount.
+const TOKEN_MAX_DECIMALS = 255;
+
+const isTokenDecimals = (unit: BigNumberish): unit is number | bigint =>
+	typeof unit !== 'string' &&
+	Number.isInteger(Number(unit)) &&
+	unit >= 0 &&
+	unit <= TOKEN_MAX_DECIMALS;
+
 interface FormatTokenParams {
 	value: bigint;
 	unitName?: string | BigNumberish;
@@ -35,7 +45,11 @@ export const formatToken = ({
 				? BigInt(unitName)
 				: unitName;
 
-	const res = formatUnits(value, parsedUnitName);
+	// An amount in a token's decimals is read from its digits, so every amount a token can state
+	// is formatted exactly; a named unit such as `gwei` is left to `formatUnits`.
+	const res = isTokenDecimals(parsedUnitName)
+		? new Decimal(`${value}e-${parsedUnitName}`).toFixed()
+		: formatUnits(value, parsedUnitName);
 
 	const match = res.match(/^0\.0*/);
 	const leadingZeros = match ? match[0].length - 2 : 0;

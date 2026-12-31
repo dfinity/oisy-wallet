@@ -65,6 +65,7 @@ import { mockParsedMintAccount } from '$tests/mocks/sol-rpc.mock';
 import { mockSolSignature } from '$tests/mocks/sol-signatures.mock';
 import {
 	createMockSolCompiledTransactionMessageBytes,
+	mockSolAdvanceNonceLayouts,
 	mockSolParsedTransactionMessage,
 	mockSolSignedTransaction
 } from '$tests/mocks/sol-transactions.mock';
@@ -80,7 +81,8 @@ import {
 import type { WalletKitTypes } from '@reown/walletkit';
 import {
 	getCreateAccountInstruction,
-	getCreateAccountWithSeedInstruction
+	getCreateAccountWithSeedInstruction,
+	getTransferSolInstruction
 } from '@solana-program/system';
 import {
 	getApproveCheckedInstruction,
@@ -106,6 +108,9 @@ import {
 	pipe,
 	setTransactionMessageFeePayer,
 	setTransactionMessageLifetimeUsingBlockhash,
+	setTransactionMessageLifetimeUsingDurableNonce,
+	type Instruction,
+	type Nonce,
 	type Rpc,
 	type SolanaRpcApi
 } from '@solana/kit';
@@ -395,6 +400,86 @@ describe('wallet-connect.services', () => {
 		// A send goes out with the wallet as its fee payer, which a message naming another payer was
 		// not reviewed with. The review refuses to send such a message, so the decode says which
 		// messages those are.
+		// A message with a durable nonce stays valid until the nonce moves on, which the review asks the
+		// user about.
+		describe('the lifetime', () => {
+			const base64EncodedTransactionMessage = 'mockBase64Transaction';
+			const networkId = SOLANA_MAINNET_NETWORK_ID;
+
+			it('should say when the message has a durable nonce', async () => {
+				vi.spyOn(solTransactionsUtils, 'parseSolBase64TransactionMessage').mockResolvedValue(
+					setTransactionMessageLifetimeUsingDurableNonce(
+						{
+							nonce: 'GfnhkAa2fCpm2tqJpEfkaZHBkqbzvVA3RjaqEkkNnUQb' as Nonce,
+							nonceAccountAddress: address(mockSolAddress2),
+							nonceAuthorityAddress: address(mockSolAddress3)
+						},
+						mockSolParsedTransactionMessage
+					)
+				);
+
+				const result = await decode({
+					base64EncodedTransactionMessage,
+					networkId,
+					address: mockSolAddress
+				});
+
+				expect(result.durableNonce).toBeTruthy();
+			});
+
+			// The network keeps such a message valid in these layouts of its first instruction too,
+			// though the library decompiles them with a blockhash lifetime.
+			it.each(mockSolAdvanceNonceLayouts.slice(1))(
+				'should say so when the nonce instruction comes $layout',
+				async ({ instruction }) => {
+					vi.spyOn(solTransactionsUtils, 'parseSolBase64TransactionMessage').mockResolvedValue(
+						pipe(
+							createTransactionMessage({ version: 0 }),
+							(tx) => setTransactionMessageFeePayer(address(mockSolAddress), tx),
+							(tx) =>
+								setTransactionMessageLifetimeUsingBlockhash(
+									{
+										blockhash: blockhash('HSR6rNUUeh6Grf2mVzP6u33wEfvXeLt7rNaTqkQoFLtN'),
+										lastValidBlockHeight: 100n
+									},
+									tx
+								),
+							(tx) =>
+								appendTransactionMessageInstructions(
+									[
+										instruction,
+										getTransferSolInstruction({
+											source: createNoopSigner(address(mockSolAddress)),
+											destination: address(mockSolAddress2),
+											amount: 1n
+										})
+									],
+									tx
+								)
+						)
+					);
+
+					const result = await decode({
+						base64EncodedTransactionMessage,
+						networkId,
+						address: mockSolAddress
+					});
+
+					expect(result.durableNonce).toBeTruthy();
+				}
+			);
+
+			it('should say nothing when the message has a recent blockhash', async () => {
+				const result = await decode({
+					base64EncodedTransactionMessage,
+					networkId,
+					address: mockSolAddress
+				});
+
+				expect(result).not.toHaveProperty('durableNonce');
+			});
+		});
+
 		describe('the fee payer', () => {
 			const base64EncodedTransactionMessage = 'mockBase64Transaction';
 			const networkId = SOLANA_MAINNET_NETWORK_ID;
@@ -1485,6 +1570,7 @@ describe('wallet-connect.services', () => {
 			simulationRan: true,
 			closesPayOthers: false,
 			unreadProgramsAcknowledged: true,
+			durableNonceAcknowledged: true,
 			rentExemptMinimum: mockRentExemptMinimum,
 			opensAccountBeyondRent: false,
 			keepsBatchWhole: false,
@@ -1515,6 +1601,7 @@ describe('wallet-connect.services', () => {
 				simulationRan: true,
 				closesPayOthers: false,
 				unreadProgramsAcknowledged: true,
+				durableNonceAcknowledged: true,
 				rentExemptMinimum: mockRentExemptMinimum,
 				opensAccountBeyondRent: false,
 				keepsBatchWhole: false,
@@ -1698,6 +1785,29 @@ describe('wallet-connect.services', () => {
 				expect(mockListener.approveRequest).not.toHaveBeenCalled();
 				expect(mockListener.rejectRequest).toHaveBeenCalledOnce();
 			});
+
+			it('should keep a failed answer a failed request, since nothing was sent', async () => {
+				const err = new Error('Missing or invalid. Record was recently deleted');
+
+				vi.mocked(mockListener.approveRequest).mockRejectedValueOnce(err);
+
+				const result = await sign(mockParams);
+
+				expect(result).toStrictEqual({ success: false, err });
+
+				expect(sendSignedTransaction).not.toHaveBeenCalled();
+
+				expect(mockListener.rejectRequest).toHaveBeenCalledExactlyOnceWith({
+					topic: mockRequest.topic,
+					id: mockRequest.id,
+					error: UNEXPECTED_ERROR
+				});
+
+				expect(spyToastsError).toHaveBeenCalledExactlyOnceWith({
+					msg: { text: en.wallet_connect.error.unexpected_processing_request },
+					err
+				});
+			});
 		});
 
 		describe(`with method ${SESSION_REQUEST_SOL_SIGN_AND_SEND_TRANSACTION}`, () => {
@@ -1721,6 +1831,7 @@ describe('wallet-connect.services', () => {
 				simulationRan: true,
 				closesPayOthers: false,
 				unreadProgramsAcknowledged: true,
+				durableNonceAcknowledged: true,
 				rentExemptMinimum: mockRentExemptMinimum,
 				opensAccountBeyondRent: false,
 				keepsBatchWhole: false,
@@ -1980,6 +2091,69 @@ describe('wallet-connect.services', () => {
 				expect(mockListener.approveRequest).not.toHaveBeenCalled();
 
 				expect(console.warn).not.toHaveBeenCalled();
+			});
+
+			it('should say the transaction was sent, with its signature, when the answer does not reach the dApp', async () => {
+				const err = new Error('Missing or invalid. Record was recently deleted');
+
+				vi.mocked(mockListener.approveRequest).mockRejectedValueOnce(err);
+				const spyToastsErrorNoTrace = vi
+					.spyOn(toastsStore, 'toastsErrorNoTrace')
+					.mockImplementation(() => Symbol('toast'));
+
+				const result = await sign(mockParams);
+
+				expect(result).toEqual({ success: false });
+
+				expect(sendSignedTransaction).toHaveBeenCalledOnce();
+
+				expect(spyToastsErrorNoTrace).toHaveBeenCalledExactlyOnceWith({
+					msg: {
+						text: `${en.wallet_connect.error.sent_not_answered}<br>${replacePlaceholders(
+							en.send.error.solana_transaction_signature,
+							{ $signature: mockSignature }
+						)}`,
+						renderAsHtml: true
+					},
+					err
+				});
+				expect(spyToastsError).not.toHaveBeenCalled();
+				expect(spyToastsShow).not.toHaveBeenCalled();
+
+				expect(mockListener.rejectRequest).not.toHaveBeenCalled();
+
+				expect(trackEvent).toHaveBeenCalledExactlyOnceWith({
+					name: TRACK_COUNT_WC_SOL_SEND_SUCCESS,
+					metadata: {
+						token: SOLANA_TOKEN.symbol
+					}
+				});
+			});
+
+			it('should sign and send nothing for a request whose expiry has passed', async () => {
+				const result = await sign({
+					...mockParams,
+					request: {
+						...mockRequest,
+						params: {
+							request: {
+								...mockRequest.params.request,
+								expiryTimestamp: Math.floor(Date.now() / 1000) - 1
+							}
+						}
+					} as WalletKitTypes.SessionRequest
+				});
+
+				expect(result).toStrictEqual({ success: false });
+
+				expect(executeSign).not.toHaveBeenCalled();
+				expect(sendSignedTransaction).not.toHaveBeenCalled();
+				expect(mockParams.modalNext).not.toHaveBeenCalled();
+				expect(mockListener.approveRequest).not.toHaveBeenCalled();
+
+				expect(spyToastsError).toHaveBeenCalledExactlyOnceWith({
+					msg: { text: en.wallet_connect.error.request_expired }
+				});
 			});
 		});
 
@@ -2348,6 +2522,122 @@ describe('wallet-connect.services', () => {
 			});
 		});
 
+		// A signature for such a message can be held and sent at any time, so signing it needs the
+		// review's confirmation. Whether the message has one is read from the message signed, not
+		// taken from the review.
+		describe('with a message whose lifetime is a durable nonce', () => {
+			const signOnlyRequest = {
+				params: {
+					request: {
+						method: SESSION_REQUEST_SOL_SIGN_TRANSACTION,
+						params: { transaction: mockTransaction }
+					}
+				}
+			} as WalletKitTypes.SessionRequest;
+
+			const mockFirstInstruction = (instruction: Instruction) =>
+				vi.spyOn(solTransactionsUtils, 'parseSolBase64TransactionMessage').mockResolvedValue(
+					pipe(
+						createTransactionMessage({ version: 0 }),
+						(tx) => setTransactionMessageFeePayer(address(mockSolAddress), tx),
+						(tx) =>
+							setTransactionMessageLifetimeUsingBlockhash(
+								{
+									blockhash: blockhash('HSR6rNUUeh6Grf2mVzP6u33wEfvXeLt7rNaTqkQoFLtN'),
+									lastValidBlockHeight: 100n
+								},
+								tx
+							),
+						(tx) => appendTransactionMessageInstructions([instruction], tx)
+					)
+				);
+
+			it.each(mockSolAdvanceNonceLayouts)(
+				'should refuse to sign one whose nonce instruction comes $layout when the review did not confirm it',
+				async ({ instruction }) => {
+					mockFirstInstruction(instruction);
+
+					const result = await sign({
+						...mockParams,
+						request: signOnlyRequest,
+						durableNonceAcknowledged: false
+					});
+
+					expect(result).toEqual({ success: false });
+
+					expect(spyToastsError).toHaveBeenCalledWith({
+						msg: { text: en.wallet_connect.error.durable_nonce_unconfirmed }
+					});
+
+					expect(mockParams.modalNext).not.toHaveBeenCalled();
+					expect(signTransaction).not.toHaveBeenCalled();
+					expect(executeSign).not.toHaveBeenCalled();
+					expect(mockListener.approveRequest).not.toHaveBeenCalled();
+
+					expect(mockListener.rejectRequest).toHaveBeenCalledExactlyOnceWith({
+						topic: signOnlyRequest.topic,
+						id: signOnlyRequest.id,
+						error: UNEXPECTED_ERROR
+					});
+				}
+			);
+
+			it.each(mockSolAdvanceNonceLayouts)(
+				'should sign one whose nonce instruction comes $layout once the review confirmed it',
+				async ({ instruction }) => {
+					mockFirstInstruction(instruction);
+
+					const result = await sign({
+						...mockParams,
+						request: signOnlyRequest,
+						durableNonceAcknowledged: true
+					});
+
+					expect(result).toEqual(expect.objectContaining({ success: true }));
+
+					expect(spyToastsError).not.toHaveBeenCalled();
+					expect(mockListener.approveRequest).toHaveBeenCalledOnce();
+				}
+			);
+
+			// OISY sends such a request itself, so no signature is left with the application. The
+			// layout is one the library decompiles with a blockhash lifetime: one it reads as a durable
+			// nonce is not sent at all.
+			it('should ask nothing of a request to sign and send it', async () => {
+				const [, { instruction }] = mockSolAdvanceNonceLayouts;
+
+				mockFirstInstruction(instruction);
+
+				const result = await sign({ ...mockParams, durableNonceAcknowledged: false });
+
+				expect(spyToastsError).not.toHaveBeenCalledWith({
+					msg: { text: en.wallet_connect.error.durable_nonce_unconfirmed }
+				});
+
+				expect(result).toEqual(expect.objectContaining({ success: true }));
+			});
+		});
+
+		it('should sign a message with a recent blockhash without the confirmation', async () => {
+			const result = await sign({
+				...mockParams,
+				request: {
+					params: {
+						request: {
+							method: SESSION_REQUEST_SOL_SIGN_TRANSACTION,
+							params: { transaction: mockTransaction }
+						}
+					}
+				} as WalletKitTypes.SessionRequest,
+				durableNonceAcknowledged: false
+			});
+
+			expect(result).toEqual(expect.objectContaining({ success: true }));
+
+			expect(spyToastsError).not.toHaveBeenCalled();
+			expect(mockListener.approveRequest).toHaveBeenCalledOnce();
+		});
+
 		describe('with a program the run calls that OISY does not know', () => {
 			it('should refuse to sign when the review did not confirm it', async () => {
 				const result = await sign({ ...mockParams, unreadProgramsAcknowledged: false });
@@ -2585,6 +2875,71 @@ describe('wallet-connect.services', () => {
 					amount: 53_268_311_040n,
 					space: 10_485_760n,
 					programAddress: address(TOKEN_2022_PROGRAM_ADDRESS)
+				});
+
+				const unused = Array.from({ length: SOLANA_SIMULATION_MAX_ACCOUNTS }, (_, index) => ({
+					address: getAddressDecoder().decode(new Uint8Array(32).fill(index + 1)),
+					role: AccountRole.WRITABLE
+				}));
+
+				const transactionMessage = pipe(
+					createTransactionMessage({ version: 0 }),
+					(tx) => setTransactionMessageFeePayer(address(mockSolAddress), tx),
+					(tx) =>
+						setTransactionMessageLifetimeUsingBlockhash(
+							{
+								blockhash: blockhash('HSR6rNUUeh6Grf2mVzP6u33wEfvXeLt7rNaTqkQoFLtN'),
+								lastValidBlockHeight: 100n
+							},
+							tx
+						),
+					(tx) =>
+						appendTransactionMessageInstructions(
+							[{ ...creation, accounts: [...creation.accounts, ...unused] }],
+							tx
+						)
+				);
+
+				expect(selectSolSimulationAddresses(transactionMessage).length).toBeGreaterThan(
+					SOLANA_SIMULATION_MAX_ACCOUNTS
+				);
+
+				vi.spyOn(solTransactionsUtils, 'parseSolBase64TransactionMessage').mockResolvedValue(
+					transactionMessage
+				);
+
+				const result = await sign({ ...mockParams, simulated: false, simulationRan: false });
+
+				expect(result).toEqual({ success: false });
+
+				expect(spyToastsError).toHaveBeenCalledExactlyOnceWith({
+					msg: { text: en.wallet_connect.error.ambiguous_transaction }
+				});
+
+				expect(executeSign).not.toHaveBeenCalled();
+				expect(mockListener.approveRequest).not.toHaveBeenCalled();
+				expect(mockListener.rejectRequest).toHaveBeenCalledOnce();
+			});
+		});
+
+		// The real mapper, on a stake account opened at exactly its rent and never initialised, with more
+		// writable accounts than a run reads so that none is made. Nothing in the message is unreadable,
+		// so only the creation's own reading refuses it.
+		describe('with an account opened for the Stake program and left uninitialised', () => {
+			it('should refuse to sign without a simulation', async () => {
+				const { mapSolTransactionMessage: mapper } = await vi.importActual<{
+					mapSolTransactionMessage: typeof mapSolTransactionMessage;
+				}>('$sol/utils/sol-transactions.utils');
+
+				vi.spyOn(solTransactionsUtils, 'mapSolTransactionMessage').mockImplementation(mapper);
+
+				// 200 bytes at the reserve scaled to that size.
+				const creation = getCreateAccountInstruction({
+					payer: createNoopSigner(address(mockSolAddress)),
+					newAccount: createNoopSigner(address(mockSolAddress2)),
+					lamports: 1_666_240n,
+					space: 200n,
+					programAddress: address(STAKE_PROGRAM_ADDRESS)
 				});
 
 				const unused = Array.from({ length: SOLANA_SIMULATION_MAX_ACCOUNTS }, (_, index) => ({

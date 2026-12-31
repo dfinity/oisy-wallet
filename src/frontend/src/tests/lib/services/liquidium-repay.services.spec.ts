@@ -271,8 +271,9 @@ describe('liquidium-repay.services', () => {
 			submit
 		});
 
-		const run = () =>
+		const run = (params: { otherWalletsAccepted?: boolean } = {}) =>
 			executeLiquidiumRepay({
+				...params,
 				identity: mockIdentity,
 				ethAddress,
 				poolId,
@@ -303,6 +304,23 @@ describe('liquidium-repay.services', () => {
 				lending: { supply }
 			} as unknown as ReturnType<typeof liquidiumApi.liquidiumClient>);
 			submit.mockResolvedValue({ success: true, txid: '0xhash' });
+		});
+
+		it('passes on that the user accepted the other wallets of the profile', async () => {
+			supply.mockResolvedValue(buildFlow(nativeTarget));
+			broadcast.mockResolvedValue('0xhash');
+
+			await run({ otherWalletsAccepted: true });
+
+			expect(liquidiumServices.loadLiquidiumSupplyFlow).toHaveBeenCalledExactlyOnceWith({
+				identity: mockIdentity,
+				ethAddress,
+				poolId,
+				chain: 'BTC',
+				asset: 'BTC',
+				action: 'repayment',
+				otherWalletsAccepted: true
+			});
 		});
 
 		it('supplies with the repayment action, broadcasts the gross transfer and registers a Repay AUT', async () => {

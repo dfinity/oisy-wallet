@@ -106,10 +106,19 @@
 		"warning": {
 			"do_not_close": "Don't close this tab until the transaction is done",
 			"standalone_mode": "There are known connection issues when both an app and $oisy_short are installed on a home&nbsp;screen. If you encounter issues connecting $oisy_short or signing transactions, please start the app from a regular browser. We are working on a fix and it will be resolved soon. <a class='no-underline blue-link' href=\"https://docs.oisy.com/using-oisy-wallet/how-tos/saving-oisy-web-app-to-your-device#having-issues-with-web-app\" target=\"_blank\">Read more</a>",
-			"video_not_supported": "Your browser does not support video playback."
+			"video_not_supported": "Your browser does not support video playback.",
+			"oisy_allowance_used_up_title": "Temporary issue with signing",
+			"oisy_allowance_used_up": "$oisy_short temporarily can't cover the cycles needed to sign transactions, so signing may fail. We're working on a fix.",
+			"oisy_allowance_used_up_own_cycles": "$oisy_short temporarily can't cover the cycles needed to sign transactions, so your reserve usage credits cover them for now. We're working on a fix.",
+			"oisy_allowance_used_up_short": "$oisy_short temporarily can't cover signing, so it may fail. We're working on a fix.",
+			"oisy_allowance_used_up_own_cycles_short": "$oisy_short temporarily can't cover signing, so <a href=\"$url\">your reserve usage credits</a> cover it for now.",
+			"oisy_allowance_tools_link": "Manage your reserve usage credits in&nbsp;<a href=\"$url\">Tools</a>.",
+			"oisy_allowance_tools_link_urgent": "For urgent transactions, you can add reserve usage credits in&nbsp;<a href=\"$url\">Tools</a>.",
+			"oisy_allowance_exceeded": "This transaction needs more cycles to sign than $oisy_short covers."
 		},
 		"error": {
-			"copy_failed": "Couldn't copy. Your browser blocked access to the clipboard. Try again."
+			"copy_failed": "Couldn't copy. Your browser blocked access to the clipboard. Try again.",
+			"usage_credits_insufficient": "Your transaction couldn't be signed right now."
 		}
 	},
 	"progress": {
@@ -858,7 +867,6 @@
 			"icrc7_custom_tokens": "Error while loading the ICRC-7 custom tokens.",
 			"custom_tokens": "Error while loading the custom tokens.",
 			"loading_wallet_timeout": "Your wallet requires some initial data which has not been loaded yet. Please try again.",
-			"allow_signing": "An issue occurred while setting up your wallet for signing. You've been signed out. If the issue persists, contact support.",
 			"waiting_for_allowed_cycles_aborted": "Aborted cycles ledger preparation. Please try to log in later.",
 			"btc_wallet_error": "Error while loading BTC wallet information.",
 			"sol_wallet_error": "Error while loading SOL wallet information.",
@@ -994,6 +1002,29 @@
 		"text": {
 			"title": "Tools",
 			"top_up_canister": "Top up a canister with ICP or TCYCLES"
+		}
+	},
+	"usage_credits": {
+		"text": {
+			"title": "Usage credits",
+			"description": "$oisy_short normally covers the cycles needed for signing. When that's limited, your reserve usage credits step in.",
+			"own_credits": "Reserve usage credits",
+			"balance": "ICP Cycles balance",
+			"add_more": "Add or withdraw",
+			"get_cycles": "Get ICP Cycles",
+			"add_title": "Add or withdraw",
+			"add_description": "Set how many of your ICP Cycles to keep as reserve usage credits. The difference moves between your ICP Cycles balance and the reserve.",
+			"own_credits_after": "Current reserve",
+			"added": "Your reserve usage credits are now $amount $token.",
+			"free_signatures": "Free signatures left",
+			"signatures_one": "~1 signature",
+			"signatures_other": "~$count signatures",
+			"new_limit": "New reserve",
+			"set": "Confirm"
+		},
+		"error": {
+			"load": "Couldn't load your usage credits.",
+			"add": "Couldn't change your reserve usage credits. Please try again."
 		}
 	},
 	"shortcuts": {
@@ -1156,8 +1187,8 @@
 			"cketh_certified": "Please wait until the ckETH parameters have been certified.",
 			"pending_bitcoin_transaction": "You can send another Bitcoin transaction once the pending one is complete.",
 			"no_available_utxos": "You won't have available utxos to perform this transaction.",
-			"first_time_destination": "It appears you have never sent tokens to this address before. Verify the address carefully.",
-			"first_time_destination_confirm": "This is the first time I send tokens to this address and I have verified the address carefully.",
+			"first_time_destination": "It appears you have never sent this token to this address before. Verify the address carefully.",
+			"first_time_destination_confirm": "This is the first time I send this token to this address and I have verified the address carefully.",
 			"xrp_destination_tag_hint": "Required by most exchanges. If you leave it empty, your funds may be lost.",
 			"xrp_destination_tag_missing": "No XRP destination tag. If you are sending to an exchange, check whether it requires one, or your funds may be lost.",
 			"fee_expired": "The fee amount calculated for this transaction has expired. Use “Back” to get an updated fee amount.",
@@ -1227,11 +1258,11 @@
 			"ethereum_out_of_gas_gas_sent": "Gas sent: $gasSent",
 			"ethereum_transaction_hash": "Transaction hash: $hash",
 			"ethereum_unsigned_transaction": "Unsigned transaction: $transaction",
+			"solana_transaction_signature": "Transaction signature: $signature",
 			"ethereum_transaction_not_sent": "The transaction was not sent: we could not reach the network to prepare it. It is safe to try again.",
 			"ethereum_transaction_unconfirmed": "We could not confirm whether the transaction reached the network. It may still go through, so wait a minute or two and check your activity before you send it again.",
 			"btc_transaction_unconfirmed": "We could not confirm whether the transaction reached the Bitcoin network. It may still go through, so check your activity before you send it again.",
 			"btc_send_rate_limited": "You have tried to send Bitcoin several times in a short while, so this transaction was not sent. Wait about $duration, then try again.",
-			"btc_signing_allowance_spent": "The signing allowance OISY grants when you sign in is used up, so this transaction was not sent. Sign out and back in to renew it, then try again. It renews only a few times an hour, so if this message comes back, wait up to an hour before you sign in again.",
 			"btc_transaction_never_landed": "The Bitcoin network does not know this transaction, so it most likely never went out. It could still arrive later, so check your balance before you try again.",
 			"solana_transaction_expired": "Your transaction was not processed by the Solana network and expired, most likely because the provided priority fee was not sufficient. We updated it to the latest recommended amount, so please try again.",
 			"solana_confirmation_failed": "We did not receive a confirmation for the transaction you just created. Please wait a few seconds and then check your token’s transaction list if your transaction was created correctly.",
@@ -1553,6 +1584,8 @@
 			"lifi_route_via_estimated_time": "LI.FI via $tool (~$minutes min)",
 			"rift_route_via": "Rift via $venues",
 			"rift_estimate_warning": "Rift guarantees no minimum. It swaps at the best price it finds once your deposit arrives, so you may receive more or less than shown. Your max slippage setting doesn't apply to this offer.",
+			"no_slippage_protection": "$provider does not provide slippage protection and can't guarantee a minimum.",
+			"no_slippage_protection_select_other": "$provider does not provide slippage protection and can't guarantee a minimum. Select a different provider to keep slippage protection.",
 			"near_intents_tos": "By clicking the \"Swap now\" button, you agree to the <a href=\"$link\" target=\"_blank\" rel=\"external noopener noreferrer\" class=\"underline\">Terms of Service</a> of 1Click Swap API. If you do not agree with those terms, do not use this swap provider.",
 			"onesec_transfer_fee": "Transfer fee",
 			"onesec_protocol_fee": "Protocol fee",
@@ -1720,6 +1753,10 @@
 			"missing_index_canister_id_button": "Set Index Canister"
 		},
 		"balance": {
+			"info": {
+				"unverified_title": "Unverified balance",
+				"unverified_description": "This balance is shown without verification for now. It is usually accurate, and your funds are safe. The verified balance returns automatically."
+			},
 			"error": {
 				"not_applicable": "n/a"
 			}
@@ -2017,6 +2054,8 @@
 			"unread_programs_one": "This transaction calls a program OISY can't read. It can move funds you hold in other apps, such as staked SOL or lending deposits, and nothing below would show it. It can also behave differently when the transaction runs, so the balance changes below may differ from what actually happens.",
 			"unread_programs_other": "This transaction calls programs OISY can't read. They can move funds you hold in other apps, such as staked SOL or lending deposits, and nothing below would show it. They can also behave differently when the transaction runs, so the balance changes below may differ from what actually happens.",
 			"unread_programs_acknowledge": "I understand OISY can't show what this app does",
+			"durable_nonce": "This request doesn't expire. After you approve it, the app can send it at any time, even weeks later, and you can't cancel it. It then runs on your balances at that time, which can differ from the review below.",
+			"durable_nonce_acknowledge": "I understand the app can send this at any time",
 			"cannot_be_shown": "This transaction includes actions that can't all be shown accurately for review, so OISY won't sign it. Reject it and ask the app to send a simpler request.",
 			"close_pays_others": "This transaction closes one of your token accounts and pays its balance to an address that is not your wallet. For your security, OISY won't sign it.",
 			"fee_paid_by_others": "This transaction's network fee is set to be paid by another account. OISY only sends transactions your wallet pays the fee for, so for your security, it won't sign this one.",
@@ -2047,8 +2086,11 @@
 			"dapp_gas_limit": "Gas limit set by the app, not by OISY. The max fee above is the most this transaction can spend.",
 			"high_gas_limit": "This request sets an unusually high gas limit, so the max fee above is far more than this transaction should cost. Check it carefully and only sign if you trust this app.",
 			"invalid_typed_data": "This request contains data that doesn't match the schema the app declared. What's shown may differ from what would actually be signed, so signing is disabled.",
+			"invalid_sign_message": "This app sent the message in a format OISY doesn't accept, so what's shown may differ from what would be signed. Signing is disabled.",
 			"unreviewable_typed_data": "OISY doesn't recognise the content this app asks you to sign, so the summary can't describe it. Be sure you trust the application and review its raw data before signing.",
 			"unreviewable_typed_data_witness": "OISY can describe the tokens this signature lets the spender take, but doesn't recognise the rest of what this app asks you to sign. Be sure you trust the application and review its raw data before signing.",
+			"liquidium_message": "This message is an instruction for your Liquidium account, where OISY keeps what you supply in Earn. Signing it can let someone else take those funds. Sign it only on Liquidium's own site.",
+			"liquidium_message_acknowledge": "I understand this message acts on my Liquidium account",
 			"unsigned_typed_data_keys": "This app sent extra data its schema doesn't declare. That data isn't covered by the signature, so only the fields below are shown.",
 			"tab_summary": "Summary",
 			"tab_raw_data": "Raw data",
@@ -2104,6 +2146,8 @@
 			"psbt_outputs": "Outputs",
 			"psbt_total_signed_inputs": "Total signed input value",
 			"psbt_unknown_address": "Unknown address",
+			"psbt_output_data": "Data: $data",
+			"psbt_output_data_hex": "Data (hex): $data",
 			"psbt_unknown_value": "Unknown",
 			"psbt_fee_unknown": "Unknown",
 			"psbt_signed_by_wallet": "your address",
@@ -2163,6 +2207,7 @@
 			"btc_psbt_input_not_owned": "This transaction includes an input that does not belong to this wallet's address, which OISY cannot sign. For your security, it was not signed.",
 			"btc_psbt_input_ambiguous": "OISY cannot tell which previous output one of this transaction's inputs refers to, so the amounts shown for review could differ from the amounts being signed. For your security, it was not signed.",
 			"btc_psbt_input_unverified": "OISY couldn't check the amount of one of the inputs in this transaction, so the amounts shown for review could differ from the amounts being signed. Nothing was signed. If the input is yours, try again once your latest Bitcoin transactions have confirmed. Otherwise, the app needs to include the previous transaction of each input.",
+			"btc_psbt_output_undescribed": "This transaction includes an output whose recipient OISY cannot show. For your security, it was not signed.",
 			"from_address_not_wallet": "From address requested for the transaction is not the address of this wallet.",
 			"unknown_destination": "Unknown destination address.",
 			"cketh_deposit_refused": "This request calls the ckETH conversion contract for an Internet Computer principal that isn't yours, or with data OISY can't read. For your security, it was not signed.",
@@ -2176,10 +2221,15 @@
 			"unreviewed_without_simulation": "OISY couldn't read part of this transaction, and the network didn't return a simulation of it either, so nothing describes what that part would do. For your security, it was not signed.",
 			"unreviewed_not_described_by_simulation": "OISY couldn't read part of this transaction, and its simulation didn't show what that part would do either. For your security, it was not signed.",
 			"unread_programs_unconfirmed": "This transaction calls a program OISY can't read, and it wasn't confirmed on the review. For your security, it was not signed.",
+			"durable_nonce_unconfirmed": "This transaction doesn't expire, and that wasn't confirmed on the review. For your security, it was not signed.",
 			"unexplained_request_unconfirmed": "OISY can't show what this request does, and it wasn't confirmed on the review. For your security, it was not signed.",
+			"invalid_sign_message": "This app sent the message in a format OISY doesn't accept. For your security, it was not signed.",
+			"liquidium_message_unconfirmed": "This message acts on your Liquidium account, and it wasn't confirmed on the review. For your security, it was not signed.",
 			"sol_transaction_as_message": "This message is a Solana transaction, which can only be approved through a transaction review. For your security, it was not signed.",
 			"request_not_defined": "Unexpected error: Request is not defined therefore cannot be processed.",
-			"unexpected_processing_request": "Unexpected error while processing the request with WalletConnect."
+			"request_expired": "This request has expired. Nothing was signed or sent.",
+			"unexpected_processing_request": "Unexpected error while processing the request with WalletConnect.",
+			"sent_not_answered": "The transaction was sent, but OISY could not tell the app. Check your activity before you send it again."
 		}
 	},
 	"trading": {
@@ -2970,6 +3020,7 @@
 			"action_withdraw": "Withdraw",
 			"transaction_failed": "Transaction failed",
 			"destination_not_confirmed": "Your funds were not sent: OISY could not confirm the Liquidium account.",
+			"profile_with_other_wallets": "This Liquidium account is also linked to wallets other than your OISY wallet, and they could withdraw what you send. For your security, nothing was sent. Check its wallets on Liquidium.",
 			"select_supply_token": "Select token to supply",
 			"select_borrow_token": "Select token to borrow",
 			"select_withdraw_token": "Select token to withdraw",
@@ -3043,7 +3094,9 @@
 			"repay_below_native_minimum": "A SOL repay must be at least $amount, the least Liquidium credits. To repay less, use ckSOL.",
 			"repay_prices_unavailable": "Prices are temporarily unavailable. Repaying is disabled until they load.",
 			"repay_debt_unavailable": "Your outstanding debt is temporarily unavailable. Repaying is disabled until it loads.",
-			"repay_pending_covers_debt": "A repayment for this position is still processing. You can repay more once it settles."
+			"repay_pending_covers_debt": "A repayment for this position is still processing. You can repay more once it settles.",
+			"repay_profile_with_other_wallets": "This Liquidium account is also linked to wallets other than your OISY wallet. Repaying frees collateral that they could withdraw. Check its wallets on Liquidium.",
+			"repay_profile_wallets_unavailable": "The wallets of your Liquidium account are temporarily unavailable. Repaying is disabled until they load."
 		},
 		"info": {
 			"title": "What is Liquidium",
@@ -3080,16 +3133,12 @@
 			"vault_description": "This pool is designed as a \"set-and-forget\" yield management service for your $asset_symbol holdings. It automatically optimizes your DeFi position with minimal effort on your part by dynamically allocating capital to the best opportunities.",
 			"stake": "Stake",
 			"stake_now": "Stake now",
-			"stake_amount": "Stake $amount $token_symbol",
-			"not_enough_to_stake": "No $token_symbol to stake",
 			"estimated_received": "Est. Received",
 			"estimated_yearly_yield": "Est. Yearly Yield",
 			"unstake": "Unstake",
 			"unstake_now": "Unstake now",
 			"unstaking": "Unstaking...",
 			"unstake_token": "Unstake $token_symbol",
-			"enable_token_text": "You need to enable $token_symbol",
-			"enable_token_button": "Enable $token_symbol",
 			"review": "Review transaction",
 			"executing_transaction": "Executing transaction...",
 			"unsupported_token_staking": "Staking for the selected token is not supported.",
@@ -3107,28 +3156,8 @@
 			"max_apy_label": "Max. APY",
 			"stake_review_subtitle": "You stake",
 			"unstake_review_subtitle": "You unstake",
-			"delayed_dissolve": "Receive with a delay",
-			"immediate_dissolve": "Receive immediately",
-			"included_token_fee": "Included network fee",
-			"included_dissolve_fee": "Included unlock fee",
-			"delayed_dissolve_terms": "When unlocking $token from staking, the tokens are locked for $delay days without receiving further rewards, before they can be withdrawn.",
-			"delayed_dissolve_info": "When you start unlocking your $token stake, you will no longer receive new rewards.",
-			"immediate_dissolve_terms": "You will receive your $token immediately but are charged a fee on the $token tokens you are unlocking.",
-			"amount_to_receive": "Amount to receive",
-			"unclaimed_rewards": "Unclaimed rewards",
-			"unlock_requests": "Unlock requests",
-			"unlocking_in": "Unlocking $time",
-			"unlocked": "Unlocked",
-			"withdraw": "Withdraw",
-			"withdraw_successful": "Tokens have been successfully withdrawn.",
-			"claim_reward": "Claim reward",
-			"claim_rewards": "Claim rewards",
-			"claim_reward_short": "Claim",
-			"claim_now": "Claim now",
-			"claiming": "Claiming...",
 			"get_tokens_with_amount": "Get up to $amount $token_symbol",
 			"get_asset_tokens": "Get $token_symbol",
-			"reward_claimed": "Reward claimed",
 			"staked": "Staked",
 			"unstaked": "Unstaked",
 			"title_empty_1": "Earn up to",
@@ -3140,10 +3169,8 @@
 			"recent_history": "Close full history"
 		},
 		"error": {
-			"unexpected_error_on_withdraw": "Something went wrong while withdrawing tokens.",
 			"unexpected_error_on_unstake": "Something went wrong while unstaking tokens.",
-			"unexpected_error_on_stake": "Something went wrong while staking tokens.",
-			"dissolvement_limit_reached": "You reached the maximum of $limit active unlock requests. Complete some before creating a new one.<br/>Note that you can always unstake using the ‘immediately’ option."
+			"unexpected_error_on_stake": "Something went wrong while staking tokens."
 		},
 		"info": {
 			"harvest_autopilot": {

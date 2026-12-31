@@ -139,6 +139,28 @@ describe('listener.services', () => {
 			});
 		});
 
+		it('should append the transactions as certified for a cache that holds only certified transactions', async () => {
+			const mockTxs = [{ id: 'tx-1' }, { id: 'tx-2' }];
+
+			mockGetIdbTransactions.mockResolvedValue(mockTxs);
+
+			await syncWalletFromIdbCache({ ...mockParams, cachesCertifiedOnly: true });
+
+			expect(mockGetIdbTransactions).toHaveBeenCalledWith({
+				tokenId: mockTokenId,
+				networkId: mockNetworkId,
+				principal: mockIdentity.getPrincipal()
+			});
+
+			expect(mockTransactionsStore.append).toHaveBeenCalledWith({
+				tokenId: mockTokenId,
+				transactions: mockTxs.map((tx) => ({
+					data: tx,
+					certified: true
+				}))
+			});
+		});
+
 		it('should set balance in balancesStore', async () => {
 			const mockBalance = 123n;
 

@@ -3,16 +3,19 @@ import { WSOL_TOKEN } from '$env/tokens/tokens-spl/tokens.wsol.env';
 import { ZERO } from '$lib/constants/app.constants';
 import { ATA_SIZE } from '$sol/constants/ata.constants';
 import {
+	BPF_LOADER_UPGRADEABLE_PROGRAM_ADDRESS,
 	STAKE_PROGRAM_ADDRESS,
 	SYSTEM_PROGRAM_ADDRESS,
 	TOKEN_2022_PROGRAM_ADDRESS,
-	TOKEN_PROGRAM_ADDRESS
+	TOKEN_PROGRAM_ADDRESS,
+	VOTE_PROGRAM_ADDRESS
 } from '$sol/constants/sol.constants';
 import type { MappedSolTransaction } from '$sol/types/sol-transaction';
 import * as solInstructionsUtils from '$sol/utils/sol-instructions.utils';
 import {
 	countSolRequiredSignatures,
 	isSolCompiledTransactionMessage,
+	isSolTransactionMessageWithDurableNonce,
 	mapSolTransactionMessage,
 	parseSolBase64TransactionMessage
 } from '$sol/utils/sol-transactions.utils';
@@ -20,6 +23,7 @@ import { bn1Bi, bn3Bi } from '$tests/mocks/balances.mock';
 import {
 	createMockSolBase64Transaction,
 	createMockSolCompiledTransactionMessageBytes,
+	mockSolAdvanceNonceLayouts,
 	mockSolParsedTransactionMessage
 } from '$tests/mocks/sol-transactions.mock';
 import {
@@ -66,6 +70,7 @@ import {
 	AuthorityType as Token2022AuthorityType
 } from '@solana-program/token-2022';
 import {
+	AccountRole,
 	address,
 	appendTransactionMessageInstructions,
 	blockhash,
@@ -1436,7 +1441,106 @@ describe('sol-transactions.utils', () => {
 					ambiguous: true
 				});
 			});
+
+			it('should keep one initialised for the user by the checked form signable, with the review marked incomplete', () => {
+				const initializeChecked = getInitializeCheckedInstruction({
+					stake: address(mockSolAddress3),
+					stakeAuthority: address(mockSolAddress),
+					withdrawAuthority: createNoopSigner(address(mockSolAddress))
+				});
+
+				expect(
+					mapSolTransactionMessage({
+						transactionMessage: {
+							...mockSolParsedTransactionMessage,
+							instructions: [createStakeAccount, initializeChecked]
+						},
+						userAddress: mockSolAddress,
+						rentExemptMinimum
+					})
+				).toStrictEqual({
+					amount: 2_282_880n,
+					payer: mockSolAddress,
+					unreviewed: true
+				});
+			});
+
+			// Left uninitialised, the account names no authority yet, and whoever initialises it first
+			// names one for themselves without the account's signature, then withdraws its rent.
+			it('should refuse one the message leaves uninitialised', () => {
+				expect(
+					mapSolTransactionMessage({
+						transactionMessage: {
+							...mockSolParsedTransactionMessage,
+							instructions: [createStakeAccount]
+						},
+						userAddress: mockSolAddress,
+						rentExemptMinimum
+					})
+				).toStrictEqual({ amount: undefined, ambiguous: true });
+			});
+
+			it('should refuse a second one the message leaves uninitialised next to one it initialises', () => {
+				const secondStakeAccount = getCreateAccountInstruction({
+					payer: createNoopSigner(address(mockSolAddress)),
+					newAccount: createNoopSigner(address(mockSolAddress2)),
+					lamports: 2_282_880n,
+					space: 200n,
+					programAddress: address(STAKE_PROGRAM_ADDRESS)
+				});
+
+				expect(
+					mapSolTransactionMessage({
+						transactionMessage: {
+							...mockSolParsedTransactionMessage,
+							instructions: [
+								createStakeAccount,
+								initialize({ withdrawer: mockSolAddress }),
+								secondStakeAccount
+							]
+						},
+						userAddress: mockSolAddress,
+						rentExemptMinimum
+					}).ambiguous
+				).toBeTruthy();
+			});
 		});
+
+		// The review reads neither program, so nothing in a message can show one of their accounts set
+		// up for the user. Each at the reserve scaled to its size.
+		it.each([
+			{ program: 'Vote', programAddress: VOTE_PROGRAM_ADDRESS, space: 3_762n, rent: 19_761_200n },
+			{
+				program: 'upgradeable loader',
+				programAddress: BPF_LOADER_UPGRADEABLE_PROGRAM_ADDRESS,
+				space: 37n,
+				rent: 838_200n
+			}
+		])(
+			'should refuse an account opened for the $program program',
+			({ programAddress, space, rent }) => {
+				// the surrounding suite stubs the instruction mapper; this case exercises the real one
+				spyMapSolInstruction.mockRestore();
+
+				const instructions = [
+					getCreateAccountInstruction({
+						payer: createNoopSigner(address(mockSolAddress)),
+						newAccount: createNoopSigner(address(mockSolAddress3)),
+						lamports: rent,
+						space,
+						programAddress: address(programAddress)
+					})
+				];
+
+				expect(
+					mapSolTransactionMessage({
+						transactionMessage: { ...mockSolParsedTransactionMessage, instructions },
+						userAddress: mockSolAddress,
+						rentExemptMinimum: 1_488_440n
+					})
+				).toStrictEqual({ amount: undefined, ambiguous: true });
+			}
+		);
 
 		describe('with a version 1 message', () => {
 			// The real instruction mapper, so that a Compute Budget instruction is priced as it would
@@ -1717,6 +1821,126 @@ describe('sol-transactions.utils', () => {
 			expect(texts.filter((text) => isSolCompiledTransactionMessage(encode(text)))).toStrictEqual(
 				[]
 			);
+		});
+	});
+
+	describe('isSolTransactionMessageWithDurableNonce', () => {
+		const [{ instruction: advanceNonce }] = mockSolAdvanceNonceLayouts;
+
+		const [nonceAccount, ...otherAccounts] = advanceNonce.accounts ?? [];
+
+		const transfer = getTransferSolInstruction({
+			source: createNoopSigner(address(mockSolAddress)),
+			destination: address(mockSolAddress2),
+			amount: 1n
+		});
+
+		it.each(mockSolAdvanceNonceLayouts)(
+			'should find a durable nonce in a first instruction $layout',
+			({ instruction }) => {
+				expect(
+					isSolTransactionMessageWithDurableNonce({ instructions: [instruction, transfer] })
+				).toBeTruthy();
+			}
+		);
+
+		// What the review reads is the message the dApp sent, decompiled; the layouts above must come
+		// through that unchanged, whichever version the message is.
+		it.each(['legacy', 0] as const)(
+			'should find a durable nonce in every layout of a version %s request',
+			async (version) => {
+				const rpc = createSolanaRpc('http://127.0.0.1:8899');
+
+				const parsed = await Promise.all(
+					mockSolAdvanceNonceLayouts.map(({ instruction }) =>
+						parseSolBase64TransactionMessage({
+							transactionMessage: getBase64EncodedWireTransaction(
+								compileTransaction(
+									pipe(
+										createTransactionMessage({ version }),
+										(tx) => setTransactionMessageFeePayer(address(mockSolAddress), tx),
+										(tx) =>
+											setTransactionMessageLifetimeUsingBlockhash(
+												{
+													blockhash: blockhash('HSR6rNUUeh6Grf2mVzP6u33wEfvXeLt7rNaTqkQoFLtN'),
+													lastValidBlockHeight: 100n
+												},
+												tx
+											),
+										(tx) => appendTransactionMessageInstructions([instruction, transfer], tx)
+									)
+								)
+							),
+							rpc
+						})
+					)
+				);
+
+				expect(parsed.map(isSolTransactionMessageWithDurableNonce)).toStrictEqual(
+					mockSolAdvanceNonceLayouts.map(() => true)
+				);
+			}
+		);
+
+		it('should find none in a message with a recent blockhash', () => {
+			expect(isSolTransactionMessageWithDurableNonce({ instructions: [transfer] })).toBeFalsy();
+		});
+
+		it('should find none in a message without instructions', () => {
+			expect(isSolTransactionMessageWithDurableNonce({ instructions: [] })).toBeFalsy();
+		});
+
+		// Only the first instruction makes the nonce the message's lifetime: advancing one later
+		// leaves the blockhash in place.
+		it('should find none when the nonce is advanced after the first instruction', () => {
+			expect(
+				isSolTransactionMessageWithDurableNonce({ instructions: [transfer, advanceNonce] })
+			).toBeFalsy();
+		});
+
+		it('should find none when the first instruction calls another program', () => {
+			expect(
+				isSolTransactionMessageWithDurableNonce({
+					instructions: [{ ...advanceNonce, programAddress: address(STAKE_PROGRAM_ADDRESS) }]
+				})
+			).toBeFalsy();
+		});
+
+		it('should find none when the first instruction is another System instruction', () => {
+			expect(
+				isSolTransactionMessageWithDurableNonce({
+					instructions: [{ ...advanceNonce, data: transfer.data }]
+				})
+			).toBeFalsy();
+		});
+
+		it('should find none when the data is shorter than the discriminator', () => {
+			expect(
+				isSolTransactionMessageWithDurableNonce({
+					instructions: [{ ...advanceNonce, data: Uint8Array.from([4, 0, 0]) }]
+				})
+			).toBeFalsy();
+		});
+
+		it('should find none when the nonce account is read-only', () => {
+			expect(
+				isSolTransactionMessageWithDurableNonce({
+					instructions: [
+						{
+							...advanceNonce,
+							accounts: [{ ...nonceAccount, role: AccountRole.READONLY }, ...otherAccounts]
+						}
+					]
+				})
+			).toBeFalsy();
+		});
+
+		it('should find none when the instruction names no account', () => {
+			expect(
+				isSolTransactionMessageWithDurableNonce({
+					instructions: [{ ...advanceNonce, accounts: [] }]
+				})
+			).toBeFalsy();
 		});
 	});
 

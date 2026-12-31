@@ -236,7 +236,13 @@
 	onDestroy(() => clearTimeout(closeTimeout));
 </script>
 
-<WizardModal bind:this={modal} onClose={reject} {steps} bind:currentStep>
+<WizardModal
+	bind:this={modal}
+	disablePointerEvents={currentStep?.name === WizardStepsSend.SENDING}
+	onClose={reject}
+	{steps}
+	bind:currentStep
+>
 	{@const { data } = firstTransaction}
 
 	{#snippet title()}

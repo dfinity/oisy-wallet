@@ -5,6 +5,7 @@ import {
 	SESSION_REQUEST_PERSONAL_SIGN
 } from '$eth/constants/wallet-connect.constants';
 import { signMessage } from '$eth/services/wallet-connect.services';
+import * as walletConnectServices from '$lib/services/wallet-connect.services';
 import { replacePlaceholders } from '$lib/utils/i18n.utils';
 import en from '$tests/mocks/i18n.mock';
 import type { WalletKitTypes } from '@reown/walletkit';
@@ -183,7 +184,50 @@ describe('EthWalletConnectSignModal', () => {
 		});
 
 		expect(vi.mocked(signMessage).mock.calls[0][0]).toMatchObject({
-			unreviewableTypedDataAcknowledged: true
+			acknowledged: true
+		});
+	});
+
+	describe('closing', () => {
+		const personalSignProps = () =>
+			props(mockRequest({ method: SESSION_REQUEST_PERSONAL_SIGN, payload: '0x48656c6c6f' }));
+
+		beforeEach(() => {
+			vi.clearAllMocks();
+
+			vi.spyOn(walletConnectServices, 'reject').mockResolvedValue({ success: true });
+		});
+
+		it('should reject the request when closed on its review step', async () => {
+			const { getByTestId } = render(EthWalletConnectSignModal, { props: personalSignProps() });
+
+			await fireEvent.click(getByTestId('close-modal'));
+
+			expect(walletConnectServices.reject).toHaveBeenCalledOnce();
+		});
+
+		it('should not close while signing', async () => {
+			vi.mocked(signMessage).mockImplementationOnce(({ modalNext }) => {
+				modalNext();
+
+				return new Promise(() => {});
+			});
+
+			const { getByRole, getByTestId, queryByTestId } = render(EthWalletConnectSignModal, {
+				props: personalSignProps()
+			});
+
+			await fireEvent.click(getByRole('button', { name: en.core.text.approve }));
+
+			await waitFor(() => {
+				expect(queryByTestId('close-modal')).not.toBeInTheDocument();
+			});
+
+			expect(getByTestId('backdrop')).toHaveClass('disablePointerEvents');
+
+			await fireEvent.keyDown(window, { key: 'Escape' });
+
+			expect(walletConnectServices.reject).not.toHaveBeenCalled();
 		});
 	});
 });

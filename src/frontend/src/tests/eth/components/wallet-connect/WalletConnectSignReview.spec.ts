@@ -1,10 +1,29 @@
 import { ARBITRUM_MAINNET_NETWORK } from '$env/networks/networks-evm/networks.evm.arbitrum.env';
 import { ETHEREUM_NETWORK } from '$env/networks/networks.eth.env';
+import { USDC_TOKEN } from '$env/tokens/tokens-erc20/tokens.usdc.env';
 import WalletConnectSignReview from '$eth/components/wallet-connect/WalletConnectSignReview.svelte';
-import { SESSION_REQUEST_ETH_SIGN_V4 } from '$eth/constants/wallet-connect.constants';
+import {
+	SESSION_REQUEST_ETH_SIGN,
+	SESSION_REQUEST_ETH_SIGN_V4,
+	SESSION_REQUEST_PERSONAL_SIGN
+} from '$eth/constants/wallet-connect.constants';
+import { loadErc20ScaledUiAmount } from '$eth/services/erc20-scaled-ui-amount.services';
+import { erc20CustomTokensStore } from '$eth/stores/erc20-custom-tokens.store';
+import { erc20DefaultTokensStore } from '$eth/stores/erc20-default-tokens.store';
+import { erc20ScaledUiAmountStore } from '$eth/stores/erc20-scaled-ui-amount.store';
+import type { WalletConnectEthSignTypedDataV4 } from '$eth/types/wallet-connect';
+import { formatToken } from '$lib/utils/format.utils';
 import en from '$tests/mocks/i18n.mock';
+import { mockLiquidiumLinkWalletMessageHex } from '$tests/mocks/liquidium-message.mock';
 import type { WalletKitTypes } from '@reown/walletkit';
 import { fireEvent, render } from '@testing-library/svelte';
+import { getIcapAddress } from 'ethers/address';
+import { hexlify, toUtf8Bytes } from 'ethers/utils';
+
+vi.mock('$eth/services/erc20-scaled-ui-amount.services', async (importOriginal) => ({
+	...(await importOriginal()),
+	loadErc20ScaledUiAmount: vi.fn()
+}));
 
 describe('WalletConnectSignReview', () => {
 	const HOLDER = '0x96329840d29ab4ac4A324cA0B01F64EAE7aA7a6a';
@@ -303,6 +322,38 @@ describe('WalletConnectSignReview', () => {
 
 	const props = { onApprove: vi.fn(), onReject: vi.fn() };
 
+	const personalSignRequest = (message: string): WalletKitTypes.SessionRequest =>
+		({
+			...daiPermitRequest(true),
+			params: {
+				request: { method: SESSION_REQUEST_PERSONAL_SIGN, params: [message, HOLDER] },
+				chainId: `eip155:${ETHEREUM_NETWORK.chainId}`
+			}
+		}) as WalletKitTypes.SessionRequest;
+
+	it('holds approval of a Liquidium account instruction until the user confirms it', async () => {
+		const { getByText, getByRole, getByLabelText } = render(WalletConnectSignReview, {
+			props: { ...props, request: personalSignRequest(mockLiquidiumLinkWalletMessageHex) }
+		});
+
+		expect(getByText(en.wallet_connect.text.liquidium_message)).toBeInTheDocument();
+		expect(getByRole('button', { name: en.core.text.approve })).toBeDisabled();
+
+		await fireEvent.click(getByLabelText(en.wallet_connect.text.liquidium_message_acknowledge));
+
+		expect(getByRole('button', { name: en.core.text.approve })).not.toBeDisabled();
+	});
+
+	it('asks no confirmation for another message', () => {
+		const { queryByText, queryByRole, getByRole } = render(WalletConnectSignReview, {
+			props: { ...props, request: personalSignRequest('0x48656c6c6f') }
+		});
+
+		expect(queryByText(en.wallet_connect.text.liquidium_message)).not.toBeInTheDocument();
+		expect(queryByRole('checkbox')).not.toBeInTheDocument();
+		expect(getByRole('button', { name: en.core.text.approve })).not.toBeDisabled();
+	});
+
 	it('warns and disables approval for a type-invalid permit', () => {
 		const { getByText, getByRole } = render(WalletConnectSignReview, {
 			props: { ...props, request: daiPermitRequest('false') }
@@ -310,6 +361,66 @@ describe('WalletConnectSignReview', () => {
 
 		expect(getByText(en.wallet_connect.text.invalid_typed_data)).toBeInTheDocument();
 		expect(getByRole('button', { name: en.core.text.approve })).toBeDisabled();
+	});
+
+	// `ethers` hashes an address written without `0x`, or in the ICAP form, as the `0x` one, so the
+	// request would sign the permit over the token while the review named none.
+	describe.each([
+		{ form: 'without the 0x prefix', write: (address: string) => address.slice(2) },
+		{ form: 'in the ICAP form', write: getIcapAddress }
+	])('with an address written $form', ({ write }) => {
+		const rewriteTypedData = ({
+			request,
+			rewrite
+		}: {
+			request: WalletKitTypes.SessionRequest;
+			rewrite: (typedData: WalletConnectEthSignTypedDataV4) => void;
+		}): WalletKitTypes.SessionRequest => {
+			const [holder, json] = request.params.request.params;
+			const typedData: WalletConnectEthSignTypedDataV4 = JSON.parse(json);
+			rewrite(typedData);
+
+			return {
+				...request,
+				params: {
+					...request.params,
+					request: { ...request.params.request, params: [holder, JSON.stringify(typedData)] }
+				}
+			};
+		};
+
+		it('warns and disables approval for a Permit2 batch whose token is written so', () => {
+			const request = rewriteTypedData({
+				request: permit2BatchRequest(),
+				rewrite: ({ message }) => {
+					const [, second] = message.details as Record<string, string>[];
+					second.token = write(second.token);
+				}
+			});
+
+			const { getByText, getByRole } = render(WalletConnectSignReview, {
+				props: { ...props, request }
+			});
+
+			expect(getByText(en.wallet_connect.text.invalid_typed_data)).toBeInTheDocument();
+			expect(getByRole('button', { name: en.core.text.approve })).toBeDisabled();
+		});
+
+		it('warns and disables approval for an authorization whose token contract is written so', () => {
+			const request = rewriteTypedData({
+				request: transferWithAuthorizationRequest(),
+				rewrite: ({ domain }) => {
+					domain.verifyingContract = write(`${domain.verifyingContract}`);
+				}
+			});
+
+			const { getByText, getByRole } = render(WalletConnectSignReview, {
+				props: { ...props, request }
+			});
+
+			expect(getByText(en.wallet_connect.text.invalid_typed_data)).toBeInTheDocument();
+			expect(getByRole('button', { name: en.core.text.approve })).toBeDisabled();
+		});
 	});
 
 	it('does not warn and keeps approval enabled for a valid permit', () => {
@@ -473,6 +584,90 @@ describe('WalletConnectSignReview', () => {
 		expect(getByRole('button', { name: en.core.text.approve })).toBeInTheDocument();
 	});
 
+	describe('raw message', () => {
+		const SIGN_IN = 'Sign in to Example\nNonce: 42';
+
+		const messageRequest = ({
+			method = SESSION_REQUEST_PERSONAL_SIGN,
+			params
+		}: {
+			method?: string;
+			params: string[];
+		}): WalletKitTypes.SessionRequest =>
+			({
+				id: 4,
+				topic: 'mock-topic',
+				params: {
+					request: { method, params },
+					chainId: `eip155:${ETHEREUM_NETWORK.chainId}`
+				},
+				verifyContext: {
+					verified: {
+						verifyUrl: 'https://verify.walletconnect.org',
+						validation: 'VALID',
+						origin: 'https://dapp.example',
+						isScam: false
+					}
+				}
+			}) as unknown as WalletKitTypes.SessionRequest;
+
+		// `eth_sign` takes [address, data] while `personal_sign` takes [data, address].
+		it.each([
+			{ method: SESSION_REQUEST_PERSONAL_SIGN, params: [hexlify(toUtf8Bytes(SIGN_IN)), HOLDER] },
+			{ method: SESSION_REQUEST_ETH_SIGN, params: [HOLDER, hexlify(toUtf8Bytes(SIGN_IN))] }
+		])('states a $method message on the screen Approve is on', ({ method, params }) => {
+			const { getByTestId, getByRole, queryByText } = render(WalletConnectSignReview, {
+				props: { ...props, request: messageRequest({ method, params }) }
+			});
+
+			expect(getByTestId('wallet-connect-message').textContent).toBe(SIGN_IN);
+			expect(queryByText(en.wallet_connect.text.invalid_sign_message)).not.toBeInTheDocument();
+			expect(getByRole('button', { name: en.core.text.approve })).not.toBeDisabled();
+		});
+
+		it.each([
+			{ form: 'hex without the 0x prefix', message: hexlify(toUtf8Bytes(SIGN_IN)).slice(2) },
+			{ form: 'plain text', message: SIGN_IN },
+			{ form: 'hex of half a byte', message: '0x123' },
+			{ form: 'hex with the prefix twice', message: `0x${hexlify(toUtf8Bytes(SIGN_IN))}` },
+			{ form: 'a payload that reads as an address', message: SPENDER }
+		])('warns and disables approval for a message sent as $form', ({ message }) => {
+			const { getByText, getByRole } = render(WalletConnectSignReview, {
+				props: { ...props, request: messageRequest({ params: [message, HOLDER] }) }
+			});
+
+			expect(getByText(en.wallet_connect.text.invalid_sign_message)).toBeInTheDocument();
+			expect(getByRole('button', { name: en.core.text.approve })).toBeDisabled();
+		});
+
+		// The dApp chooses the JSON type of every param, so the message param need not be a string.
+		it.each([
+			{ form: 'a number', param: 42 },
+			{ form: 'an array of 0x hex', param: ['0x48656c6c6f'] }
+		])('warns and disables approval for a message param that is $form', ({ param }) => {
+			const { getByText, getByRole, getByTestId } = render(WalletConnectSignReview, {
+				props: {
+					...props,
+					request: messageRequest({ params: [param as unknown as string, HOLDER] })
+				}
+			});
+
+			expect(getByText(en.wallet_connect.text.invalid_sign_message)).toBeInTheDocument();
+			expect(getByRole('button', { name: en.core.text.approve })).toBeDisabled();
+			expect(getByTestId('wallet-connect-message').textContent).toBe('');
+		});
+
+		it('warns and disables approval when the params are not an array', () => {
+			const { getByText, getByRole, getByTestId } = render(WalletConnectSignReview, {
+				props: { ...props, request: messageRequest({ params: {} as unknown as string[] }) }
+			});
+
+			expect(getByText(en.wallet_connect.text.invalid_sign_message)).toBeInTheDocument();
+			expect(getByRole('button', { name: en.core.text.approve })).toBeDisabled();
+			expect(getByTestId('wallet-connect-message').textContent).toBe('');
+		});
+	});
+
 	// Verify states its verdict on every request, so a site flagged after it connected is caught here.
 	it('only offers to reject a request Verify flags as a scam, and says why', () => {
 		const request = daiPermitRequest(true);
@@ -490,5 +685,69 @@ describe('WalletConnectSignReview', () => {
 		expect(getByTestId('wallet-connect-scam-warning')).toBeInTheDocument();
 		expect(queryByRole('button', { name: en.core.text.approve })).not.toBeInTheDocument();
 		expect(getByRole('button', { name: en.core.text.reject })).toBeInTheDocument();
+	});
+
+	describe('a listed token with a scaled UI amount', () => {
+		const fourfold = 4_000_000_000_000_000_000n;
+
+		beforeEach(() => {
+			erc20DefaultTokensStore.reset();
+			erc20CustomTokensStore.resetAll();
+
+			erc20DefaultTokensStore.add(USDC_TOKEN);
+			erc20CustomTokensStore.setAll([{ data: { ...USDC_TOKEN, enabled: true }, certified: false }]);
+
+			erc20ScaledUiAmountStore.reset();
+			vi.mocked(loadErc20ScaledUiAmount).mockReset();
+		});
+
+		afterEach(() => {
+			erc20DefaultTokensStore.reset();
+			erc20CustomTokensStore.resetAll();
+		});
+
+		const renderTransfer = () =>
+			render(WalletConnectSignReview, {
+				props: { ...props, request: transferWithAuthorizationRequest() }
+			});
+
+		it('holds approval while the token is read', () => {
+			vi.mocked(loadErc20ScaledUiAmount).mockReturnValue(new Promise(() => {}));
+
+			const { getByTestId, getByRole } = renderTransfer();
+
+			expect(getByTestId('wallet-connect-scaled-ui-amount-loading')).toBeInTheDocument();
+			expect(getByRole('button', { name: en.core.text.approve })).toBeDisabled();
+		});
+
+		it('states the amount in its scaled terms and allows approval once the token is read', async () => {
+			vi.mocked(loadErc20ScaledUiAmount).mockImplementation(({ token }) => {
+				erc20ScaledUiAmountStore.set({ tokenId: token.id, multiplier: fourfold });
+
+				return Promise.resolve(fourfold);
+			});
+
+			const { findByTestId, getByRole } = renderTransfer();
+
+			await expect(findByTestId('wallet-connect-typed-data-amount')).resolves.toHaveTextContent(
+				`${formatToken({
+					value: 20_000_000_000n,
+					unitName: USDC_TOKEN.decimals,
+					displayDecimals: USDC_TOKEN.decimals
+				})} ${USDC_TOKEN.symbol}`
+			);
+			expect(getByRole('button', { name: en.core.text.approve })).not.toBeDisabled();
+		});
+
+		it('warns and keeps approval disabled when the token cannot be read', async () => {
+			vi.mocked(loadErc20ScaledUiAmount).mockRejectedValue(new Error('no multiplier'));
+
+			const { findByTestId, getByRole } = renderTransfer();
+
+			await expect(
+				findByTestId('wallet-connect-unverifiable-erc20-warning')
+			).resolves.toBeInTheDocument();
+			expect(getByRole('button', { name: en.core.text.approve })).toBeDisabled();
+		});
 	});
 });

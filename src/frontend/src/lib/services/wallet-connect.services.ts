@@ -16,13 +16,18 @@ import {
 import { busy } from '$lib/stores/busy.store';
 import { i18n } from '$lib/stores/i18n.store';
 import { modalStore } from '$lib/stores/modal.store';
-import { toastsError, toastsShow } from '$lib/stores/toasts.store';
+import { toastsError, toastsErrorNoTrace, toastsShow } from '$lib/stores/toasts.store';
 import {
 	walletConnectListenerStore,
 	walletConnectSessionsStore
 } from '$lib/stores/wallet-connect.store';
 import type { ResultSuccess } from '$lib/types/utils';
-import type { OptionWalletConnectListener, WalletConnectListener } from '$lib/types/wallet-connect';
+import type {
+	OptionWalletConnectListener,
+	WalletConnectApproveRequestMessage,
+	WalletConnectListener
+} from '$lib/types/wallet-connect';
+import { isWalletConnectRequestExpired } from '$lib/utils/wallet-connect.utils';
 import { isNullish, nonNullish } from '@dfinity/utils';
 import type { WalletKitTypes } from '@reown/walletkit';
 import type { SessionTypes } from '@walletconnect/types';
@@ -49,7 +54,12 @@ export const execute = async ({
 }): Promise<ResultSuccess> => {
 	const {
 		wallet_connect: {
-			error: { no_connection_opened, request_not_defined, unexpected_processing_request }
+			error: {
+				no_connection_opened,
+				request_not_defined,
+				request_expired,
+				unexpected_processing_request
+			}
 		}
 	} = get(i18n);
 
@@ -63,6 +73,15 @@ export const execute = async ({
 	if (isNullish(request)) {
 		toastsError({
 			msg: { text: request_not_defined }
+		});
+		return { success: false };
+	}
+
+	// Whatever OISY signed or sent for an expired request could not be answered, so the app would
+	// never learn of it and could ask for it again.
+	if (isWalletConnectRequestExpired({ request })) {
+		toastsError({
+			msg: { text: request_expired }
 		});
 		return { success: false };
 	}
@@ -88,6 +107,46 @@ export const execute = async ({
 	}
 
 	return { success: true };
+};
+
+/**
+ * Answers a request whose transaction OISY has already sent. The transaction is out whether or not
+ * the answer reaches the app, which it does not once the request has expired or the connection to
+ * the WalletConnect relay drops. So a failed answer is not a failed send: the app is sent no
+ * rejection, and the user is told the transaction was sent, with its `transaction` line, rather
+ * than invited to send it again, which would sign a new transaction and pay a second time.
+ *
+ * The toast is rendered as HTML, so `transaction` carries only the hash or signature, both of
+ * which are hex or base58. Returns whether the answer reached the app.
+ */
+export const approveSentRequest = async ({
+	listener,
+	id,
+	topic,
+	message,
+	transaction
+}: {
+	listener: WalletConnectListener;
+	id: number;
+	topic: string;
+	message: WalletConnectApproveRequestMessage;
+	transaction: string;
+}): Promise<boolean> => {
+	try {
+		await listener.approveRequest({ id, topic, message });
+
+		return true;
+	} catch (err: unknown) {
+		toastsErrorNoTrace({
+			msg: {
+				text: [get(i18n).wallet_connect.error.sent_not_answered, transaction].join('<br>'),
+				renderAsHtml: true
+			},
+			err
+		});
+
+		return false;
+	}
 };
 
 export const reject = (params: WalletConnectExecuteParams): Promise<ResultSuccess> =>

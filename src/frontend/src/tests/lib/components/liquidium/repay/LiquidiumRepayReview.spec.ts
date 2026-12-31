@@ -39,6 +39,7 @@ describe('LiquidiumRepayReview', () => {
 		amount: 0.5,
 		preview,
 		maxRepay: 100_000_000n,
+		profileHasOtherWallets: false,
 		inflowFee: 50n,
 		feeDisplay,
 		onBack: () => {},
@@ -67,6 +68,40 @@ describe('LiquidiumRepayReview', () => {
 
 		expect(getByTestId(STAKE_REVIEW_FORM_BUTTON)).not.toHaveAttribute('disabled');
 		expect(container).not.toHaveTextContent(en.liquidium.text.repay_exceeds_debt);
+		expect(container).not.toHaveTextContent(en.liquidium.text.repay_profile_with_other_wallets);
+	});
+
+	it('disables Confirm while the wallets of the profile are loading, with the status region already there', () => {
+		const { getByTestId, getByRole, container } = render(LiquidiumRepayReview, {
+			props: { ...baseProps, profileHasOtherWallets: undefined },
+			context: mockContext()
+		});
+
+		expect(getByTestId(STAKE_REVIEW_FORM_BUTTON)).toHaveAttribute('disabled');
+		expect(getByRole('status')).toBeEmptyDOMElement();
+		expect(container).not.toHaveTextContent(en.liquidium.text.repay_profile_wallets_unavailable);
+	});
+
+	it('warns that the profile has other wallets and keeps Confirm enabled', () => {
+		const { getByTestId, getByRole } = render(LiquidiumRepayReview, {
+			props: { ...baseProps, profileHasOtherWallets: true },
+			context: mockContext()
+		});
+
+		expect(getByRole('status')).toHaveTextContent(
+			en.liquidium.text.repay_profile_with_other_wallets
+		);
+		expect(getByTestId(STAKE_REVIEW_FORM_BUTTON)).not.toHaveAttribute('disabled');
+	});
+
+	it('disables Confirm and says the wallets are unavailable when they failed to load', () => {
+		const { getByTestId, container } = render(LiquidiumRepayReview, {
+			props: { ...baseProps, profileHasOtherWallets: undefined, profileWalletsUnavailable: true },
+			context: mockContext()
+		});
+
+		expect(container).toHaveTextContent(en.liquidium.text.repay_profile_wallets_unavailable);
+		expect(getByTestId(STAKE_REVIEW_FORM_BUTTON)).toHaveAttribute('disabled');
 	});
 
 	it('disables Confirm while the cap is loading', () => {

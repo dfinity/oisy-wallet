@@ -1,20 +1,13 @@
 import { ETHEREUM_NETWORK } from '$env/networks/networks.eth.env';
-import { saveErcCustomTokens } from '$eth/services/erc-custom-tokens.services';
-import { saveCustomTokens } from '$lib/services/save-custom-tokens.services';
+import { buildNewErcTokens } from '$eth/services/erc-custom-tokens.services';
 import type { SaveCustomErc1155Variant, SaveCustomErc721Variant } from '$lib/types/custom-token';
 import type { OwnedContract } from '$lib/types/nft';
 import type { TokenStandardCode } from '$lib/types/token';
-import { mockAuthStore } from '$tests/mocks/auth.mock';
 import { mockCustomTokensErc1155, mockCustomTokensErc721 } from '$tests/mocks/custom-tokens.mock';
 import { mockEthAddress } from '$tests/mocks/eth.mock';
-import { mockIdentity } from '$tests/mocks/identity.mock';
-
-vi.mock('$lib/services/save-custom-tokens.services', () => ({
-	saveCustomTokens: vi.fn()
-}));
 
 describe('erc-custom-tokens.services', () => {
-	describe('saveErcCustomTokens', () => {
+	describe('buildNewErcTokens', () => {
 		// We need contract addresses that are not already in our mocked for the saved custom tokens
 		const mockOwnedContractsErc721: OwnedContract[] = [
 			{ address: '0xA245fe89Af4573Bc53f4BeA5Ae4c38db431d9123', isSpam: false, standard: 'erc721' },
@@ -35,8 +28,7 @@ describe('erc-custom-tokens.services', () => {
 		const mockParams = {
 			contracts: mockOwnedContracts,
 			customTokens: mockCustomTokens,
-			network: mockNetwork,
-			identity: mockIdentity
+			network: mockNetwork
 		};
 
 		const expectedErc721Tokens: SaveCustomErc721Variant[] = mockOwnedContractsErc721.map(
@@ -59,100 +51,63 @@ describe('erc-custom-tokens.services', () => {
 
 		const expectedErcTokens = [...expectedErc721Tokens, ...expectedErc1155Tokens];
 
-		beforeEach(() => {
-			vi.clearAllMocks();
-
-			mockAuthStore();
+		it('should return all new ERC tokens for the specified network', () => {
+			expect(buildNewErcTokens(mockParams)).toStrictEqual(expectedErcTokens);
 		});
 
-		it('should save all ERC tokens for the specified network', async () => {
-			await saveErcCustomTokens(mockParams);
-
-			expect(saveCustomTokens).toHaveBeenCalledExactlyOnceWith({
-				tokens: expectedErcTokens,
-				identity: mockIdentity
-			});
+		it('should return no ERC721 tokens if there are none', () => {
+			expect(
+				buildNewErcTokens({ ...mockParams, contracts: mockOwnedContractsErc1155 })
+			).toStrictEqual(expectedErc1155Tokens);
 		});
 
-		it('should not save ERC721 tokens if there are none', async () => {
-			await saveErcCustomTokens({ ...mockParams, contracts: mockOwnedContractsErc1155 });
-
-			expect(saveCustomTokens).toHaveBeenCalledExactlyOnceWith({
-				tokens: expectedErc1155Tokens,
-				identity: mockIdentity
-			});
+		it('should return no ERC1155 tokens if there are none', () => {
+			expect(
+				buildNewErcTokens({ ...mockParams, contracts: mockOwnedContractsErc721 })
+			).toStrictEqual(expectedErc721Tokens);
 		});
 
-		it('should not save ERC1155 tokens if there are none', async () => {
-			await saveErcCustomTokens({ ...mockParams, contracts: mockOwnedContractsErc721 });
-
-			expect(saveCustomTokens).toHaveBeenCalledExactlyOnceWith({
-				tokens: expectedErc721Tokens,
-				identity: mockIdentity
-			});
+		it('should return no tokens if there are no contracts', () => {
+			expect(buildNewErcTokens({ ...mockParams, contracts: [] })).toStrictEqual([]);
 		});
 
-		it('should not save any tokens if there are none', async () => {
-			await saveErcCustomTokens({ ...mockParams, contracts: [] });
-
-			expect(saveCustomTokens).not.toHaveBeenCalled();
-		});
-
-		it('should not save tokens that are already saved', async () => {
+		it('should not return tokens that are already saved', () => {
 			assert('Erc721' in mockCustomTokensErc721[0].token);
 
-			await saveErcCustomTokens({
-				...mockParams,
-				contracts: [
-					...mockOwnedContracts,
-					{
-						address: mockCustomTokensErc721[0].token.Erc721.token_address,
-						isSpam: false,
-						standard: 'erc721'
-					}
-				]
-			});
-
-			expect(saveCustomTokens).toHaveBeenCalledExactlyOnceWith({
-				tokens: expectedErcTokens,
-				identity: mockIdentity
-			});
+			expect(
+				buildNewErcTokens({
+					...mockParams,
+					contracts: [
+						...mockOwnedContracts,
+						{
+							address: mockCustomTokensErc721[0].token.Erc721.token_address,
+							isSpam: false,
+							standard: 'erc721'
+						}
+					]
+				})
+			).toStrictEqual(expectedErcTokens);
 		});
 
-		it('should fail if saving tokens fails', async () => {
-			const mockError = new Error('Failed to save tokens');
-			vi.mocked(saveCustomTokens).mockRejectedValueOnce(mockError);
-
-			await expect(saveErcCustomTokens(mockParams)).rejects.toThrow(mockError);
-
-			expect(saveCustomTokens).toHaveBeenCalledExactlyOnceWith({
-				tokens: expectedErcTokens,
-				identity: mockIdentity
-			});
+		it('should not return non-ERC721 and non-ERC1155 tokens', () => {
+			expect(
+				buildNewErcTokens({
+					...mockParams,
+					contracts: [{ address: mockEthAddress, isSpam: false, standard: 'erc20' }]
+				})
+			).toStrictEqual([]);
 		});
 
-		it('should not process non-ERC721 and non-ERC1155 tokens', async () => {
-			await saveErcCustomTokens({
-				...mockParams,
-				contracts: [{ address: mockEthAddress, isSpam: false, standard: 'erc20' }]
-			});
-
-			expect(saveCustomTokens).not.toHaveBeenCalled();
-		});
-
-		it('should handle mixed-case standards', async () => {
+		it('should handle mixed-case standards', () => {
 			const mixedCaseContracts: OwnedContract[] = [
 				{ ...mockOwnedContracts[0], standard: 'eRc721' as TokenStandardCode },
 				{ ...mockOwnedContracts[1], standard: 'ERC721' as TokenStandardCode },
 				{ ...mockOwnedContracts[2], standard: 'eRC1155' as TokenStandardCode }
 			];
 
-			await saveErcCustomTokens({ ...mockParams, contracts: mixedCaseContracts });
-
-			expect(saveCustomTokens).toHaveBeenCalledExactlyOnceWith({
-				tokens: expectedErcTokens,
-				identity: mockIdentity
-			});
+			expect(buildNewErcTokens({ ...mockParams, contracts: mixedCaseContracts })).toStrictEqual(
+				expectedErcTokens
+			);
 		});
 	});
 });

@@ -1,8 +1,10 @@
+import { isErc721Approval } from '$eth/services/erc721.services';
 import { send as executeSend } from '$eth/services/send.services';
 import type { FeeStoreData } from '$eth/stores/eth-fee.store';
 import type { OptionEthAddress } from '$eth/types/address';
 import type { SendParams } from '$eth/types/send';
 import { toastEthereumTransactionError } from '$eth/utils/eth-error.utils';
+import { decodeErc20AbiDataValue } from '$eth/utils/transactions.utils';
 import type { GetUniswapSwapParams } from '$eth/utils/uniswap.utils';
 import {
 	classifyWalletConnectEthCall,
@@ -12,8 +14,10 @@ import {
 	getSignParamsMessageTypedDataV4Hash,
 	getWalletConnectEthCkDeposit,
 	getWalletConnectEthCkEthDeposit,
+	hasInvalidSignMessage,
 	hasUnreviewableTypedData,
 	isEthSignTypedDataMethod,
+	isLiquidiumAccountMessage,
 	isWalletConnectEthTokenCallWithValue,
 	WalletConnectEthCkEthHelperUnconfirmedError
 } from '$eth/utils/wallet-connect.utils';
@@ -28,6 +32,7 @@ import { PLAUSIBLE_EVENT_CONTEXTS } from '$lib/enums/plausible';
 import { ProgressStepsSend, ProgressStepsSign } from '$lib/enums/progress-steps';
 import { trackEvent } from '$lib/services/analytics.services';
 import {
+	approveSentRequest,
 	execute,
 	type WalletConnectCallBackParams,
 	type WalletConnectExecuteParams
@@ -35,6 +40,7 @@ import {
 import { authStore } from '$lib/stores/auth.store';
 import { i18n } from '$lib/stores/i18n.store';
 import { toastsError } from '$lib/stores/toasts.store';
+import type { NetworkId } from '$lib/types/network';
 import type { ResultSuccess } from '$lib/types/utils';
 import type { OptionWalletConnectListener } from '$lib/types/wallet-connect';
 import { formatToken } from '$lib/utils/format.utils';
@@ -59,8 +65,34 @@ type WalletConnectSignMessageParams = WalletConnectExecuteParams & {
 	listener: OptionWalletConnectListener;
 	modalNext: () => void;
 	progress: (step: ProgressStepsSign) => void;
-	// Whether the user ticked, on the review, that they sign typed data OISY can't describe.
-	unreviewableTypedDataAcknowledged: boolean;
+	// Whether the user ticked the confirmation the review asks for before Approve.
+	acknowledged: boolean;
+};
+
+// The review holds an approval that names one of the user's NFTs, and one whose contract did not
+// answer, rather than state it as an amount. Signing asks the same question of the same contract.
+const isWalletConnectEthNftApproval = async ({
+	networkId,
+	to,
+	data
+}: {
+	networkId: NetworkId;
+	to: string;
+	data: string | undefined;
+}): Promise<boolean> => {
+	if (isNullish(data)) {
+		return true;
+	}
+
+	try {
+		return await isErc721Approval({
+			networkId,
+			address: to,
+			tokenId: decodeErc20AbiDataValue({ data })
+		});
+	} catch (_: unknown) {
+		return true;
+	}
 };
 
 export const send = ({
@@ -260,6 +292,21 @@ export const send = ({
 
 			modalNext();
 
+			// Asked once the review has given way to the progress step, so that the review's Approve and
+			// Reject are gone while the contract answers.
+			if (
+				call.type === 'erc20Approve' &&
+				(await isWalletConnectEthNftApproval({ networkId: sourceNetwork.id, to, data }))
+			) {
+				toastsError({
+					msg: { text: get(i18n).wallet_connect.error.unexplained_request_unconfirmed }
+				});
+
+				await listener.rejectRequest({ topic, id, error: UNEXPECTED_ERROR });
+
+				return { success: false };
+			}
+
 			try {
 				const { hash } = await executeSend({
 					from: address,
@@ -278,7 +325,15 @@ export const send = ({
 					targetNetwork
 				});
 
-				await listener.approveRequest({ id, topic, message: hash });
+				const answered = await approveSentRequest({
+					listener,
+					id,
+					topic,
+					message: hash,
+					transaction: replacePlaceholders(get(i18n).send.error.ethereum_transaction_hash, {
+						$hash: hash
+					})
+				});
 
 				progress?.(lastProgressStep);
 
@@ -289,7 +344,7 @@ export const send = ({
 					}
 				});
 
-				return { success: true };
+				return { success: answered };
 			} catch (err: unknown) {
 				trackEvent({
 					name: TRACK_COUNT_WC_ETH_SEND_ERROR,
@@ -320,7 +375,7 @@ export const send = ({
 export const signMessage = ({
 	modalNext,
 	progress,
-	unreviewableTypedDataAcknowledged,
+	acknowledged,
 	...params
 }: WalletConnectSignMessageParams): Promise<ResultSuccess> =>
 	execute({
@@ -338,14 +393,34 @@ export const signMessage = ({
 				}
 			} = request;
 
+			// The review holds Approve on a message in any other form than `0x` hex; this is the same
+			// condition, asked where the signature is made, so what is signed is what was shown.
+			if (hasInvalidSignMessage({ method, params })) {
+				toastsError({
+					msg: { text: get(i18n).wallet_connect.error.invalid_sign_message }
+				});
+
+				await listener.rejectRequest({ topic, id, error: UNEXPECTED_ERROR });
+
+				return { success: false };
+			}
+
 			// The review holds Approve on typed data OISY can't describe until the user confirms they
 			// understand that; this is the same condition, asked where the signature is made.
-			if (
-				hasUnreviewableTypedData({ method, params, sessionChainId: chainId }) &&
-				!unreviewableTypedDataAcknowledged
-			) {
+			if (hasUnreviewableTypedData({ method, params, sessionChainId: chainId }) && !acknowledged) {
 				toastsError({
 					msg: { text: get(i18n).wallet_connect.error.unexplained_request_unconfirmed }
+				});
+
+				await listener.rejectRequest({ topic, id, error: UNEXPECTED_ERROR });
+
+				return { success: false };
+			}
+
+			// The same for a message that is one of Liquidium's account instructions.
+			if (isLiquidiumAccountMessage({ method, params }) && !acknowledged) {
+				toastsError({
+					msg: { text: get(i18n).wallet_connect.error.liquidium_message_unconfirmed }
 				});
 
 				await listener.rejectRequest({ topic, id, error: UNEXPECTED_ERROR });

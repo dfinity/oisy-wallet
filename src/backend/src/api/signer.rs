@@ -1,8 +1,5 @@
 use candid::Nat;
-use ic_cdk::{
-    api::{is_controller, msg_caller, time},
-    update,
-};
+use ic_cdk::{api::msg_caller, update};
 use shared::types::{
     pow::AllowSigningStatus,
     result_types::{AllowSigningResult, GetAllowedCyclesResult},
@@ -79,7 +76,7 @@ pub async fn get_allowed_cycles() -> GetAllowedCyclesResult {
 /// Two rate limiters are applied in order:
 /// 1. **Guard limiter** – a high-frequency limiter (10 calls/min) checked *before* any
 ///    inter-canister call to cheaply reject bursts that would drain cycles.
-/// 2. **Business limiter** – the stricter per-caller limit (3 calls/hour) for normal usage.
+/// 2. **Business limiter** – the stricter per-caller limit (2 calls/day) for normal usage.
 ///
 /// # Errors
 /// Errors are enumerated by: `AllowSigningError`.
@@ -93,21 +90,34 @@ pub async fn allow_signing(request: Option<AllowSigningRequest>) -> AllowSigning
             .map_err(AllowSigningError::RateLimitedByGuard)?;
 
         let principal = msg_caller();
-        let now_ns = time();
 
-        let (ii_canister_ids, root_key, guard_enabled) = delegation::read_ii_verification_config();
-        delegation::require_ii_delegation(
+        delegation::require_caller_ii_delegation(
             request
                 .as_ref()
                 .and_then(|r| r.ii_delegation_chain.as_ref()),
-            is_controller(&principal),
             principal,
-            &ii_canister_ids,
-            &root_key,
-            now_ns,
-            guard_enabled,
         )
         .map_err(|msg| AllowSigningError::InvalidDelegationChain { msg })?;
+
+        // A read made while waiting for the slot may predate the other call's approval, so the
+        // allowance is read again below once this call holds the slot.
+        let _slot =
+            match signer::wait_for_allow_signing_slot(principal, signer::has_sufficient_allowance)
+                .await
+            {
+                Ok(slot) => slot,
+                Err(signer::AllowSigningWaitEnd::AllowanceSet(current)) => {
+                    return Ok(AllowSigningResponse {
+                        status: AllowSigningStatus::Skipped,
+                        allowed_cycles: current,
+                    });
+                }
+                Err(signer::AllowSigningWaitEnd::StillRunning) => {
+                    return Err(AllowSigningError::Other(
+                        "Another allow_signing call of this caller is still running".to_string(),
+                    ));
+                }
+            };
 
         if let Some(current) = signer::has_sufficient_allowance().await {
             return Ok(AllowSigningResponse {

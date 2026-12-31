@@ -13,7 +13,9 @@ use crate::{
     delegation,
     tips::{icrc2, secrets, service},
     utils::{
-        guards::{called_as_query, caller_is_not_anonymous, caller_is_registered_user},
+        guards::{
+            argument_fits, called_as_query, caller_is_not_anonymous, caller_is_registered_user,
+        },
         rate_limiter::{
             self, SharedPool, TieredRateLimiter, VerifiedCallRefusal, CANCEL_TIP_RATE_LIMITER,
             CLAIM_TIP_RATE_LIMITER, CREATE_TIP_RATE_LIMITER, GET_TIP_ENCRYPTED_VETKEY_RATE_LIMITER,
@@ -47,12 +49,8 @@ pub async fn create_tip(request: CreateTipRequest) -> CreateTipResult {
         SharedPool::Common
     };
     if let Err(refusal) = CREATE_TIP_RATE_LIMITER.with(|limiter| {
-        limiter.check_caller_verified_in(pool, |caller, now_ns| {
-            delegation::require_caller_ii_delegation(
-                request.ii_delegation_chain.as_ref(),
-                caller,
-                now_ns,
-            )
+        limiter.check_caller_verified_in(pool, |caller, _| {
+            delegation::require_caller_ii_delegation(request.ii_delegation_chain.as_ref(), caller)
         })
     }) {
         return CreateTipResult::Err(tip_refusal(refusal));
@@ -75,7 +73,7 @@ pub async fn create_tip(request: CreateTipRequest) -> CreateTipResult {
 /// # Errors
 /// `TipError::NotFound` for anything not currently claimable — unknown,
 /// expired, cancelled and already-claimed are indistinguishable.
-#[query]
+#[query(guard = "argument_fits")]
 #[must_use]
 pub fn get_tip(tip_id: String) -> GetTipResult {
     service::get_tip(tip_id).into()
@@ -206,8 +204,8 @@ pub async fn get_tip_encrypted_vetkey(
     ii_delegation_chain: Option<IIDelegationChain>,
 ) -> TipVetkeyResult {
     if let Err(refusal) = GET_TIP_ENCRYPTED_VETKEY_RATE_LIMITER.with(move |limiter| {
-        limiter.check_caller_verified(move |caller, now_ns| {
-            delegation::require_caller_ii_delegation(ii_delegation_chain.as_ref(), caller, now_ns)
+        limiter.check_caller_verified(move |caller, _| {
+            delegation::require_caller_ii_delegation(ii_delegation_chain.as_ref(), caller)
         })
     }) {
         return TipVetkeyResult::Err(tip_refusal(refusal));

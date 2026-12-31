@@ -19,6 +19,7 @@
 	import { formatToken, shortenWithMiddleEllipsis } from '$lib/utils/format.utils';
 	import SolInstructionsList from '$sol/components/transactions/SolInstructionsList.svelte';
 	import SolAddressActions from '$sol/components/wallet-connect/SolAddressActions.svelte';
+	import SolWalletConnectDurableNonce from '$sol/components/wallet-connect/SolWalletConnectDurableNonce.svelte';
 	import SolWalletConnectSimulationPreview from '$sol/components/wallet-connect/SolWalletConnectSimulationPreview.svelte';
 	import SolWalletConnectTransferParties from '$sol/components/wallet-connect/SolWalletConnectTransferParties.svelte';
 	import SolWalletConnectUnreadPrograms from '$sol/components/wallet-connect/SolWalletConnectUnreadPrograms.svelte';
@@ -120,6 +121,12 @@
 		// to confirm; the confirmation is bound back to the caller, which holds the button on it.
 		unreadPrograms?: SolUnreadProgram[];
 		unreadProgramsAcknowledged?: boolean;
+		// Whether the request asks OISY to sign, without sending it, a message whose lifetime is a
+		// durable nonce: once signed, the application can send it at any time. The review says so and
+		// asks the user to confirm; the confirmation is bound back to the caller, which holds the
+		// button on it.
+		durableNonce?: boolean;
+		durableNonceAcknowledged?: boolean;
 		// WalletConnect's Verify API flags the requesting site as a scam: the review says so and
 		// offers Reject only.
 		flaggedAsScam?: boolean;
@@ -155,6 +162,8 @@
 		unreviewedNotDescribed = false,
 		unreadPrograms = [],
 		unreadProgramsAcknowledged = $bindable(false),
+		durableNonce = false,
+		durableNonceAcknowledged = $bindable(false),
 		flaggedAsScam = false,
 		approveDisabled = false,
 		onApprove,
@@ -163,10 +172,13 @@
 
 	let activeTab = $state('summary');
 
-	// The confirmation the unread programs ask for holds the button, and only the button: the notices
-	// read `approveDisabled` as whether the request can be acted on at all, which it can.
+	// The confirmations the unread programs and a durable nonce ask for hold the button, and only the
+	// button: the notices read `approveDisabled` as whether the request can be acted on at all, which
+	// it can.
 	let approveHeld = $derived(
-		approveDisabled || (unreadPrograms.length > 0 && !unreadProgramsAcknowledged)
+		approveDisabled ||
+			(unreadPrograms.length > 0 && !unreadProgramsAcknowledged) ||
+			(durableNonce && !durableNonceAcknowledged)
 	);
 
 	// What the token accounts cost this message: the rent of the ones it opens, less what the ones
@@ -395,6 +407,12 @@
 			programs={unreadPrograms}
 			bind:acknowledged={unreadProgramsAcknowledged}
 		/>
+	{/if}
+
+	<!-- Asks something of the user too, on the same terms, and is hidden by a refusal for the same
+	     reason. -->
+	{#if !feePaidByOthers && !ambiguous && !closesPayOthers && !approvalWithoutSimulation && !unreviewedNotDescribed && !flaggedAsScam && durableNonce}
+		<SolWalletConnectDurableNonce bind:acknowledged={durableNonceAcknowledged} />
 	{/if}
 
 	{#if feePaidByOthers}

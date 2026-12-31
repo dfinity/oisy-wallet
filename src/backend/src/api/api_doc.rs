@@ -1,12 +1,14 @@
 use ic_cdk::query;
 
+use crate::utils::guards::argument_fits;
+
 const API_DOC: &str = include_str!("api_doc.md");
 
 /// Returns usage guidance for AI agents and other API clients.
 ///
 /// The Candid interface remains the source of truth for method signatures and
 /// exact error variants.
-#[query]
+#[query(guard = "argument_fits")]
 #[must_use]
 pub fn get_api_doc() -> &'static str {
     API_DOC

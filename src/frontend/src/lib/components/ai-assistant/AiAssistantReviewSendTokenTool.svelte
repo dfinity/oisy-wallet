@@ -8,6 +8,7 @@
 	import { ethTransactionsStore } from '$eth/stores/eth-transactions.store';
 	import { enabledEvmTokens } from '$evm/derived/tokens.derived';
 	import { icTransactionsStore } from '$icp/stores/ic-transactions.store';
+	import { icrcLedgerIndexStore } from '$icp/stores/icrc-ledger-index.store';
 	import { ckEthMinterInfoStore } from '$icp-eth/stores/cketh.store';
 	import AiAssistantReviewSendBtcToken from '$lib/components/ai-assistant/AiAssistantReviewSendBtcToken.svelte';
 	import AiAssistantReviewSendEthToken from '$lib/components/ai-assistant/AiAssistantReviewSendEthToken.svelte';
@@ -101,7 +102,8 @@
 						transactions: $icTransactionsStore,
 						tokens: $tokens,
 						token: $sendToken,
-						identity: $authIdentity
+						identity: $authIdentity,
+						ledgerIndexes: $icrcLedgerIndexStore
 					})
 				: isNetworkIdBitcoin($sendTokenNetworkId)
 					? $btcKnownDestinations

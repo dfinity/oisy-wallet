@@ -28,6 +28,7 @@
 		loadUnlistedErc20TokenData,
 		type UnlistedErc20TokenData
 	} from '$eth/services/erc20-unlisted.services';
+	import { isErc721Approval } from '$eth/services/erc721.services';
 	import { erc20ScaledUiAmountStore } from '$eth/stores/erc20-scaled-ui-amount.store';
 	import { ETH_FEE_CONTEXT_KEY, type EthFeeContext } from '$eth/stores/eth-fee.store';
 	import type { EthereumNetwork } from '$eth/types/network';
@@ -365,6 +366,55 @@
 
 	let unlistedTokenLoading = $derived(unlistedTokenRead?.status === 'loading');
 
+	// An approval on a contract that is also an NFT collection can name one of its NFTs, which it then
+	// hands over whole, rather than an amount. The contract is asked first, listed or not, and only an
+	// answer that rules this out lets the approval be stated as an amount.
+	let approvedTokenId = $derived(erc20Approve ? decodedErc20Data?.value : undefined);
+
+	type NftApprovalRead =
+		{ status: 'loading' } | { status: 'loaded'; nft: boolean } | { status: 'failed' };
+
+	let nftApprovalRead = $state<NftApprovalRead | undefined>();
+
+	$effect(() => {
+		if (isNullish(approvedTokenId)) {
+			nftApprovalRead = undefined;
+			return;
+		}
+
+		// A read that a newer one replaced must not overwrite it when it answers late.
+		let current = true;
+
+		nftApprovalRead = { status: 'loading' };
+
+		isErc721Approval({
+			networkId: sourceNetworkProp.id,
+			address: destination,
+			tokenId: approvedTokenId
+		})
+			.then((nft) => {
+				if (current) {
+					nftApprovalRead = { status: 'loaded', nft };
+				}
+			})
+			.catch(() => {
+				if (current) {
+					nftApprovalRead = { status: 'failed' };
+				}
+			});
+
+		return () => {
+			current = false;
+		};
+	});
+
+	let nftApprovalLoading = $derived(nftApprovalRead?.status === 'loading');
+
+	let nftApproval = $derived(
+		nftApprovalRead?.status === 'failed' ||
+			(nftApprovalRead?.status === 'loaded' && nftApprovalRead.nft)
+	);
+
 	let unlistedTokenData = $derived(
 		unlistedTokenRead?.status === 'loaded' ? unlistedTokenRead.data : undefined
 	);
@@ -439,13 +489,15 @@
 		return read;
 	};
 
-	$effect(() => {
-		// Not read yet, or a multiplier read longer ago than a balance load would read it again.
-		const unread = statedErc20Tokens.filter(({ id }) => {
-			const held = $erc20ScaledUiAmountStore[id];
+	// Not read yet, or a multiplier read longer ago than a balance load would read it again.
+	const needsScaledUiAmountRead = ({ id }: (typeof statedErc20Tokens)[number]): boolean => {
+		const held = $erc20ScaledUiAmountStore[id];
 
-			return held === undefined || (held !== null && !isErc20ScaledUiAmountFresh({ tokenId: id }));
-		});
+		return held === undefined || (held !== null && !isErc20ScaledUiAmountFresh({ tokenId: id }));
+	};
+
+	$effect(() => {
+		const unread = statedErc20Tokens.filter(needsScaledUiAmountRead);
 
 		// Every read the store takes notifies it, also one finding the same multiplier: a read that
 		// succeeds, this review's own or a balance load's, ends here.
@@ -459,11 +511,19 @@
 
 		let current = true;
 
-		Promise.all(unread.map(readScaledUiAmount)).catch(() => {
-			if (current) {
-				scaledUiAmountsFailed = true;
-			}
-		});
+		Promise.all(unread.map(readScaledUiAmount))
+			.then(() => {
+				// A read slower than the refresh interval stores a multiplier already too old: its store
+				// update reran this effect while it was pending, so no later run checks it again.
+				if (current && unread.some(needsScaledUiAmountRead)) {
+					scaledUiAmountsFailed = true;
+				}
+			})
+			.catch(() => {
+				if (current) {
+					scaledUiAmountsFailed = true;
+				}
+			});
 
 		return () => {
 			current = false;
@@ -506,7 +566,9 @@
 	// the user would actually approve. This covers approve as well as transfer, since an
 	// undecodable approve would otherwise render as a zero-amount interaction and stay approvable.
 	let unverifiableErc20 = $derived(
-		(erc20 && (isNullish(decodedErc20Data) || isNullish(token))) || scaledUiAmountsFailed
+		(erc20 && (isNullish(decodedErc20Data) || isNullish(token))) ||
+			scaledUiAmountsFailed ||
+			nftApproval
 	);
 
 	// The summary of a token call states the token amount, so native value sent along with it would
@@ -623,7 +685,7 @@
 		<MessageBox level="error" testId="wallet-connect-token-call-with-value">
 			{tokenCallValue}
 		</MessageBox>
-	{:else if unverifiableErc20 && !unlistedTokenLoading}
+	{:else if unverifiableErc20 && !unlistedTokenLoading && !nftApprovalLoading}
 		<MessageBox level="warning" testId="wallet-connect-unverifiable-erc20-warning">
 			{$i18n.wallet_connect.text.unverifiable_erc20_request}
 		</MessageBox>
@@ -700,6 +762,11 @@
 	>
 		{#if activeTab === 'summary' && unlistedTokenLoading}
 			<div class="mb-4" data-tid="wallet-connect-unlisted-erc20-loading" role="status">
+				<LoaderSpinner inline size="small" />
+				<span class="sr-only">{$i18n.init.info.hold_loading}</span>
+			</div>
+		{:else if activeTab === 'summary' && nftApprovalLoading}
+			<div class="mb-4" data-tid="wallet-connect-nft-approval-loading" role="status">
 				<LoaderSpinner inline size="small" />
 				<span class="sr-only">{$i18n.init.info.hold_loading}</span>
 			</div>
@@ -834,6 +901,7 @@
 				ckEthHelperUnconfirmed ||
 				ckDepositRefused ||
 				liquidiumPoolLoading ||
+				nftApprovalLoading ||
 				scaledUiAmountsUnread}
 			{onApprove}
 			{onReject}

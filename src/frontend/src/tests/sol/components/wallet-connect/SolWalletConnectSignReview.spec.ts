@@ -240,6 +240,71 @@ describe('SolWalletConnectSignReview', () => {
 		});
 	});
 
+	describe('a message with a durable nonce', () => {
+		const approve = (queries: { getByRole: (role: string, options: object) => HTMLElement }) =>
+			queries.getByRole('button', { name: en.core.text.approve });
+
+		it('should say the app can send it at any time', () => {
+			const { getByTestId } = render(SolWalletConnectSignReview, {
+				props: { ...props, decoded: true, durableNonce: true }
+			});
+
+			expect(getByTestId('durable-nonce')).toHaveTextContent(en.wallet_connect.text.durable_nonce);
+		});
+
+		it('should hold Approve until the user confirms it', async () => {
+			const queries = render(SolWalletConnectSignReview, {
+				props: { ...props, decoded: true, durableNonce: true }
+			});
+
+			expect(approve(queries)).toBeDisabled();
+
+			await fireEvent.click(queries.getByText(en.wallet_connect.text.durable_nonce_acknowledge));
+
+			expect(approve(queries)).toBeEnabled();
+		});
+
+		it('should ask nothing about a message with a recent blockhash', () => {
+			const queries = render(SolWalletConnectSignReview, {
+				props: { ...props, decoded: true }
+			});
+
+			expect(queries.queryByTestId('durable-nonce')).not.toBeInTheDocument();
+			expect(approve(queries)).toBeEnabled();
+		});
+
+		// There is nothing to confirm on a request OISY will not sign.
+		it('should ask nothing about a request it will not sign', () => {
+			const { queryByTestId } = render(SolWalletConnectSignReview, {
+				props: { ...props, decoded: true, ambiguous: true, durableNonce: true }
+			});
+
+			expect(queryByTestId('durable-nonce')).not.toBeInTheDocument();
+		});
+
+		it('should ask nothing about an allowance no simulated run states', () => {
+			const { queryByTestId } = render(SolWalletConnectSignReview, {
+				props: {
+					...props,
+					decoded: true,
+					isApproval: true,
+					approvalWithoutSimulation: true,
+					durableNonce: true
+				}
+			});
+
+			expect(queryByTestId('durable-nonce')).not.toBeInTheDocument();
+		});
+
+		it('should ask nothing about a request Verify flags as a scam', () => {
+			const { queryByTestId } = render(SolWalletConnectSignReview, {
+				props: { ...props, decoded: true, flaggedAsScam: true, durableNonce: true }
+			});
+
+			expect(queryByTestId('durable-nonce')).not.toBeInTheDocument();
+		});
+	});
+
 	describe('programs the run calls that OISY cannot read', () => {
 		const unreadPrograms = [{ address: STAKE_PROGRAM_ADDRESS }];
 

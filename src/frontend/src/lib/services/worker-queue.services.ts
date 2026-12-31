@@ -14,6 +14,10 @@ export class WorkerQueue {
 		this.#flush();
 	};
 
+	clear = () => {
+		this.#pending = [];
+	};
+
 	#flush() {
 		while (this.#inflight < this.#maxInflight && this.#pending.length) {
 			const next = this.#pending.shift();

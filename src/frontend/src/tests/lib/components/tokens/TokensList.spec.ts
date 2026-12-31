@@ -1,8 +1,9 @@
 import { goto } from '$app/navigation';
+import { btcUnverifiedBalancesStore } from '$btc/stores/btc-unverified-balances.store';
 import TokensList from '$lib/components/tokens/TokensList.svelte';
 import { ZERO } from '$lib/constants/app.constants';
 import { AppPath } from '$lib/constants/routes.constants';
-import { TOKEN_CARD } from '$lib/constants/test-ids.constants';
+import { BTC_UNVERIFIED_BALANCE_INFO, TOKEN_CARD } from '$lib/constants/test-ids.constants';
 import * as earningDerived from '$lib/derived/earning.derived';
 import { TokenCategoryTagValue, TokenTagType } from '$lib/enums/token-tag';
 import { hideTokenCategoryFilterStore, tokenCategoryFilterStore } from '$lib/stores/settings.store';
@@ -263,6 +264,44 @@ describe('TokensList', () => {
 			expect(goto).toHaveBeenCalledExactlyOnceWith(AppPath.Earn);
 
 			vi.mocked(goto).mockClear();
+
+			await fireEvent.click(getByTestId(rowTestId));
+
+			expect(goto).toHaveBeenCalledExactlyOnceWith(transactionsUrl({ token }));
+		});
+	});
+
+	describe('unverified balance on a token', () => {
+		const token = mockValidIcrcToken;
+		const rowTestId = `${TOKEN_CARD}-${token.symbol}-${token.network.id.description}`;
+
+		afterEach(() => {
+			btcUnverifiedBalancesStore.reset(token.id);
+		});
+
+		it('shows no info button while the balance is verified', async () => {
+			mockStores.setSortedTokens([{ token }]);
+
+			const { findByTestId, queryByTestId } = render(TokensList);
+
+			await findByTestId(rowTestId);
+
+			expect(queryByTestId(BTC_UNVERIFIED_BALANCE_INFO)).not.toBeInTheDocument();
+		});
+
+		it('opens the info from the button and the token from the rest of the row', async () => {
+			btcUnverifiedBalancesStore.set({ tokenId: token.id, unverified: true });
+
+			mockStores.setSortedTokens([{ token }]);
+
+			const { findByTestId, getByTestId } = render(TokensList);
+
+			const info = await findByTestId(BTC_UNVERIFIED_BALANCE_INFO);
+
+			await fireEvent.click(info);
+
+			expect(info).toHaveAttribute('aria-expanded', 'true');
+			expect(goto).not.toHaveBeenCalled();
 
 			await fireEvent.click(getByTestId(rowTestId));
 

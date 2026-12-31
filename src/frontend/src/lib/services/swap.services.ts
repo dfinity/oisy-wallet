@@ -10,6 +10,7 @@ import type {
 } from '$declarations/backend/backend.did';
 import type { SwapAmountsReply } from '$declarations/kong_backend/kong_backend.did';
 import { VELORA_AUGUSTUS_ADDRESSES, VELORA_DELTA_ADDRESSES } from '$env/rest/velora.env';
+import { PERMIT_DEADLINE_SECONDS } from '$eth/constants/eip2612.constants';
 import {
 	VELORA_DELTA_EIP712_DOMAIN,
 	VELORA_DELTA_ORDER_TYPES
@@ -63,7 +64,6 @@ import {
 	VELORA_GAS_LIMIT_BUFFER_PERCENT
 } from '$lib/constants/swap.constants';
 import { exchanges } from '$lib/derived/exchange.derived';
-import { fungibleTokens } from '$lib/derived/tokens.derived';
 import {
 	PLAUSIBLE_EVENTS,
 	PLAUSIBLE_EVENT_CONTEXTS,
@@ -183,7 +183,6 @@ import {
 	assertVeloraDeltaOrder,
 	assertVeloraDeltaRoute,
 	assertVeloraMarketTransaction,
-	veloraBridgeableTokenAddresses,
 	veloraMinimumAmount,
 	veloraRejectedError
 } from '$lib/utils/velora-swap.utils';
@@ -2107,24 +2106,18 @@ export const fetchVeloraDeltaSwap = async ({
 		throw veloraRejectedError('no Delta contract is pinned for the network');
 	}
 
-	const destinationChainId = destinationToken.network.chainId;
-
 	assertVeloraDeltaRoute({
 		route: swapDetails.route,
 		sourceTokenAddress: sourceToken.address,
 		sourceChainId: sourceNetwork.chainId,
 		destinationTokenAddress: geSwapEthTokenAddress(destinationToken),
-		destinationChainId,
-		bridgeableTokenAddresses: veloraBridgeableTokenAddresses({
-			tokens: get(fungibleTokens),
-			sourceNetworkId: sourceNetwork.id,
-			destinationToken
-		}),
+		destinationChainId: destinationToken.network.chainId,
 		amount: parsedSwapAmount
 	});
 
 	let builtOrder;
 	let permit = '0x';
+	let deadline: number;
 
 	const slippageBasisPoints = slippagePercentToBasisPoints(slippageValue);
 
@@ -2141,7 +2134,7 @@ export const fetchVeloraDeltaSwap = async ({
 	if (isGasless) {
 		progress(ProgressStepsSwap.APPROVE);
 
-		const { deadline, encodedPermit } = await createPermit({
+		const { deadline: permitDeadline, encodedPermit } = await createPermit({
 			token: sourceToken,
 			userAddress,
 			spender: deltaContract,
@@ -2150,6 +2143,7 @@ export const fetchVeloraDeltaSwap = async ({
 		});
 
 		permit = encodedPermit;
+		deadline = permitDeadline;
 
 		progress(ProgressStepsSwap.SWAP);
 
@@ -2180,7 +2174,14 @@ export const fetchVeloraDeltaSwap = async ({
 
 		progress(ProgressStepsSwap.SWAP);
 
-		builtOrder = await sdk.delta.buildDeltaOrder(deltaOrderBaseParams);
+		// Left unset, the server would choose how long the signed order stays fillable; it gets the
+		// lifetime a permit has, counted from now, after the approval.
+		deadline = Math.floor(Date.now() / 1000) + PERMIT_DEADLINE_SECONDS;
+
+		builtOrder = await sdk.delta.buildDeltaOrder({
+			...deltaOrderBaseParams,
+			deadline
+		});
 	}
 
 	// The server derives the signed on-chain minimum (`destAmount`) from the route and the
@@ -2204,8 +2205,7 @@ export const fetchVeloraDeltaSwap = async ({
 		wallet: userAddress,
 		amount: parsedSwapAmount,
 		permit,
-		feePercent: swapDetails.partner.feePercent,
-		destinationChainId
+		deadline
 	});
 
 	// Hashed with OISY's own domain and types: the API's would let it choose what is signed.
@@ -2318,6 +2318,42 @@ export const fetchVeloraMarketSwap = async ({
 		throw veloraRejectedError('no Augustus is pinned for the network');
 	}
 
+	const srcToken = geSwapEthTokenAddress(sourceToken);
+	const destToken = geSwapEthTokenAddress(destinationToken);
+	const slippageBasisPoints = slippagePercentToBasisPoints(slippageValue);
+
+	// Built and checked before the approval, so that an answer that fails or is refused leaves no
+	// allowance behind. Velora cannot check the allowance or run the transaction yet; the gas
+	// estimate below runs it once the allowance is in place.
+	const txParams = await sdk.swap.buildTx(
+		{
+			srcToken,
+			destToken,
+			srcAmount: swapDetails.srcAmount,
+			slippage: slippageBasisPoints,
+			priceRoute: swapDetails,
+			userAddress,
+			partner: OISY_URL_HOSTNAME
+		},
+		{ ignoreChecks: true }
+	);
+
+	assertVeloraMarketTransaction({
+		transaction: txParams,
+		augustusAddress,
+		sourceChainId: sourceNetwork.chainId,
+		srcToken,
+		destToken,
+		amount: parsedSwapAmount,
+		isNativeSource: isDefaultEthereumToken(sourceToken),
+		minimum: veloraMinimumAmount({
+			amount: BigInt(swapDetails.destAmount),
+			slippageBasisPoints
+		}),
+		quotedAmount: BigInt(swapDetails.destAmount),
+		wallet: userAddress
+	});
+
 	if (isNotDefaultEthereumToken(sourceToken)) {
 		await approveToken({
 			token: sourceToken,
@@ -2344,37 +2380,6 @@ export const fetchVeloraMarketSwap = async ({
 	}
 
 	progress(ProgressStepsSwap.SWAP);
-
-	const srcToken = geSwapEthTokenAddress(sourceToken);
-	const destToken = geSwapEthTokenAddress(destinationToken);
-	const slippageBasisPoints = slippagePercentToBasisPoints(slippageValue);
-
-	const txParams = await sdk.swap.buildTx({
-		srcToken,
-		destToken,
-		srcAmount: swapDetails.srcAmount,
-		slippage: slippageBasisPoints,
-		priceRoute: swapDetails,
-		userAddress,
-		partner: OISY_URL_HOSTNAME
-	});
-
-	assertVeloraMarketTransaction({
-		transaction: txParams,
-		augustusAddress,
-		sourceChainId: sourceNetwork.chainId,
-		srcToken,
-		destToken,
-		amount: parsedSwapAmount,
-		isNativeSource: isDefaultEthereumToken(sourceToken),
-		minimum: veloraMinimumAmount({
-			amount: BigInt(swapDetails.destAmount),
-			slippageBasisPoints
-		}),
-		quotedAmount: BigInt(swapDetails.destAmount),
-		feePercent: swapDetails.partnerFee,
-		wallet: userAddress
-	});
 
 	// Velora's gas limit is unsigned, and a failing estimate is a transaction that would revert.
 	let estimatedGas: bigint;

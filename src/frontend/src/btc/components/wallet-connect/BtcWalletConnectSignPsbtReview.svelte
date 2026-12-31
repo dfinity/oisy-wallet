@@ -1,13 +1,18 @@
 <script lang="ts">
 	import { isNullish, nonNullish } from '@dfinity/utils';
-	import type { WalletConnectBtcDecodedPsbt } from '$btc/types/wallet-connect';
+	import type {
+		WalletConnectBtcDecodedPsbt,
+		WalletConnectBtcDecodedPsbtOutput
+	} from '$btc/types/wallet-connect';
 	import { BTC_DECIMALS } from '$env/tokens/tokens.btc.env';
+	import SendDataApplication from '$lib/components/send/SendDataApplication.svelte';
 	import ContentWithToolbar from '$lib/components/ui/ContentWithToolbar.svelte';
 	import LoaderSpinner from '$lib/components/ui/LoaderSpinner.svelte';
 	import WalletConnectActions from '$lib/components/wallet-connect/WalletConnectActions.svelte';
 	import WalletConnectScamWarning from '$lib/components/wallet-connect/WalletConnectScamWarning.svelte';
 	import { i18n } from '$lib/stores/i18n.store';
 	import { formatToken } from '$lib/utils/format.utils';
+	import { replacePlaceholders } from '$lib/utils/i18n.utils';
 
 	interface Props {
 		application: string;
@@ -36,6 +41,16 @@
 
 	const formatBtc = (value: bigint): string =>
 		`${formatToken({ value, unitName: BTC_DECIMALS, displayDecimals: BTC_DECIMALS })} ${$i18n.wallet_connect.text.btc_symbol}`;
+
+	const outputRecipient = ({ address, data }: WalletConnectBtcDecodedPsbtOutput): string => {
+		if (isNullish(data)) {
+			return address ?? $i18n.wallet_connect.text.psbt_unknown_address;
+		}
+
+		return 'text' in data
+			? replacePlaceholders($i18n.wallet_connect.text.psbt_output_data, { $data: data.text })
+			: replacePlaceholders($i18n.wallet_connect.text.psbt_output_data_hex, { $data: data.hex });
+	};
 </script>
 
 <ContentWithToolbar>
@@ -43,8 +58,7 @@
 		<WalletConnectScamWarning />
 	{/if}
 
-	<p class="mb-0.5 font-bold">{$i18n.wallet_connect.text.application}</p>
-	<p class="mb-4 font-normal">{application}</p>
+	<SendDataApplication {application} />
 
 	<p class="mb-0.5 font-bold">{$i18n.wallet_connect.text.signing_address}</p>
 	<p class="mb-4 font-normal"><output class="break-all">{source}</output></p>
@@ -66,6 +80,10 @@
 		<p class="mb-4 font-normal text-error-primary">
 			{$i18n.wallet_connect.error.btc_psbt_input_unverified}
 		</p>
+	{:else if decoded.undescribed}
+		<p class="mb-4 font-normal text-error-primary">
+			{$i18n.wallet_connect.error.btc_psbt_output_undescribed}
+		</p>
 	{:else}
 		<p class="mb-0.5 font-bold">{$i18n.wallet_connect.text.psbt_inputs}</p>
 		<ul class="mb-4 list-none p-0">
@@ -86,7 +104,21 @@
 		<ul class="mb-4 list-none p-0">
 			{#each decoded.outputs as output, index (index)}
 				<li class="mb-1 break-all">
-					<output>{output.address ?? $i18n.wallet_connect.text.psbt_unknown_address}</output>
+					{#if nonNullish(output.data)}
+						<!-- The app writes an OP_RETURN output's data, at any length. It is shown in full and
+						     with its spacing, in a read-only text area three lines high that scrolls on its own
+						     and takes keyboard focus in every browser, so the outputs, total and fee below it
+						     stay in view. -->
+						<textarea
+							class="block w-full resize-none overflow-y-auto rounded-lg border border-tertiary bg-transparent px-2 py-1 font-normal break-all"
+							aria-label={$i18n.wallet_connect.text.tab_raw_data}
+							data-tid="btc-wallet-connect-psbt-output-data"
+							readonly
+							rows={3}
+							value={outputRecipient(output)}></textarea>
+					{:else}
+						<output>{outputRecipient(output)}</output>
+					{/if}
 					— {formatBtc(output.value)}
 				</li>
 			{/each}
@@ -124,6 +156,7 @@
 				nonNullish(decoded) &&
 				!decoded.ambiguous &&
 				!decoded.unverified &&
+				!decoded.undescribed &&
 				!decoded.broadcast}
 			{onApprove}
 			{onReject}

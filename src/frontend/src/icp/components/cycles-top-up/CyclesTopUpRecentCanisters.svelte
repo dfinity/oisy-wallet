@@ -14,9 +14,7 @@
 
 	let { token, onSelect }: Props = $props();
 
-	let canisters = $derived(
-		getRecentlyToppedUpCanisters(($icTransactionsStore?.[token.id] ?? []).map(({ data }) => data))
-	);
+	let canisters = $derived(getRecentlyToppedUpCanisters($icTransactionsStore?.[token.id] ?? []));
 </script>
 
 {#if canisters.length > 0}

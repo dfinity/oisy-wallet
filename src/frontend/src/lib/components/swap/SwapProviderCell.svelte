@@ -5,6 +5,7 @@
 	import { readable } from 'svelte/store';
 	import IconChevronRight from '$lib/components/icons/lucide/IconChevronRight.svelte';
 	import SwapProviderAnimation from '$lib/components/swap/SwapProviderAnimation.svelte';
+	import SwapRiftSlippageWarning from '$lib/components/swap/SwapRiftSlippageWarning.svelte';
 	import Hr from '$lib/components/ui/Hr.svelte';
 	import { SWAP_PROVIDER_CELL, SWAP_PROVIDER_STATUS } from '$lib/constants/test-ids.constants';
 	import {
@@ -312,6 +313,8 @@
 					<IconChevronRight size="20" />
 				</span>
 			</button>
+			<!-- Belongs to the selected provider, so it sits with the cell, above the separator. -->
+			<SwapRiftSlippageWarning />
 			<!-- The form's one separator, between the cell and the fee row: the cell sits with the
 			amounts it prices, the fees below it. It leaves with the cell, so a form with no offer
 			has none. -->

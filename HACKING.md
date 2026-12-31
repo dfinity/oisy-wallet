@@ -162,6 +162,28 @@ dfx-orbit verify $BACKEND_REQUEST_ID --and-approve \
   --arg-file out/backend.args.did
 ```
 
+### Production release check
+
+After the station has executed the frontend requests, check that each frontend canister serves exactly the files of the build you reviewed. The check reads every file and encoding with certified calls and fails if a file differs from the build, is missing, or is not part of the build. If a later build replaced the build folder, build it again with the same Docker script first.
+
+#### Frontend
+
+```bash
+npm run assets:check -- --canister frontend --files target/frontend
+```
+
+#### Signer frontend
+
+```bash
+npm run assets:check -- --canister signer_frontend --files target/signer_frontend
+```
+
+#### Legacy signer frontend
+
+```bash
+npm run assets:check -- --canister legacy_signer_frontend --files target/legacy_signer_frontend
+```
+
 ### Signer Domains
 
 The OISY signer is deployed to dedicated production subdomains (`signer.oisy.com`, `legacy-signer.oisy.com`) with their own canisters and versioning. Production IC deploys for those asset canisters use the **same Orbit-controlled process** as the main wallet `frontend` -- each has its own Docker build script and `dfx-orbit` request (see [IC](#ic) above). For architecture, build targets, identity derivation, and the migration plan, see [SIGNER_DOMAINS.md](SIGNER_DOMAINS.md).

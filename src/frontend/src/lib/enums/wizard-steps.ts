@@ -130,11 +130,6 @@ export enum WizardStepsLiquidiumRepay {
 	TOKENS_LIST = 'Tokens List'
 }
 
-export enum WizardStepsClaimStakingReward {
-	REVIEW = 'Review',
-	CLAIMING = 'Claiming'
-}
-
 export enum WizardStepsTradingDeposit {
 	DEPOSIT = 'Deposit',
 	TOKENS_LIST = 'Tokens List',
@@ -175,6 +170,11 @@ export enum WizardStepsCyclesMint {
 	MINT = 'Mint',
 	REVIEW = 'Review',
 	MINTING = 'Minting'
+}
+
+export enum WizardStepsUsageCredits {
+	SET = 'Set spending limit',
+	REVIEW = 'Spending limit review'
 }
 
 export enum WizardStepsCyclesTopUp {

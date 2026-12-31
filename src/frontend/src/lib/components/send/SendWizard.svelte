@@ -14,6 +14,7 @@
 	import { SEND_CONTEXT_KEY, type SendContext } from '$lib/stores/send.store';
 	import type { ContactUi } from '$lib/types/contact';
 	import type { Nft } from '$lib/types/nft';
+	import type { OptionAmount } from '$lib/types/send';
 	import type { WizardStep } from '$lib/types/wizard';
 	import {
 		isNetworkIdEthereum,
@@ -29,7 +30,7 @@
 
 	interface Props {
 		destination: string;
-		amount?: number;
+		amount?: OptionAmount;
 		sendProgressStep: string;
 		currentStep?: WizardStep;
 		selectedContact?: ContactUi;

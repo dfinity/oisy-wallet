@@ -58,6 +58,7 @@ describe('LiquidiumRepayIcrcWizard', () => {
 		amount: 1,
 		repayProgressStep: ProgressStepsLiquidiumRepay.INITIALIZATION,
 		maxRepay: 100_000_000n,
+		profileHasOtherWallets: false,
 		inflowFee: 50n,
 		onClose: () => {},
 		onNext: () => {},
@@ -180,6 +181,29 @@ describe('LiquidiumRepayIcrcWizard', () => {
 				expect.objectContaining({ chain: 'ICP', asset: 'ICP', poolId: 'pool-icp', inflowFee: 50n })
 			);
 		});
+	});
+
+	it('repays a profile with other wallets once its review warned of them', async () => {
+		const executeSpy = vi
+			.spyOn(liquidiumRepayServices, 'executeLiquidiumRepay')
+			.mockResolvedValue(undefined);
+
+		const { getByTestId } = render(LiquidiumRepayIcrcWizard, {
+			props: {
+				...baseProps,
+				profileHasOtherWallets: true,
+				currentStep: step(WizardStepsLiquidiumRepay.REVIEW)
+			},
+			context: context()
+		});
+
+		await fireEvent.click(getByTestId(STAKE_REVIEW_FORM_BUTTON));
+
+		await waitFor(() =>
+			expect(executeSpy).toHaveBeenCalledExactlyOnceWith(
+				expect.objectContaining({ otherWalletsAccepted: true })
+			)
+		);
 	});
 
 	describe('when the repay cannot be recorded', () => {

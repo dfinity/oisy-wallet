@@ -6,6 +6,8 @@ import { InfuraErc165Provider } from '$eth/providers/infura-erc165.providers';
 import { fetchMetadataFromUri } from '$eth/services/erc.services';
 import type { Erc721ContractAddress, Erc721Metadata } from '$eth/types/erc721';
 import type { EthereumChainId } from '$eth/types/network';
+import { isEthCallRefusedByContract } from '$eth/utils/eth.utils';
+import { ZERO_ETH_ADDRESS } from '$lib/constants/app.constants';
 import { i18n } from '$lib/stores/i18n.store';
 import type { NetworkId } from '$lib/types/network';
 import type { NftId, NftMetadata } from '$lib/types/nft';
@@ -68,6 +70,28 @@ const updateCachedNftMetadata = ({
 export class InfuraErc721Provider extends InfuraErc165Provider {
 	isInterfaceErc721 = (contract: Erc721ContractAddress): Promise<boolean> =>
 		this.isSupportedInterface({ contract, interfaceId: Erc165Identifier.ERC721 });
+
+	// Whether the contract names an owner for the token ID. A contract that refuses the call, or
+	// answers with no address or the zero address, names none. Any other failure rejects, a node's
+	// own included: a token ID must never count as unowned for an answer that did not arrive.
+	hasOwner = async ({
+		address,
+		tokenId
+	}: Pick<Erc721ContractAddress, 'address'> & { tokenId: bigint }): Promise<boolean> => {
+		const erc721Contract = new Contract(address, ERC721_ABI, this.provider);
+
+		try {
+			const owner: unknown = await erc721Contract.ownerOf(tokenId);
+
+			return typeof owner === 'string' && owner.toLowerCase() !== ZERO_ETH_ADDRESS;
+		} catch (err: unknown) {
+			if (isEthCallRefusedByContract(err)) {
+				return false;
+			}
+
+			throw err;
+		}
+	};
 
 	metadata = async ({
 		address

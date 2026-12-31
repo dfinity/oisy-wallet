@@ -19,6 +19,7 @@ import {
 	SESSION_REQUEST_ETH_SIGN_V4,
 	SESSION_REQUEST_PERSONAL_SIGN
 } from '$eth/constants/wallet-connect.constants';
+import { isErc721Approval } from '$eth/services/erc721.services';
 import { send as executeSend } from '$eth/services/send.services';
 import { send, signMessage } from '$eth/services/wallet-connect.services';
 import { EthNonceReadError, EthSubmissionUnconfirmedError } from '$eth/types/send';
@@ -40,6 +41,7 @@ import {
 import { mockCkMinterInfo } from '$tests/mocks/ck-minter.mock';
 import en from '$tests/mocks/i18n.mock';
 import { mockIdentity, mockPrincipal } from '$tests/mocks/identity.mock';
+import { mockLiquidiumLinkWalletMessageHex } from '$tests/mocks/liquidium-message.mock';
 import {
 	encodeUniswapEurcToUsdc,
 	mockUniswapRouter,
@@ -50,8 +52,10 @@ import { encodePrincipalToEthAddress } from '@icp-sdk/canisters/cketh';
 import { Principal } from '@icp-sdk/core/principal';
 import type { WalletKitTypes } from '@reown/walletkit';
 import { Interface } from 'ethers/abi';
+import { getIcapAddress } from 'ethers/address';
 import { SigningKey } from 'ethers/crypto';
 import { Transaction } from 'ethers/transaction';
+import { hexlify, toUtf8Bytes } from 'ethers/utils';
 import { get } from 'svelte/store';
 
 vi.mock('$lib/api/signer.api', () => ({
@@ -61,6 +65,10 @@ vi.mock('$lib/api/signer.api', () => ({
 
 vi.mock('$eth/services/send.services', () => ({
 	send: vi.fn()
+}));
+
+vi.mock('$eth/services/erc721.services', () => ({
+	isErc721Approval: vi.fn()
 }));
 
 const HOLDER = '0x96329840d29ab4ac4A324cA0B01F64EAE7aA7a6a';
@@ -124,7 +132,7 @@ describe('eth wallet-connect.services', () => {
 			listener: mockListener,
 			modalNext: vi.fn(),
 			progress: vi.fn(),
-			unreviewableTypedDataAcknowledged: false
+			acknowledged: false
 		});
 
 		beforeEach(() => {
@@ -180,11 +188,48 @@ describe('eth wallet-connect.services', () => {
 			it('signs it once the review confirmed it', async () => {
 				const result = await signMessage({
 					...buildParams(orderRequest()),
-					unreviewableTypedDataAcknowledged: true
+					acknowledged: true
 				});
 
 				expect(result).toStrictEqual({ success: true });
 				expect(signPrehash).toHaveBeenCalledOnce();
+			});
+		});
+
+		describe('a message that is a Liquidium account instruction', () => {
+			const linkWalletRequest = () =>
+				buildRequest({
+					method: SESSION_REQUEST_PERSONAL_SIGN,
+					params: [mockLiquidiumLinkWalletMessageHex, HOLDER]
+				});
+
+			it('refuses it when the review did not confirm it', async () => {
+				const spyToastsError = vi.spyOn(toastsStore, 'toastsError');
+
+				const { success } = await signMessage(buildParams(linkWalletRequest()));
+
+				expect(success).toBeFalsy();
+				expect(signMessageApi).not.toHaveBeenCalled();
+				expect(spyToastsError).toHaveBeenCalledWith({
+					msg: { text: get(i18n).wallet_connect.error.liquidium_message_unconfirmed }
+				});
+				expect(mockListener.rejectRequest).toHaveBeenCalledExactlyOnceWith({
+					topic: 'mock-topic',
+					id: 1,
+					error: UNEXPECTED_ERROR
+				});
+			});
+
+			it('signs it once the review confirmed it', async () => {
+				const result = await signMessage({
+					...buildParams(linkWalletRequest()),
+					acknowledged: true
+				});
+
+				expect(result).toStrictEqual({ success: true });
+				expect(signMessageApi).toHaveBeenCalledExactlyOnceWith(
+					expect.objectContaining({ message: mockLiquidiumLinkWalletMessageHex })
+				);
 			});
 		});
 
@@ -227,6 +272,37 @@ describe('eth wallet-connect.services', () => {
 				error: UNEXPECTED_ERROR
 			});
 		});
+
+		// `ethers` hashes an address written without `0x`, or in the ICAP form, as the `0x` one, while
+		// the review reads the text it is given.
+		it.each([
+			{ form: 'without the 0x prefix', verifyingContract: DAI.slice(2) },
+			{ form: 'in the ICAP form', verifyingContract: getIcapAddress(DAI) }
+		])(
+			'rejects a typed-data permit whose token contract is written $form and never signs',
+			async ({ verifyingContract }) => {
+				const typedData: WalletConnectEthSignTypedDataV4 = JSON.parse(daiPermitJson(true));
+				const request = buildRequest({
+					method: SESSION_REQUEST_ETH_SIGN_V4,
+					params: [
+						HOLDER,
+						JSON.stringify({ ...typedData, domain: { ...typedData.domain, verifyingContract } })
+					]
+				});
+
+				const result = await signMessage(buildParams(request));
+
+				expect(result.success).toBeFalsy();
+				expect(signPrehash).not.toHaveBeenCalled();
+				expect(signMessageApi).not.toHaveBeenCalled();
+				expect(mockListener.approveRequest).not.toHaveBeenCalled();
+				expect(mockListener.rejectRequest).toHaveBeenCalledExactlyOnceWith({
+					topic: request.topic,
+					id: request.id,
+					error: UNEXPECTED_ERROR
+				});
+			}
+		);
 
 		it('rejects a v4 request that fails to hash for a non-validation reason', async () => {
 			// Malformed JSON makes the typed-data hash throw a non-validation error; a
@@ -282,12 +358,71 @@ describe('eth wallet-connect.services', () => {
 			});
 		});
 
+		describe.each([SESSION_REQUEST_PERSONAL_SIGN, SESSION_REQUEST_ETH_SIGN])(
+			'a %s message the review would not show as it is signed',
+			(method) => {
+				// The signer hex-decodes these, or fails to, while the review shows them as text.
+				it.each([
+					{ form: 'hex without the 0x prefix', message: '48656c6c6f' },
+					{ form: 'plain text', message: 'Hello' },
+					{ form: 'hex of half a byte', message: '0x48656c6c6' },
+					{ form: 'hex with the prefix twice', message: '0x0x48656c6c6f' },
+					{ form: 'typed-data JSON', message: daiPermitJson(true) },
+					{ form: 'an array of 0x hex', message: ['0x48656c6c6f'] as unknown as string }
+				])('is refused, never signed, when sent as $form', async ({ message }) => {
+					const spyToastsError = vi.spyOn(toastsStore, 'toastsError');
+
+					const params = buildParams(
+						buildRequest({
+							method,
+							params: method === SESSION_REQUEST_ETH_SIGN ? [HOLDER, message] : [message, HOLDER]
+						})
+					);
+
+					const { success } = await signMessage(params);
+
+					expect(success).toBeFalsy();
+					expect(params.modalNext).not.toHaveBeenCalled();
+					expect(signMessageApi).not.toHaveBeenCalled();
+					expect(signPrehash).not.toHaveBeenCalled();
+					expect(spyToastsError).toHaveBeenCalledWith({
+						msg: { text: get(i18n).wallet_connect.error.invalid_sign_message }
+					});
+					expect(mockListener.approveRequest).not.toHaveBeenCalled();
+					expect(mockListener.rejectRequest).toHaveBeenCalledExactlyOnceWith({
+						topic: 'mock-topic',
+						id: 1,
+						error: UNEXPECTED_ERROR
+					});
+				});
+
+				it('is refused, never signed, when the params are not an array', async () => {
+					const spyToastsError = vi.spyOn(toastsStore, 'toastsError');
+
+					const params = buildParams(buildRequest({ method, params: {} as unknown as string[] }));
+
+					const { success } = await signMessage(params);
+
+					expect(success).toBeFalsy();
+					expect(signMessageApi).not.toHaveBeenCalled();
+					expect(spyToastsError).toHaveBeenCalledWith({
+						msg: { text: get(i18n).wallet_connect.error.invalid_sign_message }
+					});
+					expect(mockListener.rejectRequest).toHaveBeenCalledExactlyOnceWith({
+						topic: 'mock-topic',
+						id: 1,
+						error: UNEXPECTED_ERROR
+					});
+				});
+			}
+		);
+
 		it.each([SESSION_REQUEST_PERSONAL_SIGN, SESSION_REQUEST_ETH_SIGN])(
 			'signs a valid typed-data permit sent through %s as a raw message, never as EIP-712',
 			async (method) => {
 				// A dApp can dress an executable EIP-712 authorization as a plain message
 				// request. It is approved as a plain message, so it must be signed as one.
-				const message = daiPermitJson(true);
+				const message = hexlify(toUtf8Bytes(daiPermitJson(true)));
 				// `eth_sign` takes [address, data] while `personal_sign` takes [data, address].
 				const request = buildRequest({
 					method,
@@ -386,6 +521,7 @@ describe('eth wallet-connect.services', () => {
 		beforeEach(() => {
 			vi.clearAllMocks();
 			vi.mocked(executeSend).mockResolvedValue({ hash: '0xHASH', nonce: 1 });
+			vi.mocked(isErc721Approval).mockResolvedValue(false);
 		});
 
 		// The review describes this swap, so it asks for no confirmation, and signing reads the call
@@ -546,7 +682,8 @@ describe('eth wallet-connect.services', () => {
 		});
 
 		describe('a token call that sends native value along with it', () => {
-			const args = 'de'.repeat(64);
+			// An address and an amount, as every one of these calls takes them.
+			const args = `${'00'.repeat(12)}${'de'.repeat(20)}${'de'.repeat(32)}`;
 
 			const tokenCalls = [
 				ERC20_TRANSFER_HASH,
@@ -583,6 +720,99 @@ describe('eth wallet-connect.services', () => {
 				expect(success).toBeTruthy();
 				expect(executeSend).toHaveBeenCalledOnce();
 			});
+		});
+
+		// The review holds an approval whose amount names an NFT of the contract, and signing asks the
+		// contract the same question.
+		describe('an approval whose amount names an NFT', () => {
+			const encodeApprove = (value: bigint): string =>
+				new Interface(['function approve(address spender, uint256 value)']).encodeFunctionData(
+					'approve',
+					[HOLDER, value]
+				);
+
+			const expectRefused = async (params: ReturnType<typeof buildParams>) => {
+				const spyToastsError = vi.spyOn(toastsStore, 'toastsError');
+
+				const { success } = await send(params);
+
+				expect(success).toBeFalsy();
+				expect(executeSend).not.toHaveBeenCalled();
+				expect(params.modalNext).toHaveBeenCalledOnce();
+				expect(spyToastsError).toHaveBeenCalledExactlyOnceWith({
+					msg: { text: get(i18n).wallet_connect.error.unexplained_request_unconfirmed }
+				});
+				expect(mockListener.rejectRequest).toHaveBeenCalledExactlyOnceWith({
+					topic: 'mock-topic',
+					id: 1,
+					error: UNEXPECTED_ERROR
+				});
+			};
+
+			it('signs an approval the contract rules out as one of an NFT', async () => {
+				const { success } = await send(buildParams({ data: encodeApprove(2_000_000n) }));
+
+				expect(success).toBeTruthy();
+				expect(executeSend).toHaveBeenCalledOnce();
+				expect(isErc721Approval).toHaveBeenCalledExactlyOnceWith({
+					networkId: ETHEREUM_NETWORK.id,
+					address: SPENDER,
+					tokenId: 2_000_000n
+				});
+			});
+
+			it('asks the contract on the progress step, and signs only once it answers', async () => {
+				let answer: (nft: boolean) => void = () => {};
+				vi.mocked(isErc721Approval).mockReturnValue(
+					new Promise<boolean>((resolve) => (answer = resolve))
+				);
+
+				const params = buildParams({ data: encodeApprove(2_000_000n) });
+
+				const sending = send(params);
+
+				await vi.waitFor(() => expect(isErc721Approval).toHaveBeenCalledOnce());
+
+				expect(params.modalNext).toHaveBeenCalledOnce();
+				expect(executeSend).not.toHaveBeenCalled();
+
+				answer(false);
+
+				const { success } = await sending;
+
+				expect(success).toBeTruthy();
+				expect(executeSend).toHaveBeenCalledOnce();
+			});
+
+			it('refuses an approval whose amount names an NFT', async () => {
+				vi.mocked(isErc721Approval).mockResolvedValue(true);
+
+				await expectRefused(buildParams({ data: encodeApprove(1n) }));
+			});
+
+			it('refuses an approval whose contract could not be asked', async () => {
+				vi.mocked(isErc721Approval).mockRejectedValue(new Error('timeout'));
+
+				await expectRefused(buildParams({ data: encodeApprove(1n) }));
+			});
+
+			it('refuses an approval whose arguments do not decode, without asking', async () => {
+				await expectRefused(buildParams({ data: `${ERC20_APPROVE_HASH}deadbeef` }));
+
+				expect(isErc721Approval).not.toHaveBeenCalled();
+			});
+
+			it.each([ERC20_TRANSFER_HASH, ERC20_INCREASE_ALLOWANCE_HASH, ERC20_DECREASE_ALLOWANCE_HASH])(
+				'does not ask for selector %s',
+				async (selector) => {
+					const { success } = await send(
+						buildParams({ data: `${selector}${encodeApprove(1n).slice(10)}` })
+					);
+
+					expect(success).toBeTruthy();
+					expect(isErc721Approval).not.toHaveBeenCalled();
+				}
+			);
 		});
 
 		describe('ckETH helper contract', () => {
@@ -817,6 +1047,65 @@ describe('eth wallet-connect.services', () => {
 				expect(spyToastsError).toHaveBeenCalledExactlyOnceWith({
 					msg: { text: get(i18n).wallet_connect.error.cketh_helper_unconfirmed }
 				});
+			});
+		});
+
+		describe('when the answer does not reach the dApp after the transaction is sent', () => {
+			const err = new Error('Missing or invalid. Record was recently deleted');
+
+			beforeEach(() => {
+				vi.mocked(mockListener.approveRequest).mockRejectedValueOnce(err);
+				vi.spyOn(toastsStore, 'toastsError').mockImplementation(() => Symbol('toast'));
+				vi.spyOn(toastsStore, 'toastsErrorNoTrace').mockImplementation(() => Symbol('toast'));
+			});
+
+			it('says the transaction was sent, with its hash, rather than that the send failed', async () => {
+				await expect(send(buildParams())).resolves.toEqual({ success: false });
+
+				expect(executeSend).toHaveBeenCalledOnce();
+				expect(toastsStore.toastsErrorNoTrace).toHaveBeenCalledExactlyOnceWith({
+					msg: {
+						text: `${en.wallet_connect.error.sent_not_answered}<br>Transaction hash: 0xHASH`,
+						renderAsHtml: true
+					},
+					err
+				});
+				expect(toastsStore.toastsError).not.toHaveBeenCalled();
+			});
+
+			it('sends the dApp no rejection', async () => {
+				await send(buildParams());
+
+				expect(mockListener.approveRequest).toHaveBeenCalledExactlyOnceWith({
+					id: 1,
+					topic: 'mock-topic',
+					message: '0xHASH'
+				});
+				expect(mockListener.rejectRequest).not.toHaveBeenCalled();
+			});
+		});
+
+		describe('when the request has expired', () => {
+			it('signs and sends nothing', async () => {
+				const params = buildParams();
+
+				const { success } = await send({
+					...params,
+					request: {
+						...params.request,
+						params: {
+							request: {
+								...params.request.params.request,
+								expiryTimestamp: Math.floor(Date.now() / 1000) - 1
+							}
+						}
+					} as WalletKitTypes.SessionRequest
+				});
+
+				expect(success).toBeFalsy();
+				expect(executeSend).not.toHaveBeenCalled();
+				expect(params.modalNext).not.toHaveBeenCalled();
+				expect(mockListener.approveRequest).not.toHaveBeenCalled();
 			});
 		});
 

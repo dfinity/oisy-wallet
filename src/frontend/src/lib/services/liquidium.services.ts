@@ -1,16 +1,25 @@
+import type { OptionBtcAddress } from '$btc/types/address';
 import type { EthAddress, OptionEthAddress } from '$eth/types/address';
 import {
 	getLiquidiumEthDepositAddress,
 	getLiquidiumWalletProfile,
 	liquidiumClient,
-	listLiquidiumPools
+	listLiquidiumPools,
+	listLiquidiumProfileWallets
 } from '$lib/api/liquidium.api';
-import type { LiquidiumLendingPool } from '$lib/canisters/liquidium-lending.canister';
+import type {
+	LiquidiumLendingPool,
+	LiquidiumLendingWallet
+} from '$lib/canisters/liquidium-lending.canister';
 import { LIQUIDIUM_INFLOW_SUBACCOUNT_PURPOSES } from '$lib/constants/liquidium.constants';
+import { btcAddressMainnet, solAddressMainnet } from '$lib/derived/address.derived';
 import { liquidiumWalletAdapter } from '$lib/services/liquidium-wallet-adapter.services';
 import { i18n } from '$lib/stores/i18n.store';
 import { liquidiumStore } from '$lib/stores/liquidium.store';
-import { LiquidiumDestinationNotConfirmedError } from '$lib/types/errors';
+import {
+	LiquidiumDestinationNotConfirmedError,
+	LiquidiumProfileWithOtherWalletsError
+} from '$lib/types/errors';
 import type { NullishIdentity } from '$lib/types/identity';
 import { consoleError } from '$lib/utils/console.utils';
 import {
@@ -19,6 +28,7 @@ import {
 	mapLiquidiumMarketRails,
 	mapLiquidiumPortfolio
 } from '$lib/utils/liquidium.utils';
+import type { OptionSolAddress } from '$sol/types/address';
 import { isNullish, nonNullish } from '@dfinity/utils';
 import type { Identity } from '@icp-sdk/core/agent';
 import { Principal } from '@icp-sdk/core/principal';
@@ -73,6 +83,71 @@ const isListedLiquidiumPool = ({
 		({ principal, asset: [poolAsset] }) =>
 			principal.toText() === poolId && nonNullish(poolAsset) && asset in poolAsset
 	);
+
+const isOwnLiquidiumWallet = ({
+	wallet: {
+		chain: [chain],
+		address
+	},
+	ethAddress,
+	solAddress,
+	btcAddress,
+	principal
+}: {
+	wallet: LiquidiumLendingWallet;
+	ethAddress: EthAddress;
+	solAddress: OptionSolAddress;
+	btcAddress: OptionBtcAddress;
+	principal: Principal;
+}): boolean => {
+	if (isNullish(chain)) {
+		return false;
+	}
+
+	if (Chain.ETH in chain.Wallet) {
+		return address.toLowerCase() === ethAddress.toLowerCase();
+	}
+
+	// OISY's Bitcoin address is a bech32 one, and bech32 ignores case.
+	if (Chain.BTC in chain.Wallet) {
+		return nonNullish(btcAddress) && address.toLowerCase() === btcAddress.toLowerCase();
+	}
+
+	// A Solana address is case-sensitive.
+	if (Chain.SOL in chain.Wallet) {
+		return nonNullish(solAddress) && address === solAddress;
+	}
+
+	// Liquidium stores an ICP wallet as the plain principal, with no subaccount.
+	return Chain.ICP in chain.Wallet && address === principal.toText();
+};
+
+// A profile OISY creates has the user's Ethereum address as its only wallet, and OISY never links
+// another one to it. The user may link more on Liquidium itself, and Liquidium lets every wallet of a
+// profile withdraw what the profile holds: so every wallet must be one of the user's own OISY
+// addresses: the Ethereum one, the Bitcoin and Solana mainnet ones, or the principal.
+const isOwnLiquidiumProfile = async ({
+	identity,
+	profileId,
+	ethAddress
+}: {
+	identity: Identity;
+	profileId: Principal;
+	ethAddress: EthAddress;
+}): Promise<boolean> => {
+	const wallets = await listLiquidiumProfileWallets({ identity, profileId });
+
+	const solAddress = get(solAddressMainnet);
+	const btcAddress = get(btcAddressMainnet);
+	const principal = identity.getPrincipal();
+
+	return (
+		wallets.length > 0 &&
+		wallets.every((wallet) =>
+			isOwnLiquidiumWallet({ wallet, ethAddress, solAddress, btcAddress, principal })
+		)
+	);
+};
 
 const destinationNotConfirmed = (reason: string): LiquidiumDestinationNotConfirmedError => {
 	consoleError(reason);
@@ -140,9 +215,11 @@ const assertLiquidiumEthDepositAddress = async ({
  *
  * The Liquidium client works out where the funds go from query answers, each given by a single node,
  * and nothing after the review checks that destination again. So OISY first reads what decides it
- * with certified calls, answered by the subnet as a whole: the profile and the pool. On Ethereum,
- * where the destination is an address the deposit canister gives, it then reads that address
- * certified too and refuses one that differs.
+ * with certified calls, answered by the subnet as a whole: the profile and the pool. Every wallet of
+ * the profile must be one of the user's own OISY addresses (Ethereum, Bitcoin or Solana mainnet, or
+ * the principal), since every wallet of it can withdraw what it holds. On Ethereum, where the
+ * destination is an address the deposit canister gives, it then reads that address certified too and
+ * refuses one that differs.
  */
 export const loadLiquidiumSupplyFlow = async ({
 	identity,
@@ -150,7 +227,8 @@ export const loadLiquidiumSupplyFlow = async ({
 	poolId,
 	chain,
 	asset,
-	action
+	action,
+	otherWalletsAccepted = false
 }: {
 	identity: Identity;
 	ethAddress: EthAddress;
@@ -158,6 +236,7 @@ export const loadLiquidiumSupplyFlow = async ({
 	chain: Chain;
 	asset: string;
 	action: SupplyAction;
+	otherWalletsAccepted?: boolean;
 }): Promise<{ profileId: string; flow: SupplyFlow }> => {
 	const [profileId, pools] = await Promise.all([
 		getOrCreateLiquidiumProfile({ identity, ethAddress }),
@@ -166,6 +245,22 @@ export const loadLiquidiumSupplyFlow = async ({
 
 	if (!isListedLiquidiumPool({ pools, poolId, asset })) {
 		throw destinationNotConfirmed(`Liquidium lists no ${asset} pool ${poolId}`);
+	}
+
+	// A repayment the user confirmed on a review that warned of the other wallets goes ahead without
+	// the wallet check: it pays off the user's debt, and refusing it could leave the position to be
+	// liquidated.
+	if (
+		!(action === SupplyAction.repayment && otherWalletsAccepted) &&
+		!(await isOwnLiquidiumProfile({
+			identity,
+			profileId: Principal.fromText(profileId),
+			ethAddress
+		}))
+	) {
+		throw new LiquidiumProfileWithOtherWalletsError(
+			get(i18n).liquidium.text.profile_with_other_wallets
+		);
 	}
 
 	const flow = await liquidiumClient({ identity }).lending.supply({
@@ -191,6 +286,28 @@ export const loadLiquidiumSupplyFlow = async ({
 	}
 
 	return { profileId, flow };
+};
+
+/**
+ * Whether the user's Liquidium profile has wallets other than the user's own OISY addresses, read
+ * certified, as the supply and repayment flow does. The repayment review warns of them, since every
+ * wallet of the profile can withdraw the collateral a repayment frees. `false` when the user has no
+ * profile.
+ */
+export const loadLiquidiumProfileHasOtherWallets = async ({
+	identity,
+	ethAddress
+}: {
+	identity: Identity;
+	ethAddress: EthAddress;
+}): Promise<boolean> => {
+	const profileId = await getLiquidiumWalletProfile({ identity, ethAddress });
+
+	if (isNullish(profileId)) {
+		return false;
+	}
+
+	return !(await isOwnLiquidiumProfile({ identity, profileId, ethAddress }));
 };
 
 // Best-effort load of markets + portfolio into `liquidiumStore`; errors are
@@ -248,7 +365,8 @@ export const loadLiquidium = async ({
  * listed pools are first looked up with a query, so a deposit to any other account is told apart
  * without waiting for the certified reads. `undefined` when the owner is not the Liquidium pool of
  * that ck token's asset (a pool holds the ck token of its own asset, as ckUSDT for USDT), the address
- * has no profile, or the subaccount credits another.
+ * has no profile, the subaccount credits another, or the profile has wallets other than the user's
+ * own OISY addresses, which OISY's own supply would not pay into either.
  */
 export const loadLiquidiumInflowPool = async ({
 	identity,
@@ -285,5 +403,9 @@ export const loadLiquidiumInflowPool = async ({
 		return;
 	}
 
-	return isLiquidiumInflowSubaccount({ subaccount, profileId }) ? pool : undefined;
+	if (!isLiquidiumInflowSubaccount({ subaccount, profileId })) {
+		return;
+	}
+
+	return (await isOwnLiquidiumProfile({ identity, profileId, ethAddress })) ? pool : undefined;
 };
