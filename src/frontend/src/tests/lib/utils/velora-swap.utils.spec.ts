@@ -253,7 +253,8 @@ describe('velora-swap.utils', () => {
 				route: sameChainRoute,
 				wallet: WALLET,
 				amount: 100000000n,
-				permit: '0x'
+				permit: '0x',
+				deadline: sameChainOrder.deadline
 			};
 
 			it('accepts the order Velora built, paid to its owner by a zero beneficiary', () => {
@@ -322,6 +323,16 @@ describe('velora-swap.utils', () => {
 					case: 'a surplus measured from less than the route',
 					order: { expectedAmount: '41589349059580100' },
 					reason: 'measures the surplus from less than its route'
+				},
+				{
+					case: 'a deadline 30 days later than asked',
+					order: { deadline: sameChainOrder.deadline + 30 * 24 * 60 * 60 },
+					reason: 'expires at another time'
+				},
+				{
+					case: 'a deadline earlier than asked',
+					order: { deadline: sameChainOrder.deadline - 1 },
+					reason: 'expires at another time'
 				}
 			])('refuses $case', ({ order, reason }) => {
 				expect(() =>

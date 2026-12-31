@@ -149,7 +149,8 @@ export const assertVeloraDeltaRoute = ({
  * Refuses a built Delta order that is not the reviewed swap. It must be the wallet's sell order for
  * the route's origin step, paid to the wallet, carrying the permit OISY signed for it (or none), no
  * partner and no partner fee, the surplus terms Velora builds for OISY (no partner share, the cap,
- * measured from at least the route's origin output), and no bridge.
+ * measured from at least the route's origin output), no bridge, and the deadline OISY asked for, so
+ * the server cannot keep it fillable for longer.
  *
  * The order is then hashed with OISY's own EIP-712 domain and types, so this is what gets signed.
  */
@@ -158,13 +159,15 @@ export const assertVeloraDeltaOrder = ({
 	route: { origin },
 	wallet,
 	amount,
-	permit
+	permit,
+	deadline
 }: {
 	order: DeltaAuctionOrder;
 	route: DeltaRoute;
 	wallet: string;
 	amount: bigint;
 	permit: string;
+	deadline: number;
 }) => {
 	if (
 		!isSameAddress({ actual: order.owner, expected: wallet }) ||
@@ -214,6 +217,10 @@ export const assertVeloraDeltaOrder = ({
 		!isSameHex({ actual: order.bridge.protocolData, expected: '0x' })
 	) {
 		throw veloraRejectedError('the order carries a bridge');
+	}
+
+	if (BigInt(order.deadline) !== BigInt(deadline)) {
+		throw veloraRejectedError('the order expires at another time');
 	}
 };
 
