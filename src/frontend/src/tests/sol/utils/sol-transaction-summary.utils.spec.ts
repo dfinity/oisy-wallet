@@ -727,13 +727,8 @@ describe('sol-transaction-summary.utils', () => {
 		const WALLET = mockSolAddress;
 		const RESERVE = 2_039_280n;
 
-		const pays = ({
-			instructions,
-			reserveOf = () => RESERVE
-		}: {
-			instructions: SolInstructionSummary[];
-			reserveOf?: (account: SolAddress) => bigint | undefined;
-		}) => solPaysWalletFromOthers({ instructions, userAddress: WALLET, reserveOf });
+		const pays = ({ instructions }: { instructions: SolInstructionSummary[] }) =>
+			solPaysWalletFromOthers({ instructions, userAddress: WALLET, rentExemptMinimum: RESERVE });
 
 		const close = (returned?: bigint): SolInstructionSummary => ({
 			kind: 'closeTokenAccount',
@@ -755,20 +750,24 @@ describe('sol-transaction-summary.utils', () => {
 			expect(pays({ instructions: [close(RESERVE)] })).toBeFalsy();
 		});
 
-		it('should hold a close to the rent of the account that closes', () => {
-			const reserveOf = (account: SolAddress) =>
-				account === mockAtaAddress ? 2_074_080n : RESERVE;
-
-			expect(pays({ instructions: [close(2_074_080n)], reserveOf })).toBeFalsy();
-			expect(pays({ instructions: [close(2_074_081n)], reserveOf })).toBeTruthy();
+		// Its holder can close a larger account and open a 165-byte one at the same address before the
+		// transaction runs.
+		it('should flag a close handing back the rent of an account larger than 165 bytes', () => {
+			expect(pays({ instructions: [close(2_074_080n)] })).toBeTruthy();
 		});
 
 		it('should flag a close whose payout nobody read', () => {
 			expect(pays({ instructions: [close()] })).toBeTruthy();
 		});
 
-		it('should flag a close of an account whose rent nobody read', () => {
-			expect(pays({ instructions: [close(RESERVE)], reserveOf: () => undefined })).toBeTruthy();
+		it('should flag a close when nobody read the rent', () => {
+			expect(
+				solPaysWalletFromOthers({
+					instructions: [close(RESERVE)],
+					userAddress: WALLET,
+					rentExemptMinimum: undefined
+				})
+			).toBeTruthy();
 		});
 
 		it('should leave alone a close of the user’s own account', () => {

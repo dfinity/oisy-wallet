@@ -485,31 +485,25 @@ export const solWalletLamportsStated = ({
  * less, while what it sends out stays as stated, and nothing the review shows would differ: the run
  * read the account as it stood.
  *
- * A close that returns no more than its account's rent is left alone: an application closing an
- * escrow it held and handing its rent to the user is how many cancellations end, and that rent stays
- * in the account for as long as the account is open. An unwrap and a withdrawal pay none of it.
+ * A close that returns no more than the rent of a 165-byte token account is left alone: an
+ * application closing an escrow it held and handing its rent to the user is how many cancellations
+ * end. Every token account holds at least that rent while it is open, and if none is open at the
+ * address when the transaction runs, the close fails and the transaction with it. The rent of a
+ * larger account is not held to: its holder can close it and open a smaller one at the same address
+ * in between. An unwrap and a withdrawal pay none of it.
  */
 export const solPaysWalletFromOthers = ({
 	instructions,
 	userAddress,
-	reserveOf
+	rentExemptMinimum
 }: {
 	instructions: SolInstructionSummary[];
 	userAddress: SolAddress;
-	// The rent-exempt reserve an account keeps while it is open, where it is known.
-	reserveOf: (account: SolAddress) => bigint | undefined;
+	// The rent of a 165-byte token account, where it is known.
+	rentExemptMinimum: bigint | undefined;
 }): boolean =>
 	flattenInstructions(instructions).some(
-		({
-			kind,
-			account,
-			counterparty,
-			own,
-			ownAccount,
-			returned,
-			unwrapsToWallet,
-			withdrawsExcess
-		}) => {
+		({ kind, counterparty, own, ownAccount, returned, unwrapsToWallet, withdrawsExcess }) => {
 			if (withdrawsExcess ?? false) {
 				return own !== true;
 			}
@@ -527,9 +521,7 @@ export const solPaysWalletFromOthers = ({
 				return false;
 			}
 
-			const reserve = nonNullish(account) ? reserveOf(account) : undefined;
-
-			return isNullish(returned) || isNullish(reserve) || returned > reserve;
+			return isNullish(returned) || isNullish(rentExemptMinimum) || returned > rentExemptMinimum;
 		}
 	);
 
