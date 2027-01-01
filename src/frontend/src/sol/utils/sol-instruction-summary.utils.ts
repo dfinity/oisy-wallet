@@ -111,6 +111,15 @@ const isAccountCreation = (type: string): boolean =>
 	['createAccount', 'createAccountWithSeed'].includes(type);
 
 /**
+ * Whether a System instruction pays lamports into an account it opens: the creations above, and the
+ * prefunding one, which can open an account that already holds some. What that one states is what it
+ * adds, not what the account ends up with, so it is read where the payment counts and not where an
+ * opening says what the account holds.
+ */
+const isAccountFunding = (type: string): boolean =>
+	isAccountCreation(type) || type === 'createAccountAllowPrefund';
+
+/**
  * The System instructions that pay lamports from one account into another: the plain transfer, the
  * one out of a seed-derived account and a withdrawal from a nonce account. All three state the
  * amount and the destination the same way, and the source of a withdrawal is its nonce account.
@@ -1970,6 +1979,8 @@ const groupUnread = ({
  * while nothing else in that instruction has a line. Anything above the rent is a balance in an
  * account the program controls, a payment with no destination, wherever the account is opened.
  *
+ * The prefunding form is held to it by what it adds, which it leaves unstated when that is nothing.
+ *
  * An account the System program owns counts whatever it is funded with: nothing governs its lamports
  * but the key it is opened at, so none of them is rent, as when the message opens one itself. For
  * any other owner the line is the chain's reserve, and without it the opening is not judged on this.
@@ -1992,7 +2003,7 @@ export const solOpensAccountBeyondRent = ({
 				parsed: { type, info }
 			} = instruction;
 
-			if (program !== 'system' || !['createAccount', 'createAccountWithSeed'].includes(type)) {
+			if (program !== 'system' || !isAccountFunding(type)) {
 				return false;
 			}
 
@@ -2453,7 +2464,8 @@ type PaymentAsset = 'lamports' | 'tokens';
 // its destination, and with them what a wrapped SOL account wraps. A burn, a permissioned one
 // included, takes token units out of its account into nowhere, and a deposit into the account's
 // confidential balance takes them where no transfer this check reads can reach them.
-// A creation pays the lamports it funds a new account with, its rent included, into that account.
+// A creation pays the lamports it funds a new account with, its rent included, into that account. A
+// prefunding one that adds none pays nothing and states no amount.
 const paymentOf = ({
 	program,
 	parsed: { type, info }
@@ -2480,11 +2492,17 @@ const paymentOf = ({
 		};
 	}
 
-	if (program === 'system' && isAccountCreation(type)) {
+	if (program === 'system' && isAccountFunding(type)) {
+		const value = amount({ info, key: 'lamports' });
+
+		if (isNullish(value) && !isAccountCreation(type)) {
+			return undefined;
+		}
+
 		return {
 			source: funderOf({ info }),
 			destination: address({ info, key: 'newAccount' }),
-			value: amount({ info, key: 'lamports' }),
+			value,
 			sent: 'lamports',
 			received: 'lamports'
 		};
