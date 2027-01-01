@@ -647,6 +647,138 @@ describe('sol-simulation.services', () => {
 		});
 	});
 
+	// The run alone shows data left in the wallet, and the review has to hear of it whatever else the
+	// run does, and even when it does nothing else.
+	describe('data the run leaves in the wallet', () => {
+		const innerCalls = (
+			calls: { type: string; info: object }[]
+		): SolanaSimulatedInnerInstructions =>
+			[
+				{
+					index: 0,
+					instructions: calls.map((parsed) => ({
+						program: 'system',
+						programId: address(SYSTEM_PROGRAM_ADDRESS),
+						parsed
+					}))
+				}
+			] satisfies SolanaSimulatedInnerInstructions;
+
+		const transfer = {
+			type: 'transfer',
+			info: { source: mockSolAddress, destination: mockSolAddress2, lamports: 1_000 }
+		};
+
+		it('should say so for a nonce account, next to a transfer the run lists', async () => {
+			vi.mocked(getMultipleAccountsInfo).mockResolvedValue([systemAccount(5_000_000n)]);
+			vi.mocked(simulateTransactionAccounts).mockResolvedValue(
+				simulated({
+					accounts: [
+						{
+							...systemAccount(4_994_000n),
+							space: 80n,
+							data: {
+								program: 'nonce',
+								space: 80n,
+								parsed: {
+									type: 'initialized',
+									info: {
+										authority: mockSolAddress2,
+										blockhash: mockSolAddress2,
+										feeCalculator: { lamportsPerSignature: '5000' }
+									}
+								}
+							}
+						} as unknown as SolanaParsedAccountsInfo[number]
+					],
+					innerInstructions: innerCalls([
+						transfer,
+						{ type: 'allocate', info: { account: mockSolAddress, space: 80 } },
+						{
+							type: 'initializeNonce',
+							info: { nonceAccount: mockSolAddress, nonceAuthority: mockSolAddress2 }
+						}
+					])
+				})
+			);
+
+			const result = await simulateSolTransaction(params(message([])));
+
+			// The transfer accounts for the whole instruction, so nothing in the list is unknown.
+			expect(result?.instructions).toEqual([
+				{ kind: 'route', children: [expect.objectContaining({ kind: 'send', amount: 1_000n })] }
+			]);
+			expect(result?.preview).toEqual({
+				solDelta: -6_000n,
+				tokenDeltas: [],
+				controlChanges: [],
+				walletHoldsData: true
+			});
+		});
+
+		it('should say so when the run changes nothing else the user owns', async () => {
+			vi.mocked(getMultipleAccountsInfo).mockResolvedValue([
+				systemAccount(5_000_000n),
+				systemAccount(5_000_000n)
+			]);
+			vi.mocked(simulateTransactionAccounts).mockResolvedValue(
+				simulated({
+					accounts: [
+						systemAccount(4_995_000n),
+						{
+							...systemAccount(5_000_000n),
+							space: 80n,
+							data: [Buffer.alloc(80).toString('base64'), 'base64']
+						} as unknown as SolanaParsedAccountsInfo[number]
+					],
+					innerInstructions: innerCalls([
+						{ type: 'allocate', info: { account: mockSolAddress, space: 80 } }
+					])
+				})
+			);
+
+			const paidByOthers = {
+				...message([mockSolAddress]),
+				feePayer: { address: mockSolAddress2 }
+			} as unknown as CompilableTransactionMessage;
+
+			const result = await simulateSolTransaction(params(paidByOthers));
+
+			expect(result?.preview).toEqual({
+				tokenDeltas: [],
+				controlChanges: [],
+				walletHoldsData: true
+			});
+		});
+
+		// Opening an associated token account on top of lamports it already holds sizes and assigns it
+		// with the same calls, at its own address.
+		it('should say nothing when the run sizes a token account it opens', async () => {
+			vi.mocked(getMultipleAccountsInfo).mockResolvedValue([systemAccount(5_000_000n), null]);
+			vi.mocked(simulateTransactionAccounts).mockResolvedValue(
+				simulated({
+					accounts: [
+						systemAccount(2_955_720n),
+						tokenAccount({ owner: mockSolAddress, amount: ZERO })
+					],
+					innerInstructions: innerCalls([
+						{
+							type: 'transfer',
+							info: { source: mockSolAddress, destination: mockAtaAddress, lamports: 2_039_280 }
+						},
+						{ type: 'allocate', info: { account: mockAtaAddress, space: 165 } },
+						{ type: 'assign', info: { account: mockAtaAddress, owner: TOKEN_PROGRAM_ADDRESS } }
+					])
+				})
+			);
+
+			const result = await simulateSolTransaction(params(message([mockAtaAddress])));
+
+			expect(result?.preview?.solDelta).toBe(-2_044_280n);
+			expect(result?.preview).not.toHaveProperty('walletHoldsData');
+		});
+	});
+
 	describe('accounts opened inside an instruction', () => {
 		const innerOpening = (lamports: number): SolanaSimulatedInnerInstructions =>
 			[
