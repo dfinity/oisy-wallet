@@ -76,11 +76,15 @@ export interface SolSimulationClosedAccount {
  * rules of its own: neither has two states to diff, so neither shows among the control changes,
  * and an empty account closed shows no token delta either. Absent when there are none. They do
  * not make a preview non-empty.
+ *
+ * Whether the run leaves data in the wallet itself is stated apart as well, since neither an amount
+ * nor a control field says so. Absent when it does not. It does make a preview non-empty.
  */
 export interface SolSimulationPreview {
 	solDelta?: bigint;
 	tokenDeltas: SolSimulationTokenDelta[];
 	controlChanges: SolSimulationControlChange[];
+	walletHoldsData?: boolean;
 	createdAccounts?: SolSimulationCreatedAccount[];
 	closedAccounts?: SolSimulationClosedAccount[];
 }
