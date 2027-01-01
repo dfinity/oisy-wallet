@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { CANISTER_TOP_UP_ENABLED } from '$env/canister-top-up.env';
-	import { OWN_CYCLES_ENABLED } from '$env/own-cycles.env';
 	import HelpNetworkExplorers from '$lib/components/help/HelpNetworkExplorers.svelte';
 	import ToolsCanisterTopUp from '$lib/components/tools/ToolsCanisterTopUp.svelte';
 	import ToolsExportData from '$lib/components/tools/ToolsExportData.svelte';
@@ -15,8 +14,6 @@
 	<ToolsCanisterTopUp />
 {/if}
 
-{#if OWN_CYCLES_ENABLED}
-	<ToolsUsageCredits />
-{/if}
+<ToolsUsageCredits />
 
 <ToolsExportData />
