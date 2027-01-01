@@ -441,9 +441,11 @@ describe('format.utils', () => {
 			});
 
 			it('should return day, month, and year if from a different year', () => {
+				// The year goes back first: on January 1, going back a day first lands on December 31 of
+				// last year, which is yesterday.
 				const lastYear = new Date(currentDate);
-				lastYear.setDate(currentDate.getDate() - 1);
 				lastYear.setFullYear(currentDate.getFullYear() - 1);
+				lastYear.setDate(lastYear.getDate() - 1);
 				const timestampLastYear = Math.floor(lastYear.getTime() / 1000);
 
 				const expected = lastYear.toLocaleDateString('en', {
