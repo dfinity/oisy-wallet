@@ -1,3 +1,7 @@
+import {
+	BTC_LARGEST_OUTPUT_VSIZE,
+	BTC_MAX_FEE_RATE_MILLISATOSHIS_PER_VBYTE
+} from '$btc/constants/btc.constants';
 import { signBtc } from '$btc/services/btc-send.services';
 import { signAndFinalizeBtcPsbt } from '$btc/services/btc-sign.services';
 import { prepareBtcSend } from '$btc/services/btc-utxos.service';
@@ -5,6 +9,7 @@ import { allUtxosStore } from '$btc/stores/all-utxos.store';
 import { feeRatePercentilesStore } from '$btc/stores/fee-rate-percentiles.store';
 import type { UtxosFee } from '$btc/types/btc-send';
 import { buildBtcSendPsbt } from '$btc/utils/btc-psbt.utils';
+import { calculateFeeSatoshis } from '$btc/utils/btc-utxos.utils';
 import { BTC_SEND_VIA_BACKEND_ENABLED } from '$env/btc.env';
 import { txidStringToUint8Array } from '$icp/utils/btc.utils';
 import { addPendingBtcTransaction } from '$lib/api/backend.api';
@@ -36,6 +41,12 @@ export const calculateBtcFee = (token: PayableToken): UtxosFee | undefined => {
 		Math.max(Number(feeRateMiliSatoshisPerVByteStore), feeRateMiliSatoshisPerVByteProvider)
 	);
 
+	// OpenCryptoPay asks for a payment at its minimum fee rate or above, so a minimum over the
+	// highest rate OISY pays is not lowered to it: the token gets no fee, and is not offered.
+	if (feeRateMiliSatoshisPerVByte > BTC_MAX_FEE_RATE_MILLISATOSHIS_PER_VBYTE) {
+		return;
+	}
+
 	return prepareBtcSend({
 		amount: token.amount,
 		source: address,
@@ -48,8 +59,25 @@ type PayBtcParams = Omit<PayParams, 'data' | 'amount'> & {
 	validatedData: ValidatedBtcPaymentData;
 };
 
-export const payBtc = async (params: PayBtcParams): Promise<void> =>
-	BTC_SEND_VIA_BACKEND_ENABLED ? await payBtcWithPrehash(params) : await payBtcWithSigner(params);
+// The fee is compared with the one the highest rate gives for the same inputs, priced as
+// `calculateBtcFee` prices it: with the largest output a send can pay.
+const assertBtcFeeWithinLimit = ({ utxos, feeSatoshis }: UtxosFee) => {
+	const maxFeeSatoshis = calculateFeeSatoshis({
+		numInputs: utxos.length,
+		outputVSizes: [BTC_LARGEST_OUTPUT_VSIZE],
+		feeRateMiliSatoshisPerVByte: BTC_MAX_FEE_RATE_MILLISATOSHIS_PER_VBYTE
+	});
+
+	if (feeSatoshis > maxFeeSatoshis) {
+		throw new Error(get(i18n).send.assertion.btc_invalid_fee_calculation);
+	}
+};
+
+export const payBtc = async (params: PayBtcParams): Promise<void> => {
+	assertBtcFeeWithinLimit(params.validatedData.utxosFee);
+
+	await (BTC_SEND_VIA_BACKEND_ENABLED ? payBtcWithPrehash(params) : payBtcWithSigner(params));
+};
 
 /**
  * Builds and signs the payment in OISY, one `btc_sign_prehash` per input, and hands it to
