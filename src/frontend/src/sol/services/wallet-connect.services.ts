@@ -143,7 +143,8 @@ type WalletConnectSignTransactionParams = WalletConnectExecuteParams & {
 	paysAccountOthersCanClose: boolean;
 	// Whether the run hands the user's wallet to another program. A program can make that assignment
 	// inside its own call, where only the run shows it, and the review already has the run, so it is
-	// handed on for the same reason the simulated flag is.
+	// handed on for the same reason the simulated flag is. True as well when the run leaves data in
+	// the wallet.
 	reassignsWallet: boolean;
 };
 
@@ -744,7 +745,8 @@ export const sign = ({
 			//
 			// The wallet handed to another program inside a program's call is refused on the same terms
 			// as an assignment the message states: from then on that program, not the wallet's key,
-			// decides what leaves the wallet, and no amount, source or destination says so.
+			// decides what leaves the wallet, and no amount, source or destination says so. A wallet the
+			// run leaves with data is refused with it, since it is no longer a plain wallet either.
 			//
 			// So is a token call inside a program's instruction with the wallet among the keys signing
 			// for a multisig, on the same terms as one the message states: it acts on an account the

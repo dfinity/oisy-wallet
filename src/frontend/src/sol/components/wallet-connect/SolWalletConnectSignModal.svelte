@@ -150,8 +150,8 @@
 	let closesPayOthers = $derived(
 		solClosesPayOthers({ instructions: instructions ?? [], userAddress: address })
 	);
-	// The run hands the wallet itself to another program. `sign()` refuses it as it does an
-	// assignment the message states, so the review says so the same way.
+	// The run hands the wallet itself to another program, or leaves data in it. `sign()` refuses it as
+	// it does an assignment the message states, so the review says so the same way.
 	let reassignsWallet = $derived(solSimulationReassignsWallet({ preview, userAddress: address }));
 	// How much an approval lets the spender spend is stated from a simulated run's allowance, so
 	// with no run the summary names the spender alone. `sign()` refuses it, so the review says so

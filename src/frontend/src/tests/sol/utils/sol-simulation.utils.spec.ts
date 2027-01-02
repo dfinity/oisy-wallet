@@ -99,6 +99,39 @@ describe('sol-simulation.utils', () => {
 			}
 		}) as unknown as NonNullable<SolanaParsedAccountInfo>;
 
+	// The states the network returns for an account of the System program that holds data: a nonce
+	// account comes back parsed, and any other data as it is.
+	const nonceAccount = ({ lamports }: { lamports: bigint }): NonNullable<SolanaParsedAccountInfo> =>
+		({
+			...systemAccount({ lamports }),
+			space: 80n,
+			data: {
+				program: 'nonce',
+				space: 80n,
+				parsed: {
+					type: 'initialized',
+					info: {
+						authority: mockSolAddress2,
+						blockhash: mockSolAddress3,
+						feeCalculator: { lamportsPerSignature: '5000' }
+					}
+				}
+			}
+		}) as unknown as NonNullable<SolanaParsedAccountInfo>;
+
+	const allocatedAccount = ({
+		lamports,
+		space
+	}: {
+		lamports: bigint;
+		space: number;
+	}): NonNullable<SolanaParsedAccountInfo> =>
+		({
+			...systemAccount({ lamports }),
+			space: BigInt(space),
+			data: [Buffer.alloc(space).toString('base64'), 'base64']
+		}) as unknown as NonNullable<SolanaParsedAccountInfo>;
+
 	describe('selectSolSimulationAddresses', () => {
 		const message = ({
 			instructions
@@ -649,6 +682,95 @@ describe('sol-simulation.utils', () => {
 			});
 		});
 
+		// A wallet is an account of the System program without data. Its owning program says nothing of
+		// data the run leaves in it, and neither does any amount.
+		describe('data in the wallet', () => {
+			const lamports = 5_000_000n;
+
+			it.each([
+				{ state: 'a nonce account', post: nonceAccount({ lamports }) },
+				{ state: 'an account sized for a nonce', post: allocatedAccount({ lamports, space: 80 }) },
+				{ state: 'an account with a single byte', post: allocatedAccount({ lamports, space: 1 }) }
+			])('should say so for a wallet the run leaves as $state', ({ post }) => {
+				const preview = mapSolSimulationPreview({
+					addresses: [mockSolAddress2, mockSolAddress],
+					preAccounts: [systemAccount({ lamports }), systemAccount({ lamports })],
+					postAccounts: [systemAccount({ lamports: 4_995_000n }), post],
+					userAddress: mockSolAddress
+				});
+
+				expect(preview).toEqual({ tokenDeltas: [], controlChanges: [], walletHoldsData: true });
+				expect(isEmptySolSimulationPreview(preview)).toBeFalsy();
+				expect(solSimulationReassignsWallet({ preview, userAddress: mockSolAddress })).toBeTruthy();
+			});
+
+			it('should say so for a wallet that held nothing before the run', () => {
+				const preview = mapSolSimulationPreview({
+					addresses: [mockSolAddress],
+					preAccounts: [null],
+					postAccounts: [nonceAccount({ lamports })],
+					userAddress: mockSolAddress
+				});
+
+				expect(preview.controlChanges).toEqual([]);
+				expect(preview.walletHoldsData).toBeTruthy();
+			});
+
+			it('should say so next to a payment the run makes', () => {
+				const preview = mapSolSimulationPreview({
+					addresses: [mockSolAddress, mockSolAddress2],
+					preAccounts: [systemAccount({ lamports }), systemAccount({ lamports })],
+					postAccounts: [
+						nonceAccount({ lamports: 4_000_000n }),
+						systemAccount({ lamports: 6_000_000n })
+					],
+					userAddress: mockSolAddress
+				});
+
+				expect(preview.solDelta).toBe(-1_000_000n);
+				expect(preview.walletHoldsData).toBeTruthy();
+			});
+
+			// An associated token account the run opens is sized and assigned at its own address.
+			it('should not say so when the run opens a token account of the user', () => {
+				const preview = mapSolSimulationPreview({
+					addresses: [mockSolAddress, mockAtaAddress],
+					preAccounts: [systemAccount({ lamports }), null],
+					postAccounts: [
+						systemAccount({ lamports: 2_955_720n }),
+						tokenAccount({ amount: ZERO, owner: mockSolAddress })
+					],
+					userAddress: mockSolAddress
+				});
+
+				expect(preview).not.toHaveProperty('walletHoldsData');
+				expect(solSimulationReassignsWallet({ preview, userAddress: mockSolAddress })).toBeFalsy();
+			});
+
+			it('should not say so for an account other than the wallet', () => {
+				const preview = mapSolSimulationPreview({
+					addresses: [mockSolAddress, mockSolAddress2],
+					preAccounts: [systemAccount({ lamports }), null],
+					postAccounts: [systemAccount({ lamports }), nonceAccount({ lamports })],
+					userAddress: mockSolAddress
+				});
+
+				expect(preview).not.toHaveProperty('walletHoldsData');
+				expect(isEmptySolSimulationPreview(preview)).toBeTruthy();
+			});
+
+			it('should not say so for a wallet the run returns no account for', () => {
+				const preview = mapSolSimulationPreview({
+					addresses: [mockSolAddress],
+					preAccounts: [systemAccount({ lamports })],
+					postAccounts: [null],
+					userAddress: mockSolAddress
+				});
+
+				expect(preview).not.toHaveProperty('walletHoldsData');
+			});
+		});
+
 		it('should omit a zero SOL delta', () => {
 			const preview = mapSolSimulationPreview({
 				addresses: [mockSolAddress],
@@ -673,6 +795,15 @@ describe('sol-simulation.utils', () => {
 					preview: preview([
 						{ account: mockSolAddress, field: 'program', to: STAKE_PROGRAM_ADDRESS }
 					]),
+					userAddress: mockSolAddress
+				})
+			).toBeTruthy();
+		});
+
+		it('should be true when the run leaves data in the wallet', () => {
+			expect(
+				solSimulationReassignsWallet({
+					preview: { ...preview([]), walletHoldsData: true },
 					userAddress: mockSolAddress
 				})
 			).toBeTruthy();

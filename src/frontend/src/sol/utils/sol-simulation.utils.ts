@@ -125,6 +125,11 @@ const parseAccountState = (account: SolanaParsedAccountInfo): SolAccountState | 
 const isEmptiedAccount = (post: SolanaParsedAccountInfo | undefined): boolean =>
 	post === null || (nonNullish(post) && BigInt(post.lamports) === ZERO);
 
+// Data the node can read comes back parsed, and any other as an encoded string, which is empty for an
+// account without data.
+const holdsData = (account: SolanaParsedAccountInfo | undefined): boolean =>
+	nonNullish(account) && ('parsed' in account.data || account.data[0].length > 0);
+
 /**
  * Whether an account is the user's own.
  *
@@ -401,10 +406,15 @@ export const mapSolSimulationPreview = ({
 		{ solDelta: undefined, tokenDeltas: [], changes: [], created: [], closed: [] }
 	);
 
+	const walletHoldsData = addresses.some(
+		(address, index) => address === userAddress && holdsData(postAccounts[index])
+	);
+
 	return {
 		...(nonNullish(solDelta) && solDelta !== ZERO && { solDelta }),
 		tokenDeltas,
 		controlChanges: changes,
+		...(walletHoldsData && { walletHoldsData }),
 		...(created.length > 0 && { createdAccounts: created }),
 		...(closed.length > 0 && { closedAccounts: closed })
 	};
@@ -413,17 +423,26 @@ export const mapSolSimulationPreview = ({
 export const isEmptySolSimulationPreview = ({
 	solDelta,
 	tokenDeltas,
-	controlChanges
+	controlChanges,
+	walletHoldsData
 }: SolSimulationPreview): boolean =>
-	isNullish(solDelta) && tokenDeltas.length === 0 && controlChanges.length === 0;
+	isNullish(solDelta) &&
+	tokenDeltas.length === 0 &&
+	controlChanges.length === 0 &&
+	!(walletHoldsData ?? false);
 
 /**
- * Whether the run hands the user's wallet to a program other than the one that owned it.
+ * Whether the run hands over the user's wallet: to a program other than the one that owned it, or
+ * by leaving data in it.
  *
  * Once assigned, that program and no longer the wallet's key decides what leaves the wallet, and
  * the wallet can no longer pay a fee. The message need not state the assignment: a program can
  * make it inside its own call, where only the run sees it, as a change of the wallet's owning
  * program.
+ *
+ * A wallet is an account of the System program that holds no data. One the run leaves with data is
+ * no longer a plain wallet, even though its owning program stays the same, so it counts as well,
+ * whatever the data is.
  */
 export const solSimulationReassignsWallet = ({
 	preview,
@@ -432,6 +451,7 @@ export const solSimulationReassignsWallet = ({
 	preview: SolSimulationPreview | undefined;
 	userAddress: OptionSolAddress;
 }): boolean =>
+	(preview?.walletHoldsData ?? false) ||
 	(preview?.controlChanges ?? []).some(
 		({ account, field }) => field === 'program' && account === userAddress
 	);

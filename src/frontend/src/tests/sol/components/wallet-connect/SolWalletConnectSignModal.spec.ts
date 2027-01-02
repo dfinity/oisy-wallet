@@ -664,6 +664,44 @@ describe('SolWalletConnectSignModal', () => {
 			expect(getByRole('button', { name: en.core.text.approve })).toBeDisabled();
 		});
 
+		// Whatever else the run does: a transfer that describes the instruction does not change it, and
+		// there is no confirmation to give.
+		it('should hold approval when the run leaves data in the wallet', async () => {
+			vi.mocked(decode).mockResolvedValueOnce({
+				amount: 1n,
+				unreviewed: true,
+				requiredSignatures: 1,
+				preview: {
+					solDelta: -6_000n,
+					tokenDeltas: [],
+					controlChanges: [],
+					walletHoldsData: true
+				},
+				instructions: [
+					{
+						kind: 'route',
+						children: [{ kind: 'send', amount: 1_000n, counterparty: mockSolAddress2, own: false }]
+					}
+				],
+				simulatedInstructions: true,
+				unreadPrograms: [{ address: mockAtaAddress }],
+				parties: { sources: [], destinations: [], partial: false }
+			});
+
+			const { getByRole, getByText, queryByText } = render(SolWalletConnectSignModal, {
+				props: props(SESSION_REQUEST_SOL_SIGN_TRANSACTION)
+			});
+
+			await waitFor(() => {
+				expect(getByText(en.wallet_connect.text.cannot_be_shown)).toBeInTheDocument();
+			});
+
+			expect(
+				queryByText(en.wallet_connect.text.unread_programs_acknowledge)
+			).not.toBeInTheDocument();
+			expect(getByRole('button', { name: en.core.text.approve })).toBeDisabled();
+		});
+
 		it('should hand signing no reassignment when the run changes another account', async () => {
 			const args = await approve({
 				amount: 1n,
