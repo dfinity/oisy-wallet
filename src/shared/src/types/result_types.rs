@@ -26,8 +26,7 @@ use crate::types::{
     frontend_api_keys::{FrontendApiKeys, GetFrontendApiKeysError, SetFrontendApiKeysError},
     network::{SetTestnetsSettingsError, UpdateNetworksSettingsError},
     onramper::{
-        SetOnramperSigningKeyError, SignOnramperWidgetUrlError, SignOnramperWidgetUrlResponse,
-        SignOnramperWidgetUrlV2Error, SignOnramperWidgetUrlV2Response,
+        SetOnramperSigningKeyError, SignOnramperWidgetUrlV2Error, SignOnramperWidgetUrlV2Response,
     },
     personal_note::{PersonalNoteEntry, PersonalNoteError},
     personal_note_share::{PersonalNoteShareContent, PersonalNoteShareError},
@@ -546,23 +545,6 @@ impl From<Result<(), ActiveUserTransactionError>> for DeleteActiveUserTransactio
         match result {
             Ok(()) => DeleteActiveUserTransactionResult::Ok(()),
             Err(err) => DeleteActiveUserTransactionResult::Err(err),
-        }
-    }
-}
-
-#[derive(CandidType, Deserialize, Clone, Eq, PartialEq, Debug)]
-pub enum SignOnramperWidgetUrlResult {
-    /// The signature plus the exact canonical query fragment that was signed.
-    Ok(SignOnramperWidgetUrlResponse),
-    Err(SignOnramperWidgetUrlError),
-}
-impl From<Result<SignOnramperWidgetUrlResponse, SignOnramperWidgetUrlError>>
-    for SignOnramperWidgetUrlResult
-{
-    fn from(result: Result<SignOnramperWidgetUrlResponse, SignOnramperWidgetUrlError>) -> Self {
-        match result {
-            Ok(response) => SignOnramperWidgetUrlResult::Ok(response),
-            Err(err) => SignOnramperWidgetUrlResult::Err(err),
         }
     }
 }

@@ -424,9 +424,7 @@ describe('backend.errors', () => {
 			});
 
 			expect(err).toBeInstanceOf(OnramperSecretNotConfiguredError);
-			expect(err.message).toBe(
-				'Neither an OnRamper signing key nor a signing secret is configured on the backend canister.'
-			);
+			expect(err.message).toBe('No OnRamper signing key is configured on the backend canister.');
 		});
 
 		it('should map RateLimited', () => {

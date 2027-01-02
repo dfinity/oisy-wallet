@@ -256,7 +256,7 @@ export const mapSignOnramperWidgetUrlV2Error = (
 ): CanisterInternalError => {
 	if ('NotConfigured' in err) {
 		return new OnramperSecretNotConfiguredError(
-			'Neither an OnRamper signing key nor a signing secret is configured on the backend canister.'
+			'No OnRamper signing key is configured on the backend canister.'
 		);
 	}
 

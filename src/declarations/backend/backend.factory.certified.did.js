@@ -699,7 +699,6 @@ export const idlFactory = ({ IDL }) => {
 		etherscan_api_key: IDL.Opt(IDL.Text),
 		exchange_rate_replicated: IDL.Opt(IDL.Bool),
 		coingecko_api_key: IDL.Opt(IDL.Text),
-		onramper_signing_secret: IDL.Opt(IDL.Text),
 		infura_api_key: IDL.Opt(IDL.Text)
 	});
 	const CanisterStatusType = IDL.Variant({
@@ -1033,32 +1032,12 @@ export const idlFactory = ({ IDL }) => {
 		Ok: IDL.Null,
 		Err: SetTestnetsSettingsError
 	});
-	const SignOnramperWidgetUrlRequest = IDL.Record({
-		network_wallets: IDL.Vec(OnramperSignedEntry),
-		wallets: IDL.Vec(OnramperSignedEntry),
-		wallet_address_tags: IDL.Vec(OnramperSignedEntry)
-	});
-	const SignOnramperWidgetUrlResponse = IDL.Record({
-		signature: IDL.Text,
-		signed_query: IDL.Text
-	});
-	const SignOnramperWidgetUrlError = IDL.Variant({
-		AddressMismatch: IDL.Null,
-		RateLimited: RateLimitError,
-		AddressDerivationFailed: IDL.Null,
-		SecretNotConfigured: IDL.Null
-	});
-	const SignOnramperWidgetUrlResult = IDL.Variant({
-		Ok: SignOnramperWidgetUrlResponse,
-		Err: SignOnramperWidgetUrlError
-	});
 	const SignOnramperWidgetUrlV2Request = IDL.Record({
 		network_wallets: IDL.Vec(OnramperSignedEntry),
 		params: IDL.Vec(OnramperSignedEntry)
 	});
 	const OnramperSignedQueryV2 = IDL.Record({ query: IDL.Text });
 	const SignOnramperWidgetUrlV2Response = IDL.Variant({
-		V1: SignOnramperWidgetUrlResponse,
 		V2: OnramperSignedQueryV2
 	});
 	const SignOnramperWidgetUrlV2Error = IDL.Variant({
@@ -1275,15 +1254,9 @@ export const idlFactory = ({ IDL }) => {
 		set_many_custom_tokens: IDL.Func([IDL.Vec(CustomToken)], [], []),
 		set_new_user_signups_allowed: IDL.Func([IDL.Bool], [], []),
 		set_onramper_signing_key: IDL.Func([IDL.Opt(IDL.Text)], [SetOnramperSigningKeyResult], []),
-		set_onramper_signing_secret: IDL.Func([IDL.Opt(IDL.Text)], [], []),
 		set_personal_note: IDL.Func([PersonalNoteEntry], [SetPersonalNoteResult], []),
 		set_tip_secret: IDL.Func([SetTipSecretRequest], [CancelTipResult], []),
 		set_user_show_testnets: IDL.Func([SetShowTestnetsRequest], [SetUserShowTestnetsResult], []),
-		sign_onramper_widget_url: IDL.Func(
-			[SignOnramperWidgetUrlRequest],
-			[SignOnramperWidgetUrlResult],
-			[]
-		),
 		sign_onramper_widget_url_v2: IDL.Func(
 			[SignOnramperWidgetUrlV2Request],
 			[SignOnramperWidgetUrlV2Result],

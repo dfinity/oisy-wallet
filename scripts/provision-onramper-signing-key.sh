@@ -13,8 +13,8 @@ print_help() {
 	  openssl genpkey -algorithm ED25519 -out private_key.pem
 	Its public key (openssl pkey -in private_key.pem -pubout) is what OnRamper needs.
 
-	While the backend holds a key, 'sign_onramper_widget_url_v2' signs with V2; without one it
-	signs with V1, using the secret set by provision-onramper-signing-secret.sh.
+	'sign_onramper_widget_url_v2' signs with this key; without one, the buy flow shows the
+	"buy unavailable" notice instead of the widget.
 
 	The key is read from the --key-file file, or else from standard input: piped, or pasted at a
 	prompt that does not echo. It is never taken from the command line, and it reaches dfx through
@@ -27,7 +27,7 @@ print_help() {
 	  ./scripts/provision-onramper-signing-key.sh --network staging --key-file private_key.pem
 	  ./scripts/provision-onramper-signing-key.sh --network staging   # prompts for the key
 
-	To clear the key (the backend signs with V1 again): pass --clear.
+	To clear the key (Buy becomes unavailable): pass --clear.
 	EOF
 }
 
