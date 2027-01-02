@@ -4899,6 +4899,71 @@ describe('sol-instruction-summary.utils', () => {
 			).toBeTruthy();
 		});
 
+		// The prefunding form states what it adds to an account that can already hold lamports.
+		describe('the prefunding form', () => {
+			const type = 'createAccountAllowPrefund';
+
+			it('should flag one that adds a lamport above the rent', () => {
+				expect(
+					solOpensAccountBeyondRent({
+						innerInstructions: opening({ type, lamports: 41_899_841n, space: 8_120n }),
+						rentExemptMinimum
+					})
+				).toBeTruthy();
+			});
+
+			it('should not judge one that adds exactly the rent', () => {
+				expect(
+					solOpensAccountBeyondRent({
+						innerInstructions: opening({ type, lamports: 41_899_840n, space: 8_120n }),
+						rentExemptMinimum
+					})
+				).toBeFalsy();
+			});
+
+			it('should flag a System-owned one whatever its funding', () => {
+				expect(
+					solOpensAccountBeyondRent({
+						innerInstructions: opening({
+							type,
+							lamports: 650_240n,
+							space: ZERO,
+							owner: '11111111111111111111111111111111'
+						}),
+						rentExemptMinimum
+					})
+				).toBeTruthy();
+			});
+
+			// The network then names neither an amount nor an account paying it.
+			it('should not judge one that adds nothing', () => {
+				expect(
+					solOpensAccountBeyondRent({
+						innerInstructions: [
+							{
+								index: 0,
+								instructions: [
+									{
+										program: 'system',
+										programId: '11111111111111111111111111111111',
+										parsed: {
+											type,
+											info: {
+												newAccount: mockSolAddress2,
+												space: 8_120,
+												owner: 'LBUZKhRxPF3XUpBCjp4YzTKgLccjZhTSDM9YuVaPwxo'
+											}
+										}
+									}
+								]
+							}
+						],
+						rentExemptMinimum
+					})
+				).toBeFalsy();
+			});
+		});
+
 		it('should not judge the Meteora DLMM position, opened with exactly its rent', () => {
 			expect(
 				solOpensAccountBeyondRent({
@@ -5858,6 +5923,22 @@ describe('sol-instruction-summary.utils', () => {
 				]
 			},
 			{
+				label: 'the same at an address that can already hold lamports',
+				inner: [
+					system({
+						type: 'createAccountAllowPrefund',
+						info: {
+							source: mockSolAddress2,
+							newAccount: mockSolAddress4,
+							lamports: 1_000_000_000,
+							space: 0,
+							owner: '11111111111111111111111111111111'
+						},
+						stackHeight: 2
+					})
+				]
+			},
+			{
 				label: 'a token account it opens on its rent alone',
 				inner: [
 					create({
@@ -5905,6 +5986,21 @@ describe('sol-instruction-summary.utils', () => {
 				).toEqual([WHIRLPOOL]);
 			}
 		);
+
+		it('should not name a pool that opens an account without adding lamports to it', () => {
+			expect(
+				paying({
+					instructions: [calling({ program: WHIRLPOOL })],
+					inner: [
+						system({
+							type: 'createAccountAllowPrefund',
+							info: { newAccount: mockSolAddress4, space: 200, owner: WHIRLPOOL },
+							stackHeight: 2
+						})
+					]
+				})
+			).toEqual([]);
+		});
 
 		it('should not name a pool for an account the user funds for somebody else', () => {
 			expect(
