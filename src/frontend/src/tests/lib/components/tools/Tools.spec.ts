@@ -1,5 +1,4 @@
 import * as canisterTopUpEnv from '$env/canister-top-up.env';
-import * as ownCyclesEnv from '$env/own-cycles.env';
 import * as icrcDerived from '$icp/derived/icrc.derived';
 import Tools from '$lib/components/tools/Tools.svelte';
 import { ZERO } from '$lib/constants/app.constants';
@@ -119,9 +118,6 @@ describe('Tools', () => {
 	});
 
 	describe('Usage credits', () => {
-		const enableOwnCycles = (enabled: boolean) =>
-			vi.spyOn(ownCyclesEnv, 'OWN_CYCLES_ENABLED', 'get').mockReturnValue(enabled);
-
 		beforeEach(() => {
 			mockAuthStore();
 			vi.spyOn(icrcDerived, 'icrcTokens', 'get').mockReturnValue(
@@ -136,7 +132,6 @@ describe('Tools', () => {
 
 		it('comes after Canister top-up and before Export data', () => {
 			enableCanisterTopUp(true);
-			enableOwnCycles(true);
 
 			const { getByTestId, getByText } = render(Tools);
 
@@ -146,15 +141,6 @@ describe('Tools', () => {
 
 			expect(follows({ first: topUp, second: usageCredits })).toBeTruthy();
 			expect(follows({ first: usageCredits, second: exportData })).toBeTruthy();
-		});
-
-		it('is absent while its flag is off', () => {
-			enableOwnCycles(false);
-
-			const { queryByText } = render(Tools);
-
-			expect(queryByText(en.usage_credits.text.title)).toBeNull();
-			expect(ownCyclesServices.loadOwnCycles).not.toHaveBeenCalled();
 		});
 	});
 

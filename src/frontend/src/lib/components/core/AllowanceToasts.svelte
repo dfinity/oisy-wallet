@@ -2,7 +2,6 @@
 	import { isNullish, nonNullish } from '@dfinity/utils';
 	import { untrack } from 'svelte';
 	import { get } from 'svelte/store';
-	import { OWN_CYCLES_ENABLED } from '$env/own-cycles.env';
 	import IconFuelPump from '$lib/components/icons/IconFuelPump.svelte';
 	import { OISY_USAGE_CREDITS_DOCS_URL } from '$lib/constants/oisy.constants';
 	import { AppPath, TOOLS_USAGE_CREDITS_ANCHOR } from '$lib/constants/routes.constants';
@@ -39,14 +38,10 @@
 		}
 	};
 
-	// While the user can pay with own cycles, the text ends with a link to the Tools page's Usage
-	// credits card, in the text as HTML, as the Activity info box links to Settings. It offers own
-	// cycles for urgent transactions, or, once they cover signing, points to the spending limit.
+	// The text ends with a link to the Tools page's Usage credits card, in the text as HTML, as the
+	// Activity info box links to Settings. It offers own cycles for urgent transactions, or, once they
+	// cover signing, points to the spending limit.
 	const withToolsLink = ({ text, ownCycles }: { text: string; ownCycles: boolean }): string => {
-		if (!OWN_CYCLES_ENABLED) {
-			return text;
-		}
-
 		const { oisy_allowance_tools_link: toolsLink, oisy_allowance_tools_link_urgent: urgentLink } =
 			$i18n.core.warning;
 
@@ -106,7 +101,7 @@
 			icon: IconFuelPump,
 			...(nonNullish(title) && { title }),
 			text,
-			...(OWN_CYCLES_ENABLED && { renderAsHtml: true }),
+			renderAsHtml: true,
 			overflow: 'visible',
 			link: { href: OISY_USAGE_CREDITS_DOCS_URL, label: $i18n.core.text.learn_more }
 		});

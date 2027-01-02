@@ -1,4 +1,3 @@
-import * as ownCyclesEnv from '$env/own-cycles.env';
 import AllowanceToasts from '$lib/components/core/AllowanceToasts.svelte';
 import IconFuelPump from '$lib/components/icons/IconFuelPump.svelte';
 import { OISY_USAGE_CREDITS_DOCS_URL } from '$lib/constants/oisy.constants';
@@ -14,12 +13,20 @@ import { get } from 'svelte/store';
 import type { MockInstance } from 'vitest';
 
 describe('AllowanceToasts', () => {
+	const toolsLink = replacePlaceholders(en.core.warning.oisy_allowance_tools_link, {
+		$url: '/tools/#usage-credits'
+	});
+	const urgentToolsLink = replacePlaceholders(en.core.warning.oisy_allowance_tools_link_urgent, {
+		$url: '/tools/#usage-credits'
+	});
+
 	const issueToast = {
 		level: 'warn',
 		theme: 'inverted',
 		icon: IconFuelPump,
 		title: replaceOisyPlaceholders(en.core.warning.oisy_allowance_used_up_title),
-		text: replaceOisyPlaceholders(en.core.warning.oisy_allowance_used_up),
+		text: `${replaceOisyPlaceholders(en.core.warning.oisy_allowance_used_up)} ${urgentToolsLink}`,
+		renderAsHtml: true,
 		overflow: 'visible',
 		link: { href: OISY_USAGE_CREDITS_DOCS_URL, label: en.core.text.learn_more }
 	};
@@ -28,7 +35,8 @@ describe('AllowanceToasts', () => {
 		level: 'warn',
 		theme: 'inverted',
 		icon: IconFuelPump,
-		text: replaceOisyPlaceholders(en.core.warning.oisy_allowance_used_up_short),
+		text: `${replaceOisyPlaceholders(en.core.warning.oisy_allowance_used_up_short)} ${urgentToolsLink}`,
+		renderAsHtml: true,
 		overflow: 'visible',
 		link: { href: OISY_USAGE_CREDITS_DOCS_URL, label: en.core.text.learn_more }
 	};
@@ -51,9 +59,6 @@ describe('AllowanceToasts', () => {
 		toastsShowSpy = vi.spyOn(toasts, 'toastsShow');
 		hideSpy = vi.spyOn(toasts.toastsStore, 'hide');
 
-		// The flag follows the network the tests are built for, so the tests set it.
-		vi.spyOn(ownCyclesEnv, 'OWN_CYCLES_ENABLED', 'get').mockReturnValue(false);
-
 		// Wider than a phone.
 		screensStore.set('lg');
 	});
@@ -66,7 +71,7 @@ describe('AllowanceToasts', () => {
 		expect(toastsShowSpy).not.toHaveBeenCalled();
 	});
 
-	it('should show the allowance-issue toast', async () => {
+	it('should show the allowance-issue toast, ending by offering own cycles with a link to the Usage credits card', async () => {
 		render(AllowanceToasts);
 
 		allowanceIssueStore.setRefused();
@@ -76,7 +81,7 @@ describe('AllowanceToasts', () => {
 		expect(toastsShowSpy).toHaveBeenCalledExactlyOnceWith(issueToast);
 	});
 
-	it('should say in the allowance-issue toast, under the same title, that own credits pay now', async () => {
+	it('should say in the allowance-issue toast, under the same title, that own credits pay now, with a link to the spending limit on the card', async () => {
 		render(AllowanceToasts);
 
 		allowanceIssueStore.setRefused();
@@ -85,7 +90,7 @@ describe('AllowanceToasts', () => {
 
 		expect(toastsShowSpy).toHaveBeenCalledExactlyOnceWith({
 			...issueToast,
-			text: replaceOisyPlaceholders(en.core.warning.oisy_allowance_used_up_own_cycles)
+			text: `${replaceOisyPlaceholders(en.core.warning.oisy_allowance_used_up_own_cycles)} ${toolsLink}`
 		});
 	});
 
@@ -105,7 +110,7 @@ describe('AllowanceToasts', () => {
 		expect(get(toasts.toastsStore)).toEqual([
 			expect.objectContaining({
 				id: toastId,
-				text: replaceOisyPlaceholders(en.core.warning.oisy_allowance_used_up_own_cycles)
+				text: `${replaceOisyPlaceholders(en.core.warning.oisy_allowance_used_up_own_cycles)} ${toolsLink}`
 			})
 		]);
 	});
@@ -314,7 +319,7 @@ describe('AllowanceToasts', () => {
 			screensStore.set('md');
 		});
 
-		it('should show the allowance-issue toast without its title, with a short text', async () => {
+		it('should show the allowance-issue toast without its title, with a short text that links to the Usage credits card', async () => {
 			render(AllowanceToasts);
 
 			allowanceIssueStore.setRefused();
@@ -323,35 +328,8 @@ describe('AllowanceToasts', () => {
 
 			expect(toastsShowSpy).toHaveBeenCalledExactlyOnceWith(phoneIssueToast);
 		});
-	});
 
-	describe('while paying with own cycles is on', () => {
-		const toolsLink = replacePlaceholders(en.core.warning.oisy_allowance_tools_link, {
-			$url: '/tools/#usage-credits'
-		});
-		const urgentToolsLink = replacePlaceholders(en.core.warning.oisy_allowance_tools_link_urgent, {
-			$url: '/tools/#usage-credits'
-		});
-
-		beforeEach(() => {
-			vi.spyOn(ownCyclesEnv, 'OWN_CYCLES_ENABLED', 'get').mockReturnValue(true);
-		});
-
-		it('should end the allowance-issue toast by offering own cycles, with a link to the Usage credits card', async () => {
-			render(AllowanceToasts);
-
-			allowanceIssueStore.setRefused();
-			allowanceToastStore.set({ toast: 'issue' });
-			await tick();
-
-			expect(toastsShowSpy).toHaveBeenCalledExactlyOnceWith({
-				...issueToast,
-				text: `${issueToast.text} ${urgentToolsLink}`,
-				renderAsHtml: true
-			});
-		});
-
-		it('should link to the spending limit on the card when own credits pay', async () => {
+		it('should link to the card from the short text when own credits pay', async () => {
 			render(AllowanceToasts);
 
 			allowanceIssueStore.setRefused();
@@ -359,56 +337,21 @@ describe('AllowanceToasts', () => {
 			await tick();
 
 			expect(toastsShowSpy).toHaveBeenCalledExactlyOnceWith({
-				...issueToast,
-				text: `${replaceOisyPlaceholders(en.core.warning.oisy_allowance_used_up_own_cycles)} ${toolsLink}`,
-				renderAsHtml: true
+				...phoneIssueToast,
+				text: replacePlaceholders(
+					replaceOisyPlaceholders(en.core.warning.oisy_allowance_used_up_own_cycles_short),
+					{ $url: '/tools/#usage-credits' }
+				)
 			});
 		});
+	});
 
-		it('should not link from the warning that a call costs more than the allowance', async () => {
-			render(AllowanceToasts);
+	it('should not link from the warning that a call costs more than the allowance', async () => {
+		render(AllowanceToasts);
 
-			allowanceToastStore.set({ toast: 'exceeded' });
-			await tick();
+		allowanceToastStore.set({ toast: 'exceeded' });
+		await tick();
 
-			expect(toastsShowSpy).toHaveBeenCalledExactlyOnceWith(exceededToast);
-		});
-
-		describe('on phones', () => {
-			beforeEach(() => {
-				screensStore.set('md');
-			});
-
-			it('should end the short text by offering own cycles, with a link to the Usage credits card', async () => {
-				render(AllowanceToasts);
-
-				allowanceIssueStore.setRefused();
-				allowanceToastStore.set({ toast: 'issue' });
-				await tick();
-
-				expect(toastsShowSpy).toHaveBeenCalledExactlyOnceWith({
-					...phoneIssueToast,
-					text: `${phoneIssueToast.text} ${urgentToolsLink}`,
-					renderAsHtml: true
-				});
-			});
-
-			it('should link to the card from the short text when own credits pay', async () => {
-				render(AllowanceToasts);
-
-				allowanceIssueStore.setRefused();
-				allowanceToastStore.set({ toast: 'issue', ownCycles: true });
-				await tick();
-
-				expect(toastsShowSpy).toHaveBeenCalledExactlyOnceWith({
-					...phoneIssueToast,
-					text: replacePlaceholders(
-						replaceOisyPlaceholders(en.core.warning.oisy_allowance_used_up_own_cycles_short),
-						{ $url: '/tools/#usage-credits' }
-					),
-					renderAsHtml: true
-				});
-			});
-		});
+		expect(toastsShowSpy).toHaveBeenCalledExactlyOnceWith(exceededToast);
 	});
 });

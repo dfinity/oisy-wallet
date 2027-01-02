@@ -1,5 +1,4 @@
 import { CYCLES_LEDGER_CANISTER_ID } from '$env/networks/networks.icrc.env';
-import * as ownCyclesEnv from '$env/own-cycles.env';
 import * as icrcLedgerApi from '$icp/api/icrc-ledger.api';
 import {
 	OWN_CYCLES_SIGNER_APPROVAL,
@@ -375,7 +374,6 @@ describe('own-cycles.services', () => {
 
 	describe('canPayWithOwnCycles', () => {
 		beforeEach(() => {
-			vi.spyOn(ownCyclesEnv, 'OWN_CYCLES_ENABLED', 'get').mockReturnValue(true);
 			vi.spyOn(icrcLedgerApi, 'balance').mockResolvedValue(1n);
 		});
 
@@ -401,14 +399,6 @@ describe('own-cycles.services', () => {
 			vi.spyOn(icrcLedgerApi, 'balance').mockRejectedValue(new Error('Ledger unreachable'));
 
 			await expect(canPayWithOwnCycles({ identity: mockIdentity })).resolves.toBeFalsy();
-		});
-
-		it('is false, without a read, while paying with own cycles is off', async () => {
-			vi.spyOn(ownCyclesEnv, 'OWN_CYCLES_ENABLED', 'get').mockReturnValue(false);
-
-			await expect(canPayWithOwnCycles({ identity: mockIdentity })).resolves.toBeFalsy();
-
-			expect(icrcLedgerApi.balance).not.toHaveBeenCalled();
 		});
 
 		it('is false, without a read, while signed out', async () => {

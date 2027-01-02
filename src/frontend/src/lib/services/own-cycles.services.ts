@@ -1,5 +1,4 @@
 import { CYCLES_LEDGER_CANISTER_ID } from '$env/networks/networks.icrc.env';
-import { OWN_CYCLES_ENABLED } from '$env/own-cycles.env';
 import { allowance, approve, balance, transfer } from '$icp/api/icrc-ledger.api';
 import { getAccountIdentifier } from '$icp/utils/icp-account.utils';
 import {
@@ -120,8 +119,8 @@ export const loadFreeAllowance = async ({
 };
 
 /**
- * Whether the user's own cycles can pay a charged call: paying with them is on, and the reserve
- * usage credits are not empty. No call's price is known, so any reserve counts. A query is enough:
+ * Whether the user's own cycles can pay a charged call: the reserve usage credits are not empty.
+ * No call's price is known, so any reserve counts. A query is enough:
  * the ledger enforces the balance when the signer charges it.
  *
  * It never throws: a reserve that can't be read counts as empty.
@@ -131,7 +130,7 @@ export const canPayWithOwnCycles = async ({
 }: {
 	identity: NullishIdentity;
 }): Promise<boolean> => {
-	if (!OWN_CYCLES_ENABLED || isNullish(identity)) {
+	if (isNullish(identity)) {
 		return false;
 	}
 
