@@ -960,11 +960,16 @@ const toEffect = ({
 		// costs to exist and what it wraps, and names no amount. Paid to the wallet, that is SOL
 		// arriving there by an amount nobody read, which leaves the wallet's change as unknown as
 		// the line says. The line says it is the account's excess, which is what it can still state.
+		// Out of somebody else's account into another account of the user's, it is kept for the
+		// same reason as a close of one: the lamports can move on to the wallet from there.
 		if (type === 'withdrawExcessLamports') {
 			const source = address({ info, key: 'source' });
 			const destination = address({ info, key: 'destination' });
 
-			return nonNullish(destination) && destination === userAddress
+			return nonNullish(destination) &&
+				(destination === userAddress ||
+					(isOwned({ account: destination, arriving: true }) &&
+						(isNullish(source) || !isOwned({ account: source }))))
 				? {
 						kind: 'receive',
 						withdrawsExcess: true,
@@ -997,10 +1002,14 @@ const toEffect = ({
 
 			// A close of somebody else's account can still pay the user, and the lamports arrive in
 			// their wallet whether or not the account was ever theirs. Left out, the balance changes
-			// carry an inflow that no line in the list accounts for. Only when the wallet itself is
-			// named: lamports paid into an account of theirs that they did not own to begin with is
-			// not an arrival they can spend, and none of it is theirs to be told about.
-			const paysUser = nonNullish(destination) && destination === userAddress;
+			// carry an inflow that no line in the list accounts for. Paid into another account of
+			// theirs, it is kept too: a later close or withdrawal of that account can pass the
+			// lamports on to the wallet as the user's own, and only this line says where they came
+			// from.
+			const paysUser =
+				nonNullish(destination) &&
+				(destination === userAddress ||
+					(ownAccount === false && isOwned({ account: destination, arriving: true })));
 
 			// The authority stays in the test that decides whether the close is shown at all: it is
 			// the only thing tying a close to the user when no run read the account.

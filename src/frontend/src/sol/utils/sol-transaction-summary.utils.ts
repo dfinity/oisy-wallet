@@ -101,8 +101,9 @@ export const solClosesPayOthers = ({
 	flattenInstructions(instructions).some(
 		({ kind, counterparty, ownAccount }) =>
 			// An account that is not the user's is not theirs to lose. One reaches the list only
-			// because it pays their wallet, so this never fires for it - stated rather than relied
-			// on, since widening what the list carries must not start refusing other people's.
+			// because it pays their wallet or another account of theirs, so this never fires for it -
+			// stated rather than assumed, since widening what the list carries must not start
+			// refusing other people's.
 			(kind === 'closeTokenAccount' || kind === 'unwrap') &&
 			ownAccount !== false &&
 			nonNullish(counterparty) &&
@@ -472,6 +473,76 @@ export const solWalletLamportsStated = ({
 			return acc;
 		},
 		ZERO
+	);
+
+/**
+ * Whether the lines pay the wallet, out of an account somebody else holds, more than that account is
+ * sure to hold when the transaction runs.
+ *
+ * Checked where the lamports enter the user's accounts: a close, a withdrawal of excess lamports or
+ * an unwrap of everything the account wraps into another account of theirs counts as well, since a
+ * later close or withdrawal of that account passes the lamports on to the wallet as the user's own.
+ * An unwrap naming its amount into such an account pays that amount or fails, so it is left alone.
+ *
+ * A close pays whatever its account holds at that moment, an unwrap whatever SOL it names or the
+ * account wraps, and a withdrawal of excess lamports whatever the account holds above its rent.
+ * Between the review and the transaction running, the account's holder can take all of that out
+ * except the rent a token account keeps while it is open. The same message then pays the wallet
+ * less, while what it sends out stays as stated, and nothing the review shows would differ: the run
+ * read the account as it stood.
+ *
+ * A close that returns no more than the rent of a 165-byte token account is left alone: an
+ * application closing an escrow it held and handing its rent to the user is how many cancellations
+ * end. Every token account holds at least that rent while it is open, and if none is open at the
+ * address when the transaction runs, the close fails and the transaction with it. The rent of a
+ * larger account is not held to: its holder can close it and open a smaller one at the same address
+ * in between. An unwrap and a withdrawal pay none of it.
+ */
+export const solPaysWalletFromOthers = ({
+	instructions,
+	userAddress,
+	rentExemptMinimum
+}: {
+	instructions: SolInstructionSummary[];
+	userAddress: SolAddress;
+	// The rent of a 165-byte token account, where it is known.
+	rentExemptMinimum: bigint | undefined;
+}): boolean =>
+	flattenInstructions(instructions).some(
+		({
+			kind,
+			counterparty,
+			own,
+			ownAccount,
+			returned,
+			unwrapsAll,
+			unwrapsToWallet,
+			withdrawsExcess
+		}) => {
+			if (withdrawsExcess ?? false) {
+				return own !== true;
+			}
+
+			// Out of an account of the user's own, an unwrap into the wallet is a send.
+			if (unwrapsToWallet ?? false) {
+				return kind === 'receive';
+			}
+
+			// Received into another account of the user's, out of somebody else's.
+			if (unwrapsAll ?? false) {
+				return kind === 'receive';
+			}
+
+			if (
+				(kind !== 'closeTokenAccount' && kind !== 'unwrap') ||
+				ownAccount !== false ||
+				(counterparty !== userAddress && own !== true)
+			) {
+				return false;
+			}
+
+			return isNullish(returned) || isNullish(rentExemptMinimum) || returned > rentExemptMinimum;
+		}
 	);
 
 /**

@@ -87,19 +87,23 @@ describe('sol-simulation.services', () => {
 		amount,
 		delegate,
 		delegatedAmount,
-		closeAuthority
+		closeAuthority,
+		lamports = 2_039_280n,
+		space = 165n
 	}: {
 		owner: SolAddress;
 		amount: bigint;
 		delegate?: SolAddress;
 		delegatedAmount?: bigint;
 		closeAuthority?: SolAddress;
+		lamports?: bigint;
+		space?: bigint;
 	}) =>
 		({
 			executable: false,
-			lamports: 2_039_280n,
+			lamports,
 			owner: TOKEN_PROGRAM_ADDRESS,
-			space: 165n,
+			space,
 			data: {
 				parsed: {
 					type: 'account',
@@ -775,6 +779,63 @@ describe('sol-simulation.services', () => {
 			const result = await run(mockSolAddress);
 
 			expect(result).not.toHaveProperty('paysAccountOthersCanClose');
+		});
+	});
+
+	// What the closing account holds is read from its state before the run, and held to the rent of a
+	// 165-byte token account.
+	describe('payments into the wallet out of accounts somebody else holds', () => {
+		const run = async ({ lamports, space }: { lamports: bigint; space?: bigint }) => {
+			vi.mocked(getMultipleAccountsInfo).mockResolvedValue([
+				systemAccount(1_000_000n),
+				tokenAccount({ owner: mockSolAddress2, amount: ZERO, lamports, space })
+			]);
+			vi.mocked(simulateTransactionAccounts).mockResolvedValue(
+				simulated({
+					accounts: [systemAccount(1_000_000n + lamports), null],
+					innerInstructions: [
+						{
+							index: 0,
+							instructions: [
+								{
+									program: 'spl-token',
+									programId: address(TOKEN_PROGRAM_ADDRESS),
+									parsed: {
+										type: 'closeAccount',
+										info: {
+											account: mockAtaAddress,
+											destination: mockSolAddress,
+											owner: mockSolAddress2
+										}
+									}
+								}
+							]
+						}
+					]
+				})
+			);
+
+			return await simulateSolTransaction(params(message([mockAtaAddress])));
+		};
+
+		it('should say so when a close pays the wallet more than the account’s rent', async () => {
+			const result = await run({ lamports: 3_039_280n });
+
+			expect(result?.paysWalletFromOthers).toBeTruthy();
+		});
+
+		it('should say nothing when a close hands back no more than the account’s rent', async () => {
+			const result = await run({ lamports: 2_039_280n });
+
+			expect(result).not.toHaveProperty('paysWalletFromOthers');
+		});
+
+		// Its holder can close it and open a 165-byte account at the same address before the
+		// transaction runs.
+		it('should say so when a close hands back the rent of an account larger than 165 bytes', async () => {
+			const result = await run({ lamports: 2_074_080n, space: 170n });
+
+			expect(result?.paysWalletFromOthers).toBeTruthy();
 		});
 	});
 

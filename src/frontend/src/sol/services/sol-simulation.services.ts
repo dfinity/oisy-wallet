@@ -41,7 +41,10 @@ import {
 	solPaysAccountOthersCanClose,
 	sortSolProgramsByRun
 } from '$sol/utils/sol-simulation.utils';
-import { solWalletLamportsStated } from '$sol/utils/sol-transaction-summary.utils';
+import {
+	solPaysWalletFromOthers,
+	solWalletLamportsStated
+} from '$sol/utils/sol-transaction-summary.utils';
 import {
 	deriveSolTransferParties,
 	mapSolSimulatedTransferLegs
@@ -536,6 +539,9 @@ const simulate = async ({
 		}) && { signsForMultisig: true }),
 		...(solPaysAccountOthersCanClose({ preAccounts, postAccounts, userAddress: address }) && {
 			paysAccountOthersCanClose: true
+		}),
+		...(solPaysWalletFromOthers({ instructions, userAddress: address, rentExemptMinimum }) && {
+			paysWalletFromOthers: true
 		}),
 		parties: {
 			...deriveSolTransferParties({
