@@ -850,8 +850,9 @@ describe('etherscan.providers', () => {
 				...(failed && { isError: '1' })
 			});
 
-			// Etherscan as far as the two lists go: each answered newest first, from `endblock` down, and
-			// cut off after `cap` rows. Etherscan itself cuts at 10,000; a few rows show the same here.
+			// Etherscan as far as the two lists go: each answered newest first, from `endblock` down to
+			// `startblock`, and cut off after `cap` rows. Etherscan itself cuts at 10,000; a few rows show
+			// the same here.
 			const serveLists = ({
 				normal,
 				internal,
@@ -862,12 +863,16 @@ describe('etherscan.providers', () => {
 				cap: number;
 			}) =>
 				// eslint-disable-next-line local-rules/prefer-object-params
-				mockFetch.mockImplementation((_, { action, endblock }) => {
+				mockFetch.mockImplementation((_, { action, startblock, endblock }) => {
 					const rows: { blockNumber: string }[] =
 						action === 'txlist' ? normal : action === 'txlistinternal' ? internal : [];
 
 					return rows
-						.filter(({ blockNumber }) => isNullish(endblock) || Number(blockNumber) <= endblock)
+						.filter(
+							({ blockNumber }) =>
+								Number(blockNumber) >= startblock &&
+								(isNullish(endblock) || Number(blockNumber) <= endblock)
+						)
 						.slice(0, cap);
 				});
 
@@ -877,20 +882,22 @@ describe('etherscan.providers', () => {
 			// Pages until the cursor runs out, as a list does that is scrolled to its end.
 			const pageToTheEnd = async ({
 				provider,
+				startBlock,
 				cursor,
 				pages = []
 			}: {
 				provider: EtherscanProvider;
+				startBlock?: number;
 				cursor?: EtherscanHistoryCursor;
 				pages?: EtherscanHistoryPage[];
 			}): Promise<EtherscanHistoryPage[]> => {
-				const page = await provider.transactionsPage({ address, cursor });
+				const page = await provider.transactionsPage({ address, startBlock, cursor });
 
 				const read = [...pages, page];
 
 				return isNullish(page.cursor) || read.length >= 20
 					? read
-					: await pageToTheEnd({ provider, cursor: page.cursor, pages: read });
+					: await pageToTheEnd({ provider, startBlock, cursor: page.cursor, pages: read });
 			};
 
 			it('should read both lists newest first from their newest rows without a cursor', async () => {
@@ -1095,6 +1102,61 @@ describe('etherscan.providers', () => {
 				const { newestBlock } = await provider.transactionsPage({ address });
 
 				expect(newestBlock).toBe(95);
+			});
+
+			describe('with a start block', () => {
+				// An answer of the internal list is cut off within that block, so the block is asked for again.
+				it('should yield every row of both lists down to that block and none below it', async () => {
+					serveLists({
+						normal: [100, 99, 98, 97, 50, 49].map((block) => normalRow({ block })),
+						internal: [
+							...[96, 95, 94, 93].map((block) => internalRow({ block })),
+							...[0, 1, 2].map((index) => internalRow({ block: 50, index })),
+							internalRow({ block: 49 })
+						],
+						cap: 3
+					});
+
+					const pages = await pageToTheEnd({
+						provider: new EtherscanProvider(network, chainId),
+						startBlock: 50
+					});
+
+					expect(hashes(pages)).toEqual([
+						'0xnormal-100',
+						'0xnormal-99',
+						'0xnormal-98',
+						'0xnormal-97',
+						'0xinternal-96-0',
+						'0xinternal-95-0',
+						'0xinternal-94-0',
+						'0xinternal-93-0',
+						'0xnormal-50',
+						'0xinternal-50-0',
+						'0xinternal-50-1',
+						'0xinternal-50-2'
+					]);
+
+					mockFetch.mock.calls.forEach(([, params]) =>
+						expect(params).toEqual(expect.objectContaining({ startblock: 50 }))
+					);
+				});
+
+				it('should not ask a list again whose answer held only rows of that block', async () => {
+					serveLists({
+						normal: [normalRow({ block: 50 })],
+						internal: [0, 1].map((index) => internalRow({ block: 50, index })),
+						cap: 3
+					});
+
+					const provider = new EtherscanProvider(network, chainId);
+
+					const page = await provider.transactionsPage({ address, startBlock: 50 });
+
+					expect(hashes([page])).toEqual(['0xnormal-50', '0xinternal-50-0', '0xinternal-50-1']);
+					expect(page.cursor).toBeUndefined();
+					expect(mockFetch).toHaveBeenCalledTimes(2);
+				});
 			});
 
 			it('should end once both lists came back with no rows', async () => {

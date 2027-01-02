@@ -191,9 +191,43 @@ const newestEtherscanPageWithRows = async ({
 			});
 };
 
+// Every row of the history from `startBlock` up, newest first. Etherscan cuts an answer off at a fixed
+// number of rows, so one can stop short of that block: the rows between are read page by page, until
+// both lists reached it. Every page moves the cursor on, so this ends.
+const etherscanRowsFromBlock = async ({
+	transactionsPage,
+	address,
+	startBlock,
+	cursor
+}: {
+	transactionsPage: EtherscanProvider['transactionsPage'];
+	address: Address;
+	startBlock: number;
+	cursor?: EtherscanHistoryCursor;
+}): Promise<Transaction[]> => {
+	const { transactions, cursor: nextCursor } = await transactionsPage({
+		address,
+		startBlock,
+		...(nonNullish(cursor) && { cursor })
+	});
+
+	return isNullish(nextCursor)
+		? transactions
+		: [
+				...transactions,
+				...(await etherscanRowsFromBlock({
+					transactionsPage,
+					address,
+					startBlock,
+					cursor: nextCursor
+				}))
+			];
+};
+
 /**
  * Fetches native ETH history from Etherscan after `startBlock` (exclusive lower bound in API terms).
- * For incremental loads, skips the request when Infura reports the chain tip is still below `startBlock`.
+ * For incremental loads, skips the request when Infura reports the chain tip is still below `startBlock`,
+ * and otherwise reads every row down to it.
  *
  * From block 0 it reads the newest page of the whole history, through the pager older pages use, and
  * returns its cursor, where each of Etherscan's lists carries on, and the newest block the history
@@ -215,7 +249,7 @@ const loadNewEthNativeTransactionsAfterStartBlock = async ({
 	cursor?: EtherscanHistoryCursor;
 	newestBlock?: number;
 }> => {
-	const { transactions: transactionsProvider, transactionsPage } = etherscanProviders(networkId);
+	const { transactionsPage } = etherscanProviders(networkId);
 
 	if (startBlock === 0) {
 		return firstLoad
@@ -230,7 +264,7 @@ const loadNewEthNativeTransactionsAfterStartBlock = async ({
 		return { transactions: [] };
 	}
 
-	return { transactions: await transactionsProvider({ address, startBlock, sort: 'desc' }) };
+	return { transactions: await etherscanRowsFromBlock({ transactionsPage, address, startBlock }) };
 };
 
 /**

@@ -252,13 +252,16 @@ const blockSpan = (rows: { blockNumber: string }[]): EtherscanHistoryAnswer['spa
  * return the same rows, so the list moves on below it, and the rows of that block past the answer
  * stay unread. Etherscan has no way to page within a block: it filters by whole blocks, and refuses
  * a `page` × `offset` above 10,000. Below `endBlock` either way, so that every answer moves the list
- * on. `undefined` once the list holds nothing more: its answer held no row, or only rows of block 0.
+ * on. `undefined` once the list holds nothing more from `startBlock` up: its answer held no row, or
+ * only rows of that block.
  */
 const nextEndBlock = ({
 	span,
+	startBlock,
 	endBlock
 }: {
 	span: EtherscanHistoryAnswer['span'];
+	startBlock: number;
 	endBlock: number | undefined;
 }): number | undefined => {
 	if (isNullish(span)) {
@@ -271,7 +274,7 @@ const nextEndBlock = ({
 
 	const next = nonNullish(endBlock) ? Math.min(again, endBlock - 1) : again;
 
-	return next >= 0 ? next : undefined;
+	return next >= startBlock ? next : undefined;
 };
 
 // The newest of the blocks the lists still being read are asked for next. Above it, both lists have
@@ -418,13 +421,18 @@ export class EtherscanProvider {
 	 * Without a cursor, both lists are read from `endBlock` down, or from their newest row when that
 	 * is absent too. Only a missing cursor in the result means the end: a page can be empty while a
 	 * list is still being read, for instance past rows that all failed.
+	 *
+	 * With a `startBlock`, the lists end at that block. The cursor does not hold it, so every page is
+	 * asked with the same one.
 	 */
 	transactionsPage = async ({
 		address,
+		startBlock = 0,
 		endBlock,
 		cursor
 	}: {
 		address: EthAddress;
+		startBlock?: number;
 		endBlock?: number;
 		cursor?: EtherscanHistoryCursor;
 	}): Promise<EtherscanHistoryPage> => {
@@ -438,7 +446,12 @@ export class EtherscanProvider {
 
 		const answers = await Promise.all(
 			requests.map(async ({ action, endBlock: listEndBlock }) => {
-				const params: TransactionsParams = { address, endBlock: listEndBlock, sort: 'desc' };
+				const params: TransactionsParams = {
+					address,
+					startBlock,
+					endBlock: listEndBlock,
+					sort: 'desc'
+				};
 
 				const { transactions, span } =
 					action === 'txlist'
@@ -449,7 +462,7 @@ export class EtherscanProvider {
 					action,
 					transactions,
 					span,
-					next: nextEndBlock({ span, endBlock: listEndBlock })
+					next: nextEndBlock({ span, startBlock, endBlock: listEndBlock })
 				};
 			})
 		);

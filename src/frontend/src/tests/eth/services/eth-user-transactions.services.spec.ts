@@ -1846,6 +1846,101 @@ describe('eth-user-transactions.services', () => {
 				]);
 			});
 
+			// Etherscan cuts the read above the newest row on screen off as well, so the rows between the cut
+			// and that row come with the answers after it.
+			describe('when more rows came in than one answer holds', () => {
+				const cached = normalRow({ block: 10 });
+
+				const blocks = [100, 99, 98, 97, 96, 95, 94, 93];
+
+				const load = () =>
+					loadEthereumTransactions({
+						identity: mockIdentity,
+						networkId: ETHEREUM_NETWORK_ID,
+						tokenId: ETHEREUM_TOKEN_ID,
+						chainId: ETHEREUM_NETWORK.chainId,
+						standard: ETHEREUM_TOKEN.standard
+					});
+
+				beforeEach(() => {
+					ethAddressStore.set({ data: mockEthAddress, certified: false });
+				});
+
+				it.each([
+					{
+						lists: 'the normal list',
+						normal: blocks.map((block) => normalRow({ block })),
+						internal: [internalRow({ block: 50 })]
+					},
+					{
+						lists: 'the internal list',
+						normal: [normalRow({ block: 50 })],
+						internal: blocks.map((block) => internalRow({ block }))
+					},
+					{
+						lists: 'both lists',
+						normal: blocks.map((block) => normalRow({ block })),
+						internal: blocks.map((block) => internalRow({ block: block - 20 }))
+					}
+				])(
+					'should load every row of $lists above the rows the cache restored',
+					async ({ normal, internal }) => {
+						serveLists({ normal: [...normal, cached], internal });
+
+						ethTransactionsStore.set({
+							tokenId: ETHEREUM_TOKEN_ID,
+							transactions: [
+								{ data: makeTx({ hash: cached.hash, blockNumber: 10 }), certified: false }
+							]
+						});
+
+						await load();
+
+						expect(loadedHashes(ETHEREUM_TOKEN_ID)).toEqual(
+							[...normal, ...internal, cached].map(({ hash }) => hash).toSorted()
+						);
+
+						// The history below the row on screen is left to older pages.
+						const { fetch } = vi.mocked(EtherscanProviderLib).prototype;
+
+						vi.mocked(fetch).mock.calls.forEach(([, params]) =>
+							expect(params).toEqual(expect.objectContaining({ startblock: 11 }))
+						);
+					}
+				);
+
+				it('should load every row between the newest page and the rows the cache wrote meanwhile', async () => {
+					const normal = blocks.map((block) => normalRow({ block }));
+					const newest = internalRow({ block: 101 });
+
+					serveLists({ normal: [...normal, cached], internal: [newest] });
+
+					const served = vi.mocked(EtherscanProviderLib).prototype.fetch;
+
+					vi.mocked(EtherscanProviderLib).prototype.fetch = vi.fn(
+						// eslint-disable-next-line local-rules/prefer-object-params
+						(module: string, params: Record<string, unknown>) => {
+							if (isNullish(get(ethTransactionsStore)?.[ETHEREUM_TOKEN_ID])) {
+								ethTransactionsStore.append({
+									tokenId: ETHEREUM_TOKEN_ID,
+									transactions: [
+										{ data: makeTx({ hash: cached.hash, blockNumber: 10 }), certified: false }
+									]
+								});
+							}
+
+							return served(module, params);
+						}
+					);
+
+					await load();
+
+					expect(loadedHashes(ETHEREUM_TOKEN_ID)).toEqual(
+						[newest, ...normal, cached].map(({ hash }) => hash).toSorted()
+					);
+				});
+			});
+
 			// The cache writes the list before the first load, empty when it was empty the last time.
 			it('should load older rows over a list the cache restored empty', async () => {
 				serveLists({

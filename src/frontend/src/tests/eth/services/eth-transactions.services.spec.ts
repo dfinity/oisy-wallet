@@ -502,10 +502,8 @@ describe('eth-transactions.services', () => {
 		describe('when token is native ETH', () => {
 			let etherscanProvidersSpy: MockInstance;
 
-			// Reads incrementally, above the newest block already held.
-			const mockEthTransactionsProvider = vi.fn();
-
-			// Reads the newest page of the whole history, from block 0.
+			// Reads the newest page of the whole history, or, with a start block, the rows above the newest
+			// block already held.
 			const mockEthTransactionsPage = vi.fn();
 
 			const mockTokenId = ETHEREUM_TOKEN_ID;
@@ -522,7 +520,6 @@ describe('eth-transactions.services', () => {
 				etherscanProvidersSpy = vi.spyOn(etherscanProvidersModule, 'etherscanProviders');
 
 				etherscanProvidersSpy.mockReturnValue({
-					transactions: mockEthTransactionsProvider,
 					transactionsPage: mockEthTransactionsPage
 				} as unknown as EtherscanProvider);
 
@@ -531,9 +528,6 @@ describe('eth-transactions.services', () => {
 
 				infuraMocks.mockInfuraGetBlockNumber.mockReset();
 				infuraMocks.mockInfuraGetBlockNumber.mockResolvedValue(99_999_999);
-
-				mockEthTransactionsProvider.mockReset();
-				mockEthTransactionsProvider.mockResolvedValue([]);
 
 				mockEthTransactionsPage.mockReset();
 				mockEthTransactionsPage.mockResolvedValue({ transactions: [] });
@@ -588,7 +582,6 @@ describe('eth-transactions.services', () => {
 				expect(mockEthTransactionsPage).toHaveBeenCalledExactlyOnceWith({
 					address: mockEthAddress
 				});
-				expect(mockEthTransactionsProvider).not.toHaveBeenCalled();
 
 				expect(infuraMocks.mockInfuraGetBlockNumber).not.toHaveBeenCalled();
 			});
@@ -729,11 +722,9 @@ describe('eth-transactions.services', () => {
 					standard: mockStandard
 				});
 
-				expect(mockEthTransactionsPage).not.toHaveBeenCalled();
-				expect(mockEthTransactionsProvider).toHaveBeenCalledExactlyOnceWith({
+				expect(mockEthTransactionsPage).toHaveBeenCalledExactlyOnceWith({
 					address: mockEthAddress,
-					startBlock: 121,
-					sort: 'desc'
+					startBlock: 121
 				});
 
 				expect(setEtherscanHistoryNewestBlock).not.toHaveBeenCalled();
@@ -760,7 +751,10 @@ describe('eth-transactions.services', () => {
 					standard: mockStandard
 				});
 
-				expect(mockEthTransactionsPage).not.toHaveBeenCalled();
+				expect(mockEthTransactionsPage).toHaveBeenCalledExactlyOnceWith({
+					address: mockEthAddress,
+					startBlock: 101
+				});
 
 				expect(setEtherscanHistoryCursor).not.toHaveBeenCalled();
 				expect(setEtherscanHistoryNewestBlock).not.toHaveBeenCalled();
@@ -838,10 +832,12 @@ describe('eth-transactions.services', () => {
 					});
 				});
 
-				mockEthTransactionsProvider.mockResolvedValueOnce([
-					row({ hash: '0x100', blockNumber: 100 }),
-					row({ hash: '0x99', blockNumber: 99 })
-				]);
+				mockEthTransactionsPage.mockResolvedValueOnce({
+					transactions: [
+						row({ hash: '0x100', blockNumber: 100 }),
+						row({ hash: '0x99', blockNumber: 99 })
+					]
+				});
 
 				await loadEthereumTransactions({
 					identity: mockIdentity,
@@ -851,10 +847,10 @@ describe('eth-transactions.services', () => {
 					standard: mockStandard
 				});
 
-				expect(mockEthTransactionsProvider).toHaveBeenCalledExactlyOnceWith({
+				expect(mockEthTransactionsPage).toHaveBeenCalledTimes(2);
+				expect(mockEthTransactionsPage).toHaveBeenNthCalledWith(2, {
 					address: mockEthAddress,
-					startBlock: 11,
-					sort: 'desc'
+					startBlock: 11
 				});
 
 				expect(get(ethTransactionsStore)?.[mockTokenId]?.map(({ data: { hash } }) => hash)).toEqual(
@@ -986,7 +982,7 @@ describe('eth-transactions.services', () => {
 				});
 
 				infuraMocks.mockInfuraGetBlockNumber.mockResolvedValueOnce(150);
-				mockEthTransactionsProvider.mockResolvedValueOnce([]);
+				mockEthTransactionsPage.mockResolvedValueOnce({ transactions: [] });
 
 				await loadEthereumTransactions({
 					identity: mockIdentity,
@@ -996,11 +992,95 @@ describe('eth-transactions.services', () => {
 					standard: mockStandard
 				});
 
-				expect(mockEthTransactionsProvider).toHaveBeenCalledWith({
+				expect(mockEthTransactionsPage).toHaveBeenCalledExactlyOnceWith({
 					address: mockEthAddress,
-					startBlock: 101,
-					sort: 'desc'
+					startBlock: 101
 				});
+			});
+
+			// Etherscan cuts an answer off at a fixed number of rows, so one can stop short of the start block.
+			it('should read every page down to the incremental start block, and save and show them all', async () => {
+				const [newest, middle, oldest] = [150, 140, 130].map((blockNumber) => ({
+					...createMockEthTransactions(1)[0],
+					hash: `0x${blockNumber}`,
+					blockNumber
+				}));
+
+				const nextCursor: EtherscanHistoryCursor = {
+					endBlocks: { txlist: 135 },
+					pending: []
+				};
+
+				vi.mocked(loadEthUserTransactions).mockResolvedValue({
+					transactions: [],
+					newestBlockIndex: 100n,
+					oldestBlockIndex: 50n,
+					nextStart: undefined,
+					totalStored: 2n
+				});
+
+				mockEthTransactionsPage
+					.mockResolvedValueOnce({ transactions: [newest], cursor: mockHistoryCursor })
+					.mockResolvedValueOnce({ transactions: [middle], cursor: nextCursor })
+					.mockResolvedValueOnce({ transactions: [oldest] });
+
+				await loadEthereumTransactions({
+					identity: mockIdentity,
+					networkId: mockNetworkId,
+					tokenId: mockTokenId,
+					chainId: mockChainId,
+					standard: mockStandard
+				});
+
+				expect(mockEthTransactionsPage.mock.calls).toEqual([
+					[{ address: mockEthAddress, startBlock: 101 }],
+					[{ address: mockEthAddress, startBlock: 101, cursor: mockHistoryCursor }],
+					[{ address: mockEthAddress, startBlock: 101, cursor: nextCursor }]
+				]);
+
+				expect(get(ethTransactionsStore)?.[mockTokenId]?.map(({ data }) => data)).toEqual([
+					newest,
+					middle,
+					oldest
+				]);
+
+				expect(saveEthFinalizedTransactions).toHaveBeenCalledExactlyOnceWith(
+					expect.objectContaining({ transactions: [newest, middle, oldest] })
+				);
+
+				// Where older pages carry on is not this read's to set.
+				expect(setEtherscanHistoryCursor).not.toHaveBeenCalled();
+			});
+
+			it('should drop the list when a later page down to the start block fails', async () => {
+				vi.mocked(loadEthUserTransactions).mockResolvedValue({
+					transactions: [],
+					newestBlockIndex: 100n,
+					oldestBlockIndex: 50n,
+					nextStart: undefined,
+					totalStored: 2n
+				});
+
+				mockEthTransactionsPage
+					.mockResolvedValueOnce({
+						transactions: createMockEthTransactions(1),
+						cursor: mockHistoryCursor
+					})
+					.mockRejectedValueOnce(new Error('Etherscan error'));
+
+				const result = await loadEthereumTransactions({
+					identity: mockIdentity,
+					networkId: mockNetworkId,
+					tokenId: mockTokenId,
+					chainId: mockChainId,
+					standard: mockStandard
+				});
+
+				expect(result).toEqual({ success: false });
+
+				// Kept, the page would start the next load above the rows it did not reach.
+				expect(get(ethTransactionsStore)?.[mockTokenId]).toBeNull();
+				expect(saveEthFinalizedTransactions).not.toHaveBeenCalled();
 			});
 
 			it('should skip Etherscan when the chain tip is still before the incremental start block', async () => {
@@ -1015,7 +1095,7 @@ describe('eth-transactions.services', () => {
 				});
 
 				infuraMocks.mockInfuraGetBlockNumber.mockResolvedValueOnce(100);
-				mockEthTransactionsProvider.mockResolvedValueOnce([]);
+				mockEthTransactionsPage.mockResolvedValueOnce({ transactions: [] });
 
 				await loadEthereumTransactions({
 					identity: mockIdentity,
@@ -1025,7 +1105,7 @@ describe('eth-transactions.services', () => {
 					standard: mockStandard
 				});
 
-				expect(mockEthTransactionsProvider).not.toHaveBeenCalled();
+				expect(mockEthTransactionsPage).not.toHaveBeenCalled();
 			});
 
 			it('should use max block from the store when the backend has no cursor', async () => {
@@ -1045,7 +1125,7 @@ describe('eth-transactions.services', () => {
 				});
 
 				infuraMocks.mockInfuraGetBlockNumber.mockResolvedValueOnce(400);
-				mockEthTransactionsProvider.mockResolvedValueOnce([]);
+				mockEthTransactionsPage.mockResolvedValueOnce({ transactions: [] });
 
 				await loadEthereumTransactions({
 					identity: mockIdentity,
@@ -1055,10 +1135,9 @@ describe('eth-transactions.services', () => {
 					standard: mockStandard
 				});
 
-				expect(mockEthTransactionsProvider).toHaveBeenCalledWith({
+				expect(mockEthTransactionsPage).toHaveBeenCalledExactlyOnceWith({
 					address: mockEthAddress,
-					startBlock: 302,
-					sort: 'desc'
+					startBlock: 302
 				});
 			});
 
@@ -1075,7 +1154,7 @@ describe('eth-transactions.services', () => {
 				});
 
 				infuraMocks.mockInfuraGetBlockNumber.mockResolvedValueOnce(150);
-				mockEthTransactionsProvider.mockResolvedValueOnce(newTransactions);
+				mockEthTransactionsPage.mockResolvedValueOnce({ transactions: newTransactions });
 
 				const result = await loadEthereumTransactions({
 					identity: mockIdentity,
@@ -1135,7 +1214,7 @@ describe('eth-transactions.services', () => {
 				});
 
 				infuraMocks.mockInfuraGetBlockNumber.mockResolvedValueOnce(150);
-				mockEthTransactionsProvider.mockResolvedValueOnce([]);
+				mockEthTransactionsPage.mockResolvedValueOnce({ transactions: [] });
 
 				await loadEthereumTransactions({
 					identity: mockIdentity,
@@ -1168,7 +1247,7 @@ describe('eth-transactions.services', () => {
 				});
 
 				infuraMocks.mockInfuraGetBlockNumber.mockResolvedValueOnce(150);
-				mockEthTransactionsProvider.mockResolvedValueOnce([]);
+				mockEthTransactionsPage.mockResolvedValueOnce({ transactions: [] });
 
 				await loadEthereumTransactions({
 					identity: mockIdentity,
@@ -1209,7 +1288,7 @@ describe('eth-transactions.services', () => {
 				});
 
 				infuraMocks.mockInfuraGetBlockNumber.mockResolvedValueOnce(150);
-				mockEthTransactionsProvider.mockResolvedValueOnce([]);
+				mockEthTransactionsPage.mockResolvedValueOnce({ transactions: [] });
 
 				await loadEthereumTransactions({
 					identity: mockIdentity,
@@ -1243,7 +1322,7 @@ describe('eth-transactions.services', () => {
 				});
 
 				const newTransactions = createMockEthTransactions(3);
-				mockEthTransactionsProvider.mockResolvedValueOnce(newTransactions);
+				mockEthTransactionsPage.mockResolvedValueOnce({ transactions: newTransactions });
 
 				const result = await loadEthereumTransactions({
 					identity: mockIdentity,
@@ -1304,7 +1383,7 @@ describe('eth-transactions.services', () => {
 				});
 
 				infuraMocks.mockInfuraGetBlockNumber.mockResolvedValueOnce(100);
-				mockEthTransactionsProvider.mockResolvedValueOnce([]);
+				mockEthTransactionsPage.mockResolvedValueOnce({ transactions: [] });
 
 				await loadEthereumTransactions({
 					identity: mockIdentity,
@@ -1314,7 +1393,7 @@ describe('eth-transactions.services', () => {
 					standard: mockStandard
 				});
 
-				expect(mockEthTransactionsProvider).not.toHaveBeenCalled();
+				expect(mockEthTransactionsPage).not.toHaveBeenCalled();
 				expect(saveEthFinalizedTransactions).not.toHaveBeenCalled();
 			});
 
