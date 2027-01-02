@@ -872,12 +872,10 @@ fn setup_with_default_account_above_5t() -> (PicBackend, u64) {
     (pic_setup, held)
 }
 
-/// The top-up moves what the default account, which paid for signer calls before, holds above 5T
-/// to the signer-payment subaccount, and leaves 5T there for tabs still running a frontend that
-/// pays from it.
+/// The top-up moves what the default account, which paid for signer calls before, holds to the
+/// signer-payment subaccount and leaves nothing there.
 #[test]
-fn test_top_up_moves_the_default_account_balance_above_5t_to_the_payment_subaccount() {
-    const T: u64 = 1_000_000_000_000;
+fn test_top_up_moves_the_default_account_balance_to_the_payment_subaccount() {
     const FEE: u64 = 100_000_000;
     let (pic_setup, held) = setup_with_default_account_above_5t();
     let backend_id = pic_setup.canister_id;
@@ -891,24 +889,23 @@ fn test_top_up_moves_the_default_account_balance_above_5t_to_the_payment_subacco
 
     assert_eq!(
         cycles_ledger_balance(&pic_setup, &default_account),
-        Nat::from(5 * T),
-        "the top-up should leave 5T on the default account"
+        Nat::from(0u64),
+        "the top-up should empty the default account"
     );
     let after = cycles_ledger_balance(&pic_setup, &signer_payment_account(backend_id));
     assert!(
-        after >= before.clone() + Nat::from(held - 5 * T - FEE),
-        "the subaccount should receive the default account's balance above 5T less the fee \
+        after >= before.clone() + Nat::from(held - FEE),
+        "the subaccount should receive the default account's balance less the fee \
          (before={before}, after={after})"
     );
 }
 
-/// Two top-ups that overlap move the default account's balance once: the second finds the move
-/// in flight and skips it, so the 5T kept for the previous frontend stay.
+/// Two top-ups that overlap move the default account's balance once and leave it empty: the
+/// second finds the move in flight and skips it.
 #[test]
 fn test_overlapping_top_ups_move_the_default_account_balance_once() {
     use candid::{decode_one, encode_args};
 
-    const T: u64 = 1_000_000_000_000;
     let (pic_setup, _) = setup_with_default_account_above_5t();
     let backend_id = pic_setup.canister_id;
     let submit_top_up = || {
@@ -948,8 +945,8 @@ fn test_overlapping_top_ups_move_the_default_account_balance_once() {
                 subaccount: None,
             }
         ),
-        Nat::from(5 * T),
-        "overlapping top-ups should leave 5T on the default account"
+        Nat::from(0u64),
+        "overlapping top-ups should empty the default account"
     );
 }
 
