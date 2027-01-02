@@ -273,6 +273,7 @@ export const idlFactory = ({ IDL }) => {
 	const CancelTipResult = IDL.Variant({ Ok: IDL.Null, Err: TipError });
 	const TipClaimRequest = IDL.Record({
 		tip_id: IDL.Text,
+		claim_signature: IDL.Opt(IDL.Vec(IDL.Nat8)),
 		claim_code: IDL.Text
 	});
 	const TipClaim = IDL.Record({
@@ -555,6 +556,7 @@ export const idlFactory = ({ IDL }) => {
 	});
 	const CreateTipRequest = IDL.Record({
 		tip_id: IDL.Text,
+		claim_public_key: IDL.Opt(IDL.Vec(IDL.Nat8)),
 		ii_delegation_chain: IDL.Opt(IIDelegationChain),
 		claim_code_hash: IDL.Vec(IDL.Nat8),
 		message: IDL.Opt(IDL.Text),
@@ -827,6 +829,7 @@ export const idlFactory = ({ IDL }) => {
 		Err: PersonalNoteError
 	});
 	const PublicTip = IDL.Record({
+		claim_by_signature: IDL.Opt(IDL.Bool),
 		ledger_canister_id: IDL.Principal,
 		amount: IDL.Nat,
 		expires_at_ns: IDL.Nat64

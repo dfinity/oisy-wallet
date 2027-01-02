@@ -37,7 +37,8 @@ describe('/tip', () => {
 		const previewSpy = vi.spyOn(tipServices, 'loadTipPreview').mockResolvedValue({
 			amount: 500_000n,
 			ledger_canister_id: ledgerCanisterId,
-			expires_at_ns: 1_800_000_000_000_000_000n
+			expires_at_ns: 1_800_000_000_000_000_000n,
+			claim_by_signature: [true]
 		});
 
 		setFragment('#i=first-tip&c=first-code');
@@ -61,7 +62,8 @@ describe('/tip', () => {
 		const previewSpy = vi.spyOn(tipServices, 'loadTipPreview').mockResolvedValue({
 			amount: 500_000n,
 			ledger_canister_id: ledgerCanisterId,
-			expires_at_ns: 1_800_000_000_000_000_000n
+			expires_at_ns: 1_800_000_000_000_000_000n,
+			claim_by_signature: [true]
 		});
 
 		setFragment('#i=same-tip&c=truncated');
@@ -86,7 +88,8 @@ describe('/tip', () => {
 			.mockResolvedValueOnce({
 				amount: 500_000n,
 				ledger_canister_id: ledgerCanisterId,
-				expires_at_ns: 1_800_000_000_000_000_000n
+				expires_at_ns: 1_800_000_000_000_000_000n,
+				claim_by_signature: [true]
 			})
 			.mockImplementationOnce(() => new Promise(() => {}));
 

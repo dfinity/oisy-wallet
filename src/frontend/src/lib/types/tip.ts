@@ -1,3 +1,5 @@
+import type { TipClaimRequest } from '$declarations/backend/backend.did';
+
 /**
  * A tip link that has been opened by someone signed in, handed from the claim
  * route to the wallet so the claim itself happens *inside* the app.
@@ -12,6 +14,12 @@ export interface PendingTipClaim {
 	tipId: string;
 	claimCode: string;
 }
+
+/**
+ * What a review or a claim sends to show it holds the link: the claim key's
+ * signature for the caller, or, for a tip made before claim keys, the code.
+ */
+export type TipClaimProof = Omit<TipClaimRequest, 'tip_id'>;
 
 /**
  * Why a claim did not pay out. A dead link and a live tip that could not be paid

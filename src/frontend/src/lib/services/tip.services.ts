@@ -14,8 +14,11 @@ import { BACKEND_CANISTER_ID, ZERO } from '$lib/constants/app.constants';
 import { ProgressStepsTip } from '$lib/enums/progress-steps';
 import {
 	claimCodeHash,
+	claimKey,
+	claimPublicKey,
 	generateClaimCode,
 	generateTipId,
+	signClaim,
 	tipSpenderSubaccount
 } from '$lib/services/tip.crypto';
 import {
@@ -24,9 +27,10 @@ import {
 	encryptClaimCodeWithKey
 } from '$lib/services/tip.vetkeys';
 import type { CanisterIdText } from '$lib/types/canister';
+import type { TipClaimProof } from '$lib/types/tip';
 import { consoleError, consoleWarn } from '$lib/utils/console.utils';
 import { extractIIDelegationChain } from '$lib/utils/delegation.utils';
-import { isNullish, nonNullish, toNullable } from '@dfinity/utils';
+import { fromNullable, isNullish, nonNullish, toNullable } from '@dfinity/utils';
 import type { DerivedKeyMaterial } from '@dfinity/vetkeys';
 import { AnonymousIdentity, type Identity } from '@icp-sdk/core/agent';
 import { Principal } from '@icp-sdk/core/principal';
@@ -491,7 +495,8 @@ export const reserveTip = async ({
 			expires_at_ns: expiresAtNs,
 			message: toNullable(message),
 			claim_code_hash: await claimCodeHash(draft.claimCode),
-			ii_delegation_chain: extractIIDelegationChain(identity)
+			ii_delegation_chain: extractIIDelegationChain(identity),
+			claim_public_key: toNullable(await claimPublicKey(draft.claimCode))
 		});
 	} catch (err: unknown) {
 		if (!isDuplicateTipId(err)) {
@@ -513,14 +518,16 @@ export const reserveTip = async ({
 		// create left a funded, claimable tip with no recovery secret and no way to
 		// find it again, while telling the sender the reservation had failed.
 		//
-		// Reading the tip back with this draft's claim code is what separates that
-		// from a genuine id collision: only the tip created from this draft answers
-		// to this code, so success here proves the stored tip is ours and the flow
-		// can continue. A collision answers `NotFound` and rethrows.
-		const stored = await getTipDetails({
+		// Reading the tip back with this draft's link is what separates that from a
+		// genuine id collision: only the tip created from this draft answers to its
+		// claim key or code, so success here proves the stored tip is ours and the
+		// flow can continue. A collision answers `NotFound` and rethrows. Read like a
+		// claim review, so a backend that stored the tip without its key still gets
+		// the code, and one that stored the key never does.
+		const { details: stored } = await loadTipDetails({
 			identity,
-			tip_id: draft.tipId,
-			claim_code: draft.claimCode
+			tipId: draft.tipId,
+			claimCode: draft.claimCode
 		});
 
 		// Ours is not enough — it also has to be for the same thing. The draft is
@@ -589,8 +596,16 @@ export const recoverTipLink = async ({
 export const loadTipPreview = ({ tipId }: { tipId: string }): Promise<PublicTip> =>
 	getTip({ identity: new AnonymousIdentity(), tipId });
 
-/** The claim review, which requires the claim code from the link fragment. */
-export const loadTipDetails = ({
+/**
+ * What the review and the claim send to show they hold the link.
+ *
+ * A tip that takes a signature gets the claim key's signature for the caller's
+ * own principal, and never the code. Only a tip made before claim keys, or a
+ * backend that does not know them, still gets the code. Which of the two is read
+ * in a certified call: an answer from a single node must not be what decides
+ * that the code goes out.
+ */
+const loadTipClaimProof = async ({
 	identity,
 	tipId,
 	claimCode
@@ -598,7 +613,40 @@ export const loadTipDetails = ({
 	identity: Identity;
 	tipId: string;
 	claimCode: string;
-}): Promise<TipDetails> => getTipDetails({ identity, tip_id: tipId, claim_code: claimCode });
+}): Promise<TipClaimProof> => {
+	const { claim_by_signature } = await getTip({ identity, tipId, certified: true });
+
+	if (fromNullable(claim_by_signature) !== true) {
+		return { claim_code: claimCode, claim_signature: [] };
+	}
+
+	const signature = await signClaim({
+		key: await claimKey(claimCode),
+		tipId,
+		claimer: identity.getPrincipal()
+	});
+
+	return { claim_code: '', claim_signature: [signature] };
+};
+
+/**
+ * The claim review, which requires the link: returned with the proof it was
+ * read with, which the claim then sends as well.
+ */
+export const loadTipDetails = async ({
+	identity,
+	tipId,
+	claimCode
+}: {
+	identity: Identity;
+	tipId: string;
+	claimCode: string;
+}): Promise<{ details: TipDetails; proof: TipClaimProof }> => {
+	const proof = await loadTipClaimProof({ identity, tipId, claimCode });
+	const details = await getTipDetails({ identity, tip_id: tipId, ...proof });
+
+	return { details, proof };
+};
 
 /**
  * Claims a tip into the caller's wallet. The caller needs an identity but not a
@@ -607,12 +655,12 @@ export const loadTipDetails = ({
 export const claimTip = ({
 	identity,
 	tipId,
-	claimCode
+	proof
 }: {
 	identity: Identity;
 	tipId: string;
-	claimCode: string;
-}): Promise<TipClaim> => claimTipApi({ identity, tip_id: tipId, claim_code: claimCode });
+	proof: TipClaimProof;
+}): Promise<TipClaim> => claimTipApi({ identity, tip_id: tipId, ...proof });
 
 /**
  * Cancels an unclaimed tip of the caller's, and revokes its allowance.

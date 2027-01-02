@@ -7,10 +7,11 @@
  * request paths, referrer headers and web-server logs, and only its SHA-256 is
  * stored by the canister.
  *
- * It is *not* secret from the canister at redemption: claiming sends the code
- * itself in an update call, because hashing it there is the only way to check
- * it. What the fragment buys is that the code never travels as a URL anyone
- * else logs, not that it is never transmitted.
+ * The code itself is not sent at redemption either. The wallet turns it into an
+ * Ed25519 key pair and gives the canister the public key when the tip is made;
+ * a claim then carries the key's signature over the tip id and the claimer's
+ * own principal, which is of use to that claimer only. A tip made before claim
+ * keys is still claimed with its code, checked against the stored hash.
  * Anyone holding the full link can claim; anyone holding just the id cannot.
  *
  * Both hashes here must agree byte-for-byte with the canister
@@ -21,6 +22,8 @@
  */
 
 import { randomBase64Url } from '$lib/utils/base64url.utils';
+import { Ed25519KeyIdentity } from '@icp-sdk/core/identity';
+import type { Principal } from '@icp-sdk/core/principal';
 
 /** 128 bits, matching the note-share token and the canister's `MAX_TIP_ID_BYTES` headroom. */
 const TIP_ID_LENGTH_BYTES = 16;
@@ -46,6 +49,61 @@ export const generateClaimCode = (): string => randomBase64Url(CLAIM_CODE_LENGTH
  */
 export const claimCodeHash = (claimCode: string): Promise<Uint8Array<ArrayBuffer>> =>
 	sha256(claimCode);
+
+/**
+ * Sets the claim key's seed apart from {@link claimCodeHash}. The canister stores
+ * that hash, so the seed must never be the same bytes.
+ */
+const CLAIM_KEY_SEED_PREFIX = 'oisy-tip-claim-key:';
+
+/** Prefix of every message a claim key signs; the canister builds the same bytes. */
+const CLAIM_SIGNATURE_DOMAIN = textEncoder.encode('oisy-tip-claim');
+
+/**
+ * The key pair a claim is signed with, derived from the claim code: the seed is
+ * SHA-256 of the code behind {@link CLAIM_KEY_SEED_PREFIX}. Whoever holds the
+ * link derives the same key, and nobody else can.
+ */
+export const claimKey = async (claimCode: string): Promise<Ed25519KeyIdentity> =>
+	Ed25519KeyIdentity.generate(await sha256(`${CLAIM_KEY_SEED_PREFIX}${claimCode}`));
+
+/** The raw 32-byte public key of {@link claimKey}, which the canister stores with the tip. */
+export const claimPublicKey = async (claimCode: string): Promise<Uint8Array> =>
+	(await claimKey(claimCode)).getPublicKey().toRaw();
+
+/**
+ * What a claim signs: the domain, the tip id behind its length in one byte, then
+ * the claimer's principal. Must agree byte-for-byte with `claim_message` in
+ * `src/backend/src/tips/model.rs`, or no signature would ever check.
+ */
+export const claimMessage = ({
+	tipId,
+	claimer
+}: {
+	tipId: string;
+	claimer: Principal;
+}): Uint8Array => {
+	const tipIdBytes = textEncoder.encode(tipId);
+	const claimerBytes = claimer.toUint8Array();
+
+	return new Uint8Array([
+		...CLAIM_SIGNATURE_DOMAIN,
+		tipIdBytes.length,
+		...tipIdBytes,
+		...claimerBytes
+	]);
+};
+
+/** The claim key's signature over {@link claimMessage}, valid for `claimer` only. */
+export const signClaim = async ({
+	key,
+	tipId,
+	claimer
+}: {
+	key: Ed25519KeyIdentity;
+	tipId: string;
+	claimer: Principal;
+}): Promise<Uint8Array> => new Uint8Array(await key.sign(claimMessage({ tipId, claimer })));
 
 /**
  * The tip's spender subaccount: SHA-256 of the tip id.

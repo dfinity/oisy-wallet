@@ -1,9 +1,18 @@
 import {
 	claimCodeHash,
+	claimKey,
+	claimMessage,
+	claimPublicKey,
 	generateClaimCode,
 	generateTipId,
+	signClaim,
 	tipSpenderSubaccount
 } from '$lib/services/tip.crypto';
+import { Ed25519KeyIdentity } from '@icp-sdk/core/identity';
+import { Principal } from '@icp-sdk/core/principal';
+
+// The public key `claimKey('claim-code-fixture')` derives.
+const CLAIM_KEY_FIXTURE = '77ad987402ffab944d2b333faeadaf9adaf94dc3e2bd369e865c0bbf3cbd90b2';
 
 const toHex = (bytes: Uint8Array): string =>
 	[...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('');
@@ -75,6 +84,69 @@ describe('tip.crypto', () => {
 
 			expect(utf16Length).toBe(2);
 			await expect(tipSpenderSubaccount('🎉')).resolves.toHaveLength(32);
+		});
+	});
+
+	describe('claim key', () => {
+		// The cross-language contract with `src/backend/src/tips/model.rs`, whose
+		// unit test pins the same key, tip id, principal and signature: the canister
+		// checks the signature over bytes it builds itself, so both sides have to
+		// build the same message. Ed25519 signatures are deterministic, which is what
+		// lets a vector pin one.
+		const vectorKey = Ed25519KeyIdentity.generate(new Uint8Array(32).fill(7));
+		const vectorTipId = 'AbCdEfGhIjKlMnOpQrStUv';
+		const vectorClaimer = Principal.fromUint8Array(new Uint8Array(29).fill(0xab));
+
+		it('builds the message the canister checks', () => {
+			// The domain, then the tip id behind its length (22), then the principal.
+			const domainAndTipId =
+				'6f6973792d7469702d636c61696d164162436445664768496a4b6c4d6e4f70517253745576';
+
+			expect(toHex(claimMessage({ tipId: vectorTipId, claimer: vectorClaimer }))).toBe(
+				`${domainAndTipId}${'ab'.repeat(29)}`
+			);
+		});
+
+		it('signs it as the canister expects', async () => {
+			expect(toHex(vectorKey.getPublicKey().toRaw())).toBe(
+				'ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c'
+			);
+			expect(
+				toHex(await signClaim({ key: vectorKey, tipId: vectorTipId, claimer: vectorClaimer }))
+			).toBe(
+				'e11db74d71642283b022081ed690ad4c053ac899815bd8baaf65950f9e0cbc92' +
+					'4409bb89e78b3cde50bf7c1525dae2349d28846faca2f1f9ac1189ff44d29705'
+			);
+		});
+
+		it('derives the same key from the same code, for every link already shared', async () => {
+			// Pinned: a tip stores the public key when it is made, so a change here
+			// would leave every link already shared without a key that can claim it.
+			expect(toHex(await claimPublicKey('claim-code-fixture'))).toBe(CLAIM_KEY_FIXTURE);
+			expect(toHex((await claimKey('claim-code-fixture')).getPublicKey().toRaw())).toBe(
+				CLAIM_KEY_FIXTURE
+			);
+			expect(toHex(await claimPublicKey('another-claim-code'))).not.toBe(CLAIM_KEY_FIXTURE);
+		});
+
+		it('is not the key whose seed is the hash the canister stores', async () => {
+			const fromStoredHash = Ed25519KeyIdentity.generate(await claimCodeHash('claim-code-fixture'));
+
+			expect(toHex(fromStoredHash.getPublicKey().toRaw())).not.toBe(CLAIM_KEY_FIXTURE);
+		});
+
+		it('signs for one claimer and one tip only', async () => {
+			const key = await claimKey('claim-code-fixture');
+			const other = Principal.fromUint8Array(new Uint8Array(29).fill(0xcd));
+			const [mine, theirs, anotherTip] = await Promise.all([
+				signClaim({ key, tipId: vectorTipId, claimer: vectorClaimer }),
+				signClaim({ key, tipId: vectorTipId, claimer: other }),
+				signClaim({ key, tipId: 'another-tip', claimer: vectorClaimer })
+			]);
+
+			expect(mine).toHaveLength(64);
+			expect(toHex(mine)).not.toBe(toHex(theirs));
+			expect(toHex(mine)).not.toBe(toHex(anotherTip));
 		});
 	});
 });

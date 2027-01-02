@@ -1282,6 +1282,7 @@ fn store_reserved_tip(n: u64, amount: Nat, expires_at_ns: u64) {
         last_claim_failure: None,
         payout_created_at_ns: None,
         failed_payouts: None,
+        claim_public_key: Some(ByteBuf::from(vec![0u8; 32])),
     };
 
     mutate_state(|s| {

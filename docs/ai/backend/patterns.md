@@ -328,6 +328,26 @@ time: it takes an `AllowSigningSlot` before the first read, and the slot's
 first by reading the allowance again, up to `MAX_ALLOW_SIGNING_WAITING_READS`
 times, and returns the allowance the first one set instead of approving again.
 
+## Codes that pay out — send a signature, not the code
+
+A code whose holder is paid (or let in) is checked without the code travelling
+in a request: the wallet derives an Ed25519 key pair from it, the canister keeps
+the public key, and each request carries the key's signature over what it does
+and the caller's own principal. What a request carries then holds for its
+sender only.
+
+- Build the signed bytes with a domain prefix and length-prefixed fields, and
+  pin one vector on both sides (`claim_message` in
+  [`tips/model.rs`](../../../src/backend/src/tips/model.rs), `claimMessage` in
+  `tip.crypto.ts`).
+- Refuse a key a signature check cannot rely on: not canonical, or of small
+  order (`validate_claim_public_key`).
+- Where records made before the key still take the plain code, let the wallet
+  learn which of the two a record takes from a certified answer
+  (`PublicTip::claim_by_signature`).
+
+Worked example: `TipRecord::accepts_claim`.
+
 ## Calls to a canister the caller names — short deadline, capped, small reply
 
 While a call waits for its reply, the system holds the cycles set aside for that
