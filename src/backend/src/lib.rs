@@ -5,7 +5,7 @@ use ic_cdk::{
     api::{accept_message, msg_arg_data, msg_caller, msg_method_name},
     export_candid, init, inspect_message, post_upgrade,
 };
-use ic_cdk_management_canister::{HttpRequestResult, TransformArgs};
+use ic_cdk_management_canister_outcalls::{HttpRequestResult, TransformArgs};
 use serde_bytes::ByteBuf;
 use shared::{
     http::{HttpRequest, HttpResponse},
