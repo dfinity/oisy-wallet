@@ -1,4 +1,7 @@
-import { CONFIRMED_BTC_TRANSACTION_MIN_CONFIRMATIONS } from '$btc/constants/btc.constants';
+import {
+	BTC_MAX_FEE_RATE_MILLISATOSHIS_PER_VBYTE,
+	CONFIRMED_BTC_TRANSACTION_MIN_CONFIRMATIONS
+} from '$btc/constants/btc.constants';
 import type { BtcAddress } from '$btc/types/address';
 import { BtcPrepareSendError, type UtxosFee } from '$btc/types/btc-send';
 import { btcOutputVSize } from '$btc/utils/btc-psbt.utils';
@@ -146,14 +149,13 @@ export const getFeeRateFromPercentiles = async ({
 
 	// Apply minimum and maximum limits
 	const MIN_FEE_RATE = 1_000n; // 1 sat/vbyte minimum
-	const MAX_FEE_RATE = 100_000n; // 100 sat/vbyte maximum
 
 	if (medianFeeMillisatsPerVByte < MIN_FEE_RATE) {
 		return MIN_FEE_RATE;
 	}
 
-	if (medianFeeMillisatsPerVByte > MAX_FEE_RATE) {
-		return MAX_FEE_RATE;
+	if (medianFeeMillisatsPerVByte > BTC_MAX_FEE_RATE_MILLISATOSHIS_PER_VBYTE) {
+		return BTC_MAX_FEE_RATE_MILLISATOSHIS_PER_VBYTE;
 	}
 
 	return medianFeeMillisatsPerVByte;

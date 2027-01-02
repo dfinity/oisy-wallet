@@ -46,6 +46,9 @@ export const BTC_LARGEST_OUTPUT_VSIZE = 43;
 // `MAX_BROADCAST_TX_INPUTS`, is 100.
 export const BTC_SEND_MAX_INPUTS = 10;
 
+// The highest fee rate OISY prices a BTC transaction with: 100 sat/vbyte, in millisatoshis per vbyte.
+export const BTC_MAX_FEE_RATE_MILLISATOSHIS_PER_VBYTE = 100_000n;
+
 // The most UTXOs a BTC flow loads straight from the Bitcoin canister (without
 // `BTC_SEND_VIA_BACKEND_ENABLED`). The canister lists an address's UTXOs newest first, 1,000 a page;
 // the flow reads every page and keeps the largest of those no pending send reserves, so the wallet's

@@ -1,3 +1,7 @@
+import {
+	BTC_LARGEST_OUTPUT_VSIZE,
+	BTC_MAX_FEE_RATE_MILLISATOSHIS_PER_VBYTE
+} from '$btc/constants/btc.constants';
 import { calculateBtcFee, payBtc } from '$btc/services/btc-open-crypto-pay.services';
 import * as btcSendServices from '$btc/services/btc-send.services';
 import * as btcSignServices from '$btc/services/btc-sign.services';
@@ -9,6 +13,7 @@ import * as feeRatePercentilesStoreLib from '$btc/stores/fee-rate-percentiles.st
 import type { OptionBtcAddress } from '$btc/types/address';
 import type { UtxosFee } from '$btc/types/btc-send';
 import * as btcPsbtUtils from '$btc/utils/btc-psbt.utils';
+import { calculateFeeSatoshis } from '$btc/utils/btc-utxos.utils';
 import { BTC_MAINNET_TOKEN } from '$env/tokens/tokens.btc.env';
 import { txidStringToUint8Array } from '$icp/utils/btc.utils';
 import * as backendApi from '$lib/api/backend.api';
@@ -44,6 +49,27 @@ vi.mock('$lib/api/backend.api', () => ({
 }));
 
 describe('btc-open-crypto-pay.services', () => {
+	// The fee of a payment with the one input of `mockUtxosFee`, at the given rate.
+	const utxosFeeAtRate = (feeRateMiliSatoshisPerVByte: bigint): UtxosFee => ({
+		...mockUtxosFee,
+		feeRateMiliSatoshisPerVByte,
+		feeSatoshis: calculateFeeSatoshis({
+			numInputs: mockUtxosFee.utxos.length,
+			outputVSizes: [BTC_LARGEST_OUTPUT_VSIZE],
+			feeRateMiliSatoshisPerVByte
+		})
+	});
+
+	const utxosFeeAtLimit = utxosFeeAtRate(BTC_MAX_FEE_RATE_MILLISATOSHIS_PER_VBYTE);
+
+	const utxosFeesAboveLimit = [
+		{
+			title: 'one satoshi above the limit',
+			utxosFee: { ...utxosFeeAtLimit, feeSatoshis: utxosFeeAtLimit.feeSatoshis + 1n }
+		},
+		{ title: 'at 50,000 sat/vB', utxosFee: utxosFeeAtRate(50_000_000n) }
+	];
+
 	describe('calculateBtcFee', () => {
 		const mockBtcAddress = 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq';
 
@@ -166,6 +192,34 @@ describe('btc-open-crypto-pay.services', () => {
 				});
 			});
 
+			it('should calculate fee with minFee when it is exactly the highest fee rate', () => {
+				mockBtcAddressStore(mockBtcAddress);
+				mockFeeRateStore(1000n);
+				mockUtxosStore([]);
+
+				const result = calculateBtcFee({ ...baseToken, minFee: 100 });
+
+				expect(result).toEqual(mockUtxosFee);
+				expect(btcUtxosService.prepareBtcSend).toHaveBeenCalledExactlyOnceWith({
+					amount: '0.001',
+					source: mockBtcAddress,
+					allUtxos: [],
+					feeRateMiliSatoshisPerVByte: BTC_MAX_FEE_RATE_MILLISATOSHIS_PER_VBYTE
+				});
+			});
+
+			it.each([100.001, 50_000])(
+				'should return undefined when minFee is above the highest fee rate (%s sat/vB)',
+				(minFee) => {
+					mockBtcAddressStore(mockBtcAddress);
+					mockFeeRateStore(1000n);
+					mockUtxosStore([]);
+
+					expect(calculateBtcFee({ ...baseToken, minFee })).toBeUndefined();
+					expect(btcUtxosService.prepareBtcSend).not.toHaveBeenCalled();
+				}
+			);
+
 			it('should use zero for minFee when minFee is null', () => {
 				mockBtcAddressStore(mockBtcAddress);
 				mockFeeRateStore(1000n);
@@ -284,6 +338,43 @@ describe('btc-open-crypto-pay.services', () => {
 			});
 			expect(signAndFinalizeBtcPsbtSpy).not.toHaveBeenCalled();
 		});
+
+		it('should sign a payment whose fee is exactly at the limit', async () => {
+			await payBtc({
+				token: mockToken,
+				identity: mockIdentity,
+				validatedData: { ...mockValidatedData, utxosFee: utxosFeeAtLimit },
+				progress: mockProgress,
+				quoteId: 'quote-123',
+				callback: 'https://api.dfx.swiss/v1/lnurlp/cb/pl_test'
+			});
+
+			expect(btcSendServices.signBtc).toHaveBeenCalledExactlyOnceWith(
+				expect.objectContaining({ utxosFee: utxosFeeAtLimit })
+			);
+			expect(fetchOpenCryptoPay).toHaveBeenCalledOnce();
+		});
+
+		it.each(utxosFeesAboveLimit)(
+			'should sign nothing and hand nothing off when the fee is $title',
+			async ({ utxosFee }) => {
+				await expect(
+					payBtc({
+						token: mockToken,
+						identity: mockIdentity,
+						validatedData: { ...mockValidatedData, utxosFee },
+						progress: mockProgress,
+						quoteId: 'quote-123',
+						callback: 'https://api.dfx.swiss/v1/lnurlp/cb/pl_test'
+					})
+				).rejects.toThrow(get(i18n).send.assertion.btc_invalid_fee_calculation);
+
+				expect(btcSendServices.signBtc).not.toHaveBeenCalled();
+				expect(fetchOpenCryptoPay).not.toHaveBeenCalled();
+				expect(backendApi.addPendingBtcTransaction).not.toHaveBeenCalled();
+				expect(mockProgress).not.toHaveBeenCalled();
+			}
+		);
 
 		it('should call progress with PAY step after signing', async () => {
 			await payBtc({
@@ -485,6 +576,34 @@ describe('btc-open-crypto-pay.services', () => {
 			});
 			expect(btcSendServices.signBtc).not.toHaveBeenCalled();
 		});
+
+		it('should sign a payment whose fee is exactly at the limit', async () => {
+			await payBtc({
+				...params,
+				validatedData: { ...mockValidatedData, utxosFee: utxosFeeAtLimit }
+			});
+
+			expect(buildBtcSendPsbtSpy).toHaveBeenCalledExactlyOnceWith(
+				expect.objectContaining({ feeSatoshis: utxosFeeAtLimit.feeSatoshis })
+			);
+			expect(signAndFinalizeBtcPsbtSpy).toHaveBeenCalledOnce();
+			expect(fetchOpenCryptoPay).toHaveBeenCalledOnce();
+		});
+
+		it.each(utxosFeesAboveLimit)(
+			'should build, sign, reserve and hand off nothing when the fee is $title',
+			async ({ utxosFee }) => {
+				await expect(
+					payBtc({ ...params, validatedData: { ...mockValidatedData, utxosFee } })
+				).rejects.toThrow(get(i18n).send.assertion.btc_invalid_fee_calculation);
+
+				expect(buildBtcSendPsbtSpy).not.toHaveBeenCalled();
+				expect(signAndFinalizeBtcPsbtSpy).not.toHaveBeenCalled();
+				expect(backendApi.addPendingBtcTransaction).not.toHaveBeenCalled();
+				expect(fetchOpenCryptoPay).not.toHaveBeenCalled();
+				expect(mockProgress).not.toHaveBeenCalled();
+			}
+		);
 
 		it('should hand OpenCryptoPay the signed transaction', async () => {
 			await payBtc(params);
